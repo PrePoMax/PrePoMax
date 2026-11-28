@@ -30,15 +30,22 @@ namespace PrePoMax.Commands
         [PmxKey(1)] private Material[] _materials;
         [PmxKey(2)] private OrderedDictionary<int[], Calculix.CalculixUserKeyword> _userKeywords;
         [PmxKey(3)] private List<Calculix.CalculixKeywordOverride> _keywordOverrides;
+        [PmxKey(4)] private bool[] _retainedMaterials;
 
 
         // Constructor
-        public CSetMaterials(string[] oldMaterialNames, Material[] materials,
+        public CSetMaterials(OrderedDictionary<string, Material> oldMaterials, Material[] materials,
                              OrderedDictionary<int[], Calculix.CalculixUserKeyword> userKeywords,
                              List<Calculix.CalculixKeywordOverride> keywordOverrides)
             : base("Set materials")
         {
-            _oldMaterialNames = oldMaterialNames;
+            _oldMaterialNames = oldMaterials.Keys.ToArray();
+            _retainedMaterials = new bool[materials.Length];
+            for (int i = 0; i < materials.Length; i++)
+            {
+                Material oldMaterial;
+                _retainedMaterials[i] = oldMaterials.TryGetValue(materials[i].Name, out oldMaterial) && oldMaterial == materials[i];
+            }
             _materials = materials.DeepClone();
             _userKeywords = userKeywords?.DeepClone();
             _keywordOverrides = keywordOverrides?.DeepClone();
@@ -53,6 +60,12 @@ namespace PrePoMax.Commands
         }
         public override void ToPython(PythonJournalWriter writer)
         {
+            if (_retainedMaterials != null)
+            {
+                PythonMaterialEmitter.SetAll(writer, _oldMaterialNames, _materials, _retainedMaterials);
+                return;
+            }
+            // Older histories store the resulting materials and keyword state without recording which materials were retained.
             if (_oldMaterialNames.Length > 0)
                 PythonModelItemEmitter.Remove(writer, "pmx.model.materials", _oldMaterialNames);
             foreach (var material in _materials) PythonMaterialEmitter.Add(writer, material);

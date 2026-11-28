@@ -1559,24 +1559,21 @@ namespace FileInOut.Output
             CalTitle materialsTitle = keywords.OfType<CalTitle>().FirstOrDefault(title => title.Title == "Materials");
             if (materialsTitle == null) return false;
             int generatedMaterialsIndex = keywords.IndexOf(materialsTitle);
-            // Generated material keywords in the new order: the active given materials, then the ones the writer adds
+            // AppendMaterials emits one keyword per model material (a placeholder when inactive), then the additional materials.
             List<CalculixKeyword> oldMaterialKeywords = new List<CalculixKeyword>(materialsTitle.Keywords);
             Dictionary<Material, CalculixKeyword> materialKeywords = new Dictionary<Material, CalculixKeyword>();
-            foreach (var keyword in oldMaterialKeywords) materialKeywords[GetMaterial(keyword)] = keyword;
+            foreach (Material material in model.Materials.Values)
+                materialKeywords.Add(material, oldMaterialKeywords[materialKeywords.Count]);
             //
-            HashSet<Material> modelMaterials = new HashSet<Material>(model.Materials.Values);
             List<CalculixKeyword> newMaterialKeywords = new List<CalculixKeyword>();
             CalculixKeyword materialKeyword;
             foreach (var material in materials)
             {
-                if (!material.Active) continue;
                 if (materialKeywords.TryGetValue(material, out materialKeyword)) newMaterialKeywords.Add(materialKeyword);
-                else newMaterialKeywords.Add(new CalMaterial(material));
+                else if (material.Active) newMaterialKeywords.Add(new CalMaterial(material));
+                else newMaterialKeywords.Add(new CalDeactivated(material.Name));
             }
-            foreach (var keyword in oldMaterialKeywords)
-            {
-                if (!modelMaterials.Contains(GetMaterial(keyword))) newMaterialKeywords.Add(keyword);
-            }
+            for (int i = materialKeywords.Count; i < oldMaterialKeywords.Count; i++) newMaterialKeywords.Add(oldMaterialKeywords[i]);
             Dictionary<CalculixKeyword, int> newMaterialIndices = new Dictionary<CalculixKeyword, int>();
             for (int i = 0; i < newMaterialKeywords.Count; i++) newMaterialIndices[newMaterialKeywords[i]] = i;
             // Keyword overrides address the generated keywords
@@ -1614,6 +1611,7 @@ namespace FileInOut.Output
                 new Dictionary<CalculixKeyword, CalculixUserKeyword>();
             List<KeyValuePair<int[], CalculixUserKeyword>> otherUserKeywords =
                 new List<KeyValuePair<int[], CalculixUserKeyword>>();
+            Dictionary<int[], CalculixKeyword> heldMaterialOwners = new Dictionary<int[], CalculixKeyword>();
             CalculixUserKeyword userKeywordClone;
             if (model.CalculixUserKeywords != null)
             {
@@ -1622,7 +1620,20 @@ namespace FileInOut.Output
                     userKeywordClone = entry.Value.DeepClone();
                     if (AddUserKeywordByIndices(keywords, entry.Key, userKeywordClone))
                         insertedUserKeywords.Add(userKeywordClone, entry.Value);
-                    else otherUserKeywords.Add(entry);
+                    else
+                    {
+                        otherUserKeywords.Add(entry);
+                        // An edit inside a deactivated material (or a missing property) has no insertion position.
+                        // Capture its owner in the tree as it stands when the index path is read.
+                        indices = entry.Key;
+                        if (indices != null && indices.Length > 2 && indices[0] >= 0 && indices[0] < keywords.Count &&
+                            keywords[indices[0]] == materialsTitle && indices[1] >= 0 && indices[1] < materialsTitle.Keywords.Count)
+                        {
+                            materialKeyword = materialsTitle.Keywords[indices[1]];
+                            if (materialKeyword is CalMaterial || materialKeyword is CalDeactivated)
+                                heldMaterialOwners.Add(indices, materialKeyword);
+                        }
+                    }
                 }
             }
             //
@@ -1635,7 +1646,7 @@ namespace FileInOut.Output
             bool userMaterialStarted = false;
             foreach (var keyword in materialsTitle.Keywords)
             {
-                if (keyword is CalMaterial)
+                if (keyword is CalMaterial || keyword is CalDeactivated)
                 {
                     currentMaterialKeyword = keyword;
                     userMaterialStarted = false;
@@ -1673,13 +1684,21 @@ namespace FileInOut.Output
             //
             userKeywords = new OrderedDictionary<int[], CalculixUserKeyword>("User CalculiX keywords");
             AddInsertedUserKeywords(keywords, new List<int>(), insertedUserKeywords, userKeywords);
-            foreach (var entry in otherUserKeywords) userKeywords.Add(entry.Key, entry.Value);
+            foreach (var entry in otherUserKeywords)
+            {
+                indices = entry.Key;
+                if (heldMaterialOwners.TryGetValue(indices, out materialKeyword))
+                {
+                    newIndex = materialsTitle.Keywords.IndexOf(materialKeyword);
+                    if (newIndex < 0) continue;
+                    indices = (int[])indices.Clone();
+                    indices[0] = keywords.IndexOf(materialsTitle);
+                    indices[1] = newIndex;
+                }
+                userKeywords.Add(indices, entry.Value);
+            }
             //
             return true;
-        }
-        static private Material GetMaterial(CalculixKeyword materialKeyword)
-        {
-            return (Material)((CalMaterial)materialKeyword).GetBase;
         }
         static private bool StartsMaterial(CalculixUserKeyword userKeyword)
         {

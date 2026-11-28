@@ -450,6 +450,10 @@ namespace PrePoMax.Python
             _controller.ShowInitialConditionsCommand(initialConditionNames);
         }
         // Materials and sections
+        public void SetMaterials(Material[] materials)
+        {
+            _controller.SetMaterialsCommand(materials);
+        }
         public void AddMaterial(Material material)
         {
             _controller.AddMaterialCommand(material);

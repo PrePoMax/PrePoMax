@@ -1864,6 +1864,12 @@ pmx.model.initial_conditions.add_temperature('IC-1', nodes, 20)
 | --- | --- |
 | `add(name, properties, description=None, temperature_dependent=False)` | Adds a material. The properties are created by `pmx.create`. Set `temperature_dependent=True` to write every row with its temperature. A material holds one elastic property and one density, so `density` together with `elastic_with_density`, which holds the density, is refused. |
 | `replace(old_name, name=None, properties=None, description=None, temperature_dependent=None)` | Replaces an existing material. Omitted values are kept. |
+| `set_all(materials)` | Sets the complete ordered list in one command. A name retains the existing material and its CalculiX keyword edits. A dictionary creates a fresh material, including when it uses an existing name. Omitted materials are removed, and an empty list clears the collection. |
+
+A definition takes `name` and `properties`, with the same optional `description` and `temperature_dependent` as `add`.
+Use `active=False` to include an inactive definition. For example,
+`pmx.model.materials.set_all(['Steel', dict(name='Copper', properties=pmx.create.density(8.96e-9))])`
+keeps Steel and places a newly defined Copper second.
 
 `Material` exposes `name`, `description`, `active`, `valid`, `temperature_dependent`, `property_count`, `get_properties()` and
 `get_property_types()`, which names every property after the `pmx.create` maker that makes it: `elastic`, `density`,
