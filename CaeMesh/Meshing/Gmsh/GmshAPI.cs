@@ -2211,6 +2211,8 @@ namespace CaeMesh
             Dictionary<int, double[][]> layerEdgeIdSamples = GetLayerEdgeSamples();
             // The edges of the round holes as polylines too, since a carried curve ending on a hole splits its circle
             Dictionary<int, double[][]> roundHoleEdgeIdSamples = GetRoundHoleEdgeSamples();
+            // And the edges of the ring faces, since the splits of the other end of a block split the loops of its source
+            Dictionary<int, double[][]> ringEdgeIdSamples = GetRingEdgeSamples();
             // A copy of every face, kept out of the operation, tells afterwards which face a piece came from
             int[] entityCounts = GetEntityCounts();
             Tuple<int, int>[] surfaceDimTags;
@@ -2308,7 +2310,8 @@ namespace CaeMesh
                                                                 GetSplitEdgePieces(roundHoleEdgeIdSamples, edgeIdMap,
                                                                                    diagonal));
                 if (_gmshData.RingFaces != null)
-                    _gmshData.RingFaces = RenumberRingFaces(_gmshData.RingFaces, pointIdMap, edgeIdMap, surfaceIdMap);
+                    _gmshData.RingFaces = RenumberRingFaces(_gmshData.RingFaces, pointIdMap, edgeIdMap, surfaceIdMap,
+                                                            GetSplitEdgePieces(ringEdgeIdSamples, edgeIdMap, diagonal));
                 if (_gmshData.TubeFaces != null)
                     _gmshData.TubeFaces = RenumberTubeFaces(_gmshData.TubeFaces, pointIdMap, edgeIdMap, surfaceIdMap);
                 if (_gmshData.CapFaces != null)
@@ -2356,6 +2359,23 @@ namespace CaeMesh
                     {
                         if (!edgeIdSamples.ContainsKey(edgeId)) edgeIdSamples.Add(edgeId, GetEdgeSamples(edgeId));
                     }
+                }
+            }
+            return edgeIdSamples;
+        }
+        /// <summary>
+        /// Points along every edge of the ring faces, taken before a fragmentation.
+        /// </summary>
+        private Dictionary<int, double[][]> GetRingEdgeSamples()
+        {
+            Dictionary<int, double[][]> edgeIdSamples = new Dictionary<int, double[][]>();
+            if (_gmshData.RingFaces == null) return edgeIdSamples;
+            //
+            foreach (var face in _gmshData.RingFaces)
+            {
+                foreach (var edgeId in face.AllEdgeIds)
+                {
+                    if (!edgeIdSamples.ContainsKey(edgeId)) edgeIdSamples.Add(edgeId, GetEdgeSamples(edgeId));
                 }
             }
             return edgeIdSamples;
@@ -8857,10 +8877,12 @@ namespace CaeMesh
             return new SubmapFace(surfaceId, vertexIds, loopEdgeIds, new int[loopEdgeIds.Length], anglesDeg, null, null,
                                   true, unequal);
         }
-        // A ring face whose surface, vertices or edges gmsh does not have is not on the meshed part
+        // A ring face whose surface, vertices or edges gmsh does not have is not on the meshed part. A ring whose
+        // edges a fragmentation split goes on as their pieces, with only the totals of its two loops equal
         private static RingFace[] RenumberRingFaces(RingFace[] ringFaces, Dictionary<int, int> netgenVertexIdGmshVertexId,
                                                     Dictionary<int, int> netgenEdgeIdGmshEdgeId,
-                                                    Dictionary<int, int> netgenFaceIdGmshFaceId)
+                                                    Dictionary<int, int> netgenFaceIdGmshFaceId,
+                                                    Dictionary<int, List<int>> splitEdgeIdPieceIds = null)
         {
             int surfaceId;
             List<RingFace> renumbered = new List<RingFace>();
@@ -8872,11 +8894,37 @@ namespace CaeMesh
                 int[] outerEdgeIds = RenumberIds(face.OuterEdgeIds, netgenEdgeIdGmshEdgeId);
                 int[] innerVertexIds = RenumberIds(face.InnerVertexNodeIds, netgenVertexIdGmshVertexId);
                 int[] innerEdgeIds = RenumberIds(face.InnerEdgeIds, netgenEdgeIdGmshEdgeId);
+                bool paired = face.IsPaired;
+                if (splitEdgeIdPieceIds != null && (outerEdgeIds == null || innerEdgeIds == null))
+                {
+                    paired = false;
+                    outerVertexIds = RenumberSplitRingLoop(face.OuterEdgeIds, netgenEdgeIdGmshEdgeId, splitEdgeIdPieceIds,
+                                                           out outerEdgeIds);
+                    innerVertexIds = RenumberSplitRingLoop(face.InnerEdgeIds, netgenEdgeIdGmshEdgeId, splitEdgeIdPieceIds,
+                                                           out innerEdgeIds);
+                }
                 if (outerVertexIds == null || outerEdgeIds == null || innerVertexIds == null || innerEdgeIds == null) continue;
                 renumbered.Add(new RingFace(surfaceId, outerVertexIds, outerEdgeIds, innerVertexIds, innerEdgeIds,
-                                            face.IsPaired, face.MinLoopDistance, face.MeanLoopDistance));
+                                            paired, face.MinLoopDistance, face.MeanLoopDistance));
             }
             return renumbered.ToArray();
+        }
+        // The vertices of a loop of a ring some of whose edges a fragmentation split, with the edges and the pieces in
+        // the order the loop runs. Null when an edge is lost or the pieces do not close the loop
+        private static int[] RenumberSplitRingLoop(int[] edgeIds, Dictionary<int, int> netgenEdgeIdGmshEdgeId,
+                                                   Dictionary<int, List<int>> splitEdgeIdPieceIds, out int[] loopEdgeIds)
+        {
+            loopEdgeIds = null;
+            int newId;
+            List<int> pieces;
+            List<int> newEdgeIds = new List<int>();
+            foreach (var edgeId in edgeIds)
+            {
+                if (netgenEdgeIdGmshEdgeId.TryGetValue(edgeId, out newId)) newEdgeIds.Add(newId);
+                else if (splitEdgeIdPieceIds.TryGetValue(edgeId, out pieces)) newEdgeIds.AddRange(pieces);
+                else return null;
+            }
+            return GetLoopVertexIds(newEdgeIds.ToArray(), out loopEdgeIds);
         }
         // A tube face whose surface, vertices or edges gmsh does not have is not on the meshed part
         private static TubeFace[] RenumberTubeFaces(TubeFace[] tubeFaces, Dictionary<int, int> netgenVertexIdGmshVertexId,

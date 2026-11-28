@@ -1123,7 +1123,8 @@ other one to one, each pair carries the same number, otherwise only the two loop
 loop carries over to the other, and numbers that make the two unequal leave the face free. A shell face that is both
 a ring and submapped keeps its lattice when every loop has sharp corners. The other faces that qualify for both use
 their ring when both the smallest and mean distances between loops are below 1.5 element sizes, and their lattice
-otherwise. A face of `shell_gmsh` closed along exactly one seam
+otherwise. A ring that is the source of a sweep stays a ring where the vertices of the other end split the edges of
+its loops, with only the two loops carrying the same number. A face of `shell_gmsh` closed along exactly one seam
 between exactly two closed rims - a full cylinder, a cone frustum, a pipe bend, a surface of revolution or extrusion of
 a closed profile, also cut obliquely or with its rims split into several edges - is meshed as a tube, a ring that does
 not lie flat: both rims carry the same number of elements N, the seam M, node i of one rim is joined to node i of the

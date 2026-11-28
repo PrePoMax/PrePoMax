@@ -34,8 +34,15 @@
 #    a ring is admitted with. It is no ring and is meshed free at the element size 2.63 without a message: the hole
 #    carries the 16 elements its size asks for, and the face is quadrilaterals only, fewer than 100, none with a
 #    corner below 0.4. As a ring both loops carried 36 elements and the face 180 quads with a worst corner of 0.2.
+#  - ring_split_end.brep: a pipe of r 5.72 and r 3.72, 2.5 mm long, whose end in z = 0 is a plane annulus of two closed
+#    circles and whose end in z = 2.5 has both circles split in two, the outer one at 143 degrees from the seam and
+#    the inner one at 58 degrees. The sweep carries the two vertices across to the other end, which splits the
+#    circles of the source: it stays a ring, of the pieces, with only the totals of its loops equal. Swept at the
+#    element size 2 it is hexahedra only, the source a ring of one layer with a worst scaled Jacobian of 0.8 at least
+#    and as many quads as recorded. Before, the source was meshed free with a worst corner of 0.35.
 #  The models were made by gmsh's OCC kernel through GmshCommon: plane surfaces of lines, circle arcs, closed circles
 #  and closed ellipses in z = 0, the solids extruded by 30 mm; the long face is cut from the boundary of the bracket.
+#  The pipe with the split end is a cell of a plate cut by a spline surface, exported as it was.
 #  With the environment variable PMX_RING_PLOT_DIR set, the meshes are written into that folder as PNG images.
 #
 #  PrePoMax.com -f ring_faces.brep -u MM_TON_S_C --script Test_Model_Meshing_Ring.py -g No -x Yes -w <dir>
@@ -60,6 +67,8 @@ MODELS = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "Models")
 PLOT_DIR = os.environ.get("PMX_RING_PLOT_DIR")
 MAX_SIZE = 5.0
 LONG_FACE_SIZE = 2.63
+SPLIT_END_SIZE = 2.0
+SPLIT_END_QUADS = 20
 SPACING = 150.0
 SHELLS = ["annulus", "annulus of halves", "turned seam", "thin washer", "eccentric", "very eccentric",
           "tube with radii", "thin tube", "thick tube", "plate large bore", "plate small bore", "elliptic ring",
@@ -492,10 +501,10 @@ class SweptMesh(object):
             result[names[count]] = result.get(names[count], 0) + 1
         return result
 
-    def source(self):
+    def source(self, ends=(0.0, 30.0)):
         """The quads of the hexahedra faces whose four nodes all lie in the end the sweep started from, z = 0 or z = 30,
         whichever has them."""
-        for z in (0.0, 30.0):
+        for z in ends:
             quads = []
             for element in self.elements:
                 if len(element) != 8:
@@ -555,6 +564,41 @@ def check_sweeps():
              " layers, " + str(len(source)) + " quads", source, uv)
 
 
+def check_split_end():
+    known = set(part.name for part in pmx.model.geometry.parts)
+    pmx.import_file(os.path.join(MODELS, "ring_split_end.brep"))
+    parts = [part for part in pmx.model.geometry.parts if part.name not in known]
+    check(len(parts) == 1, "ring_split_end.brep holds " + str(len(parts)) + " parts instead of one")
+    part = parts[0]
+    items = pmx.model.mesh.setup_items
+    selection = pmx.create.selection_by_ids('geometry', 'parts', 'parts', [part.id])
+    items.add_meshing_parameters("PyTest_Ring_Size", selection, relative_size=False, max_size=SPLIT_END_SIZE,
+                                 min_size=SPLIT_END_SIZE / 10)
+    items.add_sweep_mesh("PyTest_Ring_Sweep", selection)
+    try:
+        report = pmx.model.mesh.generate(part.name)
+    finally:
+        items.remove(["PyTest_Ring_Sweep", "PyTest_Ring_Size"])
+    check(report[part.name] == "", "sweeping the pipe with a split end reported: " + report[part.name])
+    mesh_ = SweptMesh(part.name)
+    kinds = mesh_.kinds()
+    messages = mapping_messages(part.name)
+    source = mesh_.source((0.0, 2.5))
+    uv = dict((node, (mesh_.xyz[node][0], mesh_.xyz[node][1])) for quad in source for node in quad)
+    mapping, layers = mapping_of(source)
+    quality = min_scaled_jacobian(source, uv)
+    print("swept pipe with a split end:", kinds, messages, "source", mapping, "quads", len(source), "layers", layers,
+          "worst scaled Jacobian", round(quality, 3))
+    check(list(kinds.keys()) == ["hexahedron"] and len(messages) == 0,
+          "the swept pipe with a split end must be hexahedra only: " + str(kinds) + " " + str(messages))
+    check(mapping == "ring" and layers == 1 and quality >= 0.8, "the source of the pipe with a split end is " +
+          mapping + " of " + str(layers) + " layers with a worst scaled Jacobian of " + str(quality))
+    check(len(source) == SPLIT_END_QUADS, "the source of the pipe with a split end has " + str(len(source)) +
+          " quads instead of " + str(SPLIT_END_QUADS))
+    plot("ring_source_split_end", "Source of the pipe with a split end: a ring of " + str(len(source)) + " quads",
+         source, uv)
+
+
 def check_long_face():
     known = set(part.name for part in pmx.model.geometry.parts)
     pmx.import_file(os.path.join(MODELS, "ring_long_face.brep"))
@@ -588,6 +632,7 @@ def main():
     check_pins(parts)
     check_variants(parts)
     check_sweeps()
+    check_split_end()
     check_long_face()
     print("TEST PASSED")
 
