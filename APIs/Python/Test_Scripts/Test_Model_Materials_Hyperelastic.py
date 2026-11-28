@@ -146,7 +146,9 @@ def test_refusals():
     check_raises(lambda: pmx.create.hyperelastic("MooneyRivlin", [[0.1, -0.2, 0, 0]]),
                  "a negative initial shear modulus", "shear modulus")
     check_raises(lambda: pmx.create.hyperelastic("ArrudaBoyce", [[1, 1, 0, 0]]), "a locking stretch of 1",
-                 "locking stretch")
+                 "The hyperelastic material must have a locking stretch")
+    check_raises(lambda: pmx.create.hyperelastic("ArrudaBoyce", [[1, 2, 0, 20], [1, 1, 0, 50]]),
+                 "a locking stretch of 1 in the second row", "Hyperelastic data point 2 must have a locking stretch")
     check_raises(lambda: pmx.create.hyperelastic("Ogden", [[1, 0, 0, 0]]), "a zero Ogden exponent")
     check_raises(lambda: pmx.create.hyperelastic("NeoHooke", [[0.5, 0, 50], [0.4, 0, 20]]),
                  "decreasing temperatures", "increasing")

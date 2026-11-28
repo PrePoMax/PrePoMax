@@ -298,7 +298,8 @@ namespace CaeModel
         }
         private void CheckDataPoint(int rowId)
         {
-            string dataPoint = "Hyperelastic data point " + (rowId + 1);
+            string dataPoint = _coefficientsTemp.Length == 1 ? "The hyperelastic material" :
+                                                               "Hyperelastic data point " + (rowId + 1);
             if (GetInitialShearModulus(rowId) <= 0)
                 throw new CaeException(dataPoint + " must have an initial shear modulus larger than 0.");
             //
