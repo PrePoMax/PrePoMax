@@ -914,6 +914,8 @@ namespace CaeModel
             {
                 if (property is Elastic elastic && elastic.YoungsPoissonsTemp.Length > 0 &&
                     elastic.YoungsPoissonsTemp[0].Length > 0) return elastic.YoungsPoissonsTemp[0][0].Value;
+                if (property is Hyperelastic hyperelastic && hyperelastic.CoefficientsTemp.Length > 0)
+                    return hyperelastic.GetInitialYoungsModulus(0);
             }
             return 0;
         }

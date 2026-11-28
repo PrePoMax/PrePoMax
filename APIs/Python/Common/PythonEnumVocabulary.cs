@@ -234,6 +234,7 @@ namespace APIs.Python
             types.Add("surface_type", typeof(FeSurfaceType));
             // Materials
             types.Add("hardening", typeof(PlasticHardening));
+            types.Add("model", typeof(HyperelasticModel));
             // Material orientations
             types.Add("reference_axis", typeof(MaterialOrientationAxisEnum));
             // Composite failure

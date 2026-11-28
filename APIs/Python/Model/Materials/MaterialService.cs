@@ -260,6 +260,7 @@ namespace APIs.Python.Model
             if (property is ElasticEngineeringConstants engineeringConstants)
                 return engineeringConstants.EngineeringConstantsTemp;
             if (property is ElasticLamina lamina) return lamina.LaminaConstantsTemp;
+            if (property is Hyperelastic hyperelastic) return hyperelastic.CoefficientsTemp;
             if (property is SpecificHeat specificHeat) return specificHeat.SpecificHeatTemp;
             if (property is ThermalConductivity thermalConductivity) return thermalConductivity.ThermalConductivityTemp;
             if (property is ThermalExpansion thermalExpansion) return thermalExpansion.ThermalExpansionTemp;

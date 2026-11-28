@@ -1276,6 +1276,24 @@ namespace FileInOut.Input
                             if (plastic != null) material.AddProperty(plastic);
                             if (temperatureDependent) material.TemperatureDependent = true;
                         }
+                        else if (keyword == "*HYPERELASTIC")
+                        {
+                            HyperelasticModel model;
+                            int order;
+                            if (TryGetMaterialHyperelasticModel(dataSet[0], out model, out order))
+                            {
+                                Hyperelastic hyperelastic = GetMaterialHyperelasticity(dataSet, model, order,
+                                                                                       out temperatureDependent);
+                                if (hyperelastic != null) material.AddProperty(hyperelastic);
+                                if (temperatureDependent) material.TemperatureDependent = true;
+                            }
+                            else
+                            {
+                                CalculixUserKeyword userKeyword = new CalculixUserKeyword(dataSet.ToRows(dataSet.Length));
+                                userKeyword.Parent = material;
+                                userKeywords.Add(userKeyword);
+                            }
+                        }
                         // Thermal
                         else if (keyword == "*EXPANSION")
                         {
@@ -1518,6 +1536,84 @@ namespace FileInOut.Input
             catch
             {
                 _errors.Add("Failed to import lamina elasticity: " + lines.ToRows());
+                return null;
+            }
+        }
+        private static bool TryGetMaterialHyperelasticModel(string keywordLine, out HyperelasticModel model,
+                                                            out int order)
+        {
+            // *Hyperelastic, Ogden, N=2
+            model = HyperelasticModel.Polynomial;
+            order = 1;
+            string[] records = keywordLine.Split(_splitterComma, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 1; i < records.Length; i++)
+            {
+                string[] parameter = records[i].Split(_splitterEqual, StringSplitOptions.RemoveEmptyEntries);
+                string name = parameter[0].Trim().Replace(" ", "").Replace("-", "").ToUpper();
+                if (parameter.Length == 2 && name == "N")
+                {
+                    if (!int.TryParse(parameter[1].Trim(), out order) || order < 1 || order > Hyperelastic.MaxOrder)
+                        return false;
+                }
+                else if (parameter.Length == 1 && name == "ARRUDABOYCE") model = HyperelasticModel.ArrudaBoyce;
+                else if (parameter.Length == 1 && name == "MOONEYRIVLIN") model = HyperelasticModel.MooneyRivlin;
+                else if (parameter.Length == 1 && name == "NEOHOOKE") model = HyperelasticModel.NeoHooke;
+                else if (parameter.Length == 1 && name == "OGDEN") model = HyperelasticModel.Ogden;
+                else if (parameter.Length == 1 && name == "POLYNOMIAL") model = HyperelasticModel.Polynomial;
+                else if (parameter.Length == 1 && name == "REDUCEDPOLYNOMIAL")
+                    model = HyperelasticModel.ReducedPolynomial;
+                else if (parameter.Length == 1 && name == "YEOH") model = HyperelasticModel.Yeoh;
+                else return false;
+            }
+            if (!Hyperelastic.HasOrder(model)) order = 1;
+            return true;
+        }
+        private static Hyperelastic GetMaterialHyperelasticity(string[] lines, HyperelasticModel model, int order,
+                                                               out bool temperatureDependent)
+        {
+            // *Hyperelastic, Polynomial, N=3
+            // C10, C01, C20, C11, C02, C30, C21, C12
+            // C03, D1, D2, D3, T
+            temperatureDependent = false;
+            try
+            {
+                int coefficientCount = Hyperelastic.GetCoefficientNames(model, order).Length;
+                int linesPerDataPoint = coefficientCount > 8 ? 2 : 1;
+                int dataLineCount = lines.Length - 1;
+                if (dataLineCount == 0 || dataLineCount % linesPerDataPoint != 0)
+                    throw new FormatException("Hyperelastic data points must be defined by " + linesPerDataPoint +
+                                              " data lines.");
+                //
+                int dataPointCount = dataLineCount / linesPerDataPoint;
+                bool? hasTemperature = null;
+                double[][] coefficientsTemp = new double[dataPointCount][];
+                for (int i = 0; i < dataPointCount; i++)
+                {
+                    List<string> records = new List<string>();
+                    for (int j = 0; j < linesPerDataPoint; j++)
+                        records.AddRange(lines[1 + i * linesPerDataPoint + j].Split(_splitterComma,
+                                                                                    StringSplitOptions.RemoveEmptyEntries));
+                    if (records.Count != coefficientCount && records.Count != coefficientCount + 1)
+                        throw new FormatException("A hyperelastic data point must contain " + coefficientCount +
+                                                  " constants and an optional temperature.");
+                    //
+                    bool rowHasTemperature = records.Count == coefficientCount + 1;
+                    if (hasTemperature.HasValue && hasTemperature.Value != rowHasTemperature)
+                        throw new FormatException("All hyperelastic data points must use the same temperature format.");
+                    hasTemperature = rowHasTemperature;
+                    //
+                    coefficientsTemp[i] = new double[coefficientCount + 1];
+                    for (int j = 0; j < records.Count; j++) coefficientsTemp[i][j] = double.Parse(records[j]);
+                    if (rowHasTemperature) temperatureDependent = true;
+                }
+                //
+                Hyperelastic hyperelastic = new Hyperelastic(model, order, coefficientsTemp);
+                if (temperatureDependent) hyperelastic.CheckTemperatures();
+                return hyperelastic;
+            }
+            catch
+            {
+                _errors.Add("Failed to import hyperelasticity: " + lines.ToRows());
                 return null;
             }
         }

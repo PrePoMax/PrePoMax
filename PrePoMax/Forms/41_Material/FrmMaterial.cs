@@ -156,17 +156,32 @@ namespace PrePoMax.Forms
                         if (existingItem == null &&
                             (treeNode.Tag is Elastic ||
                              treeNode.Tag is ElasticEngineeringConstants ||
-                             treeNode.Tag is ElasticLamina))
+                             treeNode.Tag is ElasticLamina ||
+                             treeNode.Tag is Hyperelastic))
                         {
                             foreach (ListViewItem addedItem in lvAddedProperties.Items)
                             {
                                 if (addedItem.Tag is ViewElastic ||
                                     addedItem.Tag is ViewElasticEngineeringConstants ||
                                     addedItem.Tag is ViewElasticLamina ||
-                                    addedItem.Tag is ViewElasticWithDensity)
+                                    addedItem.Tag is ViewElasticWithDensity ||
+                                    addedItem.Tag is ViewHyperelastic)
                                 {
                                     existingItem = addedItem;
                                     MessageBoxes.ShowWarning("A material can contain only one elastic property.");
+                                    break;
+                                }
+                            }
+                        }
+                        if (existingItem == null && (treeNode.Tag is Plastic || treeNode.Tag is Hyperelastic))
+                        {
+                            foreach (ListViewItem addedItem in lvAddedProperties.Items)
+                            {
+                                if (treeNode.Tag is Plastic && addedItem.Tag is ViewHyperelastic ||
+                                    treeNode.Tag is Hyperelastic && addedItem.Tag is ViewPlastic)
+                                {
+                                    existingItem = addedItem;
+                                    MessageBoxes.ShowWarning(Material.HyperelasticPlasticError);
                                     break;
                                 }
                             }
@@ -187,6 +202,8 @@ namespace PrePoMax.Forms
                                     item.Tag = new ViewElasticEngineeringConstants(eec.DeepClone());
                                 else if (mp is ElasticLamina ela)
                                     item.Tag = new ViewElasticLamina(ela.DeepClone());
+                                else if (mp is Hyperelastic he)
+                                    item.Tag = new ViewHyperelastic(he.DeepClone(), cbTemperatureDependent.Checked);
                                 else if (mp is Plastic pl)
                                     item.Tag = new ViewPlastic(pl.DeepClone());
                                 else if (mp is ThermalExpansion te)
@@ -301,6 +318,13 @@ namespace PrePoMax.Forms
                 {
                     tcProperties.TabPages.Add(_pages[0]);   // properties
                 }
+                else if (lvAddedProperties.PossiblySelectedItems[0].Tag is ViewHyperelastic vhe)
+                {
+                    tcProperties.TabPages.Add(_pages[0]);   // properties
+                    tcProperties.TabPages.Add(_pages[1]);   // data points
+                    //
+                    SetDataGridViewBinding(vhe.DataPoints);
+                }
                 else if (lvAddedProperties.PossiblySelectedItems[0].Tag is ViewPlastic vp)
                 {
                     tcProperties.TabPages.Add(_pages[1]);   // data points
@@ -353,6 +377,7 @@ namespace PrePoMax.Forms
         }
         private void propertyGrid_PropertyValueChanged(object s, PropertyValueChangedEventArgs e)
         {
+            if (propertyGrid.SelectedObject is ViewHyperelastic vhe) SetHyperelasticColumnVisibility(vhe);
             propertyGrid.Refresh();
             _propertyItemChanged = true;
         }
@@ -433,6 +458,8 @@ namespace PrePoMax.Forms
             {
                 new double[ElasticLamina.NumberOfValues]
             });
+            node = tvProperties.Nodes.Find("Hyperelastic", true)[0];
+            node.Tag = new Hyperelastic(HyperelasticModel.NeoHooke, 1, new double[][] { new double[3] });
             node = tvProperties.Nodes.Find("Plastic", true)[0];
             node.Tag = new Plastic(new double[][] { new double[] { 0, 0, 0 } });
             node = tvProperties.Nodes.Find("Thermal Expansion", true)[0];
@@ -518,6 +545,8 @@ namespace PrePoMax.Forms
                         view = new ViewElasticWithDensity(ewd);
                         _useSimpleEditor = true;
                     }
+                    else if (property is Hyperelastic he)
+                        view = new ViewHyperelastic(he, cbTemperatureDependent.Checked);
                     else if (property is Plastic pl) view = new ViewPlastic(pl);
                     else if (property is ThermalExpansion te)
                         view = new ViewThermalExpansion(te, cbTemperatureDependent.Checked);
@@ -603,7 +632,8 @@ namespace PrePoMax.Forms
                 if (property is ViewElastic ||
                     property is ViewElasticEngineeringConstants ||
                     property is ViewElasticLamina ||
-                    property is ViewElasticWithDensity)
+                    property is ViewElasticWithDensity ||
+                    property is ViewHyperelastic)
                 {
                     elasticityCount++;
                     if (elasticityCount > 1) throw new CaeException("A material can contain only one elastic property.");
@@ -731,6 +761,19 @@ namespace PrePoMax.Forms
                             _controller.Model.UnitSystem.PressureUnitAbbreviation, new StringPressureFromConverter());
             SetGridViewUnit(nameof(ElasticLaminaDataPoint.ShearModulus23Eq),
                             _controller.Model.UnitSystem.PressureUnitAbbreviation, new StringPressureFromConverter());
+            // Hyperelastic
+            foreach (string coefficientName in Hyperelastic.AllCoefficientNames)
+            {
+                string columnName = coefficientName + "Eq";
+                if (Hyperelastic.IsCompressibility(coefficientName))
+                    SetGridViewUnit(columnName, _controller.Model.UnitSystem.CompressibilityUnitAbbreviation,
+                                    new StringCompressibilityFromConverter());
+                else if (Hyperelastic.IsDimensionless(coefficientName))
+                    SetGridViewUnit(columnName, noUnit, new StringDoubleConverter());
+                else
+                    SetGridViewUnit(columnName, _controller.Model.UnitSystem.PressureUnitAbbreviation,
+                                    new StringPressureFromConverter());
+            }
             // Plastic
             SetGridViewUnit(nameof(PlasticDataPoint.StressEq), _controller.Model.UnitSystem.PressureUnitAbbreviation,
                             new StringPressureFromConverter());
@@ -807,6 +850,18 @@ namespace PrePoMax.Forms
                     vte.SetTemperatureDependence(cbTemperatureDependent.Checked);
                     propertyGrid.Refresh();
                 }
+                else if (lvAddedProperties.PossiblySelectedItems[0].Tag is ViewHyperelastic vhe)
+                {
+                    tcProperties.TabPages.Clear();
+                    // Properites
+                    tcProperties.TabPages.Add(_pages[0]);
+                    // Data points
+                    if (cbTemperatureDependent.Checked) tcProperties.TabPages.Add(_pages[1]);
+                    //
+                    vhe.SetTemperatureDependence(cbTemperatureDependent.Checked);
+                    SetHyperelasticColumnVisibility(vhe);
+                    propertyGrid.Refresh();
+                }
                 else if (lvAddedProperties.PossiblySelectedItems[0].Tag is ViewSlipWear ||
                          lvAddedProperties.PossiblySelectedItems[0].Tag is ViewCompositeStrength)
                 {
@@ -819,7 +874,16 @@ namespace PrePoMax.Forms
             DataGridViewColumn col = dgvData.Columns[temperatureName];
             if (col != null) col.Visible = cbTemperatureDependent.Checked;
         }
+        private void SetHyperelasticColumnVisibility(ViewHyperelastic view)
+        {
+            string[] coefficientNames = view.CoefficientNames;
+            foreach (string coefficientName in Hyperelastic.AllCoefficientNames)
+            {
+                DataGridViewColumn col = dgvData.Columns[coefficientName + "Eq"];
+                if (col != null) col.Visible = Array.IndexOf(coefficientNames, coefficientName) >= 0;
+            }
+        }
 
-        
+
     }
 }

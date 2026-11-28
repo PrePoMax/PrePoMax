@@ -180,6 +180,25 @@ namespace APIs.Python
             return new MaterialPropertyAPI(MaterialPropertyFactory.CreateElasticLamina(constants));
         }
 
+        [PythonAPI("Creates a hyperelastic material property, which replaces the elastic one and cannot be " +
+                   "combined with plastic. Possible model values are NeoHooke, MooneyRivlin, Yeoh, ArrudaBoyce, " +
+                   "Ogden, Polynomial and ReducedPolynomial; order (1, 2 or 3) is taken by Ogden, Polynomial and " +
+                   "ReducedPolynomial and defaults to 1. Every row of coefficients is the constants of the model " +
+                   "followed by the temperature: NeoHooke [C10, D1], MooneyRivlin [C10, C01, D1], Yeoh [C10, C20, " +
+                   "C30, D1, D2, D3], ArrudaBoyce [mu, lambda_m, D1], Ogden [mu1, alpha1, ..., D1, ...], " +
+                   "Polynomial N=1 [C10, C01, D1], N=2 [C10, C01, C20, C11, C02, D1, D2], N=3 [C10, C01, C20, " +
+                   "C11, C02, C30, C21, C12, C03, D1, D2, D3], ReducedPolynomial [C10, ..., D1, ...]. The moduli " +
+                   "are pressures, the compressibilities D are 1/pressure, and a D of 0 is replaced by the solver " +
+                   "with the one of an initial Poisson's ratio of 0.475. Any value may be an equation string.",
+                   Arguments = "model: str, coefficients: list[list[float]], order: int = None",
+                   Returns = "MaterialProperty",
+                   Example = "pmx.create.hyperelastic('MooneyRivlin', [[0.4, 0.1, 0.02, 0]])")]
+        public MaterialPropertyAPI hyperelastic(object model, object coefficients, object order = null)
+        {
+            string modelText = PythonValueConverter.ToText(model, "model", false);
+            return new MaterialPropertyAPI(MaterialPropertyFactory.CreateHyperelastic(modelText, coefficients, order));
+        }
+
         [PythonAPI("Creates a plastic material property. Every row is [stress, strain, temperature]. " +
                    "Possible hardening values are Isotropic, Kinematic and Combined; it defaults to " +
                    "Isotropic. Any value of a row may be an equation string.",

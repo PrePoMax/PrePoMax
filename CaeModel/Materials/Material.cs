@@ -52,14 +52,19 @@ namespace CaeModel
                         throw new CaeException("A material can contain only one elastic property.");
                 }
             }
+            if (property is Plastic && GetProperty<Hyperelastic>() != null ||
+                property is Hyperelastic && GetProperty<Plastic>() != null)
+                throw new CaeException(HyperelasticPlasticError);
             _properties.Add(property);
         }
-        private bool IsElasticProperty(MaterialProperty property)
+        public const string HyperelasticPlasticError = "A hyperelastic material cannot contain a plastic property.";
+        public static bool IsElasticProperty(MaterialProperty property)
         {
             return property is Elastic ||
                    property is ElasticEngineeringConstants ||
                    property is ElasticLamina ||
-                   property is ElasticWithDensity;
+                   property is ElasticWithDensity ||
+                   property is Hyperelastic;
         }
         public MaterialProperty GetProperty<T>()
         {
@@ -134,6 +139,16 @@ namespace CaeModel
                     if (ewd.YoungsModulus.IsEquation()) return true;
                     if (ewd.PoissonsRatio.IsEquation()) return true;
                     if (ewd.Density.IsEquation()) return true;
+                }
+                else if (property is Hyperelastic he)
+                {
+                    for (int i = 0; i < he.CoefficientsTemp.Length; i++)
+                    {
+                        for (int j = 0; j < he.CoefficientsTemp[i].Length; j++)
+                        {
+                            if (he.CoefficientsTemp[i][j].IsEquation()) return true;
+                        }
+                    }
                 }
                 else if (property is Plastic pl)
                 {

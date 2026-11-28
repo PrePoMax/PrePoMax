@@ -28,6 +28,7 @@ namespace APIs.Python
             { typeof(ElasticWithDensity), "elastic_with_density" },
             { typeof(ElasticEngineeringConstants), "elastic_engineering_constants" },
             { typeof(ElasticLamina), "elastic_lamina" },
+            { typeof(Hyperelastic), "hyperelastic" },
             { typeof(Plastic), "plastic" },
             { typeof(SlipWear), "slip_wear" },
             { typeof(CompositeStrength), "composite_strength" },
@@ -131,6 +132,12 @@ namespace APIs.Python
             else if (_property is ElasticEngineeringConstants engineeringConstants)
                 values["constants"] = ToTable(engineeringConstants.EngineeringConstantsTemp);
             else if (_property is ElasticLamina lamina) values["constants"] = ToTable(lamina.LaminaConstantsTemp);
+            else if (_property is Hyperelastic hyperelastic)
+            {
+                values["model"] = hyperelastic.Model.ToString();
+                values["coefficients"] = ToTable(hyperelastic.CoefficientsTemp);
+                values["order"] = hyperelastic.Order;
+            }
             else if (_property is Plastic plastic)
             {
                 values["stress_strain"] = ToTable(plastic.StressStrainTemp);

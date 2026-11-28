@@ -2478,6 +2478,21 @@ F 3288.6 System.Double[] _values
 T 3289 enum CaeModel.EdgeLoadDirectionEnum
 E 3289.0 member Components
 E 3289.1 member Normal
+T 3290 enum CaeModel.HyperelasticModel
+E 3290.0 member NeoHooke
+E 3290.1 member MooneyRivlin
+E 3290.2 member Yeoh
+E 3290.3 member ArrudaBoyce
+E 3290.4 member Ogden
+E 3290.5 member Polynomial
+E 3290.6 member ReducedPolynomial
+T 3291 class CaeModel.Hyperelastic
+F 3291.0 #3290 _model
+F 3291.1 System.Int32 _order
+F 3291.2 #1019[][] _coefficientsTemp
+T 3292 class FileInOut.Output.Calculix.CalHyperelastic
+F 3292.0 #3291 _hyperelastic
+F 3292.1 System.Boolean _temperatureDependent
 T 5000 class CaeResults.PlyStiffness
 F 5000.0 System.Double _q11
 F 5000.1 System.Double _q22
@@ -4803,6 +4818,32 @@ F 10549.1 #3180[] _materials
 F 10549.2 #1011<System.Int32[],#3061> _userKeywords
 F 10549.3 System.Collections.Generic.List`1<#3059> _keywordOverrides
 F 10549.4 System.Boolean[] _retainedMaterials
+T 10550 class PrePoMax.ViewHyperelastic
+F 10550.0 System.Collections.Generic.List`1<#10551> _points
+F 10550.1 #3290 _model
+F 10550.2 System.Int32 _order
+F 10550.3 System.Boolean _temperatureDependent
+T 10551 class PrePoMax.HyperelasticDataPoint
+F 10551.0 #1019 _c10
+F 10551.1 #1019 _c01
+F 10551.2 #1019 _c20
+F 10551.3 #1019 _c11
+F 10551.4 #1019 _c02
+F 10551.5 #1019 _c30
+F 10551.6 #1019 _c21
+F 10551.7 #1019 _c12
+F 10551.8 #1019 _c03
+F 10551.9 #1019 _mu
+F 10551.10 #1019 _lambdaM
+F 10551.11 #1019 _mu1
+F 10551.12 #1019 _alpha1
+F 10551.13 #1019 _mu2
+F 10551.14 #1019 _alpha2
+F 10551.15 #1019 _mu3
+F 10551.16 #1019 _alpha3
+F 10551.17 #1019 _d1
+F 10551.18 #1019 _d2
+F 10551.19 #1019 _d3
 R F 10348.13 System.Boolean _colorElements
 R F 10348.11 System.Int32 _numberOfFailures
 R F 10348.12 System.Double _warningLimit

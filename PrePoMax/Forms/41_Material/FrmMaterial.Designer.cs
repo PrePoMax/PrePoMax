@@ -46,6 +46,9 @@ namespace PrePoMax.Forms
             System.Windows.Forms.TreeNode treeNode4 = new System.Windows.Forms.TreeNode("Elastic");
             System.Windows.Forms.TreeNode treeNode5 = new System.Windows.Forms.TreeNode("Elasticity", new System.Windows.Forms.TreeNode[] {
             treeNode4});
+            System.Windows.Forms.TreeNode treeNode14 = new System.Windows.Forms.TreeNode("Hyperelastic");
+            System.Windows.Forms.TreeNode treeNode15 = new System.Windows.Forms.TreeNode("Hyperelasticity", new System.Windows.Forms.TreeNode[] {
+            treeNode14});
             System.Windows.Forms.TreeNode treeNode6 = new System.Windows.Forms.TreeNode("Plastic");
             System.Windows.Forms.TreeNode treeNode7 = new System.Windows.Forms.TreeNode("Plasticity", new System.Windows.Forms.TreeNode[] {
             treeNode6});
@@ -123,6 +126,12 @@ namespace PrePoMax.Forms
             treeNode5.Name = "Elasticity";
             treeNode5.Text = "Elasticity";
             treeNode5.ToolTipText = "Elasticity";
+            treeNode14.Name = "Hyperelastic";
+            treeNode14.Text = "Hyperelastic";
+            treeNode14.ToolTipText = "Hyperelastic material defined by a strain energy potential";
+            treeNode15.Name = "Hyperelasticity";
+            treeNode15.Text = "Hyperelasticity";
+            treeNode15.ToolTipText = "Hyperelasticity";
             treeNode6.Name = "Plastic";
             treeNode6.Text = "Plastic";
             treeNode6.ToolTipText = "Plastic";
@@ -150,6 +159,7 @@ namespace PrePoMax.Forms
             this.tvProperties.Nodes.AddRange(new System.Windows.Forms.TreeNode[] {
             treeNode3,
             treeNode5,
+            treeNode15,
             treeNode7,
             treeNode11,
             treeNode13});

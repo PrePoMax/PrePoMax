@@ -79,6 +79,27 @@ namespace APIs.Python
             //
             return Checked(property, "constants");
         }
+        public static Hyperelastic CreateHyperelastic(string model, object coefficients, object order)
+        {
+            HyperelasticModel hyperelasticModel = PythonValueConverter.ToEnum<HyperelasticModel>(model, "model");
+            int orderValue = PythonValueConverter.ToIntOrDefault(order, 1, "order");
+            if (orderValue < 1 || orderValue > Hyperelastic.MaxOrder)
+                throw new PythonAPIException("The argument 'order' must be 1, 2 or 3.");
+            if (orderValue != 1 && !Hyperelastic.HasOrder(hyperelasticModel))
+                throw new PythonAPIException("The argument 'order' is taken only by the Ogden, Polynomial and " +
+                                             "ReducedPolynomial models.");
+            //
+            string[] coefficientNames = Hyperelastic.GetCoefficientNames(hyperelasticModel, orderValue);
+            string propertyName = "hyperelastic " + hyperelasticModel + (Hyperelastic.HasOrder(hyperelasticModel) ?
+                                                                         " order " + orderValue : "");
+            string[] argumentNames;
+            EquationString[][] rows = ToTable(coefficients, coefficientNames.Length + 1, propertyName, null,
+                                              "coefficients", out argumentNames);
+            Hyperelastic property = new Hyperelastic(hyperelasticModel, orderValue, ToPlaceholders(rows));
+            SetTable(property.CoefficientsTemp, rows, argumentNames);
+            //
+            return Checked(property, "coefficients");
+        }
         public static Plastic CreatePlastic(object stressStrain, string hardening)
         {
             string[] argumentNames;

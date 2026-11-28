@@ -111,6 +111,13 @@ namespace PrePoMax.Python.Journal
                 return PythonJournalWriter.Join("pmx.create.elastic_lamina",
                                                 Table(Used(lamina.LaminaConstantsTemp, temperatureDependent, true),
                                                       "elastic_lamina"));
+            if (property is Hyperelastic hyperelastic)
+                return PythonJournalWriter.Join("pmx.create.hyperelastic",
+                                                PythonValueFormatter.Text(hyperelastic.Model.ToString()),
+                                                Table(Used(hyperelastic.CoefficientsTemp, temperatureDependent, true),
+                                                      "hyperelastic"),
+                                                Hyperelastic.HasOrder(hyperelastic.Model) ?
+                                                "order=" + hyperelastic.Order : null);
             if (property is Plastic plastic)
                 return PythonJournalWriter.Join("pmx.create.plastic",
                                                 Table(Used(plastic.StressStrainTemp, temperatureDependent, false),

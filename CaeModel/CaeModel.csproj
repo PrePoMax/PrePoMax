@@ -256,6 +256,7 @@
     <Compile Include="FileInOut\Output\Calculix\Keywords\ModelDefinition\Material\CalElastic.cs" />
     <Compile Include="FileInOut\Output\Calculix\Keywords\ModelDefinition\Material\CalElasticEngineeringConstants.cs" />
     <Compile Include="FileInOut\Output\Calculix\Keywords\ModelDefinition\Material\CalElasticLamina.cs" />
+    <Compile Include="FileInOut\Output\Calculix\Keywords\ModelDefinition\Material\CalHyperelastic.cs" />
     <Compile Include="FileInOut\Output\Calculix\CalDistributingWeights.cs" />
     <Compile Include="FileInOut\Output\Calculix\CalReferencePoint.cs" />
     <Compile Include="FileInOut\Output\Calculix\Keywords\ModelDefinition\Constraints\CalRigidBody.cs" />
@@ -311,6 +312,7 @@
     <Compile Include="Materials\Elastic.cs" />
     <Compile Include="Materials\ElasticEngineeringConstants.cs" />
     <Compile Include="Materials\ElasticLamina.cs" />
+    <Compile Include="Materials\Hyperelastic.cs" />
     <Compile Include="Materials\CompositeStrength.cs" />
     <Compile Include="Materials\MaterialProperty.cs" />
     <Compile Include="Materials\Material.cs" />

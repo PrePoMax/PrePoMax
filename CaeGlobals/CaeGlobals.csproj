@@ -241,6 +241,8 @@
     <Compile Include="UnitSystem\EquationToString\EquationDensityFromConverter.cs" />
     <Compile Include="UnitSystem\EquationToString\EquationDoubleNoResultConverter.cs" />
     <Compile Include="UnitSystem\EquationToString\EquationDoubleConverter.cs" />
+    <Compile Include="UnitSystem\EquationToString\EquationCompressibilityConverter.cs" />
+    <Compile Include="UnitSystem\EquationToString\EquationCompressibilityFromConverter.cs" />
     <Compile Include="UnitSystem\EquationToString\EquationDensityConverter.cs" />
     <Compile Include="UnitSystem\EquationToString\EquationForcePerVolumeConverter.cs" />
     <Compile Include="UnitSystem\EquationToString\EquationForcePerLengthConverter.cs" />
@@ -303,6 +305,8 @@
     <Compile Include="UnitSystem\StringToDouble\StringAngleDOFConverter.cs" />
     <Compile Include="UnitSystem\StringToDouble\StringAngleFixedDOFConverter.cs" />
     <Compile Include="UnitSystem\StringToDouble\StringAreaConverter.cs" />
+    <Compile Include="UnitSystem\StringToDouble\StringCompressibilityConverter.cs" />
+    <Compile Include="UnitSystem\StringToDouble\StringCompressibilityFromConverter.cs" />
     <Compile Include="UnitSystem\StringToDouble\StringDensityConverter.cs" />
     <Compile Include="UnitSystem\StringToDouble\StringForcePerLengthConverter.cs" />
     <Compile Include="UnitSystem\StringToDouble\StringForceConverter.cs" />

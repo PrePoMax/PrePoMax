@@ -1873,13 +1873,13 @@ keeps Steel and places a newly defined Copper second.
 
 `Material` exposes `name`, `description`, `active`, `valid`, `temperature_dependent`, `property_count`, `get_properties()` and
 `get_property_types()`, which names every property after the `pmx.create` maker that makes it: `elastic`, `density`,
-`elastic_with_density`, `elastic_engineering_constants`, `elastic_lamina`, `plastic`, `slip_wear`,
+`elastic_with_density`, `elastic_engineering_constants`, `elastic_lamina`, `hyperelastic`, `plastic`, `slip_wear`,
 `composite_strength`, `specific_heat`, `thermal_conductivity` or `thermal_expansion`. `get_properties()` returns detached `MaterialProperty` copies as a plain Python list, and the
 list can be passed straight to `materials.replace`:
 `pmx.model.materials.replace('Steel', properties=pmx.model.materials['Steel'].get_properties())`.
 
 Every `pmx.create` property maker (`elastic`, `density`, `elastic_with_density`, `elastic_engineering_constants`,
-`elastic_lamina`, `plastic`, `slip_wear`, `composite_strength`, `specific_heat`, `thermal_conductivity`,
+`elastic_lamina`, `hyperelastic`, `plastic`, `slip_wear`, `composite_strength`, `specific_heat`, `thermal_conductivity`,
 `thermal_expansion`) returns a
 `MaterialProperty`:
 
@@ -2876,6 +2876,7 @@ only makes the detached **parts** that those methods take as arguments, and reco
 | `elastic_with_density(youngs_modulus, poissons_ratio, density)` | Combined elastic and density property. |
 | `elastic_engineering_constants(constants)` | Orthotropic elastic. Rows of `[E1, E2, E3, v12, v13, v23, G12, G13, G23, temperature]`, each physically stable, with strictly increasing temperatures. |
 | `elastic_lamina(constants)` | Lamina elastic. Rows of `[E1, E2, v12, G12, G13, G23, temperature]`, each physically stable, with strictly increasing temperatures. The solver gets a transversely isotropic material: E3 = E2, v13 = v12 and v23 = E2 / (2 G23) - 1, so a G23 that makes the completed constants unstable is refused. |
+| `hyperelastic(model, coefficients, order=None)` | Hyperelastic, in place of the elastic property; a material with it cannot also hold `plastic`. `model` is `NeoHooke`, `MooneyRivlin`, `Yeoh`, `ArrudaBoyce`, `Ogden`, `Polynomial` or `ReducedPolynomial`, and `order` (1, 2 or 3, default 1) is taken by the last three only. Every row is the model's constants in the CalculiX order followed by the temperature: `NeoHooke` `[C10, D1]`, `MooneyRivlin` `[C10, C01, D1]`, `Yeoh` `[C10, C20, C30, D1, D2, D3]`, `ArrudaBoyce` `[mu, lambda_m, D1]`, `Ogden` `[mu1, alpha1, D1]`, `[mu1, alpha1, mu2, alpha2, D1, D2]` or `[mu1, alpha1, mu2, alpha2, mu3, alpha3, D1, D2, D3]`, `Polynomial` `[C10, C01, D1]`, `[C10, C01, C20, C11, C02, D1, D2]` or `[C10, C01, C20, C11, C02, C30, C21, C12, C03, D1, D2, D3]`, `ReducedPolynomial` `[C10, D1]`, `[C10, C20, D1, D2]` or `[C10, C20, C30, D1, D2, D3]`. The moduli are pressures and the compressibilities D are 1/pressure; a D of 0 is replaced by the solver with the one of an initial Poisson's ratio of 0.475, and a negative D is refused. The initial shear modulus must be larger than 0, the Arruda-Boyce locking stretch larger than 1 and the Ogden exponents nonzero, with strictly increasing temperatures. `get_values()` reports `model`, `coefficients` and `order`. |
 | `density(density)` | Density. One value, or rows of `[density, temperature]`. |
 | `plastic(stress_strain, hardening=None)` | Plastic. Rows of `[stress, strain, temperature]`. `hardening` is `Isotropic`, `Kinematic` or `Combined` and defaults to `Isotropic`. |
 | `specific_heat(specific_heat)` | Specific heat. One value, or rows of `[value, temperature]`. |
@@ -2899,7 +2900,7 @@ only makes the detached **parts** that those methods take as arguments, and reco
 | `environment_variable(name, value, active=True)` | A solver environment variable for `pmx.jobs.add` and `replace`, an `EnvironmentVariable` part. As in the settings dialog, neither the name nor the value may be blank, and both are kept as typed. |
 
 A tabular property takes either the values of a single row, or a list of rows whose **last value is
-always the temperature**. `plastic`, `elastic_engineering_constants` and `elastic_lamina` always
+always the temperature**. `plastic`, `elastic_engineering_constants`, `elastic_lamina` and `hyperelastic` always
 require the list form, because a single row is not enough to describe them.
 
 The three step control makers take one optional argument per CalculiX parameter, and only the values

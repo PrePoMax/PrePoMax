@@ -691,6 +691,7 @@
     <Compile Include="Forms\41_Material\DataPoints\ElasticDataPoint.cs" />
     <Compile Include="Forms\41_Material\DataPoints\ElasticEngineeringConstantsDataPoint.cs" />
     <Compile Include="Forms\41_Material\DataPoints\ElasticLaminaDataPoint.cs" />
+    <Compile Include="Forms\41_Material\DataPoints\HyperelasticDataPoint.cs" />
     <Compile Include="Forms\41_Material\DataPoints\TempDataPoint.cs" />
     <Compile Include="Forms\41_Material\MaterialLibraryItem.cs" />
     <Compile Include="Forms\41_Material\FrmMaterialLibrary.cs">
@@ -944,6 +945,7 @@
     <Compile Include="Forms\41_Material\ViewElastic.cs" />
     <Compile Include="Forms\41_Material\ViewElasticEngineeringConstants.cs" />
     <Compile Include="Forms\41_Material\ViewElasticLamina.cs" />
+    <Compile Include="Forms\41_Material\ViewHyperelastic.cs" />
     <Compile Include="Forms\41_Material\ViewCompositeStrength.cs" />
     <Compile Include="Forms\41_Material\ViewMaterialProperty.cs" />
     <Compile Include="Forms\41_Material\ViewDensity.cs" />

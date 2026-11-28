@@ -2120,6 +2120,10 @@ namespace FileInOut.Output
                         {
                             calMaterial.AddKeyword(new CalElasticLamina(ela, material.TemperatureDependent));
                         }
+                        else if (property is Hyperelastic he)
+                        {
+                            calMaterial.AddKeyword(new CalHyperelastic(he, material.TemperatureDependent));
+                        }
                         else if (property is ElasticWithDensity ewd)
                         {
                             Density density = new Density(new double[][] { new double[] { ewd.Density.Value, 0 } });
