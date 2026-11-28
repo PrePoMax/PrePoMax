@@ -7432,10 +7432,9 @@ namespace CaeMesh
         /// <summary>
         /// The counts the edges of the round holes of the submapped faces aim at where a ring of quads is laid around
         /// the hole (GmshSubmapMesher.GetRingedNumberOfElements): the count each edge is meshed with, raised so that
-        /// the elements of the circle around the ring are of the maximum element size. The room beside a hole is the least distance from its
-        /// circle to an edge or a vertex of another loop, counted as two thirds towards another round hole, as
-        /// GmshSubmapMesher measures it on the nodes, and is held against the maximum element size. A hole with a number of elements or an element size set on one
-        /// of its edges keeps its counts.
+        /// the elements of the circle around the ring are of the maximum element size. Ring construction and sizing
+        /// use the same clearance between the boundary curves. A hole with a number of elements or an element size
+        /// set on one of its edges keeps its counts.
         /// </summary>
         private Dictionary<int, int> GetRingedHoleTargetCounts(IEnumerable<SubmapFace> faces, Func<int, int> getCount)
         {
@@ -7450,36 +7449,15 @@ namespace CaeMesh
                     if (!loops[l].IsRound || edgeIds.Any(edgeId => _gmshData.EdgeIdNumElements.ContainsKey(edgeId)))
                         continue;
                     double total = 0;
-                    double[] centre = new double[3];
                     foreach (var edgeId in edgeIds)
                     {
                         double length;
-                        double[] edgeCentre = new double[3];
                         Gmsh.Model.OCC.GetMass(1, edgeId, out length);
-                        Gmsh.Model.OCC.GetCenterOfMass(1, edgeId, out edgeCentre[0], out edgeCentre[1],
-                                                       out edgeCentre[2]);
                         total += length;
-                        for (int d = 0; d < 3; d++) centre[d] += length * edgeCentre[d];
                     }
                     if (!(total > 0)) continue;
-                    for (int d = 0; d < 3; d++) centre[d] /= total;
                     double radius = total / (2 * Math.PI);
-                    double room = double.MaxValue;
-                    for (int other = 0; other < loops.Length; other++)
-                    {
-                        if (other == l) continue;
-                        double share = other > 0 && loops[other].IsRound ? 2.0 / 3 : 1;
-                        List<double[]> points = loops[other].VertexNodeIds.Select(vertexId => GetVertexCoor(vertexId))
-                                                            .ToList();
-                        foreach (var edgeId in loops[other].EdgeIds.Distinct())
-                        {
-                            double[] closest;
-                            Gmsh.Model.GetClosestPoint(1, edgeId, centre, out closest, out _);
-                            if (closest.Length == 3) points.Add(closest);
-                        }
-                        foreach (var point in points)
-                            room = Math.Min(room, share * (GmshPoleChart.GetDistance(centre, point) - radius));
-                    }
+                    double room = GmshSubmapMesher.GetRingRoom(loops, l);
                     int numOfElements = edgeIds.Sum(getCount);
                     double ringed = GmshSubmapMesher.GetRingedNumberOfElements(numOfElements, radius, room,
                                                                                GetMaxElementSize());

@@ -21,7 +21,8 @@
 #    folded, a worst scaled Jacobian of 0.2 at least measured in space, the same boundary nodes as Simple where it has
 #    as many elements around the face as Simple, and no quad-dominant message. The table of both and the time are
 #    printed. Simple meshes every face as recorded, as before the quad-dominant recombination existed, but for the half
-#    disc and the disc, which are lens faces, and the cylinder patch, whose grid is judged on its surface.
+#    disc and the disc, which are lens faces, the three-hole plate with CAD curve clearance, and the cylinder patch,
+#    whose grid is judged on its surface.
 #  - Pinned odd totals: 25 elements on the circle of the disc, which leave it no lens grid, and 5 on every edge of the
 #    heptagon, leave exactly one triangle on each and a quad-dominant message that names the odd total. A number set on
 #    one edge of a face whose other edges are free is balanced to an even total instead.
@@ -64,8 +65,10 @@ SOLIDS = SHELLS[:8]
 # two planes (68 quads on 26 before); the half disc on 22 round it with a node where its plane crosses its chord (43
 # quads on 24 before), and the cylinder patch is submapped since its grid is smoothed and judged on the cylinder itself
 # and not in the plane of its parameters, which refused it (153 quads and 56 triangles of a free mesh before)
+# On the three-hole plate the radius-6 hole has 6.865 mm of clearance after sharing the gap with the radius-9
+# hole. Its eight chords need 6.888 mm for a ring. Omitting those eight quads leaves 160.
 EXPECTED_SIMPLE = {"disc": (76, 0), "half disc": (38, 0), "triangle": (56, 23), "house": (61, 10),
-                   "eccentric annulus": (58, 14), "plate with diamond": (165, 54), "three holes": (168, 0),
+                   "eccentric annulus": (58, 14), "plate with diamond": (165, 54), "three holes": (160, 0),
                    "heptagon": (97, 31), "thin L": (17, 0), "cylinder patch": (140, 0)}
 CYLINDER_RADIUS = 40.0
 

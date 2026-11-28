@@ -1248,6 +1248,7 @@ namespace CaeMesh
                 firstEdge += polylineList.Count;
             }
             int[][] directions = face.LoopLogicalEdgeDirections;
+            bool[] roundLoops = Array.ConvertAll(loops, loop => loop.IsRound);
             //
             int divisions = NumOfOutlineDivisions;
             for (int refinement = 0; refinement <= NumOfOutlineRefinements; refinement++, divisions *= 2)
@@ -1257,19 +1258,21 @@ namespace CaeMesh
                 double[][][][] edgeXyz = new double[numOfLoops][][][];
                 double[][][][] edgeUv = new double[numOfLoops][][][];
                 double[][][] nodePoints = new double[numOfLoops][][];
+                double[][][] roundXyz = new double[numOfLoops][][];
                 double length;
                 bool divisible = true;
                 for (int l = 0; l < numOfLoops && divisible; l++)
                 {
                     int n = counts[l].Length;
-                    edgeXyz[l] = new double[n][][];
-                    edgeUv[l] = new double[n][][];
                     if (loops[l].IsRound)
                     {
-                        divisible = GetRoundLoopNodes(logicalPolylines[l], counts[l][0], frame, directions[0], counts[0],
-                                                      nodePoints[0], edgeXyz[l], edgeUv[l], out nodePoints[l]);
+                        roundXyz[l] = GetRoundLoopNodes(logicalPolylines[l], counts[l][0]);
+                        divisible = roundXyz[l] != null;
+                        if (divisible) nodePoints[l] = Array.ConvertAll(roundXyz[l], point => ToPlane(frame, point));
                         continue;
                     }
+                    edgeXyz[l] = new double[n][][];
+                    edgeUv[l] = new double[n][][];
                     List<double[]> points = new List<double[]>();
                     for (int k = 0; k < n; k++)
                     {
@@ -1282,8 +1285,16 @@ namespace CaeMesh
                 }
                 if (!divisible) continue;
                 int[][] holeOffsets;
+                int[][] roundOrders;
                 string reason;
-                if (!SubmapHolePlacement.TryPlace(directions, counts, nodePoints, 1, out holeOffsets, out reason)) continue;
+                if (!SubmapHolePlacement.TryPlace(directions, counts, nodePoints, 1, roundLoops, out holeOffsets,
+                                                  out roundOrders, out reason)) continue;
+                for (int l = 1; l < numOfLoops; l++)
+                {
+                    if (!roundLoops[l]) continue;
+                    edgeXyz[l] = SubmapHolePlacement.GetRoundSides(roundXyz[l], roundOrders[l]);
+                    edgeUv[l] = SubmapHolePlacement.GetRoundSides(nodePoints[l], roundOrders[l]);
+                }
                 //
                 SubmapGrid grid;
                 try
@@ -1327,44 +1338,22 @@ namespace CaeMesh
         }
         /// <summary>
         /// The nodes of a round hole for the grid of GetGridQuality, edgeCount elements on each of its four logical edges:
-        /// spread evenly over the polylines of its edges, as many on each, in the plane of the frame, and started and
-        /// turned by SubmapHolePlacement.GetRoundLoopOrder in the lattice the outer loop gives. edgeXyz and edgeUv take
-        /// the four logical edges, and nodePoints the plane coordinates of the nodes in logical order. False when its
-        /// edges cannot carry as many elements each.
+        /// spread evenly over the polylines of its edges, as many on each, in boundary order.
         /// </summary>
-        private static bool GetRoundLoopNodes(List<double[]>[] polylines, int edgeCount, double[][] frame,
-                                              int[] outerDirections, int[] outerCounts, double[][] outerNodePoints,
-                                              double[][][] edgeXyz, double[][][] edgeUv, out double[][] nodePoints)
+        private static double[][] GetRoundLoopNodes(List<double[]>[] polylines, int edgeCount)
         {
-            nodePoints = null;
             int numOfNodes = 4 * edgeCount;
-            if (numOfNodes % polylines.Length != 0) return false;
+            if (numOfNodes % polylines.Length != 0) return null;
             int numOfEdgeElements = numOfNodes / polylines.Length;
             List<double[]> ringXyz = new List<double[]>();
             double length;
             foreach (var polyline in polylines)
             {
                 double[][] samples = TransfiniteFaceDetector.Resample(polyline, numOfEdgeElements, out length);
-                if (samples == null) return false;
+                if (samples == null) return null;
                 for (int i = 0; i < numOfEdgeElements; i++) ringXyz.Add(samples[i]);
             }
-            double[][] ringUv = new double[numOfNodes][];
-            for (int p = 0; p < numOfNodes; p++) ringUv[p] = ToPlane(frame, ringXyz[p]);
-            int[] order = SubmapHolePlacement.GetRoundLoopOrder(outerDirections, outerCounts, outerNodePoints, ringUv);
-            nodePoints = new double[numOfNodes][];
-            for (int p = 0; p < numOfNodes; p++) nodePoints[p] = ringUv[order[p]];
-            for (int c = 0; c < 4; c++)
-            {
-                edgeXyz[c] = new double[edgeCount + 1][];
-                edgeUv[c] = new double[edgeCount + 1][];
-                for (int i = 0; i <= edgeCount; i++)
-                {
-                    int node = order[(c * edgeCount + i) % numOfNodes];
-                    edgeXyz[c][i] = ringXyz[node];
-                    edgeUv[c][i] = ringUv[node];
-                }
-            }
-            return true;
+            return ringXyz.ToArray();
         }
         /// <summary>
         /// Where the polyline of an edge with the given turn is split into its logical edges, as fractions of its length:
