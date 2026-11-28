@@ -38,17 +38,20 @@ namespace PrePoMax
         public string[] CoefficientNames { get { return Hyperelastic.GetCoefficientNames(_model, _order); } }
         //
         [CategoryAttribute("Data")]
-        [OrderedDisplayName(0, 2, "Strain energy")]
-        [DescriptionAttribute("Select the hyperelastic strain energy potential.")]
+        [OrderedDisplayName(0, 2, "Model")]
+        [Id(1, 1)]
+        [DescriptionAttribute("Select the hyperelastic material model, which defines the strain energy potential.")]
         public HyperelasticModel Model { get { return _model; } set { _model = value; UpdateVisibility(); } }
         //
         [CategoryAttribute("Data")]
         [OrderedDisplayName(1, 2, "Order N")]
+        [Id(2, 1)]
         [DescriptionAttribute("Enter the order of the strain energy potential: 1, 2 or 3.")]
         public int Order { get { return _order; } set { SetOrder(value); } }
         //
         [CategoryAttribute("Invariant coefficients")]
         [OrderedDisplayName(0, 9, "C10")]
+        [Id(1, 2)]
         [DescriptionAttribute("The coefficient of the first deviatoric invariant.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString C10
@@ -59,6 +62,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Invariant coefficients")]
         [OrderedDisplayName(1, 9, "C01")]
+        [Id(2, 2)]
         [DescriptionAttribute("The coefficient of the second deviatoric invariant.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString C01
@@ -69,6 +73,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Invariant coefficients")]
         [OrderedDisplayName(2, 9, "C20")]
+        [Id(3, 2)]
         [DescriptionAttribute("The coefficient of the square of the first deviatoric invariant.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString C20
@@ -79,6 +84,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Invariant coefficients")]
         [OrderedDisplayName(3, 9, "C11")]
+        [Id(4, 2)]
         [DescriptionAttribute("The coefficient of the product of both deviatoric invariants.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString C11
@@ -89,6 +95,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Invariant coefficients")]
         [OrderedDisplayName(4, 9, "C02")]
+        [Id(5, 2)]
         [DescriptionAttribute("The coefficient of the square of the second deviatoric invariant.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString C02
@@ -99,6 +106,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Invariant coefficients")]
         [OrderedDisplayName(5, 9, "C30")]
+        [Id(6, 2)]
         [DescriptionAttribute("The coefficient of the cube of the first deviatoric invariant.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString C30
@@ -109,6 +117,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Invariant coefficients")]
         [OrderedDisplayName(6, 9, "C21")]
+        [Id(7, 2)]
         [DescriptionAttribute("The coefficient of the square of the first and the second deviatoric invariant.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString C21
@@ -119,6 +128,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Invariant coefficients")]
         [OrderedDisplayName(7, 9, "C12")]
+        [Id(8, 2)]
         [DescriptionAttribute("The coefficient of the first and the square of the second deviatoric invariant.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString C12
@@ -129,6 +139,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Invariant coefficients")]
         [OrderedDisplayName(8, 9, "C03")]
+        [Id(9, 2)]
         [DescriptionAttribute("The coefficient of the cube of the second deviatoric invariant.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString C03
@@ -139,6 +150,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Arruda-Boyce coefficients")]
         [OrderedDisplayName(0, 2, "μ")]
+        [Id(1, 3)]
         [DescriptionAttribute("The initial shear modulus.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString Mu
@@ -149,6 +161,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Arruda-Boyce coefficients")]
         [OrderedDisplayName(1, 2, "λm")]
+        [Id(2, 3)]
         [DescriptionAttribute("The locking stretch, at which the chains are fully extended. It must be larger than 1.")]
         [TypeConverter(typeof(EquationDoubleConverter))]
         public EquationString LambdaM
@@ -159,6 +172,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Ogden coefficients")]
         [OrderedDisplayName(0, 6, "μ1")]
+        [Id(1, 4)]
         [DescriptionAttribute("The modulus of the first term.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString Mu1
@@ -169,6 +183,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Ogden coefficients")]
         [OrderedDisplayName(1, 6, "α1")]
+        [Id(2, 4)]
         [DescriptionAttribute("The stretch exponent of the first term.")]
         [TypeConverter(typeof(EquationDoubleConverter))]
         public EquationString Alpha1
@@ -179,6 +194,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Ogden coefficients")]
         [OrderedDisplayName(2, 6, "μ2")]
+        [Id(3, 4)]
         [DescriptionAttribute("The modulus of the second term.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString Mu2
@@ -189,6 +205,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Ogden coefficients")]
         [OrderedDisplayName(3, 6, "α2")]
+        [Id(4, 4)]
         [DescriptionAttribute("The stretch exponent of the second term.")]
         [TypeConverter(typeof(EquationDoubleConverter))]
         public EquationString Alpha2
@@ -199,6 +216,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Ogden coefficients")]
         [OrderedDisplayName(4, 6, "μ3")]
+        [Id(5, 4)]
         [DescriptionAttribute("The modulus of the third term.")]
         [TypeConverter(typeof(EquationPressureConverter))]
         public EquationString Mu3
@@ -209,6 +227,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Ogden coefficients")]
         [OrderedDisplayName(5, 6, "α3")]
+        [Id(6, 4)]
         [DescriptionAttribute("The stretch exponent of the third term.")]
         [TypeConverter(typeof(EquationDoubleConverter))]
         public EquationString Alpha3
@@ -219,6 +238,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Compressibility")]
         [OrderedDisplayName(0, 3, "D1")]
+        [Id(1, 5)]
         [DescriptionAttribute("The compressibility of the first volumetric term, equal to 2/K0 for the initial bulk modulus K0. A value of 0 is replaced by the solver with the compressibility of an initial Poisson's ratio of 0.475.")]
         [TypeConverter(typeof(EquationCompressibilityConverter))]
         public EquationString D1
@@ -229,6 +249,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Compressibility")]
         [OrderedDisplayName(1, 3, "D2")]
+        [Id(2, 5)]
         [DescriptionAttribute("The compressibility of the second volumetric term.")]
         [TypeConverter(typeof(EquationCompressibilityConverter))]
         public EquationString D2
@@ -239,6 +260,7 @@ namespace PrePoMax
         //
         [CategoryAttribute("Compressibility")]
         [OrderedDisplayName(2, 3, "D3")]
+        [Id(3, 5)]
         [DescriptionAttribute("The compressibility of the third volumetric term.")]
         [TypeConverter(typeof(EquationCompressibilityConverter))]
         public EquationString D3
