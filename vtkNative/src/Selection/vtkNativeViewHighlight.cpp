@@ -7,6 +7,7 @@
 #include "vtkNativeView.h"
 #include "vtkNativeError.h"
 
+#include <vtkAlgorithmOutput.h>
 #include <vtkCamera.h>
 #include <vtkCellArray.h>
 #include <vtkCellType.h>
@@ -22,6 +23,7 @@
 #include <vtkProperty.h>
 #include <vtkTrivialProducer.h>
 #include <vtkUnstructuredGridGeometryFilter.h>
+#include <vtkVertexGlyphFilter.h>
 
 #include <algorithm>
 #include <vector>
@@ -87,10 +89,8 @@ namespace vtkn
         }
 
         // Lines and round points in a flat color
-        vtkSmartPointer<vtkActor> CreateUnlitActor(vtkDataSet* data, const double* color, double pointSize,
-                                                   double lineWidth)
+        void FormatUnlitActor(vtkActor* actor, const double* color, double pointSize, double lineWidth)
         {
-            vtkSmartPointer<vtkActor> actor = CreateActor(data);
             vtkProperty* property = actor->GetProperty();
             property->SetColor(color[0], color[1], color[2]);
             property->SetLighting(false);
@@ -102,6 +102,27 @@ namespace vtkn
             property->BackfaceCullingOff();
             property->RenderPointsAsSpheresOn();
             DrawPointsAsFlatRoundDots(actor);
+        }
+
+        vtkSmartPointer<vtkActor> CreateUnlitActor(vtkDataSet* data, const double* color, double pointSize,
+                                                   double lineWidth)
+        {
+            vtkSmartPointer<vtkActor> actor = CreateActor(data);
+            FormatUnlitActor(actor, color, pointSize, lineWidth);
+            return actor;
+        }
+
+        // The lines a pipeline builds again as the view changes
+        vtkSmartPointer<vtkActor> CreateUnlitActor(vtkAlgorithmOutput* output, const double* color, double pointSize,
+                                                   double lineWidth)
+        {
+            vtkNew<vtkDataSetMapper> mapper;
+            mapper->SetInputConnection(output);
+            mapper->ScalarVisibilityOff();
+            vtkSmartPointer<vtkActor> actor = vtkSmartPointer<vtkActor>::New();
+            actor->SetMapper(mapper);
+            actor->PickableOff();
+            FormatUnlitActor(actor, color, pointSize, lineWidth);
             return actor;
         }
 
@@ -116,19 +137,23 @@ namespace vtkn
     }
 
     // The selected lines drawn as the lines of the mouse highlight: with round joints and ends, and with the halo
-    // under them. The added actors are cut by the clipping planes of the lines and follow their visibility. A symbol
-    // is left as it is: its pipeline builds its lines again as the view zooms, and joints taken from the lines it had
-    // would stay behind where they were
+    // under them. The added actors are cut by the clipping planes of the lines and follow their visibility. The
+    // silhouette of a symbol gets only the halo, fed by its pipeline, which builds the lines again as the view zooms:
+    // joints taken from the lines it had would stay behind where they were
     void View::AddSelectionHalo(PartActor& actor)
     {
         const vtkn_part_style& style = actor.GetStyle();
         if (style.draw_on_geometry || style.keep_own_color) return;
-        if (vtkTrivialProducer::SafeDownCast(actor.GetGeometry()->GetMapper()->GetInputAlgorithm()) == nullptr) return;
-        vtkPolyData* polyData = actor.GetPolyData();
-        if (polyData == nullptr || polyData->GetNumberOfLines() == 0 || polyData->GetNumberOfPolys() > 0 ||
-            polyData->GetNumberOfStrips() > 0 || polyData->GetNumberOfVerts() > 0) return;
         vtkActor* geometry = actor.GetGeometry();
         vtkMapper* mapper = geometry->GetMapper();
+        bool symbolSilhouette = vtkPolyDataSilhouette::SafeDownCast(mapper->GetInputAlgorithm()) != nullptr;
+        vtkPolyData* polyData = actor.GetPolyData();
+        if (!symbolSilhouette)
+        {
+            if (vtkTrivialProducer::SafeDownCast(mapper->GetInputAlgorithm()) == nullptr) return;
+            if (polyData == nullptr || polyData->GetNumberOfLines() == 0 || polyData->GetNumberOfPolys() > 0 ||
+                polyData->GetNumberOfStrips() > 0 || polyData->GetNumberOfVerts() > 0) return;
+        }
         if (mapper->GetClippingPlanes() == nullptr)
         {
             vtkNew<vtkPlaneCollection> planes;
@@ -140,6 +165,19 @@ namespace vtkn
         double haloColor[3];
         GetHaloColor(color, haloColor);
         double haloLineWidth = lineWidth + HaloWidth;
+        if (symbolSilhouette)
+        {
+            // The joints are the round points of all the points the silhouette passes on; the symbol, drawn over the
+            // halo layer, covers the ones inside its outline
+            vtkAlgorithmOutput* silhouetteOutput = mapper->GetInputConnection(0, 0);
+            vtkNew<vtkVertexGlyphFilter> silhouetteJoints;
+            silhouetteJoints->SetInputConnection(silhouetteOutput);
+            AddSelectionHaloActor(CreateUnlitActor(silhouetteOutput, haloColor, haloLineWidth, haloLineWidth),
+                                  HaloRenderer, geometry);
+            AddSelectionHaloActor(CreateUnlitActor(silhouetteJoints->GetOutputPort(), haloColor, haloLineWidth,
+                                                   haloLineWidth), HaloRenderer, geometry);
+            return;
+        }
         vtkSmartPointer<vtkPolyData> lineJoints = GetLineJoints(polyData);
         AddSelectionHaloActor(CreateUnlitActor(polyData, haloColor, haloLineWidth, haloLineWidth), HaloRenderer,
                               geometry);
