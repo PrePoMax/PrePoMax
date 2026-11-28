@@ -266,7 +266,8 @@ namespace PrePoMax.Settings
         }
         public void UpdateVisibilities()
         {
-            bool visible = _colorSettings.ColorPalette != ColorPaletteEnum.Custom;
+            bool visible = _colorSettings.ColorPalette != ColorPaletteEnum.Custom &&
+                           _colorSettings.ColorPalette != ColorPaletteEnum.Default;
             _dctd.GetProperty(nameof(Saturation)).SetIsBrowsable(visible);
         }
         private void SetTableColor(int colorId, Color color)

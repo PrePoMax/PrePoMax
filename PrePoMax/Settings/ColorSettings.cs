@@ -176,7 +176,8 @@ namespace PrePoMax
         {
             if (_colorPalette == ColorPaletteEnum.Custom) return;
             //
-            _colorTable = SaturateColors(ResampleColors(GetPaletteColors(_colorPalette), NumOfColors), _saturation);
+            double saturation = _colorPalette == ColorPaletteEnum.Default ? DefaultSaturation : _saturation;
+            _colorTable = SaturateColors(ResampleColors(GetPaletteColors(_colorPalette), NumOfColors), saturation);
         }
         public void SetTableColor(int colorId, Color color)
         {
@@ -217,7 +218,7 @@ namespace PrePoMax
                         Color.Beige,
                         Color.DarkSeaGreen,
                         Color.Khaki,
-                        Color.SteelBlue,
+                        Color.Silver,
                         Color.BurlyWood,
                         Color.LightSteelBlue,
                         Color.MistyRose,
