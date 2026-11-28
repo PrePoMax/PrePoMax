@@ -16402,7 +16402,7 @@ namespace PrePoMax
                 userKeywords = null;
                 keywordOverrides = null;
             }
-            Commands.CSetMaterials comm = new Commands.CSetMaterials(_model.Materials.Keys.ToArray(), materials,
+            Commands.CSetMaterials comm = new Commands.CSetMaterials(_model.Materials, materials,
                                                                      userKeywords, keywordOverrides);
             _commands.AddAndExecute(comm);
         }
@@ -26759,7 +26759,7 @@ namespace PrePoMax
                       layer == vtkRendererLayer.Selection)) return;
                 //
                 double[][] coor = null;
-                string prefixName = "CONSTRAINT" + Globals.NameSeparator + constraint.Name;
+                string prefixName = GetSymbolPrefixName(null, "CONSTRAINT", constraint.Name);
                 vtkRendererLayer symbolLayer = layer == vtkRendererLayer.Selection ? layer : vtkRendererLayer.Overlay;
                 //
                 int count = 0;
@@ -27206,9 +27206,9 @@ namespace PrePoMax
                 if (!((contactPair.Active && contactPair.Visible && contactPair.Valid && !contactPair.Internal) ||
                       layer == vtkRendererLayer.Selection)) return;
                 //
-                string masterPrefixName = "CONTACT_PAIR" + Globals.NameSeparator + contactPair.Name +
+                string masterPrefixName = GetSymbolPrefixName(null, "CONTACT_PAIR", contactPair.Name) +
                                           Globals.NameSeparator + "Master";
-                string slavePrefixName = "CONTACT_PAIR" + Globals.NameSeparator + contactPair.Name +
+                string slavePrefixName = GetSymbolPrefixName(null, "CONTACT_PAIR", contactPair.Name) +
                                          Globals.NameSeparator + "Slave";
                 // Master
                 DrawSurfaceWithEdge(masterPrefixName, contactPair.MasterRegionName, masterColor, layer, true, false, onlyVisible);
@@ -27238,7 +27238,7 @@ namespace PrePoMax
                     !initialCondition.Internal) || layer == vtkRendererLayer.Selection)) return;
                 //
                 double[][] coor = null;
-                string prefixName = "INITIAL_CONDITION" + Globals.NameSeparator + initialCondition.Name;
+                string prefixName = GetSymbolPrefixName(null, "INITIAL_CONDITION", initialCondition.Name);
                 vtkRendererLayer symbolLayer = layer == vtkRendererLayer.Selection ? layer : vtkRendererLayer.Overlay;
                 //
                 int count = 0;
@@ -27502,7 +27502,7 @@ namespace PrePoMax
                 if (!((boundaryCondition.Active && boundaryCondition.Visible && boundaryCondition.Valid &&
                       !boundaryCondition.Internal) || layer == vtkRendererLayer.Selection)) return;
                 //
-                string prefixName = stepName + Globals.NameSeparator + "BC" + Globals.NameSeparator + boundaryCondition.Name;
+                string prefixName = GetSymbolPrefixName(stepName, "BC", boundaryCondition.Name);
                 //
                 if (boundaryCondition is DisplacementRotation || boundaryCondition is FixedBC)
                     DrawDispRotFixedBC(prefixName, boundaryCondition, color, symbolSize, nodeSymbolSize, layer, onlyVisible);
@@ -28126,7 +28126,7 @@ namespace PrePoMax
                 if (!((load.Active && load.Visible && load.Valid && !load.Internal) || layer == vtkRendererLayer.Selection))
                     return;
                 //
-                string prefixName = stepName + Globals.NameSeparator + "LOAD" + Globals.NameSeparator + load.Name;
+                string prefixName = GetSymbolPrefixName(stepName, "LOAD", load.Name);
                 vtkRendererLayer symbolLayer = layer == vtkRendererLayer.Selection ? layer : vtkRendererLayer.Overlay;
                 //
                 if (load is CLoad cLoad)
@@ -29795,7 +29795,7 @@ namespace PrePoMax
                     !definedField.Internal) || layer == vtkRendererLayer.Selection)) return;
                 //
                 double[][] coor = null;
-                string prefixName = stepName + Globals.NameSeparator + "DEFINED_FIELD" + Globals.NameSeparator + definedField.Name;
+                string prefixName = GetSymbolPrefixName(stepName, "DEFINED_FIELD", definedField.Name);
                 vtkRendererLayer symbolLayer = layer == vtkRendererLayer.Selection ? layer : vtkRendererLayer.Overlay;
                 //
                 int count = 0;
@@ -31428,6 +31428,23 @@ namespace PrePoMax
                 _selection = selection;
             }
         }
+        private static string GetSymbolPrefixName(string stepName, string symbolType, string itemName)
+        {
+            string prefixName = symbolType + Globals.NameSeparator + itemName;
+            if (stepName != null) prefixName = stepName + Globals.NameSeparator + prefixName;
+            return prefixName;
+        }
+        private void HideSymbolFacesUnderHighlight(string symbolType, string itemName)
+        {
+            _form.HideActorsUnderHighlight(new string[] { GetSymbolPrefixName(null, symbolType, itemName) });
+        }
+        // An item edited in a form is in no step yet, so its faces are looked for under its name in every step
+        private void HideStepSymbolFacesUnderHighlight(Step step, string symbolType, string itemName)
+        {
+            IEnumerable<Step> steps = step != null ? new Step[] { step } : _model.StepCollection.StepsList.ToArray();
+            string[] prefixNames = steps.Select(s => GetSymbolPrefixName(s.Name, symbolType, itemName)).ToArray();
+            if (prefixNames.Length > 0) _form.HideActorsUnderHighlight(prefixNames);
+        }
         public void HighlightConstraint(string constraintName)
         {
             Constraint constraint;
@@ -31439,6 +31456,7 @@ namespace PrePoMax
             if (constraint is PointSpring || constraint is SurfaceSpring || constraint is CompressionOnly ||
                 constraint is RigidBody || constraint is Coupling || constraint is Tie || constraint is Joint)
             {
+                HideSymbolFacesUnderHighlight("CONSTRAINT", constraint.Name);
                 DrawConstraint(constraint, Color.Red, Color.Red, symbolSize, nodeSize, vtkRendererLayer.Selection, false);
             }
             else throw new NotSupportedException();
@@ -31493,6 +31511,7 @@ namespace PrePoMax
             ContactPair contactPair;
             if (_model.ContactPairs.TryGetValue(contactPairName, out contactPair))
             {
+                HideSymbolFacesUnderHighlight("CONTACT_PAIR", contactPair.Name);
                 DrawContactPair(contactPair, Color.Red, Color.Red, vtkRendererLayer.Selection, false);
             }
         }
@@ -31507,6 +31526,7 @@ namespace PrePoMax
             if (initialCondition is InitialTemperature || initialCondition is InitialTranslationalVelocity || 
                 initialCondition is InitialAngularVelocity)
             {
+                HideSymbolFacesUnderHighlight("INITIAL_CONDITION", initialCondition.Name);
                 DrawInitialCondition(initialCondition, Color.Red, symbolSize, nodeSize, vtkRendererLayer.Selection, false);
             }
             else throw new NotSupportedException();
@@ -31541,6 +31561,7 @@ namespace PrePoMax
             //
             int symbolSize = _settings.Pre.SymbolSize;
             int nodeSize = _settings.Pre.HighlightNodeSymbolSize;
+            HideStepSymbolFacesUnderHighlight(step, "BC", boundaryCondition.Name);
             DrawBoundaryCondition("Highlight", boundaryCondition, Color.Red, symbolSize,
                                   nodeSize, vtkRendererLayer.Selection, false);
         }
@@ -31551,6 +31572,7 @@ namespace PrePoMax
             //
             int symbolSize = _settings.Pre.SymbolSize;
             int nodeSize = _settings.Pre.HighlightNodeSymbolSize;
+            HideStepSymbolFacesUnderHighlight(step, "LOAD", load.Name);
             DrawLoad("Highlight", load, Color.Red, symbolSize, nodeSize, vtkRendererLayer.Selection, false);
         }
         public void HighlightEditedInitialCondition(InitialCondition initialCondition)
@@ -31569,6 +31591,7 @@ namespace PrePoMax
                     ConvertSelectionBasedInitialCondition(initialCondition);
                     converted = true;
                 }
+                HideSymbolFacesUnderHighlight("INITIAL_CONDITION", initialCondition.Name);
                 DrawInitialCondition(initialCondition, Color.Red, _settings.Pre.SymbolSize,
                                      _settings.Pre.HighlightNodeSymbolSize, vtkRendererLayer.Selection, false);
             }
@@ -31679,6 +31702,7 @@ namespace PrePoMax
             int symbolSize = _settings.Pre.SymbolSize;
             int nodeSize = _settings.Pre.HighlightNodeSymbolSize;
             //
+            HideStepSymbolFacesUnderHighlight(step, "DEFINED_FIELD", definedField.Name);
             DrawDefinedField("Highlight", definedField, Color.Red, symbolSize, nodeSize, vtkRendererLayer.Selection, false);
         }
         public void HighlightHistoryResultSet(HistoryResultSet historyResultSet)

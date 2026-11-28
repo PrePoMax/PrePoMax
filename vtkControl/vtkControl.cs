@@ -101,6 +101,7 @@ namespace vtkControl
         //
         private Dictionary<string, vtkMaxActor> _actors;
         private List<vtkMaxActor> _selectedActors;
+        private Dictionary<string, vtkMaxActor> _actorsHiddenUnderHighlight;
         private Dictionary<string, vtkMaxActor> _overlayActors;
         private Dictionary<string, vtkMaxActor> _animationActors;
         private Dictionary<int, vtkMaxActor> _animationNodeActors;
@@ -390,6 +391,7 @@ namespace vtkControl
             //
             _actors = new Dictionary<string, vtkMaxActor>();
             _selectedActors = new List<vtkMaxActor>();
+            _actorsHiddenUnderHighlight = new Dictionary<string, vtkMaxActor>();
             _overlayActors = new Dictionary<string, vtkMaxActor>();
             _animationActors = new Dictionary<string, vtkMaxActor>();
             _animationNodeActors = new Dictionary<int, vtkMaxActor>();
@@ -3279,8 +3281,54 @@ namespace vtkControl
             //
             _selectedActors.Clear();
             ClearNative(VtkNativeClear.Selection);
+            ShowActorsHiddenUnderHighlight();
             //
             RenderScene();
+        }
+        // The see-through highlight of a boundary condition, a load or another item drawn as a colored face would
+        // blend with that face, so the face of the highlighted item is hidden until the selection is cleared
+        public void HideActorsUnderHighlight(string[] actorNamePrefixes)
+        {
+            List<string> names = new List<string>();
+            foreach (var entry in _actors)
+            {
+                if (entry.Value.IsAPart || !entry.Value.VtkMaxActorVisible ||
+                    _actorsHiddenUnderHighlight.ContainsKey(entry.Key)) continue;
+                foreach (var prefix in actorNamePrefixes)
+                {
+                    if (entry.Key == prefix || entry.Key.StartsWith(prefix + Globals.NameSeparator))
+                    {
+                        names.Add(entry.Key);
+                        break;
+                    }
+                }
+            }
+            if (names.Count == 0) return;
+            //
+            foreach (var name in names)
+            {
+                _actorsHiddenUnderHighlight.Add(name, _actors[name]);
+                HideShowActor(_actors[name], false);
+            }
+            string[] nameArray = names.ToArray();
+            RunNative("HideActorsUnderHighlight", () => _nativeMirror.HideShowActors(nameArray, false));
+        }
+        private void ShowActorsHiddenUnderHighlight()
+        {
+            if (_actorsHiddenUnderHighlight.Count == 0) return;
+            //
+            List<string> names = new List<string>();
+            foreach (var entry in _actorsHiddenUnderHighlight)
+            {
+                // A removed actor may come back from the selection buffer and must come back visible
+                HideShowActor(entry.Value, true);
+                if (_actors.TryGetValue(entry.Key, out vtkMaxActor actor) && actor == entry.Value) names.Add(entry.Key);
+            }
+            _actorsHiddenUnderHighlight.Clear();
+            //
+            string[] nameArray = names.ToArray();
+            if (nameArray.Length > 0)
+                RunNative("ShowActorsHiddenUnderHighlight", () => _nativeMirror.HideShowActors(nameArray, true));
         }
         public void ClearCurrentMouseSelection()
         {

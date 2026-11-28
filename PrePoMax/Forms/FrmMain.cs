@@ -12239,6 +12239,10 @@ namespace PrePoMax
         {
             InvokeIfRequired(() => _vtk.ClearSelection());
         }
+        public void HideActorsUnderHighlight(string[] actorNamePrefixes)
+        {
+            InvokeIfRequired(() => _vtk.HideActorsUnderHighlight(actorNamePrefixes));
+        }
         public void ClearActiveTreeSelection()
         {
             InvokeIfRequired(_modelTree.ClearActiveTreeSelection);
