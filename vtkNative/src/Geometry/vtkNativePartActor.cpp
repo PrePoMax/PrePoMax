@@ -427,6 +427,8 @@ namespace vtkn
     {
         vtkNew<vtkPolyDataMapper> mapper;
         mapper->SetInputData(faces);
+        // The skin of a surface that is not a part covers the part as that surface did (see CreateFromMesh)
+        if (!part.Style.is_a_part) mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(-0.5, -1);
         Geometry = vtkSmartPointer<vtkActor>::New();
         Geometry->SetMapper(mapper);
         Geometry->PickableOff();
