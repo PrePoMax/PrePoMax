@@ -19,8 +19,12 @@ namespace CaeGlobals
     {
         // Variables                                                                                                                
         protected static PressureUnit _pressureUnit = PressureUnit.Pascal;
-        protected static string error = "Unable to parse quantity. Expected the form \"{value} 1/{pressure unit " +
-                                        "abbreviation}\", such as \"0.001 1/MPa\".";
+        protected static string inverseSuperscript = "⁻¹";
+        protected static string[] inverseSuffixes = new string[] { inverseSuperscript, "^-1", "-1" };
+        protected static string error = "Unable to parse quantity. Expected the form \"{value} {pressure unit " +
+                                        "abbreviation}" + inverseSuperscript + "\", \"{value} {pressure unit " +
+                                        "abbreviation}^-1\" or \"{value} 1/{pressure unit abbreviation}\", such as " +
+                                        "\"0.001 MPa" + inverseSuperscript + "\".";
 
 
         // Properties                                                                                                               
@@ -35,7 +39,7 @@ namespace CaeGlobals
         public static string GetUnitAbbreviation(PressureUnit pressureUnit)
         {
             if ((int)pressureUnit == MyUnit.NoUnit) return "";
-            else return "1/" + Pressure.GetAbbreviation(pressureUnit);
+            else return Pressure.GetAbbreviation(pressureUnit) + inverseSuperscript;
         }
 
 
@@ -85,14 +89,30 @@ namespace CaeGlobals
             try
             {
                 valueWithUnitString = valueWithUnitString.Trim();
+                string valueString;
+                string unitString;
                 int slashId = valueWithUnitString.LastIndexOf('/');
-                if (slashId < 0) throw new FormatException(error);
-                //
-                string valueString = valueWithUnitString.Substring(0, slashId).Trim();
-                string unitString = valueWithUnitString.Substring(slashId + 1).Trim();
-                string[] valueParts = valueString.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                if (valueParts.Length == 2 && valueParts[1] == "1") valueString = valueParts[0];
-                else if (valueParts.Length != 1) throw new FormatException(error);
+                if (slashId >= 0)
+                {
+                    valueString = valueWithUnitString.Substring(0, slashId).Trim();
+                    unitString = valueWithUnitString.Substring(slashId + 1).Trim();
+                    string[] valueParts = valueString.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (valueParts.Length == 2 && valueParts[1] == "1") valueString = valueParts[0];
+                    else if (valueParts.Length != 1) throw new FormatException(error);
+                }
+                else
+                {
+                    string inverseSuffix = Array.Find(inverseSuffixes, suffix => valueWithUnitString.EndsWith(suffix));
+                    if (inverseSuffix == null) throw new FormatException(error);
+                    //
+                    string valueAndUnit = valueWithUnitString.Substring(0, valueWithUnitString.Length -
+                                                                           inverseSuffix.Length).Trim();
+                    int spaceId = valueAndUnit.LastIndexOf(' ');
+                    if (spaceId < 0) throw new FormatException(error);
+                    //
+                    valueString = valueAndUnit.Substring(0, spaceId).Trim();
+                    unitString = valueAndUnit.Substring(spaceId + 1).Trim();
+                }
                 //
                 double baseValue;
                 if (!double.TryParse(valueString, out baseValue)) throw new FormatException(error);
