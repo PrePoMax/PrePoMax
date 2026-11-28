@@ -6,7 +6,9 @@
 #solver input of one and two line models, temperature dependent rows and the import
 #of *Hyperelastic from an input file. Then it stretches the unit cube by uniaxial tension with a Neo-Hooke, an
 #Ogden and a polynomial material, nearly incompressible, and compares the axial Cauchy stress CalculiX gives
-#with the closed form one of an incompressible material.
+#with the closed form one of an incompressible material. Last, it replaces the cube by a flat plate of S4, S4R, S8R,
+#S3 and S6 shells, which CalculiX expands to solids, stretches it in its plane the same way and checks the same
+#stress, no stress across and the lateral contraction of an incompressible membrane.
 #
 #  PrePoMax.com -f cube.inp -u MM_TON_S_C --script Test_Model_Materials_Hyperelastic.py -g No -x Yes -w <dir>
 #
@@ -312,6 +314,119 @@ def test_uniaxial(work):
         print(name + ": S33 = %.5f, closed form %.5f" % (stress, expected))
 
 
+PLATE_SIZE = 10.0
+PLATE_DIVISIONS = 2
+
+
+def plate_node_id(i, j):
+    # The nodes sit on a grid of 2n + 1 by 2n + 1 points, so the quadratic elements find their midside and center
+    # nodes on it; a linear element uses the even points only
+    return j * (2 * PLATE_DIVISIONS + 1) + i + 1
+
+
+def write_shell_plate(file_name, element_type):
+    """A flat square shell plate in the xy plane; returns the ids of its nodes, keyed by their grid indices."""
+    connectivity = []
+    for j in range(0, 2 * PLATE_DIVISIONS, 2):
+        for i in range(0, 2 * PLATE_DIVISIONS, 2):
+            c1, c2, c3, c4 = (i, j), (i + 2, j), (i + 2, j + 2), (i, j + 2)
+            m12, m23, m34, m41, mc = (i + 1, j), (i + 2, j + 1), (i + 1, j + 2), (i, j + 1), (i + 1, j + 1)
+            if element_type in ("S4", "S4R"):
+                connectivity.append([c1, c2, c3, c4])
+            elif element_type in ("S8", "S8R"):
+                connectivity.append([c1, c2, c3, c4, m12, m23, m34, m41])
+            elif element_type == "S3":
+                connectivity += [[c1, c2, c3], [c1, c3, c4]]
+            elif element_type == "S6":
+                connectivity += [[c1, c2, c3, m12, m23, mc], [c1, c3, c4, mc, m34, m41]]
+    # The import numbers the nodes from 1 without gaps, so the file does too
+    used = sorted(set(point for element in connectivity for point in element), key=lambda p: plate_node_id(*p))
+    node_ids = {point: node_id for node_id, point in enumerate(used, 1)}
+    step = PLATE_SIZE / (2 * PLATE_DIVISIONS)
+    lines = ["*NODE"]
+    for i, j in used:
+        lines.append("%d, %.6f, %.6f, 0" % (node_ids[(i, j)], step * i, step * j))
+    lines.append("*ELEMENT, TYPE=%s, ELSET=%sPlate" % (element_type, PREFIX))
+    for element_id, element in enumerate(connectivity, 1):
+        lines.append("%d, %s" % (element_id, ", ".join(str(node_ids[p]) for p in element)))
+    with open(file_name, "w") as writer:
+        writer.write("\n".join(lines) + "\n")
+    return node_ids
+
+
+def solve_shell_uniaxial(name, element_type, prop, stretch, work):
+    # The plate is held in its plane, its left edge axially and one corner laterally, and its right edge is moved,
+    # so the membrane stretch is homogeneous and the plate is free to contract across and through its thickness
+    pmx.model.parts.remove([part.name for part in pmx.model.parts])
+    pmx.model.element_sets.remove(list(pmx.model.element_sets.get_names()))
+    mesh_file_name = os.path.join(work, PREFIX + element_type + ".inp")
+    nodes = write_shell_plate(mesh_file_name, element_type)
+    pmx.import_file(mesh_file_name)
+    part = pmx.model.parts.first()
+    check(part.part_type == "Shell", "the plate must be a shell part, it is " + part.part_type)
+    last = 2 * PLATE_DIVISIONS
+    left = [node_id for (i, j), node_id in nodes.items() if i == 0]
+    right = [node_id for (i, j), node_id in nodes.items() if i == last]
+    by_ids = lambda ids: pmx.create.selection_by_ids('femodel', 'nodes', 'nodes', ids)
+    pmx.model.materials.add(PREFIX + name, prop)
+    pmx.model.sections.add_shell(PREFIX + name, PREFIX + name,
+                                 pmx.create.selection_by_ids('femodel', 'elements', 'parts', [part.id]),
+                                 thickness=0.5)
+    step = pmx.model.steps.add_static(PREFIX + name, incrementation_type="Automatic",
+                                      initial_time_increment=0.1, max_time_increment=0.25)
+    step.bcs.add_displacement_rotation(PREFIX + name + "_Plane", by_ids(list(nodes.values())), u3=0)
+    step.bcs.add_displacement_rotation(PREFIX + name + "_Left", by_ids(left), u1=0)
+    step.bcs.add_displacement_rotation(PREFIX + name + "_Origin", by_ids([nodes[(0, 0)]]), u2=0)
+    step.bcs.add_displacement_rotation(PREFIX + name + "_Right", by_ids(right), u1=(stretch - 1) * PLATE_SIZE)
+    pmx.jobs.add(PREFIX + name, work_directory=work)
+    status = pmx.jobs[PREFIX + name].run(timeout=300)
+    check(status == "OK", "the " + name + " shell analysis did not succeed, got " + status + "\n" +
+          pmx.jobs[PREFIX + name].get_output()[-3000:])
+    pmx.jobs.open_results(PREFIX + name)
+    result = pmx.results.current
+    step_id = list(result.steps.get_ids())[-1]
+    increment_id = list(result.steps[step_id].increments.get_ids())[-1]
+    # The result numbers the nodes of a shell apart from the model, so the homogeneous fields are read by their
+    # extremes: the stress is the same on every node, and the largest motions are those of the far edges
+    fields = result.steps[step_id].increments[increment_id].fields
+    extremes = lambda field, component: fields[field].components[component].get_extremes()
+    axial = extremes('DISP', 'U1').max_value
+    lateral = extremes('DISP', 'U2').min_value
+    s11, s22 = extremes('STRESS', 'S11'), extremes('STRESS', 'S22')
+    stress = (s11.min_value + s11.max_value) / 2
+    across = max(abs(s22.min_value), abs(s22.max_value))
+    check(s11.max_value - s11.min_value <= 0.01 * abs(stress),
+          name + ": the axial stress must be homogeneous, it is " + str(s11.min_value) + " to " + str(s11.max_value))
+    pmx.model.steps.remove([PREFIX + name])
+    pmx.model.sections.remove([PREFIX + name])
+    pmx.model.materials.remove([PREFIX + name])
+    pmx.jobs.remove([PREFIX + name])
+    check(close(axial, (stretch - 1) * PLATE_SIZE, 1e-6), name + ": the right edge did not move: " + str(axial))
+    return stress, across, lateral / PLATE_SIZE
+
+
+def test_shells(work):
+    # The cube is replaced, so this runs last. A thin plate in uniaxial tension carries the same stress as a bar,
+    # so the closed form of the solid test holds for every shell element type
+    stretch = 1.5
+    neo_hooke = pmx.create.hyperelastic("NeoHooke", [[0.5, 0.002, 0]])
+    ogden = pmx.create.hyperelastic("Ogden", [[0.6, 1.3, 0.001, 5.0, -0.01, -2.0, 0.002, 0, 0, 0]], order=3)
+    cases = [("Neo_" + element_type, element_type, neo_hooke, neo_hooke_stress(0.5, stretch))
+             for element_type in ("S4", "S4R", "S8R", "S3", "S6")]
+    cases.append(("Ogden_S8R", "S8R", ogden, ogden_stress([(0.6, 1.3), (0.001, 5.0), (-0.01, -2.0)], stretch)))
+    expected_lateral = 1 / math.sqrt(stretch) - 1
+    for name, element_type, prop, expected in cases:
+        stress, across, lateral = solve_shell_uniaxial(name, element_type, prop, stretch, work)
+        print(name + ": S11 = %.5f, closed form %.5f, S22 = %.2e, lateral strain %.5f, closed form %.5f" %
+              (stress, expected, across, lateral, expected_lateral))
+        check(abs(stress - expected) <= 0.01 * abs(expected),
+              name + ": the axial Cauchy stress " + str(stress) + " differs from the closed form " + str(expected))
+        check(abs(across) <= 0.01 * abs(expected), name + ": the plate must carry no lateral stress: " + str(across))
+        check(abs(lateral - expected_lateral) <= 0.01 * abs(expected_lateral),
+              name + ": the lateral contraction " + str(lateral) + " is not nearly incompressible " +
+              str(expected_lateral))
+
+
 def main():
     check(pmx.model.is_open(), "a model must be open")
     clean()
@@ -322,6 +437,7 @@ def main():
         test_solver_input()
         test_import()
         test_uniaxial(work)
+        test_shells(work)
     finally:
         clean()
         shutil.rmtree(work, ignore_errors=True)
