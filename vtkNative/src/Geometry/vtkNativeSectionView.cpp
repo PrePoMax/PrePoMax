@@ -888,8 +888,18 @@ namespace vtkn
         featureEdges->Update();
         vtkSmartPointer<vtkPolyData> modelEdges = RemoveSeamEdges(featureEdges->GetOutput(),
                                                                   1E-6 * (std::sqrt(diagonal) + maxCoordinate));
-        return std::unique_ptr<PartActor>(new PartActor(GetSectionViewStyle(actor), polyData, edges, modelEdges,
-                                                        *actor));
+        // The section faces the viewer from the side the plane clips away
+        vtkNew<vtkFloatArray> outlineNormals;
+        outlineNormals->SetName("Normals");
+        outlineNormals->SetNumberOfComponents(3);
+        outlineNormals->SetNumberOfTuples(modelEdges->GetNumberOfPoints());
+        for (vtkIdType i = 0; i < modelEdges->GetNumberOfPoints(); i++)
+            outlineNormals->SetTuple3(i, -normal[0], -normal[1], -normal[2]);
+        modelEdges->GetPointData()->SetNormals(outlineNormals);
+        std::unique_ptr<PartActor> sectionViewActor(new PartActor(GetSectionViewStyle(actor), polyData, edges,
+                                                                   modelEdges, *actor));
+        sectionViewActor->SetOutlineFillsSectionCrack(true);
+        return sectionViewActor;
     }
 
     // Port of GetSectionViewActorFromClosedSurface: the cap of a closed surface, its cut outline as edges

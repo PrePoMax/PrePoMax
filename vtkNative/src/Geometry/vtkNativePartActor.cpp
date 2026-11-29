@@ -1064,7 +1064,7 @@ namespace vtkn
         }
         //
         // vtkControl asks for 0.8 px model edges and 0.5 px element edges, which VTK 5.8 drew one pixel wide
-        if (ModelEdges != nullptr) SetEdgeLine(ModelEdges, 1.0, opacity * 0.7);
+        FormatModelEdges();
         if (SectionViewHatch != nullptr) SetEdgeLine(SectionViewHatch, 1.0, opacity * 0.7);
         if (ElementEdges != nullptr) SetEdgeLine(ElementEdges, 1.0, opacity * 0.4);
         if (Style.has_backface_color && !Style.backface_culling)
@@ -1197,14 +1197,38 @@ namespace vtkn
         if (ModelEdges != nullptr)
         {
             ModelEdges->SetVisibility(edgesVisible && (edgesVisibility == VTKN_EDGES_MODEL_EDGES ||
-                                                       edgesVisibility == VTKN_EDGES_WIREFRAME));
+                                                       edgesVisibility == VTKN_EDGES_WIREFRAME ||
+                                                       IsOutlineFillingSectionCrack()));
             ModelEdges->GetProperty()->BackfaceCullingOn();
+            FormatModelEdges();
         }
         if (ElementEdges != nullptr)
         {
             ElementEdges->SetVisibility(edgesVisible && edgesVisibility == VTKN_EDGES_ELEMENT_EDGES &&
                                         !ElementEdgesDrawnByParts);
             ElementEdges->GetProperty()->BackfaceCullingOn();
+        }
+    }
+
+    // A section of contours has no single color to fill the crack with
+    bool PartActor::IsOutlineFillingSectionCrack() const
+    {
+        return OutlineFillsSectionCrack && AppliedEdgesVisibility == VTKN_EDGES_NONE && !Style.color_contours;
+    }
+
+    // vtkControl asks for 0.8 px model edges, which VTK 5.8 drew one pixel wide. An outline that fills the crack
+    // carries the normal of the section, so with the material of the section it is lit as the section beside it
+    void PartActor::FormatModelEdges()
+    {
+        if (ModelEdges == nullptr) return;
+        if (!IsOutlineFillingSectionCrack()) SetEdgeLine(ModelEdges, 1.0, Style.color[3] * 0.7);
+        else
+        {
+            vtkProperty* property = ModelEdges->GetProperty();
+            property->DeepCopy(Geometry->GetProperty());
+            property->SetVertexVisibility(false);
+            property->SetRenderPointsAsSpheres(false);
+            property->SetLineWidth(1.0f);
         }
     }
 

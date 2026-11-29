@@ -133,6 +133,9 @@ namespace vtkn
         // The element-wise section view draws the faces of the remaining elements of a part, whose vertices are its
         // nodes, so they draw the nodes as the part would
         void SetDrawsNodesOfPart(bool drawsNodesOfPart) { DrawsNodesOfPart = drawsNodesOfPart; }
+        // The cut of a volume grid meets the clipped part surface at other vertices, which leaves a crack of pixels
+        // between them, so without edges its outline is drawn as the section itself
+        void SetOutlineFillsSectionCrack(bool fills) { OutlineFillsSectionCrack = fills; }
         // An actor that is cleared and added again as it was is not built again (View::AddActor). The key of what
         // it was built from, with none of zeros
         typedef std::array<std::uint64_t, 2> SourceKey;
@@ -156,6 +159,8 @@ namespace vtkn
         void CreateFromMapper(vtkMapper* mapper);
         void ApplyStyleSizes();
         void ApplyNodesVisibility(vtkn_layer layer);
+        bool IsOutlineFillingSectionCrack() const;
+        void FormatModelEdges();
         void CullBackNodes(bool cull);
         void FlattenNodeDots(bool flatten);
         // The direction from the model to the camera of the renderer the actor is in
@@ -200,6 +205,7 @@ namespace vtkn
         bool ElementEdgesDrawnByParts = false;
         bool NodesVisible = false;
         bool DrawsNodesOfPart = false;
+        bool OutlineFillsSectionCrack = false;
         bool BackNodesCulled = false;
         unsigned long CameraObserverTag = 0;
         vtkRenderer* HostRenderer = nullptr;
