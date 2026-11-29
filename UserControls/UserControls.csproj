@@ -95,6 +95,12 @@
     <Compile Include="DiagramView\DiagramView.Designer.cs">
       <DependentUpon>DiagramView.cs</DependentUpon>
     </Compile>
+    <Compile Include="DiagramView\FrmHyperelasticPlot.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="DiagramView\FrmHyperelasticPlot.Designer.cs">
+      <DependentUpon>FrmHyperelasticPlot.cs</DependentUpon>
+    </Compile>
     <Compile Include="Forms\ChildMouseWheelManagedForm.cs">
       <SubType>Form</SubType>
     </Compile>

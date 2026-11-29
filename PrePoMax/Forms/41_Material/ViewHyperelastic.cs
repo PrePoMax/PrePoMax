@@ -46,7 +46,7 @@ namespace PrePoMax
         [CategoryAttribute("Data")]
         [OrderedDisplayName(1, 2, "Order N")]
         [Id(2, 1)]
-        [DescriptionAttribute("Enter the order of the strain energy potential: 1, 2 or 3.")]
+        [DescriptionAttribute("Select the order of the strain energy potential: 1, 2 or 3.")]
         public int Order { get { return _order; } set { SetOrder(value); } }
         //
         [CategoryAttribute("Invariant coefficients")]
@@ -239,7 +239,7 @@ namespace PrePoMax
         [CategoryAttribute("Compressibility")]
         [OrderedDisplayName(0, 3, "D1")]
         [Id(1, 5)]
-        [DescriptionAttribute("The compressibility of the first volumetric term, equal to 2/K0 for the initial bulk modulus K0. A value of 0 is replaced by the solver with the compressibility of an initial Poisson's ratio of 0.475.")]
+        [DescriptionAttribute("The compressibility of the first volumetric term, equal to 2/K0 for the initial bulk modulus K0. A value of 0 is replaced by the solver with 0.1/G0 for the initial shear modulus G0, the compressibility of an initial Poisson's ratio of about 0.475.")]
         [TypeConverter(typeof(EquationCompressibilityConverter))]
         public EquationString D1
         {
@@ -250,7 +250,7 @@ namespace PrePoMax
         [CategoryAttribute("Compressibility")]
         [OrderedDisplayName(1, 3, "D2")]
         [Id(2, 5)]
-        [DescriptionAttribute("The compressibility of the second volumetric term.")]
+        [DescriptionAttribute("The compressibility of the second volumetric term. A value of 0 is replaced by the solver with (0.1/G0)² for the initial shear modulus G0.")]
         [TypeConverter(typeof(EquationCompressibilityConverter))]
         public EquationString D2
         {
@@ -261,7 +261,7 @@ namespace PrePoMax
         [CategoryAttribute("Compressibility")]
         [OrderedDisplayName(2, 3, "D3")]
         [Id(3, 5)]
-        [DescriptionAttribute("The compressibility of the third volumetric term.")]
+        [DescriptionAttribute("The compressibility of the third volumetric term. A value of 0 is replaced by the solver with (0.1/G0)³ for the initial shear modulus G0.")]
         [TypeConverter(typeof(EquationCompressibilityConverter))]
         public EquationString D3
         {
@@ -282,6 +282,11 @@ namespace PrePoMax
             for (int i = 0; i < data.Length; i++) _points.Add(new HyperelasticDataPoint(data[i], coefficientNames));
             //
             base.DynamicCustomTypeDescriptor = ProviderInstaller.Install(this);
+            CustomPropertyDescriptor orderProperty = DynamicCustomTypeDescriptor.GetProperty(nameof(Order));
+            orderProperty.StatandardValues.Clear();
+            orderProperty.PropertyFlags |= PropertyFlags.ExclusiveStandardValues;
+            for (int order = 1; order <= Hyperelastic.MaxOrder; order++)
+                orderProperty.StatandardValues.Add(new StandardValueAttribute(order));
             //
             UpdateVisibility();
         }

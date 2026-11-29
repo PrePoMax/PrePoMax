@@ -8,7 +8,11 @@
 #Ogden and a polynomial material, nearly incompressible, and compares the axial Cauchy stress CalculiX gives
 #with the closed form one of an incompressible material. Last, it replaces the cube by a flat plate of S4, S4R, S8R,
 #S3 and S6 shells, which CalculiX expands to solids, stretches it in its plane the same way and checks the same
-#stress, no stress across and the lateral contraction of an incompressible membrane.
+#stress, no stress across and the lateral contraction of an incompressible membrane. The test curves the material
+#dialog plots, get_test_stresses and get_stability_limits, are compared with closed forms of an incompressible
+#material written here for every model, at a compressibility too small to matter, with the initial Young's modulus
+#of a compressible one, and with the cube in the uniaxial, equibiaxial and pure shear test solved by CalculiX for a
+#compressible material and for zero compressibilities, which the solver replaces.
 #
 #  PrePoMax.com -f cube.inp -u MM_TON_S_C --script Test_Model_Materials_Hyperelastic.py -g No -x Yes -w <dir>
 #
@@ -261,8 +265,14 @@ def polynomial_stress(c, stretch):
 
 
 def solve_uniaxial(name, prop, stretch, work):
-    # The unit cube is a single element whose bottom nodes are 1 to 4 and top nodes 5 to 8. The bottom is held
-    # axially, two edges laterally, and the top is moved, so the stretch is homogeneous and free to contract
+    return solve_cube(name, prop, "Uniaxial", stretch, work)
+
+
+def solve_cube(name, prop, test, stretch, work):
+    # The unit cube is a single element whose bottom nodes are 1 to 4 and top nodes 5 to 8, and nodes 2, 3, 6 and 7
+    # lie on the face x = 1. The top is moved axially, so the stretch is homogeneous. In the uniaxial test the cube
+    # is free to contract laterally, in the equibiaxial one the face x = 1 is moved by the same stretch and in the
+    # pure shear one no node moves in y. The lateral displacement returned is that of node 7 in the free direction
     part_selection = pmx.create.selection_by_ids('femodel', 'elements', 'parts', [pmx.model.parts.first().id])
     pmx.model.materials.add(PREFIX + name, prop)
     pmx.model.sections.add_solid(PREFIX + name, PREFIX + name, part_selection)
@@ -270,9 +280,17 @@ def solve_uniaxial(name, prop, stretch, work):
                                       initial_time_increment=0.1, max_time_increment=0.25)
     nodes = lambda ids: pmx.create.selection_by_ids('femodel', 'nodes', 'nodes', ids)
     step.bcs.add_displacement_rotation(PREFIX + name + "_Bottom", nodes([1, 2, 3, 4]), u3=0)
-    step.bcs.add_displacement_rotation(PREFIX + name + "_Origin", nodes([1]), u1=0, u2=0)
-    step.bcs.add_displacement_rotation(PREFIX + name + "_X_Axis", nodes([2]), u2=0)
-    step.bcs.add_displacement_rotation(PREFIX + name + "_Y_Axis", nodes([4]), u1=0)
+    if test == "Uniaxial":
+        step.bcs.add_displacement_rotation(PREFIX + name + "_Origin", nodes([1]), u1=0, u2=0)
+        step.bcs.add_displacement_rotation(PREFIX + name + "_X_Axis", nodes([2]), u2=0)
+        step.bcs.add_displacement_rotation(PREFIX + name + "_Y_Axis", nodes([4]), u1=0)
+    elif test == "Equibiaxial":
+        step.bcs.add_displacement_rotation(PREFIX + name + "_X_Back", nodes([1, 4, 5, 8]), u1=0)
+        step.bcs.add_displacement_rotation(PREFIX + name + "_X_Front", nodes([2, 3, 6, 7]), u1=stretch - 1)
+        step.bcs.add_displacement_rotation(PREFIX + name + "_Origin", nodes([1]), u2=0)
+    elif test == "PureShear":
+        step.bcs.add_displacement_rotation(PREFIX + name + "_X_Back", nodes([1, 4, 5, 8]), u1=0)
+        step.bcs.add_displacement_rotation(PREFIX + name + "_Y_Held", nodes(list(range(1, 9))), u2=0)
     step.bcs.add_displacement_rotation(PREFIX + name + "_Top", nodes([5, 6, 7, 8]), u3=stretch - 1)
     pmx.jobs.add(PREFIX + name, work_directory=work)
     status = pmx.jobs[PREFIX + name].run(timeout=300)
@@ -284,7 +302,7 @@ def solve_uniaxial(name, prop, stretch, work):
     increment_id = list(result.steps[step_id].increments.get_ids())[-1]
     top = result.get_nodal_value(step_id, increment_id, 'DISP', 'U3', 7)
     stress = result.get_nodal_value(step_id, increment_id, 'STRESS', 'S33', 7)
-    lateral = result.get_nodal_value(step_id, increment_id, 'DISP', 'U1', 7)
+    lateral = result.get_nodal_value(step_id, increment_id, 'DISP', 'U2' if test == "Equibiaxial" else 'U1', 7)
     pmx.model.steps.remove([PREFIX + name])
     pmx.model.sections.remove([PREFIX + name])
     pmx.model.materials.remove([PREFIX + name])
@@ -314,6 +332,168 @@ def test_uniaxial(work):
               name + ": the lateral displacement " + str(lateral) + " is not nearly incompressible " +
               str(expected_lateral))
         print(name + ": S33 = %.5f, closed form %.5f" % (stress, expected))
+
+
+ARRUDA_BOYCE_FACTORS = [1 / 2, 1 / 20, 11 / 1050, 19 / 7000, 519 / 673750]
+
+
+def test_invariants(test, stretch):
+    if test == "Uniaxial":
+        return stretch ** 2 + 2 / stretch, 2 * stretch + stretch ** -2
+    if test == "Equibiaxial":
+        return 2 * stretch ** 2 + stretch ** -4, stretch ** 4 + 2 * stretch ** -2
+    return stretch ** 2 + 1 + stretch ** -2, stretch ** 2 + 1 + stretch ** -2
+
+
+def closed_form_true_stress(model, order, row, test, stretch):
+    """The Cauchy stress of the loaded direction of an incompressible test, from the strain energy of the model."""
+    # The stretch of the stress free direction and the one of the third direction the I2 term is weighted by
+    free, third = {"Uniaxial": (stretch ** -0.5, stretch ** -0.5), "Equibiaxial": (stretch ** -2, stretch),
+                   "PureShear": (1 / stretch, 1.0)}[test]
+    if model == "Ogden":
+        return sum(2 * row[2 * i] / row[2 * i + 1] * (stretch ** row[2 * i + 1] - free ** row[2 * i + 1])
+                   for i in range(order))
+    i1, i2 = test_invariants(test, stretch)
+    if model == "ArrudaBoyce":
+        mu, locking = row[0], row[1]
+        dw_di1 = sum(mu * (i + 1) * f * i1 ** i / locking ** (2 * i) for i, f in enumerate(ARRUDA_BOYCE_FACTORS))
+        dw_di2 = 0
+    else:
+        names = {"NeoHooke": ["10"], "MooneyRivlin": ["10", "01"], "Yeoh": ["10", "20", "30"],
+                 "Polynomial": ["10", "01", "20", "11", "02", "30", "21", "12", "03"][:[2, 5, 9][order - 1]],
+                 "ReducedPolynomial": ["10", "20", "30"][:order]}[model]
+        a, b = i1 - 3, i2 - 3
+        dw_di1 = dw_di2 = 0
+        for name, c in zip(names, row):
+            i, j = int(name[0]), int(name[1])
+            if i > 0:
+                dw_di1 += i * c * a ** (i - 1) * b ** j
+            if j > 0:
+                dw_di2 += j * c * a ** i * b ** (j - 1)
+    return 2 * (stretch ** 2 - free ** 2) * (dw_di1 + third ** 2 * dw_di2)
+
+
+# A compressibility of 1e-11 keeps the volume change of the curves below 1e-8 up to the largest stresses, so they
+# meet the closed forms of an incompressible material to 1e-6
+TINY_D = 1e-11
+CURVE_CASES = [
+    ("NeoHooke", 1, [0.5, TINY_D]),
+    ("MooneyRivlin", 1, [0.4, 0.1, TINY_D]),
+    ("Yeoh", 1, [0.5, -0.02, 0.003, TINY_D, 0, 0]),
+    ("ArrudaBoyce", 1, [0.9, 2.5, TINY_D]),
+    ("Ogden", 2, [0.6, 1.3, 0.01, 5.0, TINY_D, 0]),
+    ("Ogden", 3, [0.6, 1.3, 0.001, 5.0, -0.01, -2.0, TINY_D, 0, 0]),
+    ("Polynomial", 2, [0.4, 0.1, 0.01, 0.002, 0.001, TINY_D, 0]),
+    ("Polynomial", 3, [0.4, 0.1, 0.01, 0.002, 0.001, 1e-4, 2e-4, 3e-4, 4e-4, TINY_D, 0, 0]),
+    ("ReducedPolynomial", 3, [0.5, 0.01, 0.001, TINY_D, 0, 0]),
+]
+
+
+CUBE_TESTS = ["Uniaxial", "Equibiaxial", "PureShear"]
+CUBE_TOLERANCE = 1e-3
+
+
+def make_curve(model, order, rows):
+    return make(model, order if model in ("Ogden", "Polynomial", "ReducedPolynomial") else None, rows)
+
+
+def find_stability_limit(model, order, row, test, end):
+    # The stretch nearest to 1 at which the slope of the nominal stress turns negative, by bisection of the slope
+    slope = lambda s: (closed_form_true_stress(model, order, row, test, s * (1 + 1e-7)) / (s * (1 + 1e-7)) -
+                       closed_form_true_stress(model, order, row, test, s * (1 - 1e-7)) / (s * (1 - 1e-7))) / (2e-7 * s)
+    count = 20000
+    previous = 1.0
+    for k in range(1, count + 1):
+        stretch = math.exp(math.log(end) * k / count)
+        if slope(stretch) <= 0:
+            low, high = previous, stretch
+            for _ in range(60):
+                middle = (low + high) / 2
+                if slope(middle) > 0:
+                    low = middle
+                else:
+                    high = middle
+            return (low + high) / 2
+        previous = stretch
+    return None
+
+
+def test_curves(work):
+    stretches = [0.4, 0.7, 0.95, 1.0, 1.3, 2.0, 3.5]
+    for model, order, row in CURVE_CASES:
+        prop = make_curve(model, order, [row + [0]])
+        for test in ["Uniaxial", "Equibiaxial", "PureShear"]:
+            nominal = plain(prop.get_test_stresses(test, stretches))
+            true = plain(prop.get_test_stresses(test.lower(), stretches, true_stress=True))
+            for stretch, nominal_stress, true_stress in zip(stretches, nominal, true):
+                expected = closed_form_true_stress(model, order, row, test, stretch)
+                check(close(true_stress, expected, 1e-6),
+                      model + " " + str(order) + " " + test + " at " + str(stretch) + ": the true stress " +
+                      str(true_stress) + " differs from the closed form " + str(expected))
+                check(close(nominal_stress * stretch, true_stress, 1e-6),
+                      model + " " + test + ": the nominal stress is not the true stress over the stretch")
+    # The initial slope of the uniaxial nominal stress is the Young's modulus 9 K G / (3 K + G) of the initial shear
+    # modulus G = 2 C10 and bulk modulus K = 2 / D1, where the solver replaces a D1 of 0 with 0.1 / G
+    for d1, modulus in [(0.5, 9 * 4 * 1 / (3 * 4 + 1)), (0, 9 * 20 * 1 / (3 * 20 + 1))]:
+        prop = make_curve("NeoHooke", 1, [[0.5, d1, 0]])
+        low, high = plain(prop.get_test_stresses("Uniaxial", [1 - 1e-6, 1 + 1e-6]))
+        check(close((high - low) / 2e-6, modulus, 1e-6),
+              "the initial uniaxial slope of Neo-Hooke with D1 = " + str(d1) + " must be " + str(modulus) + ", got " +
+              str((high - low) / 2e-6))
+    neo_hooke = make_curve("NeoHooke", 1, [[0.5, TINY_D, 0]])
+    # A temperature dependent property gives the stresses of the row asked for
+    rows = make_curve("NeoHooke", 1, [[0.5, TINY_D, 20], [0.3, TINY_D, 80]])
+    check(close(plain(rows.get_test_stresses("PureShear", [2.0], row=1))[0],
+                closed_form_true_stress("NeoHooke", 1, [0.3], "PureShear", 2.0) / 2.0, 1e-6),
+          "the second row must give the stresses of its own coefficients")
+    check_raises(lambda: rows.get_test_stresses("PureShear", [2.0], row=2), "a row past the last one", "row")
+    check_raises(lambda: neo_hooke.get_test_stresses("Shear", [2.0]), "an unknown test", "Uniaxial")
+    check_raises(lambda: neo_hooke.get_test_stresses("Uniaxial", [0.0]), "a zero stretch", "stretches")
+    check_raises(lambda: pmx.create.elastic(10, 0.3).get_test_stresses("Uniaxial", [1.5]),
+                 "the test stresses of an elastic property", "hyperelastic")
+    check_raises(lambda: neo_hooke.get_stability_limits("Uniaxial", min_stretch=1.2), "a minimum stretch above 1",
+                 "min_stretch")
+    # A Neo-Hooke material is stable in every test. A negative C10 of Mooney-Rivlin and a negative C20 of Yeoh make
+    # the stress fall in some tests, from the stretches the slope of the closed form turns negative at, which the
+    # property finds to 1e-6
+    for test in ["Uniaxial", "Equibiaxial", "PureShear"]:
+        check(plain(neo_hooke.get_stability_limits(test)) == [None, None],
+              "Neo-Hooke must be stable in the " + test + " test")
+    unstable = [("MooneyRivlin", 1, [-0.1, 0.4, TINY_D]), ("Yeoh", 1, [0.5, -0.05, 0.001, TINY_D, 0, 0])]
+    for model, order, row in unstable:
+        prop = make_curve(model, order, [row + [0]])
+        for test in ["Uniaxial", "Equibiaxial", "PureShear"]:
+            limits = plain(prop.get_stability_limits(test, min_stretch=0.1, max_stretch=10))
+            for limit, end in zip(limits, [0.1, 10]):
+                expected = find_stability_limit(model, order, row, test, end)
+                if expected is None:
+                    check(limit is None, model + " " + test + ": no limit expected toward " + str(end) + ", got " +
+                          str(limit))
+                else:
+                    check(limit is not None and abs(math.log(limit / expected)) <= 1e-6,
+                          model + " " + test + ": the stability limit " + str(limit) + " differs from " +
+                          str(expected))
+                print(model + " " + test + " toward " + str(end) + ": limit %s, closed form %s" % (limit, expected))
+    # CalculiX gives the stress of the curves for the cube in every test, with a compressibility that lets the volume
+    # grow by tens of percent, a second volumetric term of Yeoh, and with zero compressibilities, which the solver
+    # replaces: a D1 by 0.1 over the initial shear modulus and a D2 or D3 by its square or cube
+    stretch = 1.5
+    solved = [("Neo", "NeoHooke", 1, [0.5, 1.0], CUBE_TESTS),
+              ("Arruda", "ArrudaBoyce", 1, [0.9, 2.5, 1.0], CUBE_TESTS),
+              ("Ogden", "Ogden", 3, [0.6, 1.3, 0.001, 5.0, -0.01, -2.0, 1.0, 0, 0], CUBE_TESTS),
+              ("Yeoh", "Yeoh", 1, [0.5, -0.02, 0.003, 1.0, 0.2, 0], CUBE_TESTS),
+              ("NeoZero", "NeoHooke", 1, [0.5, 0], ["Uniaxial"]),
+              ("ArrudaZero", "ArrudaBoyce", 1, [0.9, 2.5, 0], ["Uniaxial"]),
+              ("OgdenZero", "Ogden", 3, [0.6, 1.3, 0.001, 5.0, -0.01, -2.0, 0, 0, 0], ["Uniaxial"])]
+    for name, model, order, row, tests in solved:
+        prop = make_curve(model, order, [row + [0]])
+        for test in tests:
+            expected = plain(prop.get_test_stresses(test, [stretch], true_stress=True))[0]
+            stress, lateral = solve_cube(name + test, prop, test, stretch, work)
+            check(abs(stress - expected) <= CUBE_TOLERANCE * abs(expected),
+                  name + " " + test + ": the axial Cauchy stress " + str(stress) + " differs from the curve " +
+                  str(expected))
+            print(name + " " + test + ": S33 = %.5f, curve %.5f" % (stress, expected))
 
 
 PLATE_SIZE = 10.0
@@ -439,6 +619,7 @@ def main():
         test_solver_input()
         test_import()
         test_uniaxial(work)
+        test_curves(work)
         test_shells(work)
     finally:
         clean()

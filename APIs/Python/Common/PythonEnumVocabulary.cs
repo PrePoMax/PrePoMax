@@ -235,6 +235,7 @@ namespace APIs.Python
             // Materials
             types.Add("hardening", typeof(PlasticHardening));
             types.Add("model", typeof(HyperelasticModel));
+            types.Add("test", typeof(HyperelasticTestMode));
             // Material orientations
             types.Add("reference_axis", typeof(MaterialOrientationAxisEnum));
             // Composite failure

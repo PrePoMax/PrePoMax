@@ -34,6 +34,7 @@ namespace PrePoMax.Forms
         private Material _material;
         private Controller _controller;
         private TabPage[] _pages;
+        private UserControls.FrmHyperelasticPlot _frmHyperelasticPlot;
         private bool _useSimpleEditor;      // a switch to change the form into a simple material editor form
         private bool _preview;              // a switch to change the form into a preview material form
 
@@ -80,6 +81,7 @@ namespace PrePoMax.Forms
             //
             _controller = controller;
             _material = null;
+            _frmHyperelasticPlot = new UserControls.FrmHyperelasticPlot();
             //
             int i = 0;
             _pages = new TabPage[tcProperties.TabPages.Count];
@@ -113,6 +115,7 @@ namespace PrePoMax.Forms
             else
             {
                 dgvData.HidePlot();
+                _frmHyperelasticPlot.Hide();
             }
         }
         private void TabPage_Paint(object sender, PaintEventArgs e)
@@ -139,6 +142,7 @@ namespace PrePoMax.Forms
             HideShowTemperature();
             propertyGrid.Refresh();
             _propertyItemChanged = true;
+            UpdateHyperelasticPlot();
         }
         private void btnAdd_Click(object sender, EventArgs e)
         {
@@ -368,18 +372,33 @@ namespace PrePoMax.Forms
                 SetAllGridViewUnits();
                 //
                 HideShowTemperature();
+                //
+                btnPlot.Visible = propertyGrid.SelectedObject is ViewHyperelastic;
+                if (btnPlot.Visible) UpdateHyperelasticPlot();
+                else _frmHyperelasticPlot.Hide();
             }
             lvAddedProperties.Select();
-        }        
+        }
         private void Binding_ListChanged(object sender, ListChangedEventArgs e)
         {
             _propertyItemChanged = true;
+            UpdateHyperelasticPlot();
+        }
+        private void dgvData_CellValueChanged(object sender, DataGridViewCellEventArgs e)
+        {
+            UpdateHyperelasticPlot();
         }
         private void propertyGrid_PropertyValueChanged(object s, PropertyValueChangedEventArgs e)
         {
             if (propertyGrid.SelectedObject is ViewHyperelastic vhe) SetHyperelasticColumnVisibility(vhe);
             propertyGrid.Refresh();
             _propertyItemChanged = true;
+            UpdateHyperelasticPlot();
+        }
+        private void btnPlot_Click(object sender, EventArgs e)
+        {
+            if (!_frmHyperelasticPlot.Visible) _frmHyperelasticPlot.Show(this);
+            UpdateHyperelasticPlot();
         }
         private void btnOK_Click(object sender, EventArgs e)
         {
@@ -612,6 +631,28 @@ namespace PrePoMax.Forms
             //
             tcProperties.TabPages.Clear();
             tcProperties.TabPages.Add(_pages[0]);
+            //
+            btnPlot.Visible = false;
+            _frmHyperelasticPlot.Hide();
+        }
+        private void UpdateHyperelasticPlot()
+        {
+            if (!_frmHyperelasticPlot.Visible) return;
+            //
+            if (propertyGrid.SelectedObject is ViewHyperelastic vhe)
+            {
+                try
+                {
+                    _frmHyperelasticPlot.SetMaterial((Hyperelastic)vhe.GetBase(), cbTemperatureDependent.Checked,
+                                                     _controller.Model.UnitSystem.PressureUnitAbbreviation,
+                                                     _controller.Model.UnitSystem.TemperatureUnitAbbreviation);
+                }
+                catch (Exception ex)
+                {
+                    _frmHyperelasticPlot.SetMessage(ex.Message);
+                }
+            }
+            else _frmHyperelasticPlot.Hide();
         }
         public void Add()
         {

@@ -188,8 +188,9 @@ namespace APIs.Python
                    "C30, D1, D2, D3], ArrudaBoyce [mu, lambda_m, D1], Ogden [mu1, alpha1, ..., D1, ...], " +
                    "Polynomial N=1 [C10, C01, D1], N=2 [C10, C01, C20, C11, C02, D1, D2], N=3 [C10, C01, C20, " +
                    "C11, C02, C30, C21, C12, C03, D1, D2, D3], ReducedPolynomial [C10, ..., D1, ...]. The moduli " +
-                   "are pressures, the compressibilities D are 1/pressure, and a D of 0 is replaced by the solver " +
-                   "with the one of an initial Poisson's ratio of 0.475. Any value may be an equation string.",
+                   "are pressures and the compressibilities D are 1/pressure. A D1 of 0 is replaced by the solver " +
+                   "with 0.1 over the initial shear modulus, the one of an initial Poisson's ratio of about 0.475, " +
+                   "and a D2 or D3 of 0 with its square or cube. Any value may be an equation string.",
                    Arguments = "model: str, coefficients: list[list[float]], order: int = None",
                    Returns = "MaterialProperty",
                    Example = "pmx.create.hyperelastic('MooneyRivlin', [[0.4, 0.1, 0.02, 0]])")]

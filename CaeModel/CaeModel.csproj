@@ -313,6 +313,7 @@
     <Compile Include="Materials\ElasticEngineeringConstants.cs" />
     <Compile Include="Materials\ElasticLamina.cs" />
     <Compile Include="Materials\Hyperelastic.cs" />
+    <Compile Include="Materials\HyperelasticTestMode.cs" />
     <Compile Include="Materials\CompositeStrength.cs" />
     <Compile Include="Materials\MaterialProperty.cs" />
     <Compile Include="Materials\Material.cs" />
