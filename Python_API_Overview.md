@@ -1995,6 +1995,8 @@ elements, and a shell, a membrane or a point mass section is taken on a selectio
 A replace that keeps a named region or a material a rename or a remove took away - one it is not given, or one
 given by the name the section holds - is accepted and not judged: the section keeps the reference and stays
 invalid, and the values the replace changes apply. A new region or material that does not exist is refused.
+The material of a layer of a composite shell section is kept the same way: `layers` may name it by the name a
+layer of the section holds.
 
 A replacement is typed: replacing a solid section as a shell section is refused rather than silently
 turning it into one, with `The section 'X' is made by add_solid, so replace_shell cannot replace it.`
