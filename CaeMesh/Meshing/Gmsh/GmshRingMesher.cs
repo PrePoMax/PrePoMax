@@ -20,10 +20,10 @@ namespace CaeMesh
     /// edges carry, their parameters on the surface and the evaluation of the surface, and the elements gmsh meshed on the
     /// face are replaced. The nodes of each loop are read edge by edge from its vertices; a loop of one closed edge runs
     /// along the parameter of the edge, so the inner loop is turned when it runs the other way round than the outer loop
-    /// in the parameter space. The number of layers is RingMapping.GetNumberOfLayers of the nodes read. Loops of different
-    /// numbers of elements, a grid that cannot be made, folds or has a quad corner below
-    /// SubmapFaceDetector.MinScaledJacobian leave the face as gmsh meshed it. The grid of a curved surface is first
-    /// smoothed on the surface itself and judged there, in space (GmshQuadSurface.SmoothGrid).
+    /// in the parameter space. RingMapping.GetNumberOfLayers sets the layer count for equal rims. A planar concentric
+    /// annulus can join unequal pinned counts with an interior transition. Unsupported counts, folds or a quad corner
+    /// below SubmapFaceDetector.MinScaledJacobian leave the original mesh in place. The grid of a curved surface is
+    /// smoothed and judged in space (GmshQuadSurface.SmoothGrid).
     /// </summary>
     public static class GmshRingMesher
     {
@@ -55,12 +55,6 @@ namespace CaeMesh
                 reason = ToReason(ex.Message);
                 return false;
             }
-            if (outerTags.Count != innerTags.Count)
-            {
-                reason = "its outer loop carries " + outerTags.Count + " elements and its inner loop " + innerTags.Count +
-                         ", which must be equal";
-                return false;
-            }
             // The inner loop the same way round as the outer loop in the parameter space, still from its first node
             if (Math.Sign(GetSignedArea(outerUv)) != Math.Sign(GetSignedArea(innerUv)))
             {
@@ -74,6 +68,15 @@ namespace CaeMesh
             RingGrid grid;
             try
             {
+                if (outerTags.Count != innerTags.Count)
+                {
+                    if (GmshRingTransition.TryGetCentre(face, outerTags.Count, innerTags.Count, out Vec3D centre))
+                        return GmshRingTransition.Mesh(surfaceId, centre, outerTags, innerTags, outerXyz, innerXyz,
+                                                       outerUv, innerUv, quads, out reason);
+                    reason = "its outer loop carries " + outerTags.Count + " elements and its inner loop " + innerTags.Count +
+                             ", which must be equal";
+                    return false;
+                }
                 double[][] outerXyzArray = outerXyz.ToArray();
                 double[][] innerXyzArray = innerXyz.ToArray();
                 int numOfLayers = RingMapping.GetNumberOfLayers(outerUv, outerXyzArray, innerUv, innerXyzArray);

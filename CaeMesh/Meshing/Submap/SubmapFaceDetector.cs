@@ -50,9 +50,10 @@ namespace CaeMesh
     /// geometry: in the plane of the outer loop, the frame angle of a loop is the length-weighted circular mean of the
     /// angle of the chord of every logical edge less 90° times its direction, and the difference between the frame
     /// angles of the hole and of the outer loop, rounded to a multiple of 90°, is the turn. A difference further than
-    /// MaxHoleTurnDeviationDeg from a multiple of 90°, a diamond-shaped hole, and a face that is not a height field
-    /// over that plane leave the face free. The face is then judged like a face of one loop, all loops snapped with
-    /// one lattice step that the outer loop sets, the holes placed by SubmapHolePlacement.
+    /// MaxHoleTurnDeviationDeg from a multiple of 90° usually leaves the face free. A small turned square in a planar
+    /// rectangle can use an aligned patch around the hole. Every face must be a height field over the outer plane.
+    /// The face is then judged like a face of one loop, all loops snapped with one lattice step that the outer loop
+    /// sets, the holes placed by SubmapHolePlacement.
     /// A hole whose loop is a circle is round, which is decided before the rules above: every vertex a side by its
     /// angle, its edges of the same length within MaxRoundLengthDeviation, and every point of their polylines as far
     /// from the centre of the circle fitted through them in the plane as its radius within MaxRoundRadiusDeviation.
@@ -596,7 +597,11 @@ namespace CaeMesh
                     double angle = GetFrameAngle(polylines[o], assignment[0], assignment[1], frame);
                     double difference = (angle - outerAngle) * 180 / Math.PI;
                     double turn = Math.Round(difference / 90);
-                    if (double.IsNaN(difference) || Math.Abs(difference - 90 * turn) > MaxHoleTurnDeviationDeg)
+                    if (double.IsNaN(difference) || (Math.Abs(difference - 90 * turn) > MaxHoleTurnDeviationDeg &&
+                        !(numOfLoops == 2 && vis.FaceTypes != null && faceId < vis.FaceTypes.Length &&
+                          vis.FaceTypes[faceId] == GeomFaceType.Plane &&
+                          SubmapSquareHole.TryGetPatch(polylines[0], polylines[o], outerAssignment[0][0],
+                                                       (assignment[0][0] + (int)turn + 8) % 4, out _))))
                     {
                         holes = null;
                         break;

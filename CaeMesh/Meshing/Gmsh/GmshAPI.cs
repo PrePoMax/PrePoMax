@@ -4663,6 +4663,15 @@ namespace CaeMesh
             return _gmshData.EdgeIdNumElements != null && _gmshData.EdgeIdNumElements.ContainsKey(edgeId) &&
                    (_gmshData.FixedCountEdgeIds == null || _gmshData.FixedCountEdgeIds.Contains(edgeId));
         }
+        private bool HasPinnedRingTransition(RingFace face)
+        {
+            if (!_isOCC || face.OuterEdgeIds.Length != 1 || face.InnerEdgeIds.Length != 1) return false;
+            int outer = face.OuterEdgeIds[0];
+            int inner = face.InnerEdgeIds[0];
+            return IsFixedEdgeCount(outer) && IsFixedEdgeCount(inner) &&
+                   GmshRingTransition.TryGetCentre(face, _gmshData.EdgeIdNumElements[outer],
+                                                   _gmshData.EdgeIdNumElements[inner], out _);
+        }
         private static void Unite(Dictionary<int, int> parent, int a, int b)
         {
             int ra = Find(parent, a);
@@ -5275,6 +5284,7 @@ namespace CaeMesh
             // up, a ring source is meshed free, never refused
             foreach (var face in _sources.Rings.Values)
             {
+                if (HasPinnedRingTransition(face)) continue;
                 foreach (var pair in face.GetSidePairs())
                 {
                     string rowName = face.IsPaired && face.OuterEdgeIds.Length > 1 ?
@@ -6463,7 +6473,7 @@ namespace CaeMesh
             {
                 Dictionary<int, int> edgeIdCount = new Dictionary<int, int>();
                 foreach (var edgeId in face.AllEdgeIds) edgeIdCount[edgeId] = sideCount(new int[] { edgeId });
-                reason = face.GetUnequalCountReason(edgeIdCount);
+                reason = HasPinnedRingTransition(face) ? null : face.GetUnequalCountReason(edgeIdCount);
                 if (reason != null) FreeRingSource(face.FaceId, reason);
             }
             // A lens source whose total the walls leave odd, or a side or the loop too short, likewise
@@ -6814,6 +6824,7 @@ namespace CaeMesh
                 Dictionary<TransfiniteSidePair, RingFace> ringPairFaces = new Dictionary<TransfiniteSidePair, RingFace>();
                 foreach (var face in rings)
                 {
+                    if (HasPinnedRingTransition(face)) continue;
                     foreach (var pair in face.GetSidePairs())
                     {
                         ringPairFaces.Add(pair, face);
@@ -6980,7 +6991,7 @@ namespace CaeMesh
                 foreach (var face in rings)
                 {
                     if (droppedRings.ContainsKey(face)) continue;
-                    reason = face.GetUnequalCountReason(edgeIdCount);
+                    reason = HasPinnedRingTransition(face) ? null : face.GetUnequalCountReason(edgeIdCount);
                     if (reason != null) droppedRings.Add(face, reason);
                     else if (fullQuad && face.AllEdgeIds.Any(edgeId => edgeIdCount[edgeId] % 2 != 0))
                         droppedRings.Add(face, "the full-quad recombination meshes it on every second node of its " +

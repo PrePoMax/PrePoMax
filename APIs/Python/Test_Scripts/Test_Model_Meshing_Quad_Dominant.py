@@ -14,8 +14,8 @@
 #    6 and 9, an irregular heptagon, an L whose legs are 2 mm wide and 30 long, and a quarter of a cylinder of r 40 and
 #    50 high with a round hole of r 6 cut through it radially. The half disc, submapped as well, is a lens face on its
 #    own counts, its submapped grid refused, two three-sided pieces of three blocks of quads, the disc, a face with no
-#    corner, is a lens face of four such pieces (both quads only with Simple as well), the plate with three holes, the
-#    thin L and the cylinder patch, with a ring around its hole, are submapped, the others are free.
+#    corner, is a lens face of four such pieces (both quads only with Simple as well). The diamond and three-hole
+#    plates, the thin L and the cylinder patch with a ring around its hole are submapped. The other faces are free.
 #    At the element size 5, without the three-sided mapping so that the triangle is meshed free as well: Simple leaves
 #    triangles on the free faces; QuadDominant gives an even number of elements around every face and quads only, none
 #    folded, a worst scaled Jacobian of 0.2 at least measured in space, the same boundary nodes as Simple where it has
@@ -68,7 +68,7 @@ SOLIDS = SHELLS[:8]
 # On the three-hole plate the radius-6 hole has 6.865 mm of clearance after sharing the gap with the radius-9
 # hole. Its eight chords need 6.888 mm for a ring. Omitting those eight quads leaves 160.
 EXPECTED_SIMPLE = {"disc": (76, 0), "half disc": (38, 0), "triangle": (56, 23), "house": (61, 10),
-                   "eccentric annulus": (58, 14), "plate with diamond": (165, 54), "three holes": (160, 0),
+                   "eccentric annulus": (58, 14), "plate with diamond": (148, 0), "three holes": (160, 0),
                    "heptagon": (97, 31), "thin L": (17, 0), "cylinder patch": (140, 0)}
 CYLINDER_RADIUS = 40.0
 

@@ -19,9 +19,8 @@
 #    grid, four inner nodes of three quads and a worst scaled Jacobian of 0.5 at least (its submapped grid had 0.383);
 #    the rounded rectangle keeps its submapped grid, also under QuadDominant at the sizes 3.5 and 2.5, where that grid
 #    has 0.383 and its lens grid, better in its worst corner, stretches elements to twice the size across it.
-#  - The L with its outer corner rounded by r 15 at the element size 2: the quad at the middle of its round turns by
-#    180 degrees less 90 degrees over the elements along the round, below the floor from 8 elements, so the mesher
-#    leaves it free and says so, while the detection, which leaves that corner out, still takes it.
+#  - The L with its outer corner rounded by r 15 at sizes 2 and 1 keeps every boundary node and is submapped
+#    with an inset patch at the middle of the arc, all quads and a minimum scaled Jacobian of at least 0.2.
 #  - An odd number of elements set on the fillet of the L leaves it free with a message naming the edge; an even one is
 #    kept and the L stays submapped.
 #  - A full-quad recombination meshes the filleted L and the rounded rectangle submapped with even fillets; gmsh
@@ -42,6 +41,7 @@
 #
 #Expected process exit code 0.
 
+import hashlib
 import math
 import os
 import sys
@@ -369,18 +369,30 @@ def check_rounded_rectangle_sizes(parts):
               round(quality, 3))
 
 
-def check_round_fallback(parts):
+def check_refined_fillet(parts):
     part = parts["round L"]
-    mesh(part, max_size=2.0)
-    face = FaceMesh(part.name, plane_xy)
-    messages = submapping_messages(part.name)
-    print("round L at the element size 2:", face.kinds(), messages)
-    check(len(detected_faces(part)) == 1, "the round L must still be detected")
-    check(len(messages) == 1 and "is meshed free" in messages[0] and "scaled Jacobian" in messages[0],
-          "the round L at the element size 2 must be meshed free by the mesher for its scaled Jacobian: " +
-          str(messages))
-    check(is_free(face), "the round L at the element size 2 was not left as gmsh meshed it: " + str(face.kinds()))
-    face.plot("fillets_round_L_fallback", "L with a round of r 15 at the element size 2: meshed free")
+    check(len(detected_faces(part)) == 1, "the refined R15 L must be detected as one submapped face")
+    # Baseline for the bundled gmsh 1D mesher before patching, independent of node numbering.
+    for size, count, digest in [(2, 110, "41f6157d5966a541722679020026e14e85de780d286d23239484664e07f0f243"),
+                                (1, 220, "391f9361369fce6ab683ecbc4c411547976c3e57a2eebd8b7583429497db0814")]:
+        mesh(part, max_size=size)
+        face = FaceMesh(part.name, plane_xy)
+        check(set(face.kinds()) == {"quadrilateral"} and not submapping_messages(part.name),
+              "the refined R15 fillet must be submapped at size %d" % size)
+        check(len(face.elements) == (454 if size == 2 else 1804), "the refinement must replace exactly one quad on the R15 L")
+        uses = {}
+        for quad in face.elements:
+            for i in range(4):
+                edge = tuple(sorted((quad[i], quad[(i + 1) % 4])))
+                uses[edge] = uses.get(edge, 0) + 1
+        boundary = {node for edge, n in uses.items() if n == 1 for node in edge}
+        points = sorted(tuple(round(c, 8) for c in face.xyz[node]) for node in boundary)
+        check(len(points) == count and hashlib.sha256(repr(points).encode("ascii")).hexdigest() == digest,
+              "the refined R15 fillet changed the size-%d boundary" % size)
+        quality = face.min_scaled_jacobian()
+        check(quality >= 0.2, "the refined R15 fillet has a folded or poor quad at size %d: %g" % (size, quality))
+        print("R15 fillet at size %d: %d boundary nodes, %d quads, minimum SJ %.6f" %
+              (size, count, len(face.elements), quality))
 
 
 def fillet_edge(part):
@@ -533,7 +545,7 @@ def main():
     parts = parts_by_x(SHELLS)
     check_shells(parts)
     check_rounded_rectangle_sizes(parts)
-    check_round_fallback(parts)
+    check_refined_fillet(parts)
     check_pinned_fillet(parts)
     check_variants(parts)
     check_sweeps()

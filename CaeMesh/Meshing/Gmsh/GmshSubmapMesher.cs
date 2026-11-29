@@ -47,6 +47,8 @@ namespace CaeMesh
     /// between the trimmed CAD edges. If the grid with all proposed rings fails, each ring is omitted in turn.
     /// The first valid grid is kept. If single omissions fail, the bare grid is tried. With three or more proposed
     /// rings and a valid bare grid, rings are added back in loop order whenever the resulting grid passes.
+    /// On a rectangular plate, a small rotated square can use a four-sided ring aligned with the plate. On a planar
+    /// single-loop face, a poorly shaped quad at a convex fillet can take an inset patch tied to its original edges.
     /// </summary>
     public static class GmshSubmapMesher
     {
@@ -320,6 +322,9 @@ namespace CaeMesh
             double minScaledJacobian = grid.MinScaledJacobian;
             AddRings(surfaceId, grid, loopXyz, loopUv, gridXyz, gridUv, out int[][] quads, out double[][] innerUv,
                      out double[][] innerXyz, ref numOfFoldedQuads, ref minScaledJacobian);
+            if (!curved && loopUv.Length == 1 && numOfFoldedQuads == 0 && minScaledJacobian < SubmapFaceDetector.MinScaledJacobian)
+                RefineFilletCorners(face, grid, loopUv[0], loopXyz[0], ref quads, ref innerUv, ref innerXyz,
+                                    ref minScaledJacobian);
             // The grid of a curved surface, with its rings, is smoothed and judged on the surface itself; a pole of the
             // surface at a corner has no normal there
             if (curved)
@@ -359,6 +364,70 @@ namespace CaeMesh
                 return default;
             }
             return (grid, quads, innerUv, innerXyz, minScaledJacobian);
+        }
+        // A fine convex arc turns at its middle in the lattice. Both boundary chords there belong to one quad.
+        // Insert a four-sided patch inside that cell so the two chords each have their own adjacent quad.
+        private static void RefineFilletCorners(SubmapFace face, SubmapGrid grid, double[][][] edgeUv, double[][][] edgeXyz,
+                                                ref int[][] quads, ref double[][] innerUv, ref double[][] innerXyz,
+                                                ref double quality)
+        {
+            HashSet<int> corners = new HashSet<int>();
+            int side = 0;
+            for (int k = 0; k < face.EdgeIds.Length; k++)
+            {
+                int turn = face.GetEdgeTurn(k);
+                for (int j = 1; j <= turn; j++) corners.Add(grid.GetBoundaryNodeId(side + j, 0));
+                side += 1 + Math.Abs(turn);
+            }
+            if (corners.Count == 0) return;
+            double[][] uv = edgeUv.SelectMany(edge => edge.Take(edge.Length - 1)).Concat(innerUv).ToArray();
+            double[][] xyz = edgeXyz.SelectMany(edge => edge.Take(edge.Length - 1)).Concat(innerXyz).ToArray();
+            double[] frame = ThreeBlockMapping.GetMetricFrame(edgeUv, edgeXyz);
+            double[][] points = Array.ConvertAll(uv, point => ThreeBlockMapping.ToFrame(frame, point));
+            double orientation = Math.Sign(ThreeBlockMapping.GetSignedArea(points, grid.NumberOfOuterBoundaryNodes));
+            List<int[]> cells = new List<int[]>();
+            List<double[]> newUv = new List<double[]>(innerUv);
+            List<double[]> newXyz = new List<double[]>(innerXyz);
+            foreach (int[] quad in quads)
+            {
+                bool refine = false;
+                for (int c = 0; c < 4; c++)
+                    if (corners.Contains(quad[c]) && QuadSmoothing.GetElementScaledJacobian(points, quad, c, orientation) <
+                                                     SubmapFaceDetector.MinScaledJacobian) refine = true;
+                if (!refine)
+                {
+                    cells.Add(quad);
+                    continue;
+                }
+                int first = grid.NumberOfBoundaryNodes + newUv.Count;
+                for (int c = 0; c < 4; c++)
+                {
+                    int next = (c + 1) % 4;
+                    newUv.Add(InsetCorner(uv, quad, c));
+                    newXyz.Add(InsetCorner(xyz, quad, c));
+                    cells.Add(new int[] { quad[c], quad[next], first + next, first + c });
+                }
+                cells.Add(new int[] { first, first + 1, first + 2, first + 3 });
+            }
+            if (cells.Count == quads.Length) return;
+            int[][] candidate = cells.ToArray();
+            double[][] candidatePoints = points.Take(grid.NumberOfBoundaryNodes)
+                                               .Concat(newUv.Select(p => ThreeBlockMapping.ToFrame(frame, p))).ToArray();
+            double minimum = QuadSmoothing.GetMinScaledJacobian(candidatePoints, candidate, orientation);
+            if (!(minimum >= SubmapFaceDetector.MinScaledJacobian)) return;
+            quads = candidate;
+            innerUv = newUv.ToArray();
+            innerXyz = newXyz.ToArray();
+            quality = minimum;
+        }
+        private static double[] InsetCorner(double[][] values, int[] quad, int corner)
+        {
+            // The bilinear cell at one fifth of the distance along both logical directions.
+            double[] value = new double[values[quad[corner]].Length];
+            for (int d = 0; d < value.Length; d++)
+                value[d] = (16 * values[quad[corner]][d] + 4 * (values[quad[(corner + 1) % 4]][d] +
+                            values[quad[(corner + 3) % 4]][d]) + values[quad[(corner + 2) % 4]][d]) / 25;
+            return value;
         }
         /// <summary>
         /// The number of elements a round hole of the radius aims at, given the number its edges are meshed with and
@@ -400,6 +469,28 @@ namespace CaeMesh
             return room;
         }
         /// <summary>
+        /// The same four interface corners for both edge spacing and meshing. If their surface parameters cannot be
+        /// recovered, both passes keep the original hole outline.
+        /// </summary>
+        internal static bool TryGetSquarePatch(int surfaceId, SubmapFace[] loops, double[][][] outer, double[][][] hole,
+                                               out Vec3D[] corners, out double[][] cornerUv)
+        {
+            corners = null;
+            cornerUv = null;
+            if (Gmsh.Model.GetType(2, surfaceId) != "Plane" ||
+                !SubmapSquareHole.TryGetPatch(outer, hole, loops[0].EdgeDirections[0], loops[1].EdgeDirections[0], out corners))
+                return false;
+            try
+            {
+                cornerUv = GmshThreeBlockMesher.GetParametricCoordinates(surfaceId, corners.Select(p => p.Coor).ToList());
+                return true;
+            }
+            catch (CaeException)
+            {
+                return false;
+            }
+        }
+        /// <summary>
         /// The nodes the grid of the face is laid on: those of its loops, and for a round hole that is meshed with a
         /// ring those of the circle a ring thickness outside it, each on the line from the centre of the hole through
         /// its node of the hole and put on the surface.
@@ -411,6 +502,29 @@ namespace CaeMesh
             int numOfLoops = loops.Length;
             gridXyz = (double[][][][])loopXyz.Clone();
             gridUv = (double[][][][])loopUv.Clone();
+            if (numOfLoops == 2 && !loops[1].IsRound &&
+                TryGetSquarePatch(surfaceId, loops, loopXyz[0], loopXyz[1], out Vec3D[] corners, out double[][] cornerUv))
+            {
+                double[][][] patch = new double[4][][];
+                double[][][] parameters = new double[4][][];
+                for (int k = 0; k < 4; k++)
+                {
+                    double[][] side = loopXyz[1][k];
+                    patch[k] = new double[side.Length][];
+                    parameters[k] = new double[side.Length][];
+                    int next = (k + 1) % 4;
+                    double length = GmshPoleChart.GetDistance(side[0], side[side.Length - 1]);
+                    for (int i = 0; i < side.Length; i++)
+                    {
+                        double f = GmshPoleChart.GetDistance(side[0], side[i]) / length;
+                        patch[k][i] = ((1 - f) * corners[k] + f * corners[next]).Coor;
+                        parameters[k][i] = new double[] { (1 - f) * cornerUv[k][0] + f * cornerUv[next][0],
+                                                          (1 - f) * cornerUv[k][1] + f * cornerUv[next][1] };
+                    }
+                }
+                gridXyz[1] = patch;
+                gridUv[1] = parameters;
+            }
             for (int l = 1; l < numOfLoops; l++)
             {
                 if (!loops[l].IsRound) continue;

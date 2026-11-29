@@ -102,6 +102,13 @@ namespace CaeMesh
                         return null;
                     }
                     if (!SubmapHolePlacement.TryPlace(directions, counts, uv, 1, out offsets, out _)) return null;
+                    // The lattice lines meet the aligned patch at the same fraction along each side as the CAD hole.
+                    if (loops.Length == 2 && counts[0].Length == 4 && counts[1].Length == 4 &&
+                        GmshSubmapMesher.TryGetSquarePatch(face.FaceId, loops, GetSides(loopNodes[0], counts[0]),
+                                                           GetSides(loopNodes[1], counts[1]), out _, out double[][] corners))
+                    {
+                        for (int k = 0, n = 0; k < 4; n += counts[1][k], k++) uv[1][n] = corners[k];
+                    }
                 }
                 if (!MapHoleOutlines(uv, counts, outlines, ringUv, ringPoints)) return null;
             }
@@ -241,6 +248,20 @@ namespace CaeMesh
                     nodes[node++] = (edge, reversed ? last - k : k, reversed ? -1 : 1);
             }
             return nodes;
+        }
+        private static double[][][] GetSides((GmshShellSpacingEdge Edge, int Index, int Step)[] nodes, int[] counts)
+        {
+            double[][][] sides = new double[counts.Length][][];
+            for (int k = 0, start = 0; k < sides.Length; start += counts[k], k++)
+            {
+                sides[k] = new double[counts[k] + 1][];
+                for (int i = 0; i < sides[k].Length; i++)
+                {
+                    var node = nodes[(start + i) % nodes.Length];
+                    sides[k][i] = node.Edge.GetPoint(node.Index);
+                }
+            }
+            return sides;
         }
         private static bool MapHoleOutlines(double[][][] uv, int[][] counts, double[][][] outlines, double[][][] ringUv,
                                             double[][][] ringPoints)

@@ -182,6 +182,7 @@
     <Compile Include="Meshing\Gmsh\GmshQuadMesher.cs" />
     <Compile Include="Meshing\Gmsh\GmshQuadSurface.cs" />
     <Compile Include="Meshing\Gmsh\GmshRingMesher.cs" />
+    <Compile Include="Meshing\Gmsh\GmshRingTransition.cs" />
     <Compile Include="Meshing\Gmsh\GmshSeamGridMesher.cs" />
     <Compile Include="Meshing\Gmsh\GmshShellGridQuality.cs" />
     <Compile Include="Meshing\Gmsh\GmshShellSideSpacing.cs" />
@@ -221,6 +222,7 @@
     <Compile Include="Meshing\Submap\SubmapFace.cs" />
     <Compile Include="Meshing\Submap\SubmapFaceDetector.cs" />
     <Compile Include="Meshing\Submap\SubmapCellLocator.cs" />
+    <Compile Include="Meshing\Submap\SubmapSquareHole.cs" />
     <Compile Include="Meshing\Submap\SubmapGrid.cs" />
     <Compile Include="Meshing\Submap\SubmapHolePlacement.cs" />
     <Compile Include="Meshing\Submap\SubmapSeparation.cs" />
