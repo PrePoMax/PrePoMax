@@ -15,7 +15,8 @@ using CaeModel;
 
 namespace PrePoMax.Forms
 {
-    class FrmMaterialOrientation : UserControls.FrmProperties, IFormBase, IFormItemSetDataParent, IFormHighlight
+    class FrmMaterialOrientation : UserControls.FrmProperties, IFormBase, IFormItemSetDataParent, IFormHighlight,
+                                   IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _materialOrientationNames;
@@ -253,6 +254,20 @@ namespace PrePoMax.Forms
         public void Highlight()
         {
             if (!_closing) HighlightMaterialOrientation();
+        }
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item)
+        {
+            if (MaterialOrientation == null || !(item is CoordinateSystem)) return false;
+            if (!_viewMaterialOrientation.DynamicCustomTypeDescriptor
+                .GetProperty(nameof(_viewMaterialOrientation.CoordinateSystemName)).IsBrowsable) return false;
+            //
+            _viewMaterialOrientation.CoordinateSystemName = item.Name;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            Highlight();
+            return true;
         }
         // IFormItemSetDataParent
         public bool IsSelectionGeometryBased()

@@ -526,6 +526,9 @@ namespace PrePoMax.Forms
             //
             if (item is FeReferencePoint && boundaryCondition.RegionType == RegionTypeEnum.ReferencePointName)
                 boundaryCondition.RegionName = item.Name;
+            else if (item is CoordinateSystem &&
+                     _viewBc.DynamicCustomTypeDescriptor.GetProperty(nameof(_viewBc.CoordinateSystemName)).IsBrowsable)
+                _viewBc.CoordinateSystemName = item.Name;
             else return false;
             //
             propertyGrid.Refresh();

@@ -2,12 +2,15 @@
 #The PrePoMax object is available as 'pmx'
 #
 #A click on a symbol of the view while an item dialog is open goes to the dialog: a click on a reference point sets
-#the reference point of a region whose type is Reference point name. The dialogs are opened as the menus open them,
-#and the click is a real one (Win32 messages to the VTK window). Checked: a boundary condition, a load, an initial
-#condition, a nodal history output, a point spring, a point mass and the reference point of a rigid body while its
-#other region is being selected, where only a click on the dot itself is taken from the selection; a region of another
-#type leaves the click to the selection, and without a dialog the click still selects the reference point in the
-#model tree.
+#the reference point of a region whose type is Reference point name, and a click on a coordinate system sets the
+#coordinate system of a dialog that shows one. The dialogs are opened as the menus open them, and the click is a
+#real one (Win32 messages to the VTK window). Checked for a reference point: a boundary condition, a load, an
+#initial condition, a nodal history output, a point spring, a point mass and the reference point of a rigid body
+#while its other region is being selected, where only a click on the dot itself is taken from the selection; a
+#region of another type leaves the click to the selection. Checked for a coordinate system: a boundary condition
+#while its region is being selected, a load on a reference point, a material orientation and a distribution; a
+#load that shows no coordinate system leaves the click alone. Without a dialog the click still selects the item
+#in the model tree.
 #
 #  PrePoMax.com -f cube.inp -u MM_TON_S_C --script Test_Symbol_Item_Pick.py --scriptArgs "<harness>" -g No -w <work>
 #
@@ -33,6 +36,7 @@ WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0200, 0x0201, 0x0202,
 SIZE = (800, 600)
 STEP = "Step-1"
 POINT_A, POINT_B = "RP_A", "RP_B"
+SYSTEM_A, SYSTEM_B = "CS_A", "CS_B"
 REFERENCE_POINT_TYPE = "Reference point name"
 RESULTS = []
 FOUND_SYMBOLS = set()
@@ -70,15 +74,17 @@ def picks(symbol_name, x, y, distance):
     return name is not None and (name == symbol_name or name.startswith(symbol_name + ":"))
 
 
-def symbol_point(symbol_name):
-    """The middle of the points of the view where the symbol pick finds the symbol itself, in the coordinates of the
-    native view"""
+def symbol_point(symbol_name, middle=True):
+    """A point of the view where the symbol pick finds the symbol itself, in the coordinates of the native view: the
+    middle of the points of a dot, or the first point of a symbol whose middle may lie off it"""
     width, height = SIZE
 
     def scan():
-        for y in range(2, height, 3):
-            for x in range(2, width, 3):
+        for y in range(2, height, 2):
+            for x in range(2, width, 2):
                 if picks(symbol_name, x, y, 0):
+                    if not middle:
+                        return x, y
                     hits = [(i, j) for j in range(y - 20, y + 21) for i in range(x - 20, x + 21)
                             if picks(symbol_name, i, j, 0)]
                     return (int(round(sum(h[0] for h in hits) / float(len(hits)))),
@@ -218,6 +224,36 @@ def check_rigid_body_while_selecting(points):
         close_dialog(dialog)
 
 
+def coordinate_system(dialog, view_field):
+    return on_ui(lambda: get_property(vtkport.get_field(dialog, view_field), "CoordinateSystemName"))
+
+
+def check_coordinate_system(label, form_field, create_method, arguments, type_text, view_field, points, shown=True,
+                            region_type=None):
+    dialog = open_dialog(form_field, create_method, *arguments)
+    check(dialog is not None, label + ": the dialog opens")
+    if dialog is None:
+        return
+    try:
+        if type_text is not None:
+            select_type(dialog, type_text)
+        if region_type is not None:
+            set_region_type(dialog, view_field, "RegionType", region_type)
+        before = coordinate_system(dialog, view_field)
+        for name in [SYSTEM_B, SYSTEM_A]:
+            click(*points[name])
+            picked = coordinate_system(dialog, view_field)
+            if shown:
+                check(picked == name, label + ": a click on " + name + " sets it", picked)
+            else:
+                check(picked == before, label + ": a click on " + name + " changes nothing", picked)
+        if shown:
+            changed = on_ui(lambda: vtkport.get_field(dialog, "_propertyItemChanged"))
+            check(changed, label + ": the pick counts as a change of the item")
+    finally:
+        close_dialog(dialog)
+
+
 def check_tree_pick_without_dialog(points):
     label = "no dialog"
     on_ui(lambda: setattr(CONTROLLER, "SelectBy", vtkSelectBy.Default))
@@ -232,6 +268,8 @@ def main():
     pmx.view.current = "femodel"
     pmx.model.reference_points.add(POINT_A, [0.2, 0.2, 1.3])
     pmx.model.reference_points.add(POINT_B, [0.8, 0.8, 1.3])
+    pmx.model.coordinate_systems.add(SYSTEM_A, [0.0, 0.5, 0.5], [1.0, 0.5, 0.5], [0.0, 1.5, 0.5])
+    pmx.model.coordinate_systems.add(SYSTEM_B, [1.0, 0.5, 0.5], [1.0, 0.5, 1.5], [2.0, 0.5, 0.5])
     pmx.model.steps.add_static(STEP)
     vtkport.set_viewport_size(*SIZE)
     pmx.view.set_orientation("Isometric")
@@ -243,6 +281,10 @@ def main():
     points = {}
     for name in [POINT_A, POINT_B]:
         points[name] = symbol_point("REFERENCE_POINT:" + name)
+        check(points[name] is not None, "the symbol of " + name + " is found in the view",
+              points[name] if points[name] is not None else sorted(FOUND_SYMBOLS))
+    for name in [SYSTEM_A, SYSTEM_B]:
+        points[name] = symbol_point("COORDINATE_SYSTEM:" + name, False)
         check(points[name] is not None, "the symbol of " + name + " is found in the view",
               points[name] if points[name] is not None else sorted(FOUND_SYMBOLS))
     if all(points.values()):
@@ -258,6 +300,16 @@ def main():
         check_dialog("section", "_frmSection", "CreateSection", [], "Point Mass", "_viewSection", "Section", points)
         check_other_region_type(points)
         check_rigid_body_while_selecting(points)
+        check_coordinate_system("boundary condition by selection", "_frmBoundaryCondition", "CreateBoundaryCondition",
+                                [STEP], "Displacement/Rotation", "_viewBc", points, region_type="Selection")
+        check_coordinate_system("load on a reference point", "_frmLoad", "CreateLoad", [STEP], "Concentrated Force",
+                                "_viewLoad", points, region_type=REFERENCE_POINT_TYPE)
+        check_coordinate_system("gravity load", "_frmLoad", "CreateLoad", [STEP], "Gravity", "_viewLoad", points,
+                                shown=False)
+        check_coordinate_system("material orientation", "_frmMaterialOrientation", "CreateMaterialOrientation", [],
+                                None, "_viewMaterialOrientation", points)
+        check_coordinate_system("distribution", "_frmDistribution", "CreateDistribution", [], "From Equation",
+                                "_viewDistribution", points)
         check_tree_pick_without_dialog(points)
     for result in RESULTS:
         print("%s %s %s" % tuple(result))

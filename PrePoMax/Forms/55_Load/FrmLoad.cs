@@ -1420,6 +1420,9 @@ namespace PrePoMax.Forms
             //
             if (item is FeReferencePoint && load.RegionType == RegionTypeEnum.ReferencePointName)
                 load.RegionName = item.Name;
+            else if (item is CoordinateSystem && _viewLoad.DynamicCustomTypeDescriptor
+                     .GetProperty(nameof(_viewLoad.CoordinateSystemName)).IsBrowsable)
+                _viewLoad.CoordinateSystemName = item.Name;
             else return false;
             //
             propertyGrid.Refresh();

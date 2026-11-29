@@ -22,7 +22,7 @@ using CaeMesh;
 
 namespace PrePoMax.Forms
 {
-    class FrmDistribution : UserControls.FrmPropertyDataListView, IFormBase
+    class FrmDistribution : UserControls.FrmPropertyDataListView, IFormBase, IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _distributionNames;
@@ -336,6 +336,19 @@ namespace PrePoMax.Forms
                 // Converter
                 col.Tag = converter;
             }
+        }
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item)
+        {
+            if (_viewDistribution == null || !(item is CoordinateSystem)) return false;
+            if (!_viewDistribution.DynamicCustomTypeDescriptor
+                .GetProperty(nameof(_viewDistribution.CoordinateSystemName)).IsBrowsable) return false;
+            //
+            _viewDistribution.CoordinateSystemName = item.Name;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            return true;
         }
         //
         private void HighlightDistribution()
