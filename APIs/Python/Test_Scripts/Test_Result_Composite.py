@@ -4,7 +4,8 @@
 #Solves a [0/90]s laminate on the flat plate of composite_shells.inp pulled to a strain of 0.001 along x, opens the
 #result and checks the shell result outputs: the ply stresses in the material axes against Phase 0 of the composite
 #plan (c13: 140.6 and 2.41 in the 0 degree plies, -2.41 and 10.15 in the 90 degree plies), the in-plane principal
-#stresses, and the failure criteria against the formulas evaluated here. A CalculiX executable must be configured.
+#stresses, and the failure criteria against the formulas evaluated here. The layers of the plate must also be found
+#when another part is deactivated and so left out of the solver input. A CalculiX executable must be configured.
 #
 #  PrePoMax.com -f composite_shells.inp -u MM_TON_S_C --script Test_Result_Composite.py -g No -x Yes -w <dir>
 #
@@ -201,6 +202,40 @@ def check_plane_stress_from_strains(result, step_id, increment_id, layers):
               "a field of the wrong kind must be refused naming %s: %s" % (needed, message))
 
 
+def check_inactive_parts():
+    """The solver input leaves a deactivated part out, so the layers of the plate are numbered without its elements."""
+    bcs = pmx.model.steps[PREFIX + "Step"].bcs
+    # First the cylinder, which has the highest element numbers, then also the inclined plate, which has a composite
+    # section of its own. A boundary condition on a deactivated part is invalid, so it is removed
+    for element_set_name, bc_prefix in (("CYLINDER", PREFIX + "Fix_CYLINDER"), ("INCLINED", PREFIX + "Inclined_")):
+        part, nodes = nodes_of(element_set_name)
+        bcs.remove([name for name in bcs.get_names() if name.startswith(bc_prefix)])
+        pmx.model.parts.deactivate([part.name])
+        job = JOB + "_Without_" + element_set_name
+        pmx.jobs.add(job)
+        status = pmx.jobs[job].run(timeout=300)
+        check(status == "OK", "the analysis without " + part.name + " did not succeed, got " + status + "\n" +
+              pmx.jobs[job].get_output())
+        pmx.jobs.open_results(job)
+        result = pmx.results.current
+        set_names = list(result.mesh.element_sets.get_names())
+        check(all(PREFIX + "Plate_LAYER-" + str(k) in set_names for k in (1, 2, 3, 4)),
+              "the layers of the plate were not found with " + part.name + " deactivated: " + str(set_names))
+        check((PREFIX + "Inclined_LAYER-1" in set_names) == (element_set_name == "CYLINDER"),
+              "only an active inclined plate has layers in the result: " + str(set_names))
+        step_id = list(result.steps.get_ids())[0]
+        increment_id = list(result.steps[step_id].increments.get_ids())[-1]
+        name = PREFIX + "PLY_Without_" + element_set_name
+        result.field_outputs.add_material_axes(name, "STRESS")
+        for k, (s11, s22) in {1: (140.6, 2.41), 2: (-2.41, 10.15)}.items():
+            layer = layer_nodes(result, k)
+            m11 = mean(result, step_id, increment_id, name, "S11", layer)
+            m22 = mean(result, step_id, increment_id, name, "S22", layer)
+            check(abs(m11 - s11) <= 0.01 * abs(s11) + 0.05 and abs(m22 - s22) <= 0.03 * abs(s22) + 0.05,
+                  "without %s layer %d reads S11 %.3f and S22 %.3f, not %.2f and %.2f" % (part.name, k, m11, m22, s11,
+                                                                                         s22))
+
+
 def main():
     check(pmx.model.is_open(), "a model must be open")
     result = build_and_solve()
@@ -372,6 +407,7 @@ def main():
     message = raised_message(lambda: outputs.add_shell_in_plane_state(PREFIX + "Bad", PREFIX + "PLY"))
     check(message is not None and "'field_name'" in message,
           "a field already in material axes must be refused: " + str(message))
+    check_inactive_parts()
     print("TEST PASSED")
 
 

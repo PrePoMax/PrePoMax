@@ -1863,12 +1863,15 @@ namespace PrePoMax
             FeElement shellElement;
             Section section;
             List<int> compositeShellElementIds = new List<int>();
+            // The solver input holds no element of an inactive part
+            HashSet<int> inactivePartIds = _model.Mesh.GetInactivePartIds();
             foreach (var entry in elementIdSectionId.OrderBy(pair => pair.Key))
             {
                 if (entry.Value < 0) continue;
                 section = sections[entry.Value];
                 if (!(section is ShellSection) || !_model.Mesh.Elements.TryGetValue(entry.Key, out shellElement) ||
-                    !MaterialOrientationCalculator.IsShellElement(shellElement)) continue;
+                    !MaterialOrientationCalculator.IsShellElement(shellElement) ||
+                    inactivePartIds.Contains(shellElement.PartId)) continue;
                 //
                 if (section is CompositeShellSection css)
                 {
@@ -1882,8 +1885,14 @@ namespace PrePoMax
             }
             if (compositeShellElementIds.Count == 0) return data;
             // CalculiX numbers the layers of the composite shells after all elements of the solver input, in the order
-            // of the shell elements and from layer 1 up
-            List<int> newIds = resultMesh.Elements.Keys.Where(id => !_model.Mesh.Elements.ContainsKey(id)).ToList();
+            // of the shell elements and from layer 1 up, so a layer may take the number of an element of an inactive part
+            FeElement modelElement;
+            List<int> newIds = new List<int>();
+            foreach (int id in resultMesh.Elements.Keys)
+            {
+                if (!_model.Mesh.Elements.TryGetValue(id, out modelElement) || inactivePartIds.Contains(modelElement.PartId))
+                    newIds.Add(id);
+            }
             newIds.Sort();
             if (newIds.Count < numOfCompositeLayers ||
                 newIds[newIds.Count - 1] - newIds[newIds.Count - numOfCompositeLayers] != numOfCompositeLayers - 1)
