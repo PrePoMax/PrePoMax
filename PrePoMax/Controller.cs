@@ -1863,37 +1863,68 @@ namespace PrePoMax
             FeElement shellElement;
             Section section;
             List<int> compositeShellElementIds = new List<int>();
-            // The solver input holds no element of an inactive part
+            // The solver input holds no element of an inactive part, and CalculiX numbers the layers from the first free
+            // number above its elements. So a result element with the number of an element of an inactive part is a
+            // layer above the largest element number of the active parts, and at or below it the element itself, of a
+            // result solved while the part was still active
             HashSet<int> inactivePartIds = _model.Mesh.GetInactivePartIds();
+            int maxActiveElementId = 0;
+            foreach (var entry in _model.Mesh.Elements)
+            {
+                if (!inactivePartIds.Contains(entry.Value.PartId) && entry.Key > maxActiveElementId)
+                    maxActiveElementId = entry.Key;
+            }
+            bool inactive;
+            int numOfInactiveCompositeLayers = 0;
+            List<int> inactiveCompositeShellElementIds = new List<int>();
             foreach (var entry in elementIdSectionId.OrderBy(pair => pair.Key))
             {
                 if (entry.Value < 0) continue;
                 section = sections[entry.Value];
                 if (!(section is ShellSection) || !_model.Mesh.Elements.TryGetValue(entry.Key, out shellElement) ||
-                    !MaterialOrientationCalculator.IsShellElement(shellElement) ||
-                    inactivePartIds.Contains(shellElement.PartId)) continue;
+                    !MaterialOrientationCalculator.IsShellElement(shellElement)) continue;
+                inactive = inactivePartIds.Contains(shellElement.PartId);
+                if (inactive && entry.Key > maxActiveElementId) continue;
                 //
                 if (section is CompositeShellSection css)
                 {
-                    compositeShellElementIds.Add(entry.Key);
-                    numOfCompositeLayers += css.GetSolverLayers().Count;
+                    if (inactive)
+                    {
+                        inactiveCompositeShellElementIds.Add(entry.Key);
+                        numOfInactiveCompositeLayers += css.GetSolverLayers().Count;
+                    }
+                    else
+                    {
+                        compositeShellElementIds.Add(entry.Key);
+                        numOfCompositeLayers += css.GetSolverLayers().Count;
+                    }
                 }
                 // An expanded shell keeps the number of its shell element
                 else if (resultMesh.Elements.ContainsKey(entry.Key))
                     AddShellResultElement(data, entry.Key, entry.Key, section, 0, section.MaterialName, 0,
                                           elementOrientations);
             }
-            if (compositeShellElementIds.Count == 0) return data;
+            if (compositeShellElementIds.Count == 0 && inactiveCompositeShellElementIds.Count == 0) return data;
             // CalculiX numbers the layers of the composite shells after all elements of the solver input, in the order
             // of the shell elements and from layer 1 up, so a layer may take the number of an element of an inactive part
             FeElement modelElement;
             List<int> newIds = new List<int>();
             foreach (int id in resultMesh.Elements.Keys)
             {
-                if (!_model.Mesh.Elements.TryGetValue(id, out modelElement) || inactivePartIds.Contains(modelElement.PartId))
+                if (!_model.Mesh.Elements.TryGetValue(id, out modelElement) ||
+                    (id > maxActiveElementId && inactivePartIds.Contains(modelElement.PartId)))
                     newIds.Add(id);
             }
             newIds.Sort();
+            // A result solved while an inactive composite part was still active also holds the layers of its shells
+            if (inactiveCompositeShellElementIds.Count > 0 &&
+                newIds.Count >= numOfCompositeLayers + numOfInactiveCompositeLayers)
+            {
+                compositeShellElementIds.AddRange(inactiveCompositeShellElementIds);
+                compositeShellElementIds.Sort();
+                numOfCompositeLayers += numOfInactiveCompositeLayers;
+            }
+            if (compositeShellElementIds.Count == 0) return data;
             if (newIds.Count < numOfCompositeLayers ||
                 newIds[newIds.Count - 1] - newIds[newIds.Count - numOfCompositeLayers] != numOfCompositeLayers - 1)
             {

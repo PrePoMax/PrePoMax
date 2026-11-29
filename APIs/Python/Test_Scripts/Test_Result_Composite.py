@@ -5,7 +5,8 @@
 #result and checks the shell result outputs: the ply stresses in the material axes against Phase 0 of the composite
 #plan (c13: 140.6 and 2.41 in the 0 degree plies, -2.41 and 10.15 in the 90 degree plies), the in-plane principal
 #stresses, and the failure criteria against the formulas evaluated here. The layers of the plate must also be found
-#when another part is deactivated and so left out of the solver input. A CalculiX executable must be configured.
+#when another part is deactivated and so left out of the solver input, and in a result solved before a part was
+#deactivated. A CalculiX executable must be configured.
 #
 #  PrePoMax.com -f composite_shells.inp -u MM_TON_S_C --script Test_Result_Composite.py -g No -x Yes -w <dir>
 #
@@ -204,6 +205,27 @@ def check_plane_stress_from_strains(result, step_id, increment_id, layers):
 
 def check_inactive_parts():
     """The solver input leaves a deactivated part out, so the layers of the plate are numbered without its elements."""
+    # A result solved while every part was active holds the elements of a part deactivated afterwards and the layers of
+    # its composite section, so reopened it still has the layers of both plates. The inclined plate is numbered below
+    # the cylinder, the largest element number of the parts that stay active
+    inclined_part, inclined = nodes_of("INCLINED")
+    pmx.model.parts.deactivate([inclined_part.name])
+    pmx.jobs.open_results(JOB)
+    result = pmx.results.current
+    set_names = list(result.mesh.element_sets.get_names())
+    check(all(PREFIX + section + "_LAYER-" + str(k) in set_names for section in ("Plate", "Inclined") for k in (1, 2, 3, 4)),
+          "the layers of a result solved with every part active were not found after the inclined plate was "
+          "deactivated: " + str(set_names))
+    step_id = list(result.steps.get_ids())[0]
+    increment_id = list(result.steps[step_id].increments.get_ids())[-1]
+    result.field_outputs.add_material_axes(PREFIX + "PLY_Stale", "STRESS")
+    for k, (s11, s22) in {1: (140.6, 2.41), 2: (-2.41, 10.15)}.items():
+        layer = layer_nodes(result, k)
+        m11 = mean(result, step_id, increment_id, PREFIX + "PLY_Stale", "S11", layer)
+        m22 = mean(result, step_id, increment_id, PREFIX + "PLY_Stale", "S22", layer)
+        check(abs(m11 - s11) <= 0.01 * abs(s11) + 0.05 and abs(m22 - s22) <= 0.03 * abs(s22) + 0.05,
+              "the reopened layer %d reads S11 %.3f and S22 %.3f, not %.2f and %.2f" % (k, m11, m22, s11, s22))
+    pmx.model.parts.activate([inclined_part.name])
     bcs = pmx.model.steps[PREFIX + "Step"].bcs
     # First the cylinder, which has the highest element numbers, then also the inclined plate, which has a composite
     # section of its own. A boundary condition on a deactivated part is invalid, so it is removed
