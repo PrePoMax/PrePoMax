@@ -55,18 +55,32 @@ namespace CaeModel
             if (property is Plastic && GetProperty<Hyperelastic>() != null ||
                 property is Hyperelastic && GetProperty<Plastic>() != null)
                 throw new CaeException(HyperelasticPlasticError);
-            if (property is Plastic && !ContainsElasticProperty()) throw new CaeException(PlasticRequiresElasticError);
             _properties.Add(property);
         }
         public const string HyperelasticPlasticError = "A hyperelastic material cannot contain a plastic property.";
-        public const string PlasticRequiresElasticError = "A plastic property requires an elastic property placed before it.";
-        private bool ContainsElasticProperty()
+        // A material that is not temperature dependent writes only the first row, so the temperatures of the other
+        // rows, which the dialog keeps hidden, are not checked
+        public void CheckTemperatures()
         {
-            foreach (MaterialProperty existingProperty in _properties)
+            if (!_temperatureDependent) return;
+            //
+            foreach (MaterialProperty property in _properties)
             {
-                if (IsElasticProperty(existingProperty)) return true;
+                if (property is Elastic elastic) elastic.CheckTemperatures();
+                else if (property is Density density) density.CheckTemperatures();
+                else if (property is ThermalExpansion thermalExpansion) thermalExpansion.CheckTemperatures();
+                else if (property is ThermalConductivity thermalConductivity) thermalConductivity.CheckTemperatures();
+                else if (property is SpecificHeat specificHeat) specificHeat.CheckTemperatures();
             }
-            return false;
+        }
+        public bool TryCheckTemperatures()
+        {
+            try
+            {
+                CheckTemperatures();
+                return true;
+            }
+            catch (Exception) { return false; }
         }
         public static bool IsElasticProperty(MaterialProperty property)
         {

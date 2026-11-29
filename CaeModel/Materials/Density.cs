@@ -103,7 +103,6 @@ namespace CaeModel
                 _densityTemp[i][0].CheckEquation();
                 _densityTemp[i][1].CheckEquation();
             }
-            CheckTemperatures();
         }
     }
 }

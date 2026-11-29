@@ -31,6 +31,7 @@ namespace APIs.Python
                                               out argumentNames);
             Density property = new Density(ToPlaceholders(rows));
             SetTable(property.DensityTemp, rows, argumentNames);
+            PythonModelArgumentCheck.Apply(property.CheckTemperatures, "density");
             //
             return Checked(property, "density");
         }
@@ -46,6 +47,7 @@ namespace APIs.Python
                                               out argumentNames);
             Elastic elastic = new Elastic(ToPlaceholders(rows));
             SetTable(elastic.YoungsPoissonsTemp, rows, argumentNames);
+            PythonModelArgumentCheck.Apply(elastic.CheckTemperatures, "youngs_modulus");
             //
             return Checked(elastic, "youngs_modulus");
         }
@@ -143,6 +145,7 @@ namespace APIs.Python
                                               "specific_heat", out argumentNames);
             SpecificHeat property = new SpecificHeat(ToPlaceholders(rows));
             SetTable(property.SpecificHeatTemp, rows, argumentNames);
+            PythonModelArgumentCheck.Apply(property.CheckTemperatures, "specific_heat");
             //
             return Checked(property, "specific_heat");
         }
@@ -154,6 +157,7 @@ namespace APIs.Python
                                               out argumentNames);
             ThermalConductivity property = new ThermalConductivity(ToPlaceholders(rows));
             SetTable(property.ThermalConductivityTemp, rows, argumentNames);
+            PythonModelArgumentCheck.Apply(property.CheckTemperatures, "thermal_conductivity");
             //
             return Checked(property, "thermal_conductivity");
         }
@@ -166,6 +170,7 @@ namespace APIs.Python
             ThermalExpansion property = new ThermalExpansion(ToPlaceholders(rows));
             SetTable(property.ThermalExpansionTemp, rows, argumentNames);
             if (zeroTemperature != null) SetValue(property.ZeroTemperature, zeroTemperature, "zero_temperature");
+            PythonModelArgumentCheck.Apply(property.CheckTemperatures, "thermal_expansion");
             //
             return Checked(property, "thermal_expansion");
         }

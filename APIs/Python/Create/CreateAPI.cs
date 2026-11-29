@@ -205,8 +205,7 @@ namespace APIs.Python
 
         [PythonAPI("Creates a plastic material property. Every row is [stress, strain, temperature]. " +
                    "Possible hardening values are Isotropic, Kinematic and Combined; it defaults to " +
-                   "Isotropic. Any value of a row may be an equation string. A material takes it only after " +
-                   "an elastic property, as the solver reads it.",
+                   "Isotropic. Any value of a row may be an equation string.",
                    Arguments = "stress_strain: list[list[float]], hardening: str = None",
                    Returns = "MaterialProperty",
                    Example = "pmx.create.plastic([[250, 0, 0], [300, 0.05, 0]], hardening='Kinematic')")]

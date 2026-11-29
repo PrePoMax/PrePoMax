@@ -125,7 +125,6 @@ namespace CaeModel
                 _thermalExpansionTemp[i][1].CheckEquation();
             }
             _zeroTemperature.CheckEquation();
-            CheckTemperatures();
         }
     }
 }

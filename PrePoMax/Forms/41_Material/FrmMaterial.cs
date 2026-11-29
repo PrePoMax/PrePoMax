@@ -744,6 +744,7 @@ namespace PrePoMax.Forms
                 //
                 _material.AddProperty(materialProperty);
             }
+            _material.CheckTemperatures();
             //
             if (_materialToEditName == null)
             {

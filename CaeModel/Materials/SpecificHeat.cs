@@ -103,7 +103,6 @@ namespace CaeModel
                 _specificHeatTemp[i][0].CheckEquation();
                 _specificHeatTemp[i][1].CheckEquation();
             }
-            CheckTemperatures();
         }
     }
 }

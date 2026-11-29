@@ -107,7 +107,6 @@ namespace CaeModel
                 _thermalConductivityTemp[i][0].CheckEquation();
                 _thermalConductivityTemp[i][1].CheckEquation();
             }
-            CheckTemperatures();
         }
     }
 }

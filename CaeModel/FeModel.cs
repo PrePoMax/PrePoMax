@@ -353,6 +353,7 @@ namespace CaeModel
                     // Check equations
                     valid &= property.TryCheckEquations();
                 }
+                valid &= material.TryCheckTemperatures();
                 //
                 SetItemValidity(null, material, valid, items);
                 if (!valid && material.Active) invalidItems.Add("Material: " + material.Name);

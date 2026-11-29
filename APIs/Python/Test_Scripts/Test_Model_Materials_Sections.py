@@ -383,6 +383,15 @@ def test_temperature_order():
     check(message is not None and PREFIX + "Decreasing" in message and PREFIX + "DensityDecreasing" in message,
           "a model with a table of decreasing temperatures must not be exported: " + str(message))
     materials.remove([PREFIX + "Increasing", PREFIX + "Decreasing", PREFIX + "DensityDecreasing"])
+    # A material that is not temperature dependent writes only the first row, so the temperatures of the rows it
+    # keeps are not checked, as the dialog keeps them hidden. The API refuses such rows, but an input file gives them
+    import_materials("*Material, Name=" + PREFIX + "Constant\n*Elastic\n1000, 0.3\n2000, 0.3\n"
+                     "*Density\n7.8E-09\n7.85E-09\n*Expansion\n1.2E-05\n1.4E-05\n*Conductivity\n45\n50\n"
+                     "*Specific heat\n4.6E+08\n5E+08\n")
+    check(materials.contains(PREFIX + "Constant") and not materials[PREFIX + "Constant"].temperature_dependent and
+          materials[PREFIX + "Constant"].valid,
+          "a material that is not temperature dependent must be valid with rows of equal temperatures")
+    materials.remove([PREFIX + "Constant"])
     check(len(materials) == count, "the temperature order checks left a material behind")
 
 
@@ -794,48 +803,22 @@ def test_material_import():
           "a material that fails to import must be reported by its name: " + output)
 
 
-def test_plastic_after_elastic():
-    # The solver reads *Plastic only after the *Elastic of the same material, and the properties are written in
-    # their order, so a plastic property without an elastic one before it is refused naming the argument
+def test_plastic_without_elastic():
+    # The elastic card of a material may be a CalculiX user keyword, such as an orthotropic *Elastic that an input
+    # file keeps as one, so a plastic property without an elastic property is accepted
     materials = pmx.model.materials
-    elastic = pmx.create.elastic(210000, 0.3)
-    plastic = pmx.create.plastic([[250, 0, 0], [300, 0.05, 0]])
-    density = pmx.create.density(7.85e-9)
     count = len(materials)
-    for properties in [[plastic, elastic], [plastic], plastic, [density, plastic, elastic],
-                       [plastic, pmx.create.elastic_with_density(210000, 0.3, 7.85e-9)]]:
-        message = raised_message(lambda: materials.add(PREFIX + "Bad", properties))
-        check(message is not None and "'properties'" in message and "elastic property placed before it" in message,
-              "a plastic property without an elastic one before it must be refused: " + str(message))
-    check(len(materials) == count, "a material with a plastic property before the elastic one was recorded")
-    # Any elastic property before it will do, with other properties in between
-    materials.add(PREFIX + "Order", [density, elastic, pmx.create.thermal_expansion(1.2e-5), plastic])
-    materials.add(PREFIX + "Order_D", [pmx.create.elastic_with_density(210000, 0.3, 7.85e-9), plastic])
-    for name in [PREFIX + "Order", PREFIX + "Order_D"]:
-        keywords = [line.split(",")[0].strip() for line in exported_material_block(name).splitlines()
-                    if line.startswith("*")]
-        check("*Elastic" in keywords and keywords.index("*Elastic") < keywords.index("*Plastic"),
-              "the solver input of " + name + " must give *Elastic before *Plastic: " + str(keywords))
-    # A replace and a set_all are judged on the list they end with
-    for properties in [[plastic, elastic], [density, plastic]]:
-        message = raised_message(lambda: materials.replace(PREFIX + "Order", properties=properties))
-        check(message is not None and "'properties'" in message and "elastic property placed before it" in message,
-              "a replace that puts the plastic property first must be refused: " + str(message))
-    check(list(materials[PREFIX + "Order"].get_property_types()) == ["density", "elastic", "thermal_expansion",
-                                                                       "plastic"], "a refused replace changed the material")
-    names = list(materials.get_names())
-    message = raised_message(lambda: materials.set_all(names + [dict(name=PREFIX + "Bad",
-                                                                     properties=[plastic, elastic])]))
-    check(message is not None and "'properties'" in message and "elastic property placed before it" in message,
-          "a set_all with a plastic property before the elastic one must be refused: " + str(message))
-    check(list(materials.get_names()) == names, "a refused set_all changed the materials")
-    # An input file that gives *Plastic first does not import the material, and reports it by its name
-    output = import_materials("*Material, Name=" + PREFIX + "PlasticFirst\n*Plastic\n250, 0\n*Elastic\n210000, 0.3\n")
-    check(not materials.contains(PREFIX + "PlasticFirst") and
-          "Error: Failed to import material '" + PREFIX + "PlasticFirst': *Plastic" in output,
-          "a material with *Plastic before *Elastic must fail to import by its name: " + output)
-    materials.remove([PREFIX + "Order", PREFIX + "Order_D"])
-    check(len(materials) == count, "the plastic order checks left a material behind")
+    materials.add(PREFIX + "PlasticOnly", [pmx.create.plastic([[250, 0, 0], [300, 0.05, 0]])])
+    check(list(materials[PREFIX + "PlasticOnly"].get_property_types()) == ["plastic"],
+          "a plastic property without an elastic one must be accepted")
+    output = import_materials("*Material, Name=" + PREFIX + "OrthoPlastic\n*Elastic, Type=Ortho\n"
+                              "500000, 157200, 400000, 157200, 157200, 300000, 126200, 126200\n126200, 0\n"
+                              "*Plastic\n250, 0\n300, 0.05\n")
+    check(materials.contains(PREFIX + "OrthoPlastic") and
+          list(materials[PREFIX + "OrthoPlastic"].get_property_types()) == ["plastic"],
+          "a material with an orthotropic *Elastic and a *Plastic must import: " + output)
+    materials.remove([PREFIX + "PlasticOnly", PREFIX + "OrthoPlastic"])
+    check(len(materials) == count, "the plastic checks left a material behind")
 
 
 def main():
@@ -846,7 +829,7 @@ def main():
     test_parametric_materials()
     test_poissons_ratio()
     test_composite_strength()
-    test_plastic_after_elastic()
+    test_plastic_without_elastic()
     test_material_import()
     shell_part_name = test_sections(material_name)
     # A section references a material, so the sections go first

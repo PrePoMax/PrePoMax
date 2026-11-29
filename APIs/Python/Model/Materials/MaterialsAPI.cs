@@ -33,7 +33,7 @@ namespace APIs.Python.Model
                    "but plastic and no temperature, so a property other than plastic with more than one row " +
                    "or a non-zero temperature is refused, naming temperature_dependent. A second elastic " +
                    "property is refused, and so is a density together with elastic_with_density, which holds " +
-                   "the density, and a plastic property without an elastic property before it in the list.",
+                   "the density.",
                    Arguments = "name: str, properties: MaterialProperty or list[MaterialProperty], " +
                                "description: str = None, temperature_dependent: bool = False",
                    Returns = "Material",

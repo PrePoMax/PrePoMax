@@ -77,7 +77,12 @@ namespace APIs.Python.Model
             if (temperatureDependent != null)
                 material.TemperatureDependent =
                     PythonValueConverter.ToBool(temperatureDependent, "temperature_dependent");
-            if (properties != null || temperatureDependent != null) CheckRowsAreUsed(material);
+            if (properties != null || temperatureDependent != null)
+            {
+                CheckRowsAreUsed(material);
+                PythonModelArgumentCheck.Apply(material.CheckTemperatures,
+                                               properties != null ? "properties" : "temperature_dependent");
+            }
             //
             EnsureCommandsAvailable();
             _modelGateway.ReplaceMaterial(storedName, material);
@@ -179,6 +184,7 @@ namespace APIs.Python.Model
                 material.TemperatureDependent =
                     PythonValueConverter.ToBool(temperatureDependent, "temperature_dependent");
             CheckRowsAreUsed(material);
+            PythonModelArgumentCheck.Apply(material.CheckTemperatures, "properties");
             //
             return material;
         }

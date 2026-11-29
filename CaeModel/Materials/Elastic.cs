@@ -128,7 +128,6 @@ namespace CaeModel
                 _youngsPoissonsTemp[i][1].CheckEquation();
                 _youngsPoissonsTemp[i][2].CheckEquation();
             }
-            CheckTemperatures();
         }
     }
 }
