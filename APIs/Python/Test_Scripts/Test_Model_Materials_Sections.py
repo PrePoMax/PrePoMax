@@ -669,12 +669,76 @@ def test_composite_strength():
           "a lamina whose completed v23 is unstable must be refused: " + str(message))
 
 
+def import_materials(text):
+    """Imports the materials of the given input file text and returns what the import wrote to the output window."""
+    import System
+    work = tempfile.mkdtemp(prefix="pytest_material_import_")
+    file_name = os.path.join(work, "materials.inp")
+    with open(file_name, "w") as writer:
+        writer.write(text)
+    # The console repeats every line of the output window
+    console = System.Console.Out
+    captured = System.IO.StringWriter()
+    System.Console.SetOut(captured)
+    try:
+        pmx.import_file(file_name, only_materials=True)
+    finally:
+        System.Console.SetOut(console)
+        os.remove(file_name)
+        os.rmdir(work)
+    return captured.ToString()
+
+
+def zero_temperature(material_name):
+    properties = pmx.model.materials[material_name].get_properties()
+    return [p for p in properties if p.property_type == "thermal_expansion"][0].get_value("zero_temperature")
+
+
+def test_material_import():
+    materials = pmx.model.materials
+    # The reference temperature of an expansion is the Zero parameter of its keyword line, and 0 without it
+    import_materials("*Material, Name=" + PREFIX + "Zero50\n*Elastic\n210000, 0.3\n*Expansion, Zero=50\n1.2E-05\n"
+                     "*Material, Name=" + PREFIX + "NoZero\n*Elastic\n210000, 0.3\n*Expansion\n1.2E-05\n"
+                     "*Material, Name=" + PREFIX + "Zero35T\n*Elastic\n210000, 0.3, 0\n*EXPANSION, ZERO = 35.5\n"
+                     "1.2E-05, 20\n1.3E-05, 100\n")
+    for name, expected in [("Zero50", 50.0), ("NoZero", 0.0), ("Zero35T", 35.5)]:
+        check(zero_temperature(PREFIX + name) == expected, "the expansion of " + name + " must import with the zero "
+              "temperature " + str(expected) + ", not " + str(zero_temperature(PREFIX + name)))
+    # An expansion made here keeps its default, and what the export writes for it imports back unchanged - a zero
+    # reference temperature is written by leaving Zero out
+    text = ""
+    for name, value in [("Own20", None), ("Own0", 0), ("Own35", 35.5)]:
+        if value is None:
+            expansion = pmx.create.thermal_expansion(1.2e-5)
+        else:
+            expansion = pmx.create.thermal_expansion(1.2e-5, zero_temperature=value)
+        materials.add(PREFIX + name, [pmx.create.elastic(210000, 0.3), expansion])
+        text += "*Material, Name=" + PREFIX + name + "\n" + exported_material_block(PREFIX + name)
+    check(zero_temperature(PREFIX + "Own20") == 20.0, "an expansion made without a zero temperature must keep 20")
+    check("*Expansion\n" in text and "Zero=20" in text and "Zero=35.5" in text,
+          "the export must write the zero temperature, and leave it out when it is 0: " + text)
+    materials.remove([PREFIX + "Own20", PREFIX + "Own0", PREFIX + "Own35"])
+    import_materials(text)
+    for name, expected in [("Own20", 20.0), ("Own0", 0.0), ("Own35", 35.5)]:
+        check(zero_temperature(PREFIX + name) == expected, "the exported expansion of " + name + " must import back "
+              "with the zero temperature " + str(expected) + ", not " + str(zero_temperature(PREFIX + name)))
+    # A material that fails to import is named, here by a plastic property after a hyperelastic one
+    output = import_materials("*Material, Name=" + PREFIX + "Failed\n*Hyperelastic, Neo Hooke\n0.5, 0.01\n"
+                              "*Plastic\n10, 0\n"
+                              "*Material, Name=" + PREFIX + "Next\n*Elastic\n210000, 0.3\n")
+    check(not materials.contains(PREFIX + "Failed") and materials.contains(PREFIX + "Next"),
+          "the material after a failed one must import, and the failed one must not")
+    check("Error: Failed to import material '" + PREFIX + "Failed': *Plastic" in output,
+          "a material that fails to import must be reported by its name: " + output)
+
+
 def main():
     check(pmx.model.is_open(), "a model must be open")
     material_name = test_materials()
     test_material_properties()
     test_parametric_materials()
     test_composite_strength()
+    test_material_import()
     shell_part_name = test_sections(material_name)
     # A section references a material, so the sections go first
     clean(pmx.model.sections)

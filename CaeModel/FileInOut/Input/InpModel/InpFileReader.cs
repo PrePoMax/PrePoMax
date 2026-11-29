@@ -1334,7 +1334,9 @@ namespace FileInOut.Input
             }
             catch
             {
-                _errors.Add("Failed to import material: " + dataSet != null ? dataSet.ToRows() : "");
+                if (name != null) name = " '" + name + "'";
+                else name = "";
+                _errors.Add("Failed to import material" + name + ": " + (dataSet != null ? dataSet.ToRows() : ""));
                 return null;
             }
         }
@@ -1668,18 +1670,29 @@ namespace FileInOut.Input
         // Thermal
         private static ThermalExpansion GetMaterialThermalExpansion(string[] lines, out bool temperatureDependent)
         {
-            // *Expansion   
+            // *Expansion, Zero=20
             // 4.E-6,-1300
             // 12.E-6,-100
             // 20.E-6,1100
             // 28.E-6,2300
             string[] record1;
+            string[] record2;
             temperatureDependent = false;
             try
             {
                 double exp;
                 double T;
+                // Calculix takes the reference temperature as 0 when the keyword line does not give it
+                double zeroTemperature = 0;
                 double[][] thermalExpansionTemp = new double[lines.Length - 1][];
+                //
+                record1 = lines[0].Split(_splitterComma, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var rec in record1)
+                {
+                    record2 = rec.Split(_splitterEqual, StringSplitOptions.RemoveEmptyEntries);
+                    if (record2.Length == 2 && record2[0].Trim().ToUpper() == "ZERO") zeroTemperature = double.Parse(record2[1]);
+                }
+                //
                 for (int i = 1; i < lines.Length; i++)
                 {
                     record1 = lines[i].Split(_splitterComma, StringSplitOptions.RemoveEmptyEntries);
@@ -1694,6 +1707,7 @@ namespace FileInOut.Input
                 }
                 //
                 ThermalExpansion thermalExpansion = new ThermalExpansion(thermalExpansionTemp);
+                thermalExpansion.ZeroTemperature = new EquationContainer(typeof(StringTemperatureConverter), zeroTemperature);
                 return thermalExpansion;
             }
             catch
@@ -1909,7 +1923,9 @@ namespace FileInOut.Input
             }
             catch
             {
-                _errors.Add("Failed to import surface interaction: " + dataSet != null ? dataSet.ToRows() : "");
+                if (name != null) name = " '" + name + "'";
+                else name = "";
+                _errors.Add("Failed to import surface interaction" + name + ": " + (dataSet != null ? dataSet.ToRows() : ""));
                 return null;
             }
         }
@@ -2085,7 +2101,7 @@ namespace FileInOut.Input
             }
             catch
             {
-                _errors.Add("Failed to import step: " + dataSet != null ? dataSet.ToRows() : "");
+                _errors.Add("Failed to import step: " + (dataSet != null ? dataSet.ToRows() : ""));
                 return null;
             }
         }
