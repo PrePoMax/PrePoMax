@@ -117,14 +117,14 @@ namespace vtkn
     }
 
     // AddCoordinateSystemSymbol and AddMaterialAxesSymbol
-    void View::AddCoordinateSystemSymbol(const double origin[3], const double axisDirections[3][3],
-                                         const std::array<std::string, 3>& labels, double symbolSize, vtkn_layer layer,
-                                         bool materialAxes)
+    void View::AddCoordinateSystemSymbol(const std::string& name, const double origin[3],
+                                         const double axisDirections[3][3], const std::array<std::string, 3>& labels,
+                                         double symbolSize, vtkn_layer layer, bool materialAxes)
     {
         CoorSysSymbolSet* symbols = materialAxes ? MaterialAxesSelectionSymbols.get()
                                                  : layer == VTKN_LAYER_SELECTION ? CoorSysSelectionSymbols.get()
                                                                                  : CoorSysSymbols.get();
-        symbols->AddSymbol(origin, axisDirections, labels, symbolSize);
+        symbols->AddSymbol(name, origin, axisDirections, labels, symbolSize);
     }
 
     vtkRenderer* View::GetLayerRenderer(const PartActor& actor)
@@ -277,6 +277,7 @@ namespace vtkn
             actor->GetGeometry()->PickableOff();
             actor->ApplySelectionFormatting(Highlight);
             AddSelectionHalo(*actor);
+            if (actor->IsSymbol()) SelectedSymbolNames[actor.get()] = name;
             SelectedParts.push_back(std::move(actor));
         }
         if (added->IsAPart()) ApplyEdgesVisibilityAndBackfaceCulling();
@@ -536,6 +537,7 @@ namespace vtkn
             ClearSelectionHalos();
             for (const auto& actor : SelectedParts) actor->RemoveFrom(GetLayerRenderer(*actor));
             SelectedParts.clear();
+            SelectedSymbolNames.clear();
             RemoveCaptions(VTKN_LAYER_SELECTION, nullptr);
             CoorSysSelectionSymbols->Clear();
             MaterialAxesSelectionSymbols->Clear();

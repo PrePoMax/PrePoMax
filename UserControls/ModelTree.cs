@@ -3548,32 +3548,7 @@ namespace UserControls
                 //
                 if (baseNode.Parent != null) baseNode.Parent.Expand();   // expand if called as function
                 //
-                if (e.Button == MouseButtons.Left)
-                {
-                    if (modifierKeys == Keys.Shift && modifierKeys == Keys.Control) { }
-                    else if (modifierKeys == Keys.Shift) tree.SelectedNodes.Add(baseNode);
-                    else if (modifierKeys == Keys.Control)
-                    {
-                        if (tree.SelectedNodes.Contains(baseNode))
-                            tree.SelectedNodes.Remove(baseNode);
-                        else
-                            tree.SelectedNodes.Add(baseNode);
-                    }
-                    else
-                    {
-                        // This is without modifier keys - a new selection
-                        tree.SelectedNodes.Clear();
-                        tree.SelectedNodes.Add(baseNode);
-                    }
-                }
-                else if (e.Button == MouseButtons.Right)
-                {
-                    if (!tree.SelectedNodes.Contains(baseNode))
-                    {
-                        tree.SelectedNodes.Clear();
-                        tree.SelectedNodes.Add(baseNode);
-                    }
-                }
+                SelectTreeNodeByMouse(tree, baseNode, e, modifierKeys);
                 //
                 _disableSelectionsChanged = false;
                 if (highlight) UpdateHighlight();
@@ -3582,6 +3557,66 @@ namespace UserControls
             }
             catch { return -1; }
             finally { _disableSelectionsChanged = false; }
+        }
+        // The node of a model item picked in the viewport by its symbol is selected as a picked part is; the item of
+        // a step is searched for under that step
+        public int SelectModelItem(MouseEventArgs e, Keys modifierKeys, NamedClass item, string stepName)
+        {
+            if (item == null) return -1;
+            //
+            try
+            {
+                _disableSelectionsChanged = true;
+                //
+                TreeNode searchNode = cltvModel.Nodes[0];
+                if (stepName != null)
+                {
+                    searchNode = searchNode.Nodes.Find(stepName, true).FirstOrDefault(node => node.Tag is Step);
+                    if (searchNode == null) return -1;
+                }
+                TreeNode itemNode = searchNode.Nodes.Find(item.Name, true)
+                                              .FirstOrDefault(node => node.Tag != null &&
+                                                                      node.Tag.GetType() == item.GetType());
+                if (itemNode == null) return -1;
+                //
+                for (TreeNode parent = itemNode.Parent; parent != null; parent = parent.Parent) parent.Expand();
+                SelectTreeNodeByMouse(cltvModel, itemNode, e, modifierKeys);
+                itemNode.EnsureVisible();
+                //
+                return cltvModel.SelectedNodes.Count;
+            }
+            catch { return -1; }
+            finally { _disableSelectionsChanged = false; }
+        }
+        private static void SelectTreeNodeByMouse(CodersLabTreeView tree, TreeNode node, MouseEventArgs e,
+                                                  Keys modifierKeys)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                if (modifierKeys == Keys.Shift && modifierKeys == Keys.Control) { }
+                else if (modifierKeys == Keys.Shift) tree.SelectedNodes.Add(node);
+                else if (modifierKeys == Keys.Control)
+                {
+                    if (tree.SelectedNodes.Contains(node))
+                        tree.SelectedNodes.Remove(node);
+                    else
+                        tree.SelectedNodes.Add(node);
+                }
+                else
+                {
+                    // This is without modifier keys - a new selection
+                    tree.SelectedNodes.Clear();
+                    tree.SelectedNodes.Add(node);
+                }
+            }
+            else if (e.Button == MouseButtons.Right)
+            {
+                if (!tree.SelectedNodes.Contains(node))
+                {
+                    tree.SelectedNodes.Clear();
+                    tree.SelectedNodes.Add(node);
+                }
+            }
         }
         // Holds the painting of the geometry tree, so that a change that rebuilds the tree and then selects in it
         // is painted once. The holds nest, so the rebuild's own hold does not end this one.

@@ -122,6 +122,7 @@ namespace vtkn
         void SetPosition(const double position[3]);
         // The points of a symbol, which SetPoints moves instead of the glyphs it draws
         void SetSymbolInput(vtkPolyData* input) { SymbolInput = input; }
+        bool IsSymbol() const { return SymbolInput != nullptr; }
         // UpdateMeasurementActor: the points move and the cells stay; normals (or null) move with a symbol
         void SetPoints(const double* coordinates, int count, const double* normals);
         bool GetGeometryHiddenBySectionView() const { return GeometryHiddenBySectionView; }

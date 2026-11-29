@@ -357,8 +357,8 @@ namespace vtkControl.Native
                                                                           positions.Length, VtkNativeLibrary.ToUtf8List(labels),
                                                                           rgb, fontSize, (int)layer));
         }
-        public void AddCoordinateSystemSymbol(double[] origin, double[][] axisDirections, string[] labels, double symbolSize,
-                                              VtkNativeLayer layer, bool materialAxes)
+        public void AddCoordinateSystemSymbol(string name, double[] origin, double[][] axisDirections, string[] labels,
+                                              double symbolSize, VtkNativeLayer layer, bool materialAxes)
         {
             if (origin == null || origin.Length != 3) throw new ArgumentException("The origin needs 3 values.", "origin");
             if (axisDirections == null || axisDirections.Length != 3)
@@ -366,8 +366,10 @@ namespace vtkControl.Native
             if (labels == null || labels.Length != 3) throw new ArgumentException("There must be 3 labels.", "labels");
             double[] directions = new double[9];
             for (int i = 0; i < 3; i++) Array.Copy(axisDirections[i], 0, directions, 3 * i, 3);
-            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_coordinate_system_symbol(Handle(), origin, directions,
-                                                                                            VtkNativeLibrary.ToUtf8List(labels),
+            byte[] nameBytes = VtkNativeLibrary.ToUtf8(name ?? "");
+            byte[] labelBytes = VtkNativeLibrary.ToUtf8List(labels);
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_coordinate_system_symbol(Handle(), nameBytes, origin,
+                                                                                            directions, labelBytes,
                                                                                             symbolSize, (int)layer,
                                                                                             materialAxes ? 1 : 0));
         }

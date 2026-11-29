@@ -498,6 +498,7 @@ namespace PrePoMax
                 _vtk.Controller_GetGeometryActorData = _controller.GetGeometryActorData;
                 _vtk.Controller_GetGeometryVertexActorData = _controller.GetGeometryVertexActorData;
                 _vtk.Controller_ActorsPicked = SelectBaseParts;
+                _vtk.Controller_SymbolPicked = SelectSymbolModelItem;
                 _vtk.Form_EditLegendValue = StartEditLegendValue;
                 _vtk.Form_ShowResultWidgetContextMenu = ShowResultWidgetContextMenu;
                 _vtk.Form_ShowViewportContextMenu = ShowViewportContextMenu;
@@ -12524,10 +12525,11 @@ namespace PrePoMax
         {
             InvokeIfRequired(_vtk.AddSphereActor, actorData, symbolSize);
         }
-        public void AddCoordinateSystemSymbol(double[] origin, double[][] axisDirections, string[] labels,
+        public void AddCoordinateSystemSymbol(string name, double[] origin, double[][] axisDirections, string[] labels,
                                               double symbolSize, vtkRendererLayer layer)
         {
-            InvokeIfRequired(_vtk.AddCoordinateSystemSymbol, origin, axisDirections, labels, symbolSize, layer);
+            InvokeIfRequired(() => _vtk.AddCoordinateSystemSymbol(name, origin, axisDirections, labels, symbolSize,
+                                                                   layer));
         }
         public void AddMaterialAxesSymbol(double[] origin, double[][] axisDirections, string[] labels, double symbolSize)
         {
@@ -13313,6 +13315,25 @@ namespace PrePoMax
                     }
                 }
             }
+        }
+        // A click on a symbol selects the model item it is drawn for in the tree, which highlights it, a double click
+        // edits it and a right click shows its menu; false leaves the pick to the part behind the symbol
+        public bool SelectSymbolModelItem(MouseEventArgs e, Keys modifierKeys, string symbolActorName)
+        {
+            if (GetCurrentView() != ViewGeometryModelResults.Model || _modelTree.DisableMouse) return false;
+            //
+            NamedClass item = _controller.GetModelItemOfSymbolActor(symbolActorName, out string stepName);
+            if (item == null) return false;
+            //
+            if (e.Clicks == 2) modifierKeys = Keys.None;
+            int numOfSelectedTreeNodes = _modelTree.SelectModelItem(e, modifierKeys, item, stepName);
+            if (numOfSelectedTreeNodes < 0) return false;
+            _modelTree.UpdateHighlight();
+            //
+            if (e.Button == MouseButtons.Left && e.Clicks == 2) _modelTree.EditSelectedPart();
+            else if (e.Button == MouseButtons.Right && numOfSelectedTreeNodes > 0)
+                _modelTree.ShowContextMenu(_vtk, e.X, _vtk.Height - e.Y);
+            return true;
         }
         // A pick selects the compound of a picked sub part, and a plain left click on a sub part of a selected
         // compound selects that sub part; the picking stays on the sub parts of the compound until a part outside

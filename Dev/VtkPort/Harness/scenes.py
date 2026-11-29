@@ -539,11 +539,14 @@ def _coordinate_systems(pmx):
     def add():
         vtk = vtkport.VTK
         c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
-        vtk.AddCoordinateSystemSymbol(_doubles([0, 0, 0]), _points([[1, 0, 0], [0, 1, 0], [0, 0, 1]]),
+        vtk.AddCoordinateSystemSymbol("COORDINATE_SYSTEM:CS-1", _doubles([0, 0, 0]),
+                                      _points([[1, 0, 0], [0, 1, 0], [0, 0, 1]]),
                                       labels(["X", "Y", "Z"]), 50.0, vtkRendererLayer.Overlay)
-        vtk.AddCoordinateSystemSymbol(_doubles([60, 5, 5]), _points([[c, s, 0], [-s, c, 0], [0, 0, 1]]),
+        vtk.AddCoordinateSystemSymbol("COORDINATE_SYSTEM:CS-2", _doubles([60, 5, 5]),
+                                      _points([[c, s, 0], [-s, c, 0], [0, 0, 1]]),
                                       labels(["R", "T", "Z"]), 70.0, vtkRendererLayer.Overlay)
-        vtk.AddCoordinateSystemSymbol(_doubles([30, 10, 10]), _points([[0, 1, 0], [0, 0, 1], [1, 0, 0]]),
+        vtk.AddCoordinateSystemSymbol("COORDINATE_SYSTEM:CS-3", _doubles([30, 10, 10]),
+                                      _points([[0, 1, 0], [0, 0, 1], [1, 0, 0]]),
                                       labels(["X", "Y", "Z"]), 50.0, vtkRendererLayer.Selection)
         vtk.AddMaterialAxesSymbol(_doubles([80, 0, 0]), _points([[c, 0, s], [0, 1, 0], [-s, 0, c]]),
                                   labels(["1", "2", "3"]), 40.0)

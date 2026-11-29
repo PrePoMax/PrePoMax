@@ -26619,12 +26619,13 @@ namespace PrePoMax
                 Color colorBorder = Color.Black;
                 //
                 double[][] coor = new double[][] { GetDrawnReferencePointCoor(referencePoint) };
+                string prefixName = GetSymbolPrefixName(null, "REFERENCE_POINT", referencePoint.Name);
                 // Draw the larger circle
-                DrawNodes(referencePoint.Name + Globals.NameSeparator + "Border", coor, colorBorder, layer, nodeSize,
+                DrawNodes(prefixName + Globals.NameSeparator + "Border", coor, colorBorder, layer, nodeSize,
                           false, false);
                 // Draw the smaller circle
                 if (layer != vtkRendererLayer.Selection)
-                    DrawNodes(referencePoint.Name, coor, color, layer, nodeSize - 4, false, false);
+                    DrawNodes(prefixName, coor, color, layer, nodeSize - 4, false, false);
                 // Name
                 if (referencePoint.NameVisible)
                 {
@@ -26679,10 +26680,10 @@ namespace PrePoMax
                     double[] coor = result.GetDeformedReferencePointCoor(referencePoint, scale, fieldData.StepId,
                                                                          fieldData.StepIncrementId);
                     double[][] nodeCoor = new double[][] { coor };
+                    string prefixName = GetSymbolPrefixName(null, "REFERENCE_POINT", referencePoint.Name);
                     string nodesName = Globals.NameSeparator + "nodes";
-                    _form.UpdateOverlayPointsActor(referencePoint.Name + Globals.NameSeparator + "Border" + nodesName,
-                                                   nodeCoor);
-                    _form.UpdateOverlayPointsActor(referencePoint.Name + nodesName, nodeCoor);
+                    _form.UpdateOverlayPointsActor(prefixName + Globals.NameSeparator + "Border" + nodesName, nodeCoor);
+                    _form.UpdateOverlayPointsActor(prefixName + nodesName, nodeCoor);
                     _form.UpdateOverlayCaptionActorPosition("RP" + Globals.NameSeparator + referencePoint.Name + "_name",
                                                             coor);
                 }
@@ -26724,7 +26725,8 @@ namespace PrePoMax
                 double[][] axisDirections = new double[][] { coordinateSystem.DirectionX().Coor,
                                                              coordinateSystem.DirectionY().Coor,
                                                              coordinateSystem.DirectionZ().Coor };
-                _form.AddCoordinateSystemSymbol(origin, axisDirections, labels, symbolSize, layer);
+                _form.AddCoordinateSystemSymbol(GetSymbolPrefixName(null, "COORDINATE_SYSTEM", coordinateSystem.Name),
+                                                origin, axisDirections, labels, symbolSize, layer);
                 // Name
                 if (coordinateSystem.NameVisible)
                 {
@@ -26990,7 +26992,8 @@ namespace PrePoMax
                 if (cells.Length > 0)
                 {
                     vtkMaxActorData data = new vtkMaxActorData();
-                    data.Name = rigidBody.Name + "_lines";
+                    data.Name = GetSymbolPrefixName(null, "CONSTRAINT", rigidBody.Name) + Globals.NameSeparator +
+                                "lines";
                     data.Color = color;
                     data.Layer = layer;
                     data.CanHaveElementEdges = canHaveEdges;
@@ -27058,7 +27061,8 @@ namespace PrePoMax
                 if (cells.Length > 0)
                 {
                     vtkMaxActorData data = new vtkMaxActorData();
-                    data.Name = coupling.Name + "_lines";
+                    data.Name = GetSymbolPrefixName(null, "CONSTRAINT", coupling.Name) + Globals.NameSeparator +
+                                "lines";
                     data.Color = color;
                     data.Layer = layer;
                     data.CanHaveElementEdges = canHaveEdges;
@@ -27897,7 +27901,7 @@ namespace PrePoMax
                 if (relativeSize < 0.01) relativeSize = 0.01;
                 //
                 data = new vtkMaxActorData();
-                data.Name = prefixName + "_" + i.ToString();
+                data.Name = prefixName + Globals.NameSeparator + i.ToString();
                 data.Color = color;
                 data.Layer = layer;
                 data.Geometry.Nodes.Coor = new double[][] { symbolCoor[i] };
@@ -28954,7 +28958,7 @@ namespace PrePoMax
             for (int i = 0; i < distributedElementIds.Length; i++)
             {
                 data = new vtkMaxActorData();
-                data.Name = prefixName + "_" + i.ToString();
+                data.Name = prefixName + Globals.NameSeparator + i.ToString();
                 data.Color = color;
                 data.Layer = layer;
                 data.Geometry.Nodes.Coor = new double[][] { distributedCoor[i] };
@@ -29037,7 +29041,7 @@ namespace PrePoMax
             for (int i = 0; i < distributedElementIds.Length; i++)
             {
                 data = new vtkMaxActorData();
-                data.Name = prefixName + "_" + i.ToString();
+                data.Name = prefixName + Globals.NameSeparator + i.ToString();
                 data.Color = color;
                 data.Layer = layer;
                 data.Geometry.Nodes.Coor = new double[][] { distributedCoor[i] };
@@ -29123,7 +29127,7 @@ namespace PrePoMax
             for (int i = 0; i < distributedElementIds.Length; i++)
             {
                 data = new vtkMaxActorData();
-                data.Name = prefixName + "_" + i.ToString();
+                data.Name = prefixName + Globals.NameSeparator + i.ToString();
                 data.Color = color;
                 data.Layer = layer;
                 data.Geometry.Nodes.Coor = new double[][] { distributedCoor[i] };
@@ -29256,7 +29260,7 @@ namespace PrePoMax
             for (int i = 0; i < distributedElementIds.Length; i++)
             {
                 data = new vtkMaxActorData();
-                data.Name = prefixName + "_" + i.ToString();
+                data.Name = prefixName + Globals.NameSeparator + i.ToString();
                 data.Color = color;
                 data.Layer = layer;
                 data.Geometry.Nodes.Coor = new double[][] { distributedCoor[i] };
@@ -29337,7 +29341,7 @@ namespace PrePoMax
             for (int i = 0; i < distributedElementIds.Length; i++)
             {
                 data = new vtkMaxActorData();
-                data.Name = prefixName + "_" + i.ToString();
+                data.Name = prefixName + Globals.NameSeparator + i.ToString();
                 data.Color = color;
                 data.Layer = layer;
                 data.Geometry.Nodes.Coor = new double[][] { distributedCoor[i] };
@@ -31434,6 +31438,57 @@ namespace PrePoMax
             if (stepName != null) prefixName = stepName + Globals.NameSeparator + prefixName;
             return prefixName;
         }
+        // A highlight of an item of a step is drawn under the names of the symbols it covers, so that a pick of it
+        // finds the same item; an item edited in a form is in no step yet
+        private static string GetHighlightStepName(Step step)
+        {
+            return step != null ? step.Name : "Highlight";
+        }
+        // The model item a symbol of the model view is drawn for, by the name GetSymbolPrefixName gave the symbol and
+        // the names the drawing appended to it; the step name is set for an item of a step
+        public NamedClass GetModelItemOfSymbolActor(string actorName, out string stepName)
+        {
+            stepName = null;
+            if (actorName == null || _model == null || _model.Mesh == null ||
+                _currentView != ViewGeometryModelResults.Model) return null;
+            //
+            string[] names = actorName.Split(new string[] { Globals.NameSeparator }, StringSplitOptions.None);
+            if (names.Length >= 2)
+            {
+                if (names[0] == "REFERENCE_POINT" &&
+                    _model.Mesh.ReferencePoints.TryGetValue(names[1], out FeReferencePoint referencePoint))
+                    return referencePoint;
+                if (names[0] == "COORDINATE_SYSTEM" &&
+                    _model.Mesh.CoordinateSystems.TryGetValue(names[1], out CoordinateSystem coordinateSystem))
+                    return coordinateSystem;
+                if (names[0] == "CONSTRAINT" && _model.Constraints.TryGetValue(names[1], out Constraint constraint))
+                    return constraint;
+                if (names[0] == "INITIAL_CONDITION" &&
+                    _model.InitialConditions.TryGetValue(names[1], out InitialCondition initialCondition))
+                    return initialCondition;
+            }
+            if (names.Length >= 3)
+            {
+                Step step = _model.StepCollection.GetStep(names[0]);
+                if (step != null)
+                {
+                    NamedClass stepItem = null;
+                    if (names[1] == "BC" &&
+                        step.BoundaryConditions.TryGetValue(names[2], out BoundaryCondition boundaryCondition))
+                        stepItem = boundaryCondition;
+                    else if (names[1] == "LOAD" && step.Loads.TryGetValue(names[2], out Load load)) stepItem = load;
+                    else if (names[1] == "DEFINED_FIELD" &&
+                             step.DefinedFields.TryGetValue(names[2], out DefinedField definedField))
+                        stepItem = definedField;
+                    if (stepItem != null)
+                    {
+                        stepName = step.Name;
+                        return stepItem;
+                    }
+                }
+            }
+            return null;
+        }
         private void HideSymbolFacesUnderHighlight(string symbolType, string itemName)
         {
             _form.HideActorsUnderHighlight(new string[] { GetSymbolPrefixName(null, symbolType, itemName) });
@@ -31562,7 +31617,7 @@ namespace PrePoMax
             int symbolSize = _settings.Pre.SymbolSize;
             int nodeSize = _settings.Pre.HighlightNodeSymbolSize;
             HideStepSymbolFacesUnderHighlight(step, "BC", boundaryCondition.Name);
-            DrawBoundaryCondition("Highlight", boundaryCondition, Color.Red, symbolSize,
+            DrawBoundaryCondition(GetHighlightStepName(step), boundaryCondition, Color.Red, symbolSize,
                                   nodeSize, vtkRendererLayer.Selection, false);
         }
         public void HighlightLoad(Load load, bool mouseOver = false)
@@ -31573,7 +31628,8 @@ namespace PrePoMax
             int symbolSize = _settings.Pre.SymbolSize;
             int nodeSize = _settings.Pre.HighlightNodeSymbolSize;
             HideStepSymbolFacesUnderHighlight(step, "LOAD", load.Name);
-            DrawLoad("Highlight", load, Color.Red, symbolSize, nodeSize, vtkRendererLayer.Selection, false);
+            DrawLoad(GetHighlightStepName(step), load, Color.Red, symbolSize, nodeSize, vtkRendererLayer.Selection,
+                     false);
         }
         public void HighlightEditedInitialCondition(InitialCondition initialCondition)
         {
@@ -31703,7 +31759,8 @@ namespace PrePoMax
             int nodeSize = _settings.Pre.HighlightNodeSymbolSize;
             //
             HideStepSymbolFacesUnderHighlight(step, "DEFINED_FIELD", definedField.Name);
-            DrawDefinedField("Highlight", definedField, Color.Red, symbolSize, nodeSize, vtkRendererLayer.Selection, false);
+            DrawDefinedField(GetHighlightStepName(step), definedField, Color.Red, symbolSize, nodeSize,
+                             vtkRendererLayer.Selection, false);
         }
         public void HighlightHistoryResultSet(HistoryResultSet historyResultSet)
         {

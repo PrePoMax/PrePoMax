@@ -334,6 +334,7 @@ namespace vtkControl
         public Func<double[], int, int[], int[], vtkMaxActorData> Controller_GetGeometryVertexActorData;
         //
         public Action<MouseEventArgs, Keys, string[]> Controller_ActorsPicked;
+        public Func<MouseEventArgs, Keys, string, bool> Controller_SymbolPicked;
         public Action<MouseEventArgs, Keys, string, Rectangle> Form_WidgetPicked;
         public Action<bool, Rectangle, string, double, double> Form_EditLegendValue;
         public Action<vtkResultWidgetContextMenuTypeEnum, bool, System.Drawing.Point> Form_ShowResultWidgetContextMenu;
@@ -712,6 +713,8 @@ namespace vtkControl
             }
             else
             {
+                if (_selectBy == vtkSelectBy.Default && PickSymbolWithNativeMirror(e, e.Location.X, e.Location.Y))
+                    return;
                 string pickedActorName = NativeMirrorPickPoint(e.Location.X, e.Location.Y, out _, out _);
                 if (pickedActorName != null)
                 {
@@ -1285,18 +1288,19 @@ namespace vtkControl
         {
             AddSymbolActor(data, "sphere", symbolSize, VtkNativeSymbol.Sphere);
         }
-        public void AddCoordinateSystemSymbol(double[] origin, double[][] axisDirections, string[] labels,
+        public void AddCoordinateSystemSymbol(string name, double[] origin, double[][] axisDirections, string[] labels,
                                               double symbolSize, vtkRendererLayer layer)
         {
             if (symbolSize > _maxSymbolSize) _maxSymbolSize = symbolSize;
             //
-            AddNativeCoordinateSystemSymbol(origin, axisDirections, labels, symbolSize, layer, false);
+            AddNativeCoordinateSystemSymbol(name, origin, axisDirections, labels, symbolSize, layer, false);
         }
         public void AddMaterialAxesSymbol(double[] origin, double[][] axisDirections, string[] labels, double symbolSize)
         {
             if (symbolSize > _maxSymbolSize) _maxSymbolSize = symbolSize;
             //
-            AddNativeCoordinateSystemSymbol(origin, axisDirections, labels, symbolSize, vtkRendererLayer.Selection, true);
+            AddNativeCoordinateSystemSymbol(null, origin, axisDirections, labels, symbolSize,
+                                            vtkRendererLayer.Selection, true);
         }
         public void AddCaptionActor(string name, string caption, Color color, double[] position,
                                     double[] offsetVector, double fontScaleFactor, vtkRendererLayer layer)
@@ -4248,6 +4252,7 @@ namespace vtkControl
             }
             else if (_selectBy == vtkSelectBy.Default)
             {
+                if (!boxSelection && PickSymbolWithNativeMirror(mea, x1, y1)) return;
                 if (!boxSelection) pickedActorNames = new string[] { NativeMirrorPickPoint(x1, y1, out _, out _) };
                 else pickedActorNames = NativeMirrorPickArea(x1, y1, x2, y2, out _);
                 Controller_ActorsPicked?.Invoke(mea, ModifierKeys, pickedActorNames.ToArray());
@@ -4278,6 +4283,13 @@ namespace vtkControl
                                                          selectOperation, pickedActorNames);
                 }
             }
+        }
+        // A symbol under the point is picked before the part behind it, when the item it is drawn for takes the pick
+        private bool PickSymbolWithNativeMirror(MouseEventArgs e, int x, int y)
+        {
+            if (Controller_SymbolPicked == null) return false;
+            string symbolName = _nativeMirror.PickSymbol(x, y, _selectionDistance);
+            return symbolName != null && Controller_SymbolPicked(e, ModifierKeys, symbolName);
         }
         // The part under the point and the point on it; the selection distance applies to a pick by the user. On a
         // section view a part selection resolves the cut to its part, a node or element selection to the cut cells

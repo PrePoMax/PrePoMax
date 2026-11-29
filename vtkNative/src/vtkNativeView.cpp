@@ -371,6 +371,7 @@ namespace vtkn
         for (const auto& actor : SelectedParts) actor->RemoveFrom(GetLayerRenderer(*actor));
         OverlayParts.clear();
         SelectedParts.clear();
+        SelectedSymbolNames.clear();
     }
 
     std::string View::GetActorNames()

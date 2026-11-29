@@ -149,9 +149,9 @@ namespace vtkn
         void AddLabels(const std::string& name, const double* positions, int count, const std::vector<std::string>& labels,
                        const double color[3], int fontSize, vtkn_layer layer);
         void SetCaptionPosition(const std::string& name, const double position[3]);
-        void AddCoordinateSystemSymbol(const double origin[3], const double axisDirections[3][3],
-                                       const std::array<std::string, 3>& labels, double symbolSize, vtkn_layer layer,
-                                       bool materialAxes);
+        void AddCoordinateSystemSymbol(const std::string& name, const double origin[3],
+                                       const double axisDirections[3][3], const std::array<std::string, 3>& labels,
+                                       double symbolSize, vtkn_layer layer, bool materialAxes);
         bool SetCaptionVisible(const std::string& name, vtkn_layer layer, bool visible);
         void SetActorPoints(const std::string& name, vtkn_layer layer, const double* coordinates, int count,
                             const double* normals);
@@ -187,6 +187,7 @@ namespace vtkn
                        const std::set<std::string>* selectableParts, double point[3], double direction[3],
                        std::string& partName, int& cellId);
         std::vector<std::string> PickArea(int x1, int y1, int x2, int y2, double planes36[36]);
+        bool PickSymbol(int x, int y, int selectionDistance, std::string& symbolName);
         // What the select mode lets a pick on a section view resolve to (ResolveSectionViewPick)
         void SetSectionViewPickMode(bool partSelection, bool nodeOrElementSelection)
         {
@@ -278,6 +279,9 @@ namespace vtkn
         void UpdateAmbientOcclusionRadius();
         void ApplySupersampledPixelSizes();
         void PickWithoutBasePass(const std::function<void()>& pick);
+        std::string PickActorOnRay(vtkRenderer* renderer,
+                                   const std::vector<std::pair<std::string, PartActor*>>& candidates,
+                                   const std::vector<PartActor*>& occluders, int x, int y, double tolerance);
         std::vector<uint8_t> ReadPixelsInOverlappingTiles(int magnification, int& width, int& height);
         bool AmbientOcclusion = false;
         double AmbientOcclusionRelativeRadius = 0.05;
@@ -342,6 +346,8 @@ namespace vtkn
                                                     bool edgesDrawnByParts);
         std::map<std::string, std::unique_ptr<PartActor>> OverlayParts;
         std::vector<std::unique_ptr<PartActor>> SelectedParts;
+        // The highlighted symbols by name, which a symbol pick finds where the symbols they cover are hidden
+        std::map<const PartActor*, std::string> SelectedSymbolNames;
         HighlightColors Highlight;
         // Section view (Geometry/vtkNativeSectionView.cpp)
         void ClearSectionViewActors();
