@@ -281,7 +281,7 @@ namespace FileInOut.Input
                     }
                     else if (keyword == "*SURFACE")
                     {
-                        FeSurface surface = GetSurface(dataSet);
+                        FeSurface surface = GetSurface(dataSet, mesh);
                         if (surface != null) mesh.AddSurface(surface);
                     }
                     else if (keyword == "*RIGID BODY")
@@ -1022,7 +1022,7 @@ namespace FileInOut.Input
             }
         }
         // Surface
-        private static FeSurface GetSurface(string[] lines)
+        private static FeSurface GetSurface(string[] lines, FeMesh mesh)
         {
             // *Surface, name=Surface-2, type=Element
             // internal-2_Surface-2_S2, S2
@@ -1072,24 +1072,50 @@ namespace FileInOut.Input
                 {
                     surface.CreatedFrom = FeSurfaceCreatedFrom.Faces;
                     // Line 0 is the line with the keyword
+                    int elementId;
                     FeFaceName faceName;
-                    string elementSetName;
+                    List<string> faceRegions;
+                    Dictionary<FeFaceName, List<string>> faceNameRegions = new Dictionary<FeFaceName, List<string>>();
                     for (int i = 1; i < lines.Length; i++)
                     {
                         record1 = lines[i].Split(_splitter, StringSplitOptions.RemoveEmptyEntries);
                         //
                         if (record1.Length == 2)
                         {
-                            elementSetName = record1[0];
                             faceName = FeFaceName.Empty;
                             Enum.TryParse<FeFaceName>(record1[1].ToUpper(), out faceName);
-                            surface.AddElementFace(faceName, elementSetName);
+                            if (faceName == FeFaceName.Empty)
+                            {
+                                _errors.Add("The face type '" + record1[1] + "' of the surface '" + name +
+                                            "' is not supported: " + lines[0]);
+                                return null;
+                            }
+                            //
+                            if (!faceNameRegions.TryGetValue(faceName, out faceRegions))
+                            {
+                                faceRegions = new List<string>();
+                                faceNameRegions.Add(faceName, faceRegions);
+                            }
+                            faceRegions.Add(record1[0]);
                         }
                         else
                         {
                             _errors.Add("When surface face is defined an element set name and face type are expected: " + lines[0]);
                             return null;
                         }
+                    }
+                    // A surface keeps one element set for each face type: an element set that has its face type to itself
+                    // is kept, while elements given by their ids and element sets sharing a face type are collected
+                    foreach (var entry in faceNameRegions)
+                    {
+                        if (entry.Value.Count == 1 && !int.TryParse(entry.Value[0], out elementId))
+                        {
+                            if (!mesh.ElementSets.ContainsKey(entry.Value[0]))
+                                _errors.Add("The element set '" + entry.Value[0] + "' of the surface '" + name +
+                                            "' was not found.");
+                            surface.AddElementFace(entry.Key, entry.Value[0]);
+                        }
+                        else surface.AddElementFace(entry.Key, AddSurfaceElementSet(name, entry.Key, entry.Value, mesh));
                     }
                 }
                 else if (type == FeSurfaceType.Node)
@@ -1118,11 +1144,46 @@ namespace FileInOut.Input
             }
             catch
             {
-                if (name != null) name = " " + name;
+                if (name != null) name = " '" + name + "'";
                 else name = "";
-                _errors.Add("Failed to import surface " + name + ": " + lines[0]);
+                _errors.Add("Failed to import surface" + name + ": " + lines[0]);
                 return null;
             }
+        }
+        private static string AddSurfaceElementSet(string surfaceName, FeFaceName faceName, List<string> regions, FeMesh mesh)
+        {
+            int elementId;
+            bool allFound = true;
+            FeElementSet elementSet;
+            HashSet<int> elementIds = new HashSet<int>();
+            //
+            foreach (string region in regions)
+            {
+                if (int.TryParse(region, out elementId))
+                {
+                    if (mesh.Elements.ContainsKey(elementId)) elementIds.Add(elementId);
+                    else
+                    {
+                        allFound = false;
+                        _errors.Add("The element " + elementId + " of the surface '" + surfaceName + "' was not found.");
+                    }
+                }
+                else if (mesh.ElementSets.TryGetValue(region, out elementSet)) elementIds.UnionWith(elementSet.Labels);
+                else
+                {
+                    allFound = false;
+                    _errors.Add("The element set '" + region + "' of the surface '" + surfaceName + "' was not found.");
+                }
+            }
+            //
+            string elementSetName = FeMesh.GetNextFreeInternalName(mesh.ElementSets, surfaceName + "_" + faceName);
+            if (elementIds.Count > 0)
+            {
+                mesh.AddElementSet(new FeElementSet(elementSetName, elementIds.ToArray()));
+                // A surface that lost a part of its faces must not pass for a complete one
+                if (!allFound) mesh.ElementSets[elementSetName].Valid = false;
+            }
+            return elementSetName;
         }
         // Rigid body
         private static Constraint GetRigidBody(string[] lines, Dictionary<int, FeNode> nodes,

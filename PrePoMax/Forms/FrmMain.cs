@@ -933,7 +933,10 @@ namespace PrePoMax
                             if (New(ModelSpaceEnum.ThreeD, unitSystemType))
                             {
                                 // Import
+                                _controller.ClearErrors();
+                                _controller.ClearWarnings();
                                 await _controller.ImportFileAsync(fileName, false);
+                                OutputImportErrorsAndWarnings();
                                 // Set to null, otherwise the previous OpenedFileName gets overwritten on Save
                                 _controller.OpenedFileName = null;
                             }
@@ -2468,22 +2471,7 @@ namespace PrePoMax
                     }
                     SetFrontBackView(false, true);
                     //
-                    int numErrors = _controller.GetNumberOfErrors();
-                    int numWarnings = _controller.GetNumberOfWarnings();
-                    if (numWarnings > 0) _controller.OutputWarnings();
-                    if (numErrors > 0)
-                    {
-                        _controller.OutputErrors();
-                        string message = "There were errors while importing the file/files.";
-                        WriteDataToOutput(message);
-                        AutoClosingMessageBox.ShowError(message, 3000);
-                    }
-                    else if (numWarnings > 0)
-                    {
-                        string message = "There were warnings while importing the file/files.";
-                        WriteDataToOutput(message);
-                        AutoClosingMessageBox.ShowWarning(message, 3000);
-                    }
+                    OutputImportErrorsAndWarnings();
                 }
             }
             catch (Exception ex)
@@ -2493,6 +2481,25 @@ namespace PrePoMax
             finally
             {
                 SetStateReady(Globals.ImportingText);
+            }
+        }
+        private void OutputImportErrorsAndWarnings()
+        {
+            int numErrors = _controller.GetNumberOfErrors();
+            int numWarnings = _controller.GetNumberOfWarnings();
+            if (numWarnings > 0) _controller.OutputWarnings();
+            if (numErrors > 0)
+            {
+                _controller.OutputErrors();
+                string message = "There were errors while importing the file/files.";
+                WriteDataToOutput(message);
+                AutoClosingMessageBox.ShowError(message, 3000);
+            }
+            else if (numWarnings > 0)
+            {
+                string message = "There were warnings while importing the file/files.";
+                WriteDataToOutput(message);
+                AutoClosingMessageBox.ShowWarning(message, 3000);
             }
         }
         private async Task SaveAsync()
