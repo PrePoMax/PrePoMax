@@ -18019,6 +18019,32 @@ namespace PrePoMax
         }
         public void RemoveMaterials(string[] materialNames)
         {
+            // The keywords are addressed by index paths, so those of the materials that stay move with them. This is
+            // computed here from the model, because the command stores only the names
+            OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords = null;
+            List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides = null;
+            if (HasCalculixKeywordEdits())
+            {
+                Material material;
+                HashSet<Material> removedMaterials = new HashSet<Material>();
+                foreach (var name in materialNames)
+                {
+                    if (_model.Materials.TryGetValue(name, out material)) removedMaterials.Add(material);
+                }
+                List<Material> remainingMaterials = new List<Material>();
+                foreach (var entry in _model.Materials)
+                {
+                    if (!removedMaterials.Contains(entry.Value)) remainingMaterials.Add(entry.Value);
+                }
+                if (!CalculixFileWriter.GetKeywordsForReplacedMaterials(_model, remainingMaterials, out userKeywords,
+                                                                        out keywordOverrides))
+                {
+                    userKeywords = null;
+                    keywordOverrides = null;
+                }
+            }
+            //
+            List<string> messages = null;
             UpdateTreeInOneStep(() =>
             {
                 foreach (var name in materialNames)
@@ -18027,10 +18053,14 @@ namespace PrePoMax
                     _form.RemoveTreeNode<Material>(ViewGeometryModelResults.Model, name, null);
                 }
                 //
+                messages = SetKeywordsOfReplacedMaterials(userKeywords, keywordOverrides);
+                //
                 AnnotateWithColorLegend();
                 //
                 CheckAndUpdateModelValidity(true);
+                UpdateNumberOfModelModifiedKeywords();
             });
+            ShowOrDeferKeywordStateMessages(messages);
         }
         public void SetMaterials(Material[] materials,
                                  OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
@@ -18039,6 +18069,20 @@ namespace PrePoMax
             _model.Materials.Clear();
             foreach (var material in materials) _model.Materials.Add(material.Name, material);
             //
+            List<string> messages = SetKeywordsOfReplacedMaterials(userKeywords, keywordOverrides);
+            //
+            _form.RegenerateTree(false);
+            //
+            AnnotateWithColorLegend();
+            //
+            CheckAndUpdateModelValidity(true);
+            UpdateNumberOfModelModifiedKeywords();
+            ShowOrDeferKeywordStateMessages(messages);
+        }
+        private List<string> SetKeywordsOfReplacedMaterials(
+            OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
+            List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides)
+        {
             List<string> messages = new List<string>();
             if (userKeywords != null)
             {
@@ -18052,14 +18096,23 @@ namespace PrePoMax
                 if (removedCount > 0) messages.Add($"Number of reset modified CalculiX keywords: {removedCount}.");
                 _model.CalculixKeywordOverrides = keywordOverrides;
             }
+            return messages;
+        }
+        private bool HasCalculixKeywordEdits()
+        {
+            return (_model.CalculixUserKeywords != null && _model.CalculixUserKeywords.Count > 0) ||
+                   (_model.CalculixKeywordOverrides != null && _model.CalculixKeywordOverrides.Count > 0);
+        }
+        // The keywords cannot be generated while an item that lost its region cannot be written, and then the user
+        // keywords and the modified keywords cannot be moved with their materials
+        public bool CanCalculixKeywordsFollowMaterials()
+        {
+            if (!HasCalculixKeywordEdits()) return true;
             //
-            _form.RegenerateTree(false);
-            //
-            AnnotateWithColorLegend();
-            //
-            CheckAndUpdateModelValidity(true);
-            UpdateNumberOfModelModifiedKeywords();
-            ShowOrDeferKeywordStateMessages(messages);
+            OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords;
+            List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides;
+            return CalculixFileWriter.GetKeywordsForReplacedMaterials(_model, _model.Materials.Values.ToArray(),
+                                                                      out userKeywords, out keywordOverrides);
         }
         //
         public string[] GetMaterialLibraryFiles()

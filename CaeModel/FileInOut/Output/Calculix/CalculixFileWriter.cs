@@ -271,10 +271,6 @@ namespace FileInOut.Output
                 //
                 return keywords;
             }
-            catch (Exception ex)
-            {
-                throw ex;
-            }
             finally
             {
                 model.Mesh.ElementSets = originalElementSets;

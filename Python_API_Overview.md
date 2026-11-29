@@ -1914,6 +1914,11 @@ Use `active=False` to include an inactive definition. For example,
 `pmx.model.materials.set_all(['Steel', dict(name='Copper', properties=pmx.create.density(8.96e-9))])`
 keeps Steel and places a newly defined Copper second.
 
+The CalculiX user keywords and keyword edits are addressed by index paths, so `set_all` and `remove` move those of
+the materials that stay with their materials and delete those of a removed material. That needs the generated
+keywords: while the model holds user keywords or keyword edits and an active invalid item keeps the keywords from
+being generated, `set_all` and `remove` are refused naming the item, and nothing is recorded.
+
 `Material` exposes `name`, `description`, `active`, `valid`, `temperature_dependent`, `property_count`, `get_properties()` and
 `get_property_types()`, which names every property after the `pmx.create` maker that makes it: `elastic`, `density`,
 `elastic_with_density`, `elastic_engineering_constants`, `elastic_lamina`, `hyperelastic`, `plastic`, `slip_wear`,
@@ -2195,6 +2200,11 @@ anything **later**, because the model changed, is not an error: the export suppr
 override and reports it, and `suppressed` reads back that state. Suppression is therefore a stored
 property of an entry rather than a rejected input, and editing one entry leaves the suppression of
 the others alone.
+
+The keywords of an active item that lost its region - a pressure whose surface was removed - cannot be
+generated. `get_model_keywords` and the members that check an index path against the generated keywords
+(`set_user_keyword`, `replace_user_keywords`, `set_override`) are then refused naming the invalid item,
+until it is fixed, deactivated or removed.
 
 ```python
 generated = pmx.model.keywords.get_model_keywords()
