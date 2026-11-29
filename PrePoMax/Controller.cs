@@ -18032,6 +18032,7 @@ namespace PrePoMax
             // computed here from the model, because the command stores only the names
             OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords = null;
             List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides = null;
+            bool keywordsNotMoved = false;
             if (HasCalculixKeywordEdits())
             {
                 Material material;
@@ -18050,6 +18051,7 @@ namespace PrePoMax
                 {
                     userKeywords = null;
                     keywordOverrides = null;
+                    keywordsNotMoved = true;
                 }
             }
             //
@@ -18063,6 +18065,7 @@ namespace PrePoMax
                 }
                 //
                 messages = SetKeywordsOfReplacedMaterials(userKeywords, keywordOverrides);
+                if (keywordsNotMoved) messages.Add(KeywordsNotMovedWithMaterialsMessage);
                 //
                 AnnotateWithColorLegend();
                 //
@@ -18075,10 +18078,13 @@ namespace PrePoMax
                                  OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
                                  List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides)
         {
+            // The command stores no keywords when they could not be generated
+            bool keywordsNotMoved = userKeywords == null && keywordOverrides == null && HasCalculixKeywordEdits();
             _model.Materials.Clear();
             foreach (var material in materials) _model.Materials.Add(material.Name, material);
             //
             List<string> messages = SetKeywordsOfReplacedMaterials(userKeywords, keywordOverrides);
+            if (keywordsNotMoved) messages.Add(KeywordsNotMovedWithMaterialsMessage);
             //
             _form.RegenerateTree(false);
             //
@@ -18107,6 +18113,9 @@ namespace PrePoMax
             }
             return messages;
         }
+        private const string KeywordsNotMovedWithMaterialsMessage =
+            "The CalculiX keywords could not be generated, so the CalculiX user keywords and the modified CalculiX " +
+            "keywords were not moved with their materials. Check them in the CalculiX keywords editor.";
         private bool HasCalculixKeywordEdits()
         {
             return (_model.CalculixUserKeywords != null && _model.CalculixUserKeywords.Count > 0) ||
