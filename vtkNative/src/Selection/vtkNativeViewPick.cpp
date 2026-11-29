@@ -11,9 +11,12 @@
 #include <vtkCellData.h>
 #include <vtkCellPicker.h>
 #include <vtkDataArray.h>
+#include <vtkMatrix4x4.h>
 #include <vtkNew.h>
 #include <vtkPlane.h>
 #include <vtkPlanes.h>
+#include <vtkPoints.h>
+#include <vtkPolyData.h>
 #include <vtkProp3DCollection.h>
 #include <vtkPropPicker.h>
 #include <vtkRenderedAreaPicker.h>
@@ -433,7 +436,9 @@ namespace vtkn
         {
             double pickTolerance = pass == 0 ? 0 : tolerance;
             double pickDistance = pass == 0 ? 0 : distance;
-            symbolName = PickActorOnRay(OverlayRenderer, overlaySymbols, {}, x, y, pickTolerance);
+            symbolName = PickDotOnDisplay(OverlayRenderer, overlaySymbols, x, y, pickDistance);
+            if (symbolName.empty())
+                symbolName = PickActorOnRay(OverlayRenderer, overlaySymbols, {}, x, y, pickTolerance);
             if (symbolName.empty()) symbolName = CoorSysSymbols->Pick(x, y, pickDistance);
             if (symbolName.empty()) symbolName = PickActorOnRay(Renderer, baseSymbols, parts, x, y, pickTolerance);
             if (symbolName.empty()) symbolName = CoorSysSelectionSymbols->Pick(x, y, pickDistance);
@@ -444,6 +449,43 @@ namespace vtkn
             if (!symbolName.empty() || distance == 0) break;
         }
         return !symbolName.empty();
+    }
+
+    // The name of the candidate drawn as dots whose dot covers the display position or lies within the distance in
+    // pixels of it, of several the one closest to the viewer. A dot is picked before the lines and the symbols around
+    // it, as the reference point of a rigid body is before the lines drawn from it
+    std::string View::PickDotOnDisplay(vtkRenderer* renderer,
+                                       const std::vector<std::pair<std::string, PartActor*>>& candidates, int x, int y,
+                                       double distance)
+    {
+        const std::string* name = nullptr;
+        double closestDepth = DBL_MAX;
+        for (const auto& entry : candidates)
+        {
+            vtkPolyData* polyData = entry.second->GetPolyData();
+            if (polyData == nullptr || polyData->GetNumberOfPoints() == 0 ||
+                polyData->GetNumberOfCells() != polyData->GetNumberOfVerts()) continue;
+            vtkActor* actor = entry.second->GetGeometry();
+            double radius = 0.5 * actor->GetProperty()->GetPointSize() + distance;
+            vtkMatrix4x4* matrix = actor->GetMatrix();
+            vtkPoints* points = polyData->GetPoints();
+            for (vtkIdType i = 0; i < points->GetNumberOfPoints(); i++)
+            {
+                double point[4] = { 0, 0, 0, 1 };
+                points->GetPoint(i, point);
+                matrix->MultiplyPoint(point, point);
+                if (point[3] == 0) continue;
+                renderer->SetWorldPoint(point[0] / point[3], point[1] / point[3], point[2] / point[3], 1);
+                renderer->WorldToDisplay();
+                double* display = renderer->GetDisplayPoint();
+                double dx = display[0] - x;
+                double dy = display[1] - y;
+                if (dx * dx + dy * dy > radius * radius || display[2] >= closestDepth) continue;
+                closestDepth = display[2];
+                name = &entry.first;
+            }
+        }
+        return name != nullptr ? *name : std::string();
     }
 
     // The name of the candidate whose cells the ray of the display position meets first, within the tolerance as a

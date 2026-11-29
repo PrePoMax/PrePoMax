@@ -282,6 +282,9 @@ namespace vtkn
         std::string PickActorOnRay(vtkRenderer* renderer,
                                    const std::vector<std::pair<std::string, PartActor*>>& candidates,
                                    const std::vector<PartActor*>& occluders, int x, int y, double tolerance);
+        std::string PickDotOnDisplay(vtkRenderer* renderer,
+                                     const std::vector<std::pair<std::string, PartActor*>>& candidates, int x, int y,
+                                     double distance);
         std::vector<uint8_t> ReadPixelsInOverlappingTiles(int magnification, int& width, int& height);
         bool AmbientOcclusion = false;
         double AmbientOcclusionRelativeRadius = 0.05;
