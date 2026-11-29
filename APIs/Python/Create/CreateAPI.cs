@@ -130,11 +130,13 @@ namespace APIs.Python
         }
 
         [PythonAPI("Creates an elastic material property. Give the two values for a constant property, " +
-                   "or a list of [youngs_modulus, poissons_ratio, temperature] rows; poissons_ratio is " +
+                   "or a list of [youngs_modulus, poissons_ratio, temperature] rows with strictly increasing " +
+                   "temperatures; poissons_ratio is " +
                    "required with a single youngs_modulus. Any value of this and of every other material " +
                    "property maker may also be an equation string, such as '=E_steel', which the property keeps " +
                    "as an expression, as the dialog does. The values are checked as the dialog checks them, and " +
-                   "a value the model refuses is refused naming the argument.",
+                   "a value the model refuses is refused naming the argument. poissons_ratio must be larger " +
+                   "than -1 and smaller than 0.5.",
                    Arguments = "youngs_modulus: float or list[list[float]], poissons_ratio: float = None",
                    Returns = "MaterialProperty", Example = "pmx.create.elastic(210000, 0.3)")]
         public MaterialPropertyAPI elastic(object youngs_modulus, object poissons_ratio = null)
@@ -143,7 +145,8 @@ namespace APIs.Python
         }
 
         [PythonAPI("Creates a density material property. Give one value, or a list of " +
-                   "[density, temperature] rows. Any value may be an equation string.",
+                   "[density, temperature] rows with strictly increasing temperatures. Any value may be an " +
+                   "equation string.",
                    Arguments = "density: float or list[list[float]]",
                    Returns = "MaterialProperty")]
         public MaterialPropertyAPI density(object density)
@@ -151,8 +154,8 @@ namespace APIs.Python
             return new MaterialPropertyAPI(MaterialPropertyFactory.CreateDensity(density));
         }
 
-        [PythonAPI("Creates a combined elastic and density material property. Any value may be an equation " +
-                   "string.",
+        [PythonAPI("Creates a combined elastic and density material property. poissons_ratio must be larger " +
+                   "than -1 and smaller than 0.5. Any value may be an equation string.",
                    Arguments = "youngs_modulus: float, poissons_ratio: float, density: float",
                    Returns = "MaterialProperty")]
         public MaterialPropertyAPI elastic_with_density(object youngs_modulus, object poissons_ratio, object density)
@@ -202,7 +205,8 @@ namespace APIs.Python
 
         [PythonAPI("Creates a plastic material property. Every row is [stress, strain, temperature]. " +
                    "Possible hardening values are Isotropic, Kinematic and Combined; it defaults to " +
-                   "Isotropic. Any value of a row may be an equation string.",
+                   "Isotropic. Any value of a row may be an equation string. A material takes it only after " +
+                   "an elastic property, as the solver reads it.",
                    Arguments = "stress_strain: list[list[float]], hardening: str = None",
                    Returns = "MaterialProperty",
                    Example = "pmx.create.plastic([[250, 0, 0], [300, 0.05, 0]], hardening='Kinematic')")]
@@ -244,7 +248,8 @@ namespace APIs.Python
         }
 
         [PythonAPI("Creates a specific heat material property. Give one value, or a list of " +
-                   "[specific_heat, temperature] rows. Any value may be an equation string.",
+                   "[specific_heat, temperature] rows with strictly increasing temperatures. Any value may be " +
+                   "an equation string.",
                    Arguments = "specific_heat: float or list[list[float]]",
                    Returns = "MaterialProperty")]
         public MaterialPropertyAPI specific_heat(object specific_heat)
@@ -253,7 +258,8 @@ namespace APIs.Python
         }
 
         [PythonAPI("Creates a thermal conductivity material property. Give one value, or a list of " +
-                   "[conductivity, temperature] rows. Any value may be an equation string.",
+                   "[conductivity, temperature] rows with strictly increasing temperatures. Any value may be " +
+                   "an equation string.",
                    Arguments = "thermal_conductivity: float or list[list[float]]", Returns = "MaterialProperty")]
         public MaterialPropertyAPI thermal_conductivity(object thermal_conductivity)
         {
@@ -261,7 +267,8 @@ namespace APIs.Python
         }
 
         [PythonAPI("Creates a thermal expansion material property. Give one value, or a list of " +
-                   "[expansion, temperature] rows. The zero temperature is the temperature the expansion " +
+                   "[expansion, temperature] rows with strictly increasing temperatures. The zero " +
+                   "temperature is the temperature the expansion " +
                    "starts from and defaults to 20 in model units. Any value may be an equation string.",
                    Arguments = "thermal_expansion: float or list[list[float]], " +
                                "zero_temperature: float = None",

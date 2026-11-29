@@ -55,9 +55,19 @@ namespace CaeModel
             if (property is Plastic && GetProperty<Hyperelastic>() != null ||
                 property is Hyperelastic && GetProperty<Plastic>() != null)
                 throw new CaeException(HyperelasticPlasticError);
+            if (property is Plastic && !ContainsElasticProperty()) throw new CaeException(PlasticRequiresElasticError);
             _properties.Add(property);
         }
         public const string HyperelasticPlasticError = "A hyperelastic material cannot contain a plastic property.";
+        public const string PlasticRequiresElasticError = "A plastic property requires an elastic property placed before it.";
+        private bool ContainsElasticProperty()
+        {
+            foreach (MaterialProperty existingProperty in _properties)
+            {
+                if (IsElasticProperty(existingProperty)) return true;
+            }
+            return false;
+        }
         public static bool IsElasticProperty(MaterialProperty property)
         {
             return property is Elastic ||

@@ -1956,7 +1956,8 @@ pmx.model.materials.add('Steel-T',
 ```
 
 A material may hold only one elastic property and one property of every other type, as the dialog adds each type
-once; a second one is refused naming `properties`.
+once; a second one is refused naming `properties`. A `plastic` property needs an elastic property before it in
+the list, because the solver reads `*Plastic` only after `*Elastic`; without one it is refused the same way.
 
 A material that is **not** temperature dependent writes no temperature and, of every property but `plastic`, only
 the first row. Such a property with more than one row, or with a non-zero temperature, is therefore refused with a
@@ -2930,13 +2931,13 @@ only makes the detached **parts** that those methods take as arguments, and reco
 | Member | Description |
 | --- | --- |
 | `selection_by_ids(view, target, source, ids, geometry_select_mode='SelectId')` | Creates an ID-based selection. |
-| `elastic(youngs_modulus, poissons_ratio=None)` | Elastic property. Two values, or a list of `[E, v, temperature]` rows; `poissons_ratio` is required with a single `youngs_modulus`. Any value of this and of every other material property maker may be an equation string. |
-| `elastic_with_density(youngs_modulus, poissons_ratio, density)` | Combined elastic and density property. |
+| `elastic(youngs_modulus, poissons_ratio=None)` | Elastic property. Two values, or a list of `[E, v, temperature]` rows; `poissons_ratio` is required with a single `youngs_modulus` and must be larger than -1 and smaller than 0.5. Any value of this and of every other material property maker may be an equation string. |
+| `elastic_with_density(youngs_modulus, poissons_ratio, density)` | Combined elastic and density property. `poissons_ratio` must be larger than -1 and smaller than 0.5. |
 | `elastic_engineering_constants(constants)` | Orthotropic elastic. Rows of `[E1, E2, E3, v12, v13, v23, G12, G13, G23, temperature]`, each physically stable, with strictly increasing temperatures. |
 | `elastic_lamina(constants)` | Lamina elastic. Rows of `[E1, E2, v12, G12, G13, G23, temperature]`, each physically stable, with strictly increasing temperatures. The solver gets a transversely isotropic material: E3 = E2, v13 = v12 and v23 = E2 / (2 G23) - 1, so a G23 that makes the completed constants unstable is refused. |
 | `hyperelastic(model, coefficients, order=None)` | Hyperelastic, in place of the elastic property; a material with it cannot also hold `plastic`. `model` is `NeoHooke`, `MooneyRivlin`, `Yeoh`, `ArrudaBoyce`, `Ogden`, `Polynomial` or `ReducedPolynomial`, and `order` (1, 2 or 3, default 1) is taken by the last three only. Every row is the model's constants in the CalculiX order followed by the temperature: `NeoHooke` `[C10, D1]`, `MooneyRivlin` `[C10, C01, D1]`, `Yeoh` `[C10, C20, C30, D1, D2, D3]`, `ArrudaBoyce` `[mu, lambda_m, D1]`, `Ogden` `[mu1, alpha1, D1]`, `[mu1, alpha1, mu2, alpha2, D1, D2]` or `[mu1, alpha1, mu2, alpha2, mu3, alpha3, D1, D2, D3]`, `Polynomial` `[C10, C01, D1]`, `[C10, C01, C20, C11, C02, D1, D2]` or `[C10, C01, C20, C11, C02, C30, C21, C12, C03, D1, D2, D3]`, `ReducedPolynomial` `[C10, D1]`, `[C10, C20, D1, D2]` or `[C10, C20, C30, D1, D2, D3]`. The moduli are pressures and the compressibilities D are 1/pressure; a `D1` of 0 is replaced by the solver with 0.1 over the initial shear modulus, the one of an initial Poisson's ratio of about 0.475, and a `D2` or `D3` of 0 with its square or cube, and a negative D is refused. The initial shear modulus must be larger than 0, the Arruda-Boyce locking stretch larger than 1 and the Ogden exponents nonzero, with strictly increasing temperatures. `get_values()` reports `model`, `coefficients` and `order`. |
 | `density(density)` | Density. One value, or rows of `[density, temperature]`. |
-| `plastic(stress_strain, hardening=None)` | Plastic. Rows of `[stress, strain, temperature]`. `hardening` is `Isotropic`, `Kinematic` or `Combined` and defaults to `Isotropic`. |
+| `plastic(stress_strain, hardening=None)` | Plastic. Rows of `[stress, strain, temperature]`. `hardening` is `Isotropic`, `Kinematic` or `Combined` and defaults to `Isotropic`. A material takes it only after an elastic property. |
 | `specific_heat(specific_heat)` | Specific heat. One value, or rows of `[value, temperature]`. |
 | `thermal_conductivity(thermal_conductivity)` | Thermal conductivity, same shape. |
 | `thermal_expansion(thermal_expansion, zero_temperature=None)` | Thermal expansion, same shape. `zero_temperature` is the temperature the expansion starts from and defaults to 20 in model units. |
@@ -2959,7 +2960,9 @@ only makes the detached **parts** that those methods take as arguments, and reco
 
 A tabular property takes either the values of a single row, or a list of rows whose **last value is
 always the temperature**. `plastic`, `elastic_engineering_constants`, `elastic_lamina` and `hyperelastic` always
-require the list form, because a single row is not enough to describe them.
+require the list form, because a single row is not enough to describe them. The temperatures of the rows must be
+strictly increasing in every property but `plastic`, because the solver interpolates between the rows in that
+order; a table that is not is refused naming the argument.
 
 The three step control makers take one optional argument per CalculiX parameter, and only the values
 that are given override the solver defaults - `time_incrementation_control` takes `i0`, `ir`, `ip`,

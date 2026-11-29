@@ -87,6 +87,14 @@ namespace CaeModel
             if (value <= 0) throw new CaeException(_positive);
             else return value;
         }
+        public void CheckTemperatures()
+        {
+            for (int i = 1; i < _densityTemp.Length; i++)
+            {
+                if (_densityTemp[i][1].Value <= _densityTemp[i - 1][1].Value)
+                    throw new CaeException("Density temperatures must be strictly increasing.");
+            }
+        }
         // IContainsEquations
         public override void CheckEquations()
         {
@@ -95,6 +103,7 @@ namespace CaeModel
                 _densityTemp[i][0].CheckEquation();
                 _densityTemp[i][1].CheckEquation();
             }
+            CheckTemperatures();
         }
     }
 }

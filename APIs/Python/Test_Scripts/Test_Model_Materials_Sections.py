@@ -352,6 +352,40 @@ def test_material_properties():
     materials.remove([PREFIX + "Thermal"])
 
 
+def test_temperature_order():
+    # The solver interpolates a temperature table between rows of increasing temperature and takes the first row of
+    # a table in any other order without a message, so every maker of such a table refuses one, naming the argument
+    materials = pmx.model.materials
+    count = len(materials)
+    for maker, argument in [(lambda: pmx.create.elastic([[1000, 0.3, 100], [2000, 0.3, 20]]), "'youngs_modulus'"),
+                            (lambda: pmx.create.elastic([[1000, 0.3, 20], [2000, 0.3, 20]]), "'youngs_modulus'"),
+                            (lambda: pmx.create.elastic([[1000, 0.3, 0], [2000, 0.3, 50], [3000, 0.3, "=5 * 5"]]),
+                             "'youngs_modulus'"),
+                            (lambda: pmx.create.density([[7.8e-9, 400], [7.85e-9, 0]]), "'density'"),
+                            (lambda: pmx.create.thermal_expansion([[1.4e-5, 400], [1.2e-5, 0]]), "'thermal_expansion'"),
+                            (lambda: pmx.create.thermal_conductivity([[45, 400], [50, 0]]), "'thermal_conductivity'"),
+                            (lambda: pmx.create.specific_heat([[5e8, 400], [4.6e8, 400]]), "'specific_heat'")]:
+        message = raised_message(maker)
+        check(message is not None and argument in message and "strictly increasing" in message,
+              "temperatures that do not increase must be refused naming " + argument + ": " + str(message))
+    # A table that reaches the model past its maker, here from an input file, leaves the material invalid, and a
+    # model with an invalid material is not exported
+    import_materials("*Material, Name=" + PREFIX + "Increasing\n*Elastic\n2000, 0.3, 20\n1000, 0.3, 100\n"
+                     "*Material, Name=" + PREFIX + "Decreasing\n*Elastic\n1000, 0.3, 100\n2000, 0.3, 20\n"
+                     "*Material, Name=" + PREFIX + "DensityDecreasing\n*Elastic\n1000, 0.3, 0\n"
+                     "*Density\n7.8E-09, 400\n7.85E-09, 0\n")
+    check(materials[PREFIX + "Increasing"].valid, "an imported table of increasing temperatures must be valid")
+    for name in [PREFIX + "Decreasing", PREFIX + "DensityDecreasing"]:
+        check(materials.contains(name) and materials[name].temperature_dependent and not materials[name].valid,
+              "the imported material " + name + " with decreasing temperatures must be invalid")
+    message = raised_message(lambda: pmx.export_to_calculix(os.path.join(tempfile.gettempdir(),
+                                                                         "pytest_decreasing_temperatures.inp")))
+    check(message is not None and PREFIX + "Decreasing" in message and PREFIX + "DensityDecreasing" in message,
+          "a model with a table of decreasing temperatures must not be exported: " + str(message))
+    materials.remove([PREFIX + "Increasing", PREFIX + "Decreasing", PREFIX + "DensityDecreasing"])
+    check(len(materials) == count, "the temperature order checks left a material behind")
+
+
 def test_parametric_materials():
     # The material dialog takes an expression for every value, and the makers take it as an equation string
     materials = pmx.model.materials
@@ -395,6 +429,34 @@ def test_parametric_materials():
           "an unknown parameter must be refused naming the argument: " + str(message))
     materials.remove([PREFIX + "Param"])
     parameters.remove([young, zero])
+
+
+def test_poissons_ratio():
+    # An isotropic material is stable for a Poisson's ratio between -1 and 0.5, and the solver stops at 0.5 and
+    # above, so the two makers that take the ratio refuse a value outside that range, naming the argument
+    materials = pmx.model.materials
+    count = len(materials)
+    for maker, argument in [(lambda: pmx.create.elastic(1000, 0.5), "'poissons_ratio'"),
+                            (lambda: pmx.create.elastic(1000, 0.7), "'poissons_ratio'"),
+                            (lambda: pmx.create.elastic(1000, -1), "'poissons_ratio'"),
+                            (lambda: pmx.create.elastic(1000, -2), "'poissons_ratio'"),
+                            (lambda: pmx.create.elastic(1000, "=0.25 * 2"), "'poissons_ratio'"),
+                            (lambda: pmx.create.elastic([[1000, 0.3, 0], [900, 0.5, 100]]), "'youngs_modulus'"),
+                            (lambda: pmx.create.elastic_with_density(1000, 0.5, 1e-9), "'poissons_ratio'"),
+                            (lambda: pmx.create.elastic_with_density(1000, -1.5, 1e-9), "'poissons_ratio'")]:
+        message = raised_message(maker)
+        check(message is not None and argument in message and "larger than -1 and smaller than 0.5" in message,
+              "a Poisson's ratio outside -1 to 0.5 must be refused naming " + argument + ": " + str(message))
+    for ratio in [0, 0.499, -0.999]:
+        check(close(pmx.create.elastic(1000, ratio).get_value("poissons_ratio"), ratio) and
+              close(pmx.create.elastic_with_density(1000, ratio, 1e-9).get_value("poissons_ratio"), ratio),
+              "the Poisson's ratio " + str(ratio) + " was not kept")
+    # A ratio that reaches the model past its maker, here from an input file, leaves the material invalid
+    import_materials("*Material, Name=" + PREFIX + "Incompressible\n*Elastic\n1000, 0.5\n")
+    check(materials.contains(PREFIX + "Incompressible") and not materials[PREFIX + "Incompressible"].valid,
+          "an imported material with a Poisson's ratio of 0.5 must be invalid")
+    materials.remove([PREFIX + "Incompressible"])
+    check(len(materials) == count, "the Poisson's ratio checks left a material behind")
 
 
 def import_shell_part():
@@ -732,12 +794,59 @@ def test_material_import():
           "a material that fails to import must be reported by its name: " + output)
 
 
+def test_plastic_after_elastic():
+    # The solver reads *Plastic only after the *Elastic of the same material, and the properties are written in
+    # their order, so a plastic property without an elastic one before it is refused naming the argument
+    materials = pmx.model.materials
+    elastic = pmx.create.elastic(210000, 0.3)
+    plastic = pmx.create.plastic([[250, 0, 0], [300, 0.05, 0]])
+    density = pmx.create.density(7.85e-9)
+    count = len(materials)
+    for properties in [[plastic, elastic], [plastic], plastic, [density, plastic, elastic],
+                       [plastic, pmx.create.elastic_with_density(210000, 0.3, 7.85e-9)]]:
+        message = raised_message(lambda: materials.add(PREFIX + "Bad", properties))
+        check(message is not None and "'properties'" in message and "elastic property placed before it" in message,
+              "a plastic property without an elastic one before it must be refused: " + str(message))
+    check(len(materials) == count, "a material with a plastic property before the elastic one was recorded")
+    # Any elastic property before it will do, with other properties in between
+    materials.add(PREFIX + "Order", [density, elastic, pmx.create.thermal_expansion(1.2e-5), plastic])
+    materials.add(PREFIX + "Order_D", [pmx.create.elastic_with_density(210000, 0.3, 7.85e-9), plastic])
+    for name in [PREFIX + "Order", PREFIX + "Order_D"]:
+        keywords = [line.split(",")[0].strip() for line in exported_material_block(name).splitlines()
+                    if line.startswith("*")]
+        check("*Elastic" in keywords and keywords.index("*Elastic") < keywords.index("*Plastic"),
+              "the solver input of " + name + " must give *Elastic before *Plastic: " + str(keywords))
+    # A replace and a set_all are judged on the list they end with
+    for properties in [[plastic, elastic], [density, plastic]]:
+        message = raised_message(lambda: materials.replace(PREFIX + "Order", properties=properties))
+        check(message is not None and "'properties'" in message and "elastic property placed before it" in message,
+              "a replace that puts the plastic property first must be refused: " + str(message))
+    check(list(materials[PREFIX + "Order"].get_property_types()) == ["density", "elastic", "thermal_expansion",
+                                                                       "plastic"], "a refused replace changed the material")
+    names = list(materials.get_names())
+    message = raised_message(lambda: materials.set_all(names + [dict(name=PREFIX + "Bad",
+                                                                     properties=[plastic, elastic])]))
+    check(message is not None and "'properties'" in message and "elastic property placed before it" in message,
+          "a set_all with a plastic property before the elastic one must be refused: " + str(message))
+    check(list(materials.get_names()) == names, "a refused set_all changed the materials")
+    # An input file that gives *Plastic first does not import the material, and reports it by its name
+    output = import_materials("*Material, Name=" + PREFIX + "PlasticFirst\n*Plastic\n250, 0\n*Elastic\n210000, 0.3\n")
+    check(not materials.contains(PREFIX + "PlasticFirst") and
+          "Error: Failed to import material '" + PREFIX + "PlasticFirst': *Plastic" in output,
+          "a material with *Plastic before *Elastic must fail to import by its name: " + output)
+    materials.remove([PREFIX + "Order", PREFIX + "Order_D"])
+    check(len(materials) == count, "the plastic order checks left a material behind")
+
+
 def main():
     check(pmx.model.is_open(), "a model must be open")
     material_name = test_materials()
     test_material_properties()
+    test_temperature_order()
     test_parametric_materials()
+    test_poissons_ratio()
     test_composite_strength()
+    test_plastic_after_elastic()
     test_material_import()
     shell_part_name = test_sections(material_name)
     # A section references a material, so the sections go first
