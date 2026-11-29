@@ -24,6 +24,14 @@
 
 namespace vtkn
 {
+    namespace
+    {
+        // The tolerance of the ray that finds the point under the pixel on the picked part, as a fraction of the
+        // window diagonal: a ray of no width slips between two cells where it passes exactly over their shared edge
+        // and meets the back of the part instead
+        const double SurfacePickTolerance = 1e-4;
+    }
+
     // The part a prop belongs to; a transformed copy is reported by the part it was made from
     PartActor* View::FindPart(vtkProp* prop, std::string* name)
     {
@@ -230,7 +238,7 @@ namespace vtkn
             if (sectionViewActor->GetCellLocator() != nullptr)
             {
                 vtkNew<vtkCellPicker> surfacePicker;
-                surfacePicker->SetTolerance(0);
+                surfacePicker->SetTolerance(SurfacePickTolerance);
                 surfacePicker->PickFromListOn();
                 surfacePicker->AddPickList(sectionViewActor->GetGeometry());
                 surfacePicker->AddLocator(sectionViewActor->GetCellLocator());
@@ -243,7 +251,7 @@ namespace vtkn
             // vtkControl rebuilt the point from the depth of the pick; the depth VTK 9 reports from its hardware
             // selection misses the surface by pixels, so the ray of the pixel is intersected with the picked part
             vtkNew<vtkCellPicker> surfacePicker;
-            surfacePicker->SetTolerance(0);
+            surfacePicker->SetTolerance(SurfacePickTolerance);
             surfacePicker->PickFromListOn();
             surfacePicker->AddPickList(part->GetGeometry());
             surfacePicker->AddLocator(part->GetCellLocator());

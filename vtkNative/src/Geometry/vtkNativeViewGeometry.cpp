@@ -77,31 +77,36 @@ namespace vtkn
         vtkStandardNewMacro(ScreenSizeGlyph);
     }
 
-    // vtkControl draws the selection layer between the overlay and the widgets, and the halo of the mouse highlight
-    // under it: five layers, widgets on top
+    // vtkControl draws the selection layer between the overlay and the widgets, with the halo of the selected lines
+    // under it, and the mouse highlight with its halo over it: seven layers, widgets on top
     void View::InitializeGeometry()
     {
-        HaloRenderer = vtkSmartPointer<vtkRenderer>::New();
-        HaloRenderer->SetLayer(2);
-        HaloRenderer->InteractiveOff();
-        HaloRenderer->SetActiveCamera(Renderer->GetActiveCamera());
-        HaloRenderer->UseOITOff();
-        HaloRenderer->UseDepthPeelingOff();
+        auto createLayerRenderer = [this](int layer) {
+            vtkSmartPointer<vtkRenderer> renderer = vtkSmartPointer<vtkRenderer>::New();
+            renderer->SetLayer(layer);
+            renderer->InteractiveOff();
+            renderer->SetActiveCamera(Renderer->GetActiveCamera());
+            renderer->UseOITOff();
+            renderer->UseDepthPeelingOff();
+            return renderer;
+        };
+        HaloRenderer = createLayerRenderer(2);
         HaloRendererCommand = vtkSmartPointer<vtkCallbackCommand>::New();
         HaloRendererCommand->SetClientData(this);
         HaloRendererCommand->SetCallback(OnHaloRendererStart);
         HaloRenderer->AddObserver(vtkCommand::StartEvent, HaloRendererCommand);
-        SelectionRenderer = vtkSmartPointer<vtkRenderer>::New();
-        SelectionRenderer->SetLayer(3);
-        SelectionRenderer->InteractiveOff();
-        SelectionRenderer->SetActiveCamera(Renderer->GetActiveCamera());
-        SelectionRenderer->UseOITOff();
-        SelectionRenderer->UseDepthPeelingOff();
+        SelectionRenderer = createLayerRenderer(3);
         for (const auto& light : Lights) SelectionRenderer->AddLight(light);
-        WidgetRenderer->SetLayer(4);
-        RenderWindow->SetNumberOfLayers(5);
+        MouseHighlightHaloRenderer = createLayerRenderer(4);
+        MouseHighlightRenderer = createLayerRenderer(5);
+        for (const auto& light : Lights) MouseHighlightRenderer->AddLight(light);
+        UpdateMouseHighlightLayersDraw();
+        WidgetRenderer->SetLayer(6);
+        RenderWindow->SetNumberOfLayers(7);
         RenderWindow->AddRenderer(HaloRenderer);
         RenderWindow->AddRenderer(SelectionRenderer);
+        RenderWindow->AddRenderer(MouseHighlightHaloRenderer);
+        RenderWindow->AddRenderer(MouseHighlightRenderer);
         CoorSysSymbols.reset(new CoorSysSymbolSet());
         CoorSysSymbols->SetRenderer(OverlayRenderer);
         CoorSysSelectionSymbols.reset(new CoorSysSymbolSet());

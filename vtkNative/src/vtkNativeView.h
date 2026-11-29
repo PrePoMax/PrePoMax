@@ -326,6 +326,10 @@ namespace vtkn
         vtkSmartPointer<vtkRenderer> SelectionRenderer;
         // The halo of the mouse highlight, drawn under the selection layer so that the highlight covers it
         vtkSmartPointer<vtkRenderer> HaloRenderer;
+        // The mouse highlight and its halo, drawn over the selection layer so that what the mouse is on covers what
+        // is selected instead of fighting with it for the same depth
+        vtkSmartPointer<vtkRenderer> MouseHighlightHaloRenderer;
+        vtkSmartPointer<vtkRenderer> MouseHighlightRenderer;
         // The base layer actors that are not parts (symbols, constraint faces, nodes): Parts holds only what
         // picking and the parts of the checks consider
         std::map<std::string, std::unique_ptr<PartActor>> BaseActors;
@@ -384,9 +388,10 @@ namespace vtkn
             vtkRenderer* Renderer;
             bool Current;
         };
-        vtkRenderer* GetHighlightRenderer();
+        vtkRenderer* GetHighlightRenderer(const vtkn_highlight_style& style);
         void AddHighlightActor(vtkActor* actor, const vtkn_highlight_style& style);
         void AddHighlightHalo(vtkDataSet* data, vtkPolyData* lineJoints, const vtkn_highlight_style& style);
+        void UpdateMouseHighlightLayersDraw();
         // The halos and round joints of the selected lines, by the geometry of the selected actor they belong to
         struct SelectionHaloEntry
         {
