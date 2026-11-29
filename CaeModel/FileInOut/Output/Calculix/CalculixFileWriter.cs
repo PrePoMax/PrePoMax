@@ -2176,7 +2176,7 @@ namespace FileInOut.Output
                 else if (section is CompositeShellSection css)
                     AppendCompositeShellSection(model, css, elementOrientations, parent);
                 else if (section is ShellSection shs) AppendShellSection(model, shs, elementOrientations, parent);
-                else if (section is MembraneSection ms) parent.AddKeyword(new CalMembraneSection(ms));
+                else if (section is MembraneSection ms) AppendMembraneSection(model, ms, elementOrientations, parent);
                 else if (section is PointMassSection pms) { }
                 else if (section is DistributedMassSection dms) { }
                 else throw new NotSupportedException();
@@ -2216,6 +2216,41 @@ namespace FileInOut.Output
                 name = GetUniqueName(section.Name + "_No_Orientation", usedNames);
                 parent.AddKeyword(new CalElementSet(new FeElementSet(name, unorientedElementIds.ToArray())));
                 parent.AddKeyword(new CalShellSection(section, name, null));
+            }
+        }
+        static private void AppendMembraneSection(FeModel model, MembraneSection section,
+                                                  Dictionary<int, MaterialOrientation> elementOrientations,
+                                                  CalculixKeyword parent)
+        {
+            List<int> unorientedElementIds = null;
+            List<ShellOrientationGroup> groups = null;
+            if (elementOrientations.Count > 0)
+                groups = ShellOrientationGroup.Create(model, model.GetElementIdsOfRegion(section), elementOrientations,
+                                                      null, out unorientedElementIds);
+            //
+            if (groups == null || groups.Count == 0)
+            {
+                parent.AddKeyword(new CalMembraneSection(section));
+                return;
+            }
+            //
+            HashSet<string> usedNames = new HashSet<string>(model.Mesh.ElementSets.Keys, StringComparer.OrdinalIgnoreCase);
+            usedNames.UnionWith(model.Mesh.Parts.Keys);
+            string name;
+            double[][] axes;
+            for (int i = 0; i < groups.Count; i++)
+            {
+                name = GetUniqueName(section.Name + "_Orientation-" + (i + 1), usedNames);
+                axes = groups[i].GetAxes(0);
+                parent.AddKeyword(new CalElementSet(new FeElementSet(name, groups[i].ElementIds.ToArray())));
+                parent.AddKeyword(new CalOrientation(name, axes[0], axes[1]));
+                parent.AddKeyword(new CalMembraneSection(section, name, name));
+            }
+            if (unorientedElementIds.Count > 0)
+            {
+                name = GetUniqueName(section.Name + "_No_Orientation", usedNames);
+                parent.AddKeyword(new CalElementSet(new FeElementSet(name, unorientedElementIds.ToArray())));
+                parent.AddKeyword(new CalMembraneSection(section, name, null));
             }
         }
         // Each group of elements whose axes agree gets an orientation per distinct layer angle, turned about the shell
