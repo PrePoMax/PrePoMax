@@ -2076,6 +2076,13 @@ and the model tree does not show it, so `replace`, `rename`, `remove`, `duplicat
 `surfaces.add_from_node_set`, the reference point region methods and a `pmx.create.region` given to a model item
 refuse to name it, naming the argument.
 
+The application names such a region `Internal_Selection-<n>_<item>`, and the journal, the propagation of a step and
+the reader of the history results know it by that name alone. So a node set, an element set and a surface a script
+names are refused a name that starts with `Internal_Selection`, in any case of the letters, by every `add*`,
+`replace*` and `rename`, naming the argument. One an input file or an older model named so keeps its name and goes
+on working - a replace that gives no name keeps it - and a rename takes it out of the reserved names but not back.
+A reference point and a part are never made from a selection and may be named so.
+
 ### `ElementSets`
 
 | Member | Description |

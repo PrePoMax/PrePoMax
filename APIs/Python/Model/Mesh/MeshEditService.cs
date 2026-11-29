@@ -107,6 +107,9 @@ namespace APIs.Python.Model
         {
             // An element set name also takes the characters FeElementSet adds to the ones every name may contain
             PythonNameComparer.ValidateFormat(name, "name", null, new HashSet<char>() { '@' });
+            string reservedNameError = FeMesh.GetReservedNameError(name);
+            if (reservedNameError != null)
+                throw new PythonAPIException("The argument 'name' is not valid: " + reservedNameError);
             // An element set shares the name space with the other mesh entities
             foreach (string existingName in _modelResolver.GetAllMeshEntityNames())
             {

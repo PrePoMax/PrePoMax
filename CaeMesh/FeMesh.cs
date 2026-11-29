@@ -6741,6 +6741,16 @@ namespace CaeMesh
         {
             return dictionary.GetNextNumberedKey(Globals.InternalSelectionName, "_" + postFix);
         }
+        // The journal, the propagation of a step and the reader of the history results have only the name of a
+        // region to tell a set or a surface made from a selection by, so a name the user gives must not start as one
+        public static string GetReservedNameError(string name)
+        {
+            if (name == null || !name.StartsWith(Globals.InternalSelectionName, StringComparison.OrdinalIgnoreCase))
+                return null;
+            //
+            return "The name cannot start with '" + Globals.InternalSelectionName + "', which is reserved for the " +
+                   "regions the application makes from a selection: '" + name + "'.";
+        }
         //
         public FeNodeSet GetSurfaceNodeSet(string surfaceName)
         {

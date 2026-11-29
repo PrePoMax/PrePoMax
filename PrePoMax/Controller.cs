@@ -24623,11 +24623,11 @@ namespace PrePoMax
                 if (item is MeshPart)
                     return CheckName(item.Name, newName, _model.GetReservedPartNames(), "part");
                 else if (item is FeNodeSet)
-                    return CheckName(item.Name, newName, GetAllMeshEntityNames(), "node set");
+                    return CheckRegionName(item.Name, newName, GetAllMeshEntityNames(), "node set");
                 else if (item is FeElementSet)
-                    return CheckName(item.Name, newName, GetAllMeshEntityNames(), "element set");
+                    return CheckRegionName(item.Name, newName, GetAllMeshEntityNames(), "element set");
                 else if (item is FeSurface)
-                    return CheckName(item.Name, newName, GetAllMeshEntityNames(), "surface");
+                    return CheckRegionName(item.Name, newName, GetAllMeshEntityNames(), "surface");
                 else if (item is FeReferencePoint)
                     return CheckName(item.Name, newName, GetModelReferencePointNames(), "reference point");
                 else if (item is CoordinateSystem)
@@ -24696,6 +24696,17 @@ namespace PrePoMax
                 throw new CaeException("The selected " + messageName + " name already exists. " +
                     "Uppercase and lowercase letters are regarded as equal.");
             return true;
+        }
+        private static bool CheckRegionName(string nameToEdit, string newName, ICollection<string> existingNames,
+                                            string messageName)
+        {
+            if (newName != nameToEdit)
+            {
+                string error = FeMesh.GetReservedNameError(newName);
+                if (error != null) throw new CaeException(error);
+            }
+            //
+            return CheckName(nameToEdit, newName, existingNames, messageName);
         }
         public void Rename(Type itemType, string itemName, string newName, string stepName, ViewGeometryModelResults view)
         {
