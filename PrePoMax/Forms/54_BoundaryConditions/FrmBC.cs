@@ -19,7 +19,8 @@ using CaeMesh;
 
 namespace PrePoMax.Forms
 {
-    class FrmBC : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight
+    class FrmBC : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight,
+                  IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _boundaryConditionNames;
@@ -516,6 +517,21 @@ namespace PrePoMax.Forms
         public void Highlight()
         {
             if (!_closing) HighlightBoundaryCondition();
+        }
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item)
+        {
+            BoundaryCondition boundaryCondition = BoundaryCondition;
+            if (boundaryCondition == null) return false;
+            //
+            if (item is FeReferencePoint && boundaryCondition.RegionType == RegionTypeEnum.ReferencePointName)
+                boundaryCondition.RegionName = item.Name;
+            else return false;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            Highlight();
+            return true;
         }
         // IFormItemSetDataParent
         public bool IsSelectionGeometryBased()

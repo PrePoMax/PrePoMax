@@ -13496,13 +13496,16 @@ namespace PrePoMax
             }
         }
         // A click on a symbol selects the model item it is drawn for in the tree, which highlights it, a double click
-        // edits it and a right click shows its menu; false leaves the pick to the part behind the symbol
+        // edits it and a right click shows its menu; false leaves the pick to the part behind the symbol. While a
+        // dialog is open the tree takes no pick, and a left click goes to the dialog that takes the item of the symbol
         public bool SelectSymbolModelItem(MouseEventArgs e, Keys modifierKeys, string symbolActorName)
         {
-            if (GetCurrentView() != ViewGeometryModelResults.Model || _modelTree.DisableMouse) return false;
+            if (GetCurrentView() != ViewGeometryModelResults.Model) return false;
             //
             NamedClass item = _controller.GetModelItemOfSymbolActor(symbolActorName, out string stepName);
             if (item == null) return false;
+            //
+            if (_modelTree.DisableMouse) return e.Button == MouseButtons.Left && PickSymbolItemInVisibleForm(item);
             //
             if (e.Clicks == 2) modifierKeys = Keys.None;
             int numOfSelectedTreeNodes = _modelTree.SelectModelItem(e, modifierKeys, item, stepName);
@@ -13513,6 +13516,17 @@ namespace PrePoMax
             else if (e.Button == MouseButtons.Right && numOfSelectedTreeNodes > 0)
                 _modelTree.ShowContextMenu(_vtk, e.X, _vtk.Height - e.Y);
             return true;
+        }
+        private bool PickSymbolItemInVisibleForm(NamedClass item)
+        {
+            if (_allForms == null) return false;
+            //
+            foreach (Form form in _allForms)
+            {
+                if (form.Visible && form is IFormSymbolItemPick symbolItemPickForm &&
+                    symbolItemPickForm.PickSymbolItem(item)) return true;
+            }
+            return false;
         }
         // A pick selects the compound of a picked sub part, and a plain left click on a sub part of a selected
         // compound selects that sub part; the picking stays on the sub parts of the compound until a part outside

@@ -1,0 +1,267 @@
+#PrePoMax Python Script
+#The PrePoMax object is available as 'pmx'
+#
+#A click on a symbol of the view while an item dialog is open goes to the dialog: a click on a reference point sets
+#the reference point of a region whose type is Reference point name. The dialogs are opened as the menus open them,
+#and the click is a real one (Win32 messages to the VTK window). Checked: a boundary condition, a load, an initial
+#condition, a nodal history output, a point spring, a point mass and the reference point of a rigid body while its
+#other region is being selected, where only a click on the dot itself is taken from the selection; a region of another
+#type leaves the click to the selection, and without a dialog the click still selects the reference point in the
+#model tree.
+#
+#  PrePoMax.com -f cube.inp -u MM_TON_S_C --script Test_Symbol_Item_Pick.py --scriptArgs "<harness>" -g No -w <work>
+#
+#Expected process exit code 0 and "TEST PASSED".
+
+import ctypes
+import sys
+import time
+from ctypes import wintypes
+
+HARNESS = " ".join(sys.argv[1:])
+sys.path.insert(0, HARNESS)
+import vtkport  # noqa: E402
+import System  # noqa: E402
+from CaeGlobals import vtkSelectBy  # noqa: E402
+
+VTK = vtkport.VTK
+CONTROLLER = vtkport.CONTROLLER
+FORM = vtkport.FORM
+FLAGS = vtkport.FLAGS
+on_ui = vtkport.on_ui
+WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0200, 0x0201, 0x0202, 0x0001
+SIZE = (800, 600)
+STEP = "Step-1"
+POINT_A, POINT_B = "RP_A", "RP_B"
+REFERENCE_POINT_TYPE = "Reference point name"
+RESULTS = []
+FOUND_SYMBOLS = set()
+USER32 = ctypes.WinDLL("user32", use_last_error=True)
+USER32.GetWindow.restype = wintypes.HWND
+USER32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+USER32.SendMessageW.restype = ctypes.c_ssize_t
+USER32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
+
+
+def check(condition, text, detail=""):
+    RESULTS.append(["ok" if condition else "FAIL", text, str(detail)])
+
+
+def find_property(instance, name):
+    type_ = instance.GetType()
+    while type_ is not None:
+        property_ = type_.GetProperty(name, FLAGS | System.Reflection.BindingFlags.DeclaredOnly)
+        if property_ is not None:
+            return property_
+        type_ = type_.BaseType
+    raise Exception("No property " + name)
+
+
+def get_property(instance, name):
+    return find_property(instance, name).GetValue(instance, None)
+
+
+def set_property(instance, name, value):
+    find_property(instance, name).SetValue(instance, value, None)
+
+
+def picks(symbol_name, x, y, distance):
+    name = VTK.NativeMirror.PickSymbol(x, y, distance)
+    return name is not None and (name == symbol_name or name.startswith(symbol_name + ":"))
+
+
+def symbol_point(symbol_name):
+    """The middle of the points of the view where the symbol pick finds the symbol itself, in the coordinates of the
+    native view"""
+    width, height = SIZE
+
+    def scan():
+        for y in range(2, height, 3):
+            for x in range(2, width, 3):
+                if picks(symbol_name, x, y, 0):
+                    hits = [(i, j) for j in range(y - 20, y + 21) for i in range(x - 20, x + 21)
+                            if picks(symbol_name, i, j, 0)]
+                    return (int(round(sum(h[0] for h in hits) / float(len(hits)))),
+                            int(round(sum(h[1] for h in hits) / float(len(hits)))))
+        return None
+    return on_ui(scan)
+
+
+def near_miss_point(symbol_name, point):
+    """A point next to the symbol that the pick finds only within the selection distance"""
+    distance = vtkport.get_field(VTK, "_selectionDistance")
+
+    def scan():
+        for x in range(point[0], point[0] + 40):
+            if not picks(symbol_name, x, point[1], 0) and picks(symbol_name, x, point[1], distance):
+                return x, point[1]
+        return None
+    return on_ui(scan)
+
+
+def click(x, y):
+    child, height = on_ui(lambda: [USER32.GetWindow(VTK.NativeHost.Handle.ToInt64(), 5),
+                                   VTK.NativeHost.ClientSize.Height])
+    wy = height - 1 - y
+
+    def send(message, wparam):
+        on_ui(lambda: USER32.SendMessageW(child, message, wparam, (wy << 16) | (x & 0xFFFF)))
+    send(WM_MOUSEMOVE, 0)
+    time.sleep(0.3)
+    send(WM_LBUTTONDOWN, MK_LBUTTON)
+    send(WM_LBUTTONUP, 0)
+    on_ui(System.Windows.Forms.Application.DoEvents)
+
+
+def open_dialog(form_field, create_method, *arguments):
+    on_ui(lambda: vtkport.invoke(FORM, create_method, *arguments))
+    dialog = vtkport.get_field(FORM, form_field)
+    return dialog if on_ui(lambda: dialog.Visible) else None
+
+
+def select_type(dialog, text):
+    def run():
+        list_view = vtkport.get_field(dialog, "lvTypes")
+        item = list_view.FindItemWithText(text)
+        if item is None:
+            raise Exception("The dialog has no type " + text)
+        item.Selected = True
+        System.Windows.Forms.Application.DoEvents()
+    on_ui(run)
+
+
+def set_region_type(dialog, view_field, property_name, region_type):
+    """Sets a region type of the shown item as the property grid does and lets the dialog follow it"""
+    def run():
+        view = vtkport.get_field(dialog, view_field)
+        set_property(view, property_name, region_type)
+        vtkport.invoke(dialog, "ShowHideSelectionForm")
+        vtkport.invoke(dialog, "Highlight")
+        System.Windows.Forms.Application.DoEvents()
+    on_ui(run)
+
+
+def region(dialog, item_property, name_property, type_property):
+    def run():
+        item = get_property(dialog, item_property)
+        return [get_property(item, name_property), str(get_property(item, type_property))]
+    return on_ui(run)
+
+
+def close_dialog(dialog):
+    on_ui(lambda: vtkport.invoke(dialog, "Hide"))
+    on_ui(System.Windows.Forms.Application.DoEvents)
+
+
+def check_dialog(label, form_field, create_method, arguments, type_text, view_field, item_property, points,
+                 name_property="RegionName", type_property="RegionType", view_type_property="RegionType"):
+    dialog = open_dialog(form_field, create_method, *arguments)
+    check(dialog is not None, label + ": the dialog opens")
+    if dialog is None:
+        return
+    try:
+        select_type(dialog, type_text)
+        set_region_type(dialog, view_field, view_type_property, REFERENCE_POINT_TYPE)
+        for name in [POINT_B, POINT_A]:
+            click(*points[name])
+            picked = region(dialog, item_property, name_property, type_property)
+            check(picked == [name, "ReferencePointName"], label + ": a click on " + name + " sets it", picked)
+        changed = on_ui(lambda: vtkport.get_field(dialog, "_propertyItemChanged"))
+        check(changed, label + ": the pick counts as a change of the item")
+    finally:
+        close_dialog(dialog)
+
+
+def check_other_region_type(points):
+    label = "boundary condition by selection"
+    dialog = open_dialog("_frmBoundaryCondition", "CreateBoundaryCondition", STEP)
+    if dialog is None:
+        check(False, label + ": the dialog opens")
+        return
+    try:
+        select_type(dialog, "Fixed")
+        set_region_type(dialog, "_viewBc", "RegionType", "Selection")
+        click(*points[POINT_B])
+        picked = region(dialog, "BoundaryCondition", "RegionName", "RegionType")
+        check(picked[1] == "Selection" and picked[0] != POINT_B, label + ": a click on a reference point is left to "
+              "the selection", picked)
+    finally:
+        close_dialog(dialog)
+
+
+def check_rigid_body_while_selecting(points):
+    label = "rigid body"
+    dialog = open_dialog("_frmConstraint", "tsmiCreateConstraint_Click", None, None)
+    check(dialog is not None, label + ": the dialog opens")
+    if dialog is None:
+        return
+    try:
+        select_type(dialog, "Rigid Body")
+        select_by = on_ui(lambda: CONTROLLER.SelectBy)
+        check(select_by != vtkSelectBy.Off and select_by != vtkSelectBy.Default,
+              label + ": its other region is being selected", select_by)
+        for name in [POINT_B, POINT_A]:
+            click(*points[name])
+            picked = region(dialog, "Constraint", "MasterRegionName", "MasterRegionType")
+            check(picked == [name, "ReferencePointName"], label + ": a click on " + name + " sets it while the other "
+                  "region is being selected", picked)
+        nodes = on_ui(lambda: CONTROLLER.Selection.Nodes.Count)
+        check(nodes == 0, label + ": the click on the reference point selects nothing", nodes)
+        near = near_miss_point("REFERENCE_POINT:" + POINT_B, points[POINT_B])
+        check(near is not None, label + ": a point next to " + POINT_B + " is within the selection distance", near)
+        if near is not None:
+            click(*near)
+            picked = region(dialog, "Constraint", "MasterRegionName", "MasterRegionType")
+            check(picked == [POINT_A, "ReferencePointName"], label + ": a click next to " + POINT_B + " is left to "
+                  "the selection of the other region", picked)
+    finally:
+        close_dialog(dialog)
+
+
+def check_tree_pick_without_dialog(points):
+    label = "no dialog"
+    on_ui(lambda: setattr(CONTROLLER, "SelectBy", vtkSelectBy.Default))
+    click(*points[POINT_B])
+    tree = vtkport.get_field(vtkport.get_field(FORM, "_modelTree"), "cltvModel")
+    names = on_ui(lambda: [node.Text for node in get_property(tree, "SelectedNodes")])
+    check(names == [POINT_B], label + ": a click on a reference point selects it in the model tree", names)
+
+
+def main():
+    vtkport.PMX = pmx
+    pmx.view.current = "femodel"
+    pmx.model.reference_points.add(POINT_A, [0.2, 0.2, 1.3])
+    pmx.model.reference_points.add(POINT_B, [0.8, 0.8, 1.3])
+    pmx.model.steps.add_static(STEP)
+    vtkport.set_viewport_size(*SIZE)
+    pmx.view.set_orientation("Isometric")
+    on_ui(lambda: CONTROLLER.Redraw(False))
+    on_ui(System.Windows.Forms.Application.DoEvents)
+    pmx.view.zoom_to_fit()
+    on_ui(System.Windows.Forms.Application.DoEvents)
+    #
+    points = {}
+    for name in [POINT_A, POINT_B]:
+        points[name] = symbol_point("REFERENCE_POINT:" + name)
+        check(points[name] is not None, "the symbol of " + name + " is found in the view",
+              points[name] if points[name] is not None else sorted(FOUND_SYMBOLS))
+    if all(points.values()):
+        check_dialog("boundary condition", "_frmBoundaryCondition", "CreateBoundaryCondition", [STEP],
+                     "Displacement/Rotation", "_viewBc", "BoundaryCondition", points)
+        check_dialog("load", "_frmLoad", "CreateLoad", [STEP], "Concentrated Force", "_viewLoad", "FELoad", points)
+        check_dialog("initial condition", "_frmInitialCondition", "CreateInitialCondition", [],
+                     "Velocity", "_viewInitialCondition", "InitialCondition", points)
+        check_dialog("history output", "_frmHistoryOutput", "CreateHistoryOutput", [STEP], "Node Output",
+                     "_viewHistoryOutput", "HistoryOutput", points)
+        check_dialog("point spring", "_frmConstraint", "tsmiCreateConstraint_Click", [None, None], "Point Spring", "_viewConstraint",
+                     "Constraint", points, "MasterRegionName", "MasterRegionType", "MasterRegionType")
+        check_dialog("section", "_frmSection", "CreateSection", [], "Point Mass", "_viewSection", "Section", points)
+        check_other_region_type(points)
+        check_rigid_body_while_selecting(points)
+        check_tree_pick_without_dialog(points)
+    for result in RESULTS:
+        print("%s %s %s" % tuple(result))
+    print("TEST PASSED" if all(r[0] == "ok" for r in RESULTS) else "TEST FAILED")
+
+
+main()

@@ -21,7 +21,8 @@ using DynamicTypeDescriptor;
 
 namespace PrePoMax.Forms
 {
-    class FrmLoad : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight
+    class FrmLoad : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight,
+                    IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _loadNames;
@@ -1410,6 +1411,21 @@ namespace PrePoMax.Forms
         public void Highlight()
         {
             if (Enabled && !_closing) HighlightLoad();
+        }
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item)
+        {
+            Load load = FELoad;
+            if (load == null) return false;
+            //
+            if (item is FeReferencePoint && load.RegionType == RegionTypeEnum.ReferencePointName)
+                load.RegionName = item.Name;
+            else return false;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            Highlight();
+            return true;
         }
         // IFormItemSetDataParent
         public bool IsSelectionGeometryBased()

@@ -21,7 +21,8 @@ using CaeMesh;
 
 namespace PrePoMax.Forms
 {
-    class FrmConstraint : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight
+    class FrmConstraint : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight,
+                          IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _constraintNames;
@@ -1297,6 +1298,21 @@ namespace PrePoMax.Forms
         public void Highlight()
         {
             if (!_closing) HighlightConstraint();
+        }
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item)
+        {
+            Constraint constraint = Constraint;
+            if (constraint == null) return false;
+            //
+            if (item is FeReferencePoint && constraint.MasterRegionType == RegionTypeEnum.ReferencePointName)
+                constraint.MasterRegionName = item.Name;
+            else return false;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            Highlight();
+            return true;
         }
         // IFormItemSetDataParent
         public bool IsSelectionGeometryBased()

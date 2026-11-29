@@ -20,7 +20,8 @@ using PrePoMax.Settings;
 
 namespace PrePoMax.Forms
 {
-    class FrmInitialCondition : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight
+    class FrmInitialCondition : UserControls.FrmPropertyListView, IFormBase, IFormItemSetDataParent, IFormHighlight,
+                                IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _initialConditionNames;
@@ -503,6 +504,21 @@ namespace PrePoMax.Forms
         public void Highlight()
         {
             if (!_closing) HighlightInitialCondition();
+        }
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item)
+        {
+            InitialCondition initialCondition = InitialCondition;
+            if (initialCondition == null) return false;
+            //
+            if (item is FeReferencePoint && initialCondition.RegionType == RegionTypeEnum.ReferencePointName)
+                initialCondition.RegionName = item.Name;
+            else return false;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            Highlight();
+            return true;
         }
         // IFormItemSetDataParent
         public bool IsSelectionGeometryBased()

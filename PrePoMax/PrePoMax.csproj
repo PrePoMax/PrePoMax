@@ -919,6 +919,7 @@
     </Compile>
     <Compile Include="Forms\IFormHighlightSymbol.cs" />
     <Compile Include="Forms\IFormHighlight.cs" />
+    <Compile Include="Forms\IFormSymbolItemPick.cs" />
     <Compile Include="Forms\IFormItemSetDataParent.cs" />
     <Compile Include="Forms\IFormBase.cs" />
     <Compile Include="Forms\00_Common\ViewDoubleValue.cs" />

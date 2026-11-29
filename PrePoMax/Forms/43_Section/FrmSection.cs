@@ -21,7 +21,8 @@ using System.Drawing;
 
 namespace PrePoMax.Forms
 {
-    class FrmSection : UserControls.FrmPropertyDataListView, IFormBase, IFormItemSetDataParent, IFormHighlight
+    class FrmSection : UserControls.FrmPropertyDataListView, IFormBase, IFormItemSetDataParent, IFormHighlight,
+                       IFormSymbolItemPick
     {
         // Variables                                                                                                                
         private string[] _sectionNames;
@@ -1131,6 +1132,21 @@ namespace PrePoMax.Forms
         public void Highlight()
         {
             if (!_closing) HighlightSection();
+        }
+        // IFormSymbolItemPick
+        public bool PickSymbolItem(NamedClass item)
+        {
+            Section section = Section;
+            if (section == null) return false;
+            //
+            if (item is FeReferencePoint && section.RegionType == RegionTypeEnum.ReferencePointName)
+                section.RegionName = item.Name;
+            else return false;
+            //
+            propertyGrid.Refresh();
+            _propertyItemChanged = true;
+            Highlight();
+            return true;
         }
         // IFormItemSetDataParent
         public bool IsSelectionGeometryBased()

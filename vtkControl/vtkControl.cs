@@ -715,8 +715,8 @@ namespace vtkControl
             }
             else
             {
-                if (_selectBy == vtkSelectBy.Default && PickSymbolWithNativeMirror(e, e.Location.X, e.Location.Y))
-                    return;
+                if (_selectBy == vtkSelectBy.Default &&
+                    PickSymbolWithNativeMirror(e, e.Location.X, e.Location.Y, _selectionDistance)) return;
                 string pickedActorName = NativeMirrorPickPoint(e.Location.X, e.Location.Y, out _, out _);
                 if (pickedActorName != null)
                 {
@@ -4240,14 +4240,17 @@ namespace vtkControl
             if (_nativeMirror == null || (_nativeAreas & VtkNativeArea.Selection) == 0) return;
             MouseEventArgs mea = new MouseEventArgs(MouseButtons.Left, clicks, x1, y1, 0);
             string[] pickedActorNames;
-            if (_selectBy == vtkSelectBy.Off) return;
+            if (_selectBy == vtkSelectBy.Off)
+            {
+                if (!boxSelection) PickSymbolWithNativeMirror(mea, x1, y1, _selectionDistance);
+            }
             else if (_selectBy == vtkSelectBy.Widget)
             {
                 if (clicks == 1) Form_CommitViewportEdit?.Invoke();
             }
             else if (_selectBy == vtkSelectBy.Default)
             {
-                if (!boxSelection && PickSymbolWithNativeMirror(mea, x1, y1)) return;
+                if (!boxSelection && PickSymbolWithNativeMirror(mea, x1, y1, _selectionDistance)) return;
                 if (!boxSelection) pickedActorNames = new string[] { NativeMirrorPickPoint(x1, y1, out _, out _) };
                 else pickedActorNames = NativeMirrorPickArea(x1, y1, x2, y2, out _);
                 Controller_ActorsPicked?.Invoke(mea, ModifierKeys, pickedActorNames.ToArray());
@@ -4264,6 +4267,7 @@ namespace vtkControl
                 bool completelyInside = x1 < x2;
                 if (!boxSelection)
                 {
+                    if (PickSymbolWithNativeMirror(mea, x1, y1, 0)) return;
                     double[] direction;
                     double[] pickedPoint;
                     string pickedActorName = NativeMirrorPickPoint(x1, y1, out pickedPoint, out direction);
@@ -4281,11 +4285,12 @@ namespace vtkControl
                 }
             }
         }
-        // A symbol under the point is picked before the part behind it, when the item it is drawn for takes the pick
-        private bool PickSymbolWithNativeMirror(MouseEventArgs e, int x, int y)
+        // A symbol under the point is picked before the part behind it, when the item it is drawn for takes the pick.
+        // While a selection is being made the distance is 0: only a click on the symbol itself is taken from it
+        private bool PickSymbolWithNativeMirror(MouseEventArgs e, int x, int y, int selectionDistance)
         {
             if (Controller_SymbolPicked == null) return false;
-            string symbolName = _nativeMirror.PickSymbol(x, y, _selectionDistance);
+            string symbolName = _nativeMirror.PickSymbol(x, y, selectionDistance);
             return symbolName != null && Controller_SymbolPicked(e, ModifierKeys, symbolName);
         }
         // The part under the point and the point on it; the selection distance applies to a pick by the user. On a
