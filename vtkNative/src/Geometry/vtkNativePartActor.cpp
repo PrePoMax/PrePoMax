@@ -744,6 +744,7 @@ namespace vtkn
         SectionViewHatch = vtkSmartPointer<vtkActor>::New();
         SectionViewHatch->SetMapper(mapper);
         SectionViewHatch->PickableOff();
+        SectionViewHatch->SetVisibility(Style.visible != 0);
         renderer->AddActor(SectionViewHatch);
         UpdateColor();
     }
@@ -1211,7 +1212,7 @@ namespace vtkn
     // the surface are its nodes. VTK draws them over the faces with the point offset of the coincident topology
     void PartActor::ApplyNodesVisibility(vtkn_layer layer)
     {
-        bool drawNodes = NodesVisible && layer == VTKN_LAYER_BASE && Style.is_a_part != 0 &&
+        bool drawNodes = NodesVisible && layer == VTKN_LAYER_BASE && (Style.is_a_part != 0 || DrawsNodesOfPart) &&
                          Style.can_have_element_edges != 0;
         vtkProperty* property = Geometry->GetProperty();
         if (static_cast<bool>(property->GetVertexVisibility()) != drawNodes)

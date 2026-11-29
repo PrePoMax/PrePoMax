@@ -130,6 +130,9 @@ namespace vtkn
         void SetElementEdgesDrawnByParts(bool drawnByParts) { ElementEdgesDrawnByParts = drawnByParts; }
         // A part of the base layer with element edges draws the nodes of its surface as dots, applied with the edges
         void SetNodesVisible(bool nodesVisible) { NodesVisible = nodesVisible; }
+        // The element-wise section view draws the faces of the remaining elements of a part, whose vertices are its
+        // nodes, so they draw the nodes as the part would
+        void SetDrawsNodesOfPart(bool drawsNodesOfPart) { DrawsNodesOfPart = drawsNodesOfPart; }
         // An actor that is cleared and added again as it was is not built again (View::AddActor). The key of what
         // it was built from, with none of zeros
         typedef std::array<std::uint64_t, 2> SourceKey;
@@ -196,6 +199,7 @@ namespace vtkn
         bool GeometryHiddenBySectionView = false;
         bool ElementEdgesDrawnByParts = false;
         bool NodesVisible = false;
+        bool DrawsNodesOfPart = false;
         bool BackNodesCulled = false;
         unsigned long CameraObserverTag = 0;
         vtkRenderer* HostRenderer = nullptr;
