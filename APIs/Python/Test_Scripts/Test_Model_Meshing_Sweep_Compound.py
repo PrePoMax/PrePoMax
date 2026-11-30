@@ -22,6 +22,8 @@
 #    from one of the cylinders, rather than along its length from an end.
 #  - sweep_collar.brep: a post through a collar plate around its middle. The collar is swept through its
 #    thickness alongside the middle ring of the post's walls, its short chains in one family with the long ones.
+#    Swept automatically, the two ends of the post score alike and so do the two faces of the collar, and the
+#    detection has to start both from the same end rather than leave each to chance.
 #  - sweep_side2.brep and sweep_grid4.brep: boxes standing side by side, sharing walls. One selected face
 #    sweeps them all, and the shared walls carry one layer count.
 #  - sweep_base_two.brep: two boxes side by side on a base. From the top of one block the other is found
@@ -198,6 +200,14 @@ def mesh_with_sweep(part_to_mesh, solids, source_part, face_id):
     #
     items.remove([SWEEP_NAME])
     return meshed
+
+
+def sweep_block_directions(item_name):
+    """The direction every block of a sweep item is swept in, which the API does not tell."""
+    form = [form for form in Application.OpenForms if form.GetType().Name == "FrmMain"][0]
+    controller = form.GetType().GetField("_controller", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form)
+    item = [entry.Value for entry in controller.Model.Geometry.MeshSetupItems if entry.Key == item_name][0]
+    return [tuple(round(value, 6) for value in direction) for direction in item.BlockArrowDirections]
 
 
 def test_chain_of_three():
@@ -607,6 +617,9 @@ def test_post_through_collar():
     items.remove([SWEEP_NAME])
     items.add_sweep_mesh(SWEEP_NAME, pmx.create.selection_by_ids('geometry', 'parts', 'parts', [compound.id]))
     check(items[SWEEP_NAME].valid, "the automatic sweep of the post and the collar is not valid")
+    directions = sweep_block_directions(SWEEP_NAME)
+    check(len(directions) == 2 and directions[0] == directions[1],
+          "the post and the collar, sharing a wall, must be swept from the same end, not %s" % directions)
     report = pmx.model.mesh.generate(compound.name)
     check(report[compound.name] == "", "the automatic sweep of the post and the collar reported: " + report[compound.name])
     items.remove([SWEEP_NAME])

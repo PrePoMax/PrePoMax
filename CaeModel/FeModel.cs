@@ -4010,20 +4010,20 @@ namespace CaeModel
                                    new double[][] { revolveAxis });
         }
         /// <summary>
-        /// The sources of a part or a compound, found by weighing every way every cell can be swept against the ways
-        /// of its neighbours. A cell has the ways its own seeds give it - every surface of it, grown over its plane as
-        /// a selected surface is - and the ways its neighbours can give it - from a target or a source they share
-        /// with it, or across a shared wall, from the surfaces continuing their source - and the ways those give in
-        /// turn; each is a block of the cell validated as a selected source is. Two cells agree on a surface they
-        /// share as SweepCellCandidate tells, and SweepDirectionProblem finds the ways that sweep the most cells,
-        /// then continue one another across the most shared surfaces, and then score best, a cell it leaves out
-        /// being meshed by tetrahedra. The blocks are those of the chosen ways, in the order the cells feed one
-        /// another. A single part takes its best scored way, every way it has being kept as its directions. Cells
-        /// may feed one another round a ring, as the cells of a stack about an axis do, when the block feeding back
-        /// into the first cell of the ring has no other target, so that the mesher can close the ring on it; a
-        /// choice that cannot be ordered so is excluded and the problem solved again. A cell left unswept is named
-        /// in the error, with the blocks of the cells that are swept and what keeps every other cell out of the
-        /// sweep.
+        /// The sources of a part or a compound, found by weighing every way every cell can be swept against the ways of
+        /// its neighbours. A cell has the ways its own seeds give it - every surface of it, grown over its plane as a
+        /// selected surface is - and the ways its neighbours can give it - from a target or a source they share with
+        /// it, or across a shared wall, from the surfaces continuing their source - and the ways those give in turn;
+        /// each is a block of the cell validated as a selected source is. Two cells agree on a surface they share as
+        /// SweepCellCandidate tells, and SweepDirectionProblem finds the ways that sweep the most cells, then continue
+        /// one another across the most shared surfaces, then score best, and then sweep the cells sharing a wall from
+        /// the same end, a cell it leaves out being meshed by tetrahedra. The blocks are those of the chosen ways, in
+        /// the order the cells feed one another. A single part takes its best scored way, every way it has being kept
+        /// as its directions. Cells may feed one another round a ring, as the cells of a stack about an axis do, when
+        /// the block feeding back into the first cell of the ring has no other target, so that the mesher can close the
+        /// ring on it; a choice that cannot be ordered so is excluded and the problem solved again. A cell left unswept
+        /// is named in the error, with the blocks of the cells that are swept and what keeps every other cell out of
+        /// the sweep.
         /// </summary>
         private SweepDetectionData DetectPrismSweepSources(GeometryPart[] sweptParts, string stamp)
         {
@@ -4152,7 +4152,11 @@ namespace CaeModel
             double tolerance = 1E-3 * box.GetDiagonal();
             double[][] scores = candidates.Select(cellCandidates => cellCandidates.Select(c => c.Score).ToArray())
                                           .ToArray();
-            SweepDirectionProblem problem = new SweepDirectionProblem(scores);
+            int[][] reversedWays = candidates.Select(cellCandidates => cellCandidates.Select(candidate =>
+                cellCandidates.FindIndex(other => other.SourceSurfaceIds.SetEquals(candidate.TargetSurfaceIds) &&
+                                                  other.TargetSurfaceIds.SetEquals(candidate.SourceSurfaceIds)))
+                                                                                     .ToArray()).ToArray();
+            SweepDirectionProblem problem = new SweepDirectionProblem(scores, reversedWays);
             foreach (var entry in candidates.Any(cellCandidates => cellCandidates.Count > 0)
                                   ? twinSurfaceIds : new Dictionary<int, int>())
             {
@@ -4166,6 +4170,7 @@ namespace CaeModel
                 int surfaceB = FeMesh.GetItemIdFromGmshTopologyId(entry.Value);
                 bool[,] compatible = new bool[candidates[cellA].Count + 1, candidates[cellB].Count + 1];
                 bool[,] continuing = new bool[candidates[cellA].Count + 1, candidates[cellB].Count + 1];
+                bool[,] sameWay = new bool[candidates[cellA].Count + 1, candidates[cellB].Count + 1];
                 for (int a = 0; a <= candidates[cellA].Count; a++)
                 {
                     SweepCellCandidate candidateA = a < candidates[cellA].Count ? candidates[cellA][a] : null;
@@ -4178,9 +4183,11 @@ namespace CaeModel
                         compatible[a, b] = conflict == SweepCellConflictEnum.None;
                         continuing[a, b] = SweepCellCandidate.Continue(candidateA, surfaceA, candidateB, surfaceB,
                                                                       tolerance);
+                        sameWay[a, b] = SweepCellCandidate.AreSweptTheSameWay(candidateA, surfaceA, candidateB,
+                                                                             surfaceB, tolerance);
                     }
                 }
-                problem.AddSurface(cellA, cellB, compatible, continuing);
+                problem.AddSurface(cellA, cellB, compatible, continuing, sameWay);
             }
             // The blocks in the order the cells feed one another: a cell swept from the target of another after it
             int[] choices = Enumerable.Repeat(-1, numOfCells).ToArray();
