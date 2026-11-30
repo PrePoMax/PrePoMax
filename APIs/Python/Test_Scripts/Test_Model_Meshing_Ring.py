@@ -441,16 +441,24 @@ def check_pins(parts):
           "30 elements on the outer edge are not carried to the inner one: " + str(counts))
     print("annulus with 30 elements on its outer edge: the inner carries", counts[1], "layers", layers, "quads",
           len(face.elements), "worst scaled Jacobian", round(quality, 3))
-    for name, counts in [("annulus", (20, 24)), ("annulus", (24, 20)), ("turned seam", (20, 24))]:
+    for name, counts in [("annulus", (20, 24)), ("annulus", (24, 20)), ("turned seam", (20, 24)),
+                         ("eccentric", (20, 24)), ("eccentric", (24, 20))]:
         part = parts[name]
         edges = edges_by_length(part)
-        rims = [edges[round(2 * math.pi * r, 3)][0] for r in (20, 10)]
+        rims = [edges[round(2 * math.pi * r, 3)][0] for r in (20, 8 if name == "eccentric" else 10)]
         mesh(part, pins=[(edge, count) for (edge, _), count in zip(rims, counts)])
         face = FaceMesh(part.name)
         check([edge_nodes(g) for _, g in rims] == list(counts), "the annulus changed a pinned rim count")
         check_transition(face.elements, face.uv, counts, mapping_messages(part.name))
-    # The topology, the CAD geometry and the quality gate each have a distinct fallback.
-    for name, radius, count, reason in [("annulus", 10, 23, "must be equal"), ("eccentric", 8, 24, "must be equal"),
+        if name == "eccentric":
+            loops = boundary_loops(face.elements)
+            actual = {tuple(round(c, 6) for c in face.uv[n]) for loop in loops for n in loop}
+            expected = {(round(cx + radius * math.cos(2 * math.pi * i / count), 6),
+                         round(30 + radius * math.sin(2 * math.pi * i / count), 6))
+                        for cx, radius, count in [(630, 20, counts[0]), (634, 8, counts[1])] for i in range(count)}
+            check(actual == expected and len(face.elements) == 66, "the eccentric transition changed the fixture boundary or topology")
+    # An odd interval difference or insufficient room for the transition leaves the original surface mesh.
+    for name, radius, count, reason in [("annulus", 10, 23, "must be equal"),
                                         ("thin washer", 17, 24, "minimum scaled Jacobian")]:
         part = parts[name]
         edges = edges_by_length(part)

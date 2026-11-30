@@ -4663,14 +4663,26 @@ namespace CaeMesh
             return _gmshData.EdgeIdNumElements != null && _gmshData.EdgeIdNumElements.ContainsKey(edgeId) &&
                    (_gmshData.FixedCountEdgeIds == null || _gmshData.FixedCountEdgeIds.Contains(edgeId));
         }
+        private bool HasPinnedRectangularHole(int[] edges)
+        {
+            return IsFixedEdgeCount(edges[0]) && SubmapFace.AllowsRectangularHole(edges, _gmshData.EdgeIdNumElements[edges[0]]);
+        }
         private bool HasPinnedRingTransition(RingFace face)
         {
             if (!_isOCC || face.OuterEdgeIds.Length != 1 || face.InnerEdgeIds.Length != 1) return false;
             int outer = face.OuterEdgeIds[0];
             int inner = face.InnerEdgeIds[0];
             return IsFixedEdgeCount(outer) && IsFixedEdgeCount(inner) &&
-                   GmshRingTransition.TryGetCentre(face, _gmshData.EdgeIdNumElements[outer],
-                                                   _gmshData.EdgeIdNumElements[inner], out _);
+                   GmshRingTransition.TryGetCentres(face, _gmshData.EdgeIdNumElements[outer],
+                                                   _gmshData.EdgeIdNumElements[inner], out _, out _);
+        }
+        private bool HasPinnedTubeTransition(TubeFace face)
+        {
+            if (!_isOCC || face.FirstRimEdgeIds.Length != 1 || face.SecondRimEdgeIds.Length != 1) return false;
+            int a = face.FirstRimEdgeIds[0];
+            int b = face.SecondRimEdgeIds[0];
+            return IsFixedEdgeCount(a) && IsFixedEdgeCount(b) &&
+                   GmshTubeMesher.CanTransition(face, _gmshData.EdgeIdNumElements[a], _gmshData.EdgeIdNumElements[b]);
         }
         private static void Unite(Dictionary<int, int> parent, int a, int b)
         {
@@ -5234,9 +5246,11 @@ namespace CaeMesh
                         foreach (var pair in pairs)
                             problem.AddEqualSums(loopName + " Edge " + pair.SideA[0] + " as Edge " + pair.SideB[0],
                                                  IntervalRowTierEnum.Structured, pair.SideA, pair.SideB, face.FaceId);
-                        problem.AddEvenSum(loopName + " around", IntervalRowTierEnum.Structured, loops[l].EdgeIds, 4);
-                        problem.AddEvenSum(loopName + " even on a side", IntervalRowTierEnum.Preferred,
-                                           loops[l].EdgeIds, 8);
+                        int[] edges = loops[l].EdgeIds;
+                        bool rectangular = HasPinnedRectangularHole(edges);
+                        problem.AddEvenSum(loopName + " around", IntervalRowTierEnum.Structured, edges, rectangular ? 2 : 4);
+                        if (!rectangular)
+                            problem.AddEvenSum(loopName + " even on a side", IntervalRowTierEnum.Preferred, edges, 8);
                         if (_sources.HasRaisedRoundHole(face.FaceId))
                             problem.AddAtLeastSum(loopName + " least around", IntervalRowTierEnum.Structured,
                                                   loops[l].EdgeIds, SubmapFace.MinNumberOfElementsRound, face.FaceId);
@@ -5251,7 +5265,8 @@ namespace CaeMesh
                 for (int k = 0; k < lengths.Length; k++) Gmsh.Model.OCC.GetMass(1, face.EdgeIds[k], out lengths[k]);
                 List<SubmapSeparation> separations = face.GetSeparations(lengths, bound);
                 if (face.HasHoles)
-                    separations.AddRange(face.GetRoomRows(GetLoopVertexPoints(face), 1, GetMaxElementSize()));
+                    separations.AddRange(face.GetRoomRows(GetLoopVertexPoints(face), 1, GetMaxElementSize(),
+                                                          HasPinnedRectangularHole));
                 foreach (var separation in separations)
                 {
                     string rowName = "between Edge " + separation.FirstSideEdgeId + " and Edge " + separation.SecondSideEdgeId;
@@ -6457,7 +6472,9 @@ namespace CaeMesh
                     for (int k = 0; k < lengths.Length; k++) Gmsh.Model.OCC.GetMass(1, face.EdgeIds[k], out lengths[k]);
                     int bound = _fullQuadSourceIds.Contains(face.FaceId) ? 2 : 1;
                     List<SubmapSeparation> separations = face.GetSeparations(lengths, bound);
-                    if (face.HasHoles) separations.AddRange(face.GetRoomRows(loopVertexPoints, 1, GetMaxElementSize()));
+                    if (face.HasHoles)
+                        separations.AddRange(face.GetRoomRows(loopVertexPoints, 1, GetMaxElementSize(),
+                            edges => SubmapFace.AllowsRectangularHole(edges, edgeIdCount[edges[0]])));
                     SubmapSeparation unkept = separations.FirstOrDefault(separation =>
                         sideCount(separation.TowardsEdgeIds) - sideCount(separation.BackEdgeIds) < separation.Bound);
                     if (unkept != null) reason = "the walls leave " + GetSeparationDescription(unkept);
@@ -6834,6 +6851,7 @@ namespace CaeMesh
                 Dictionary<TransfiniteSidePair, TubeFace> tubePairFaces = new Dictionary<TransfiniteSidePair, TubeFace>();
                 foreach (var face in tubes)
                 {
+                    if (HasPinnedTubeTransition(face)) continue;
                     foreach (var pair in face.GetSidePairs())
                     {
                         tubePairFaces.Add(pair, face);
@@ -6859,7 +6877,7 @@ namespace CaeMesh
                 List<int[]> evenSides = freeFaceLoopEdgeIds.Where(entry => !structuredFaceIds.Contains(entry.Key))
                                                            .OrderBy(entry => entry.Key).Select(entry => entry.Value).ToList();
                 if (allPairs.Count == 0 && triples.Count == 0 && evenSides.Count == 0 && caps.Count == 0 &&
-                    lenses.Count == 0)
+                    lenses.Count == 0 && (!fullQuad || (rings.Count == 0 && tubes.Count == 0)))
                 {
                     unbalanced = new List<TransfiniteSidePair>();
                     unbalancedTriples = new List<TransfiniteSideTriple>();
@@ -6875,7 +6893,7 @@ namespace CaeMesh
                     {
                         foreach (var edgeId in face.AllEdgeIds) edgeIdMultiples[edgeId] = 2;
                     }
-                    foreach (var entry in face.AllEdgeMultiples)
+                    foreach (var entry in face.GetAllEdgeMultiples(HasPinnedRectangularHole))
                     {
                         int multiple;
                         if (!edgeIdMultiples.TryGetValue(entry.Key, out multiple) || multiple < entry.Value)
@@ -6899,7 +6917,7 @@ namespace CaeMesh
                     List<SubmapSeparation> faceSeparations = face.GetSeparations(face.EdgeIds.Select(getEdgeLength).ToArray(),
                                                                                  bound);
                     if (face.HasHoles) faceSeparations.AddRange(face.GetRoomRows(faceLoopVertexPoints[face], 1,
-                                                                                    GetMaxElementSize()));
+                                                                                    GetMaxElementSize(), HasPinnedRectangularHole));
                     foreach (var separation in faceSeparations)
                     {
                         separationFaces.Add(separation, face);
@@ -7010,7 +7028,7 @@ namespace CaeMesh
                 foreach (var face in tubes)
                 {
                     if (droppedTubes.ContainsKey(face)) continue;
-                    reason = face.GetUnequalCountReason(edgeIdCount);
+                    reason = HasPinnedTubeTransition(face) ? null : face.GetUnequalCountReason(edgeIdCount);
                     if (reason != null) droppedTubes.Add(face, reason);
                     else if (fullQuad && face.AllEdgeIds.Any(edgeId => edgeIdCount[edgeId] % 2 != 0))
                         droppedTubes.Add(face, "the full-quad recombination meshes it on every second node of its " +
@@ -7283,14 +7301,31 @@ namespace CaeMesh
                                                    IEnumerable<SubmapFace> submapFaces)
         {
             if (_mirrorPlanes.Count == 0) return null;
+            // Only a cut ending on a 4k+2 hole can need incompatible parity. Keep all other mirror cuts on the face.
+            Dictionary<int, HashSet<int>> rectangularEdges = new Dictionary<int, HashSet<int>>();
+            foreach (var face in submapFaces)
+            {
+                if (!face.HasHoles) continue;
+                foreach (var hole in face.Holes)
+                {
+                    if (!hole.IsRound || !HasPinnedRectangularHole(hole.EdgeIds)) continue;
+                    if (!rectangularEdges.TryGetValue(face.FaceId, out var ids))
+                        rectangularEdges.Add(face.FaceId, ids = new HashSet<int>());
+                    ids.Add(hole.EdgeIds[0]);
+                }
+            }
             MirrorCountRows rows = new MirrorCountRows();
             _mirrorPlanes[0].Splits.AddPieceRows(edgeIds, getTarget, rows);
             foreach (var plane in _mirrorPlanes)
             {
                 plane.AddEqualCounts(edgeIds, rows);
-                foreach (var faceId in structuredFaceIds) plane.AddCrossingCounts(faceId, false, edgeIds, rows);
+                foreach (var faceId in structuredFaceIds)
+                {
+                    rectangularEdges.TryGetValue(faceId, out var skipped);
+                    plane.AddCrossingCounts(faceId, false, edgeIds, rows, skipped);
+                }
                 foreach (var faceId in lensFaceIds) plane.AddCrossingCounts(faceId, true, edgeIds, rows);
-                foreach (var face in submapFaces) plane.AddRoundHoleCounts(face, edgeIds, rows);
+                foreach (var face in submapFaces) plane.AddRoundHoleCounts(face, edgeIds, rows, HasPinnedRectangularHole);
             }
             List<Tuple<int[], int>> sides = rows.MultipleSides.GroupBy(side => side.Item2 + ":" +
                                                                                string.Join(",", side.Item1))
@@ -7403,7 +7438,7 @@ namespace CaeMesh
             {
                 foreach (var edgeId in face.AllEdgeIds) edgeIdMultiples[edgeId] = 2;
             }
-            foreach (var entry in face.AllEdgeMultiples)
+            foreach (var entry in face.GetAllEdgeMultiples(HasPinnedRectangularHole))
             {
                 int multiple;
                 if (!edgeIdMultiples.TryGetValue(entry.Key, out multiple) || multiple < entry.Value)
@@ -7412,7 +7447,8 @@ namespace CaeMesh
             List<SubmapSeparation> separations = face.GetSeparations(face.EdgeIds.Select(getEdgeLength).ToArray(),
                                                                      fullQuad ? 2 : 1);
             double[][][] loopVertexPoints = face.HasHoles ? GetLoopVertexPoints(face) : null;
-            if (face.HasHoles) separations.AddRange(face.GetRoomRows(loopVertexPoints, 1, GetMaxElementSize()));
+            if (face.HasHoles)
+                separations.AddRange(face.GetRoomRows(loopVertexPoints, 1, GetMaxElementSize(), HasPinnedRectangularHole));
             List<int[]> roundHoles = face.HasHoles ? face.Holes.Where(hole => hole.IsRound)
                                                                .Select(hole => hole.EdgeIds).ToList() : null;
             List<TransfiniteSidePair> unbalanced;

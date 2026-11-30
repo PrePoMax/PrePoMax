@@ -241,9 +241,12 @@ namespace CaeMesh
             {
                 for (int i = 0; i < roundHoles.Count; i++)
                 {
-                    problem.AddEvenSum("Round hole " + i, IntervalRowTierEnum.Hard, roundHoles[i], 4);
-                    problem.AddEvenSum("Round hole even on a side " + i, IntervalRowTierEnum.Preferred,
-                                       roundHoles[i], 8);
+                    int[] edges = roundHoles[i];
+                    bool rectangular = pinnedEdgeIds.Contains(edges[0]) &&
+                                       SubmapFace.AllowsRectangularHole(edges, edgeIdCount[edges[0]]);
+                    problem.AddEvenSum("Round hole " + i, IntervalRowTierEnum.Hard, edges, rectangular ? 2 : 4);
+                    if (!rectangular)
+                        problem.AddEvenSum("Round hole even on a side " + i, IntervalRowTierEnum.Preferred, edges, 8);
                 }
             }
             if (raisedRoundHoles != null)

@@ -29,7 +29,7 @@ namespace CaeMesh
     /// (SubmapMapping.AreCountsValid) and the hole keeps at least the bound of cells from the outer outline and from
     /// the holes placed before it. The holes are tried in loop order. A blocked hole gets one turn at the front,
     /// so that earlier holes can take alternative offsets while the offsets returned stay in the original order.
-    /// A round hole is a square of a quarter of its nodes on each side, placed as any hole; where its corners go is
+    /// A round hole uses a square lattice outline, or a rectangle with alternating side counts for a 4k+2 pin. Its orientation is
     /// found before, by the lattice positions of its nodes about its centre (GetRoundLoopOrder), the same way in the
     /// detection and in the meshers. Both decisions use the same positions in the outer grid. Offset distances within
     /// OffsetTieTolerance are tied and ordered by i then j.
@@ -62,7 +62,7 @@ namespace CaeMesh
         }
         /// <summary>
         /// Places all holes and orients the ones marked in roundLoops. Supply those nodes in boundary order, in either
-        /// sense, with equal counts along -j, -i, +j and +i. On success roundOrders indexes the original nodes of each
+        /// sense, with the side counts from GetRoundSideCounts along -j, -i, +j and +i. On success roundOrders indexes each
         /// round hole in logical order; other entries are null. Both results use the same outer-grid cell coordinates.
         /// </summary>
         public static bool TryPlace(int[][] loopDirections, int[][] loopCounts, double[][][] loopNodePoints, int bound,
@@ -92,9 +92,10 @@ namespace CaeMesh
                 if (l > 0) firstEdges[l] = firstEdges[l - 1] + loopDirections[l - 1].Length;
                 if (roundLoops != null && roundLoops[l] &&
                     (!loopDirections[l].SequenceEqual(new int[] { 3, 2, 1, 0 }) ||
-                     loopCounts[l].Any(count => count != loopCounts[l][0])))
+                     !loopCounts[l].SequenceEqual(SubmapFace.GetRoundSideCounts(loopCounts[l].Sum()))))
                 {
-                    reason = "The round hole starting at Edge " + firstEdges[l] + " needs four equal sides along -j, -i, +j and +i.";
+                    reason = "The round hole starting at Edge " + firstEdges[l] +
+                             " needs matching opposite sides along -j, -i, +j and +i.";
                     holeOffsets = null;
                     return false;
                 }
@@ -247,7 +248,7 @@ namespace CaeMesh
                     nodePoints[l] = GetStraightNodePoints(logicalPoints[l], counts[l]);
                     continue;
                 }
-                nodePoints[l] = GetCircleNodePoints(logicalPoints[l], 4 * counts[l][0]);
+                nodePoints[l] = GetCircleNodePoints(logicalPoints[l], counts[l].Sum());
             }
             int[][] holeOffsets;
             return TryPlace(directions, counts, nodePoints, bound, loops.Select(loop => loop.IsRound).ToArray(),
@@ -298,10 +299,9 @@ namespace CaeMesh
         /// in either sense. The outer loop gives the lattice: its logical edges run in outerDirections with outerCounts
         /// elements, through the nodes outerNodePoints, one per element. Every node of the hole and its centre, the mean
         /// of its nodes, are located in the mapped cells of the outer loop as they are for placement. The logical loop
-        /// starts at the +i +j corner of the square and runs clockwise in the lattice, so that its four logical edges of
-        /// a quarter of the nodes each run along -j, -i, +j and +i. The corners are the four nodes, a quarter of the
-        /// nodes apart, whose angles about the centre are nearest to the diagonals of the lattice, by the sum of their
-        /// squares: no corner is told from the others, so the mirror image of a hole gets the mirror image of its
+        /// starts at the +i +j corner and runs clockwise along -j, -i, +j and +i. With 4k+2 nodes, the sides have
+        /// k, k+1, k and k+1 intervals. The corners at these offsets minimize the sum of the squared angular errors from the
+        /// diagonals: no corner is told from the others, so the mirror image of a hole gets the mirror image of its
         /// square. A hole that is its own mirror image with a node in the plane and an odd number of elements on a side
         /// of its square has two such squares, turned either way by the same angle: the one is taken that is turned
         /// the way the place of the hole in the lattice box of the outer loop tells, which is the other way in a
@@ -347,18 +347,21 @@ namespace CaeMesh
             for (int p = 0; p < n; p++) sumOfTurns += GetWrappedAngle(angles[(p + 1) % n] - angles[p]);
             int step = sumOfTurns > 0 ? -1 : 1;
             // How far the corners of the square that starts at each node lie from the diagonals of the lattice
-            int numOfCorners = n % 4 == 0 ? 4 : 1;
+            int numOfCorners = n % 2 == 0 ? 4 : 1;
+            int[] sides = SubmapFace.GetRoundSideCounts(n);
             double[] deviations = new double[n];
             double[] sums = new double[n];
             double least = double.PositiveInfinity;
             for (int p = 0; p < n; p++)
             {
                 deviations[p] = GetWrappedAngle(angles[p] - 0.25 * Math.PI);
+                int offset = 0;
                 for (int k = 0; k < numOfCorners; k++)
                 {
-                    int corner = ((p + step * k * (n / 4)) % n + n) % n;
+                    int corner = ((p + step * offset) % n + n) % n;
                     double deviation = GetWrappedAngle(angles[corner] - (0.25 - 0.5 * k) * Math.PI);
                     sums[p] += deviation * deviation;
+                    offset += sides[k];
                 }
                 least = Math.Min(least, sums[p]);
             }
@@ -381,12 +384,15 @@ namespace CaeMesh
         // Each side includes both its corner nodes, including the first corner again at the end of the fourth side.
         internal static T[][] GetRoundSides<T>(T[] nodes, int[] order)
         {
-            int count = order.Length / 4;
+            int[] counts = SubmapFace.GetRoundSideCounts(order.Length);
+            int offset = 0;
             T[][] sides = new T[4][];
             for (int k = 0; k < sides.Length; k++)
             {
+                int count = counts[k];
                 sides[k] = new T[count + 1];
-                for (int i = 0; i <= count; i++) sides[k][i] = nodes[order[(k * count + i) % order.Length]];
+                for (int i = 0; i <= count; i++) sides[k][i] = nodes[order[(offset + i) % order.Length]];
+                offset += count;
             }
             return sides;
         }

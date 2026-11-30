@@ -35,8 +35,8 @@ namespace CaeMesh
     /// edges at its quarter and three-quarter nodes, so it needs a multiple of four. The nodes of each hole are read
     /// in loop order as on the outer loop. SubmapHolePlacement uses their parameters to place each hole in the lattice;
     /// a hole for which no place is found leaves the face as gmsh meshed it. The nodes of a round hole are read around
-    /// it and split into its four logical edges from the node SubmapHolePlacement.GetRoundLoopOrder finds, so its edges
-    /// must carry as many elements each and a multiple of four around it.
+    /// it and split from the node SubmapHolePlacement.GetRoundLoopOrder finds. A closed circular edge pinned to
+    /// 4k+2 intervals uses k and k+1 on alternating sides. Otherwise the count around the hole is a multiple of four.
     /// A round hole with room beside it is meshed with a ring of elements around it: the grid is laid around a
     /// circle that lies a ring thickness outside the hole, node for node, and the ring joins the nodes of the hole to
     /// those of the circle. The nodes of the hole are then all shared by two elements, and the four corners of the
@@ -794,13 +794,13 @@ namespace CaeMesh
                                  counts[0] + " and " + counts[k] + " elements, which must be equal";
                         return false;
                     }
-                    if (nodeUv.Count == 0 || nodeUv.Count % 4 != 0)
+                    if (nodeUv.Count == 0 ||
+                        (nodeUv.Count % 4 != 0 && !SubmapFace.AllowsRectangularHole(loops[l].EdgeIds, nodeUv.Count)))
                     {
-                        reason = "the round hole of Edge " + loops[l].EdgeIds[0] + " carries " + nodeUv.Count +
-                                 " elements around it, not a multiple of four";
+                        reason = SubmapFace.GetRoundCountReason(loops[l].EdgeIds, nodeUv.Count);
                         return false;
                     }
-                    loopCounts[l] = Enumerable.Repeat(nodeUv.Count / 4, 4).ToArray();
+                    loopCounts[l] = SubmapFace.GetRoundSideCounts(nodeUv.Count);
                 }
             }
             // Orient and place each hole on the same grid, then carry that ordering to the boundary nodes of its four sides.

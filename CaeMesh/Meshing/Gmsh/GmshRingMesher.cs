@@ -20,8 +20,8 @@ namespace CaeMesh
     /// edges carry, their parameters on the surface and the evaluation of the surface, and the elements gmsh meshed on the
     /// face are replaced. The nodes of each loop are read edge by edge from its vertices; a loop of one closed edge runs
     /// along the parameter of the edge, so the inner loop is turned when it runs the other way round than the outer loop
-    /// in the parameter space. RingMapping.GetNumberOfLayers sets the layer count for equal rims. A planar concentric
-    /// annulus can join unequal pinned counts with an interior transition. Unsupported counts, folds or a quad corner
+    /// in the parameter space. RingMapping.GetNumberOfLayers sets the layer count for equal rims. A planar annulus
+    /// bounded by two circles can join unequal pinned counts with an interior transition. Unsupported counts, folds or a quad corner
     /// below SubmapFaceDetector.MinScaledJacobian leave the original mesh in place. The grid of a curved surface is
     /// smoothed and judged in space (GmshQuadSurface.SmoothGrid).
     /// </summary>
@@ -70,8 +70,9 @@ namespace CaeMesh
             {
                 if (outerTags.Count != innerTags.Count)
                 {
-                    if (GmshRingTransition.TryGetCentre(face, outerTags.Count, innerTags.Count, out Vec3D centre))
-                        return GmshRingTransition.Mesh(surfaceId, centre, outerTags, innerTags, outerXyz, innerXyz,
+                    if (GmshRingTransition.TryGetCentres(face, outerTags.Count, innerTags.Count, out Vec3D outerCentre,
+                                                        out Vec3D innerCentre))
+                        return GmshRingTransition.Mesh(surfaceId, outerCentre, innerCentre, outerTags, innerTags, outerXyz, innerXyz,
                                                        outerUv, innerUv, quads, out reason);
                     reason = "its outer loop carries " + outerTags.Count + " elements and its inner loop " + innerTags.Count +
                              ", which must be equal";

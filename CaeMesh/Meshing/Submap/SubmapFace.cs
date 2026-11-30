@@ -215,21 +215,23 @@ namespace CaeMesh
         /// </summary>
         public Dictionary<int, int> AllEdgeMultiples
         {
-            get
+            get { return GetAllEdgeMultiples(null); }
+        }
+        internal Dictionary<int, int> GetAllEdgeMultiples(Func<int[], bool> rectangularHole)
+        {
+            Dictionary<int, int> edgeIdMultiple = new Dictionary<int, int>();
+            foreach (var loop in Loops)
             {
-                Dictionary<int, int> edgeIdMultiple = new Dictionary<int, int>();
-                foreach (var loop in Loops)
+                for (int k = 0; k < loop._edgeIds.Length; k++)
                 {
-                    for (int k = 0; k < loop._edgeIds.Length; k++)
-                    {
-                        int multiple = loop.GetEdgeMultiple(k);
-                        int current;
-                        if (multiple > 1 && !(edgeIdMultiple.TryGetValue(loop._edgeIds[k], out current) &&
-                                              current >= multiple)) edgeIdMultiple[loop._edgeIds[k]] = multiple;
-                    }
+                    int multiple = loop.IsRound && rectangularHole != null && rectangularHole(loop.EdgeIds) ?
+                                   2 : loop.GetEdgeMultiple(k);
+                    int current;
+                    if (multiple > 1 && !(edgeIdMultiple.TryGetValue(loop._edgeIds[k], out current) &&
+                                          current >= multiple)) edgeIdMultiple[loop._edgeIds[k]] = multiple;
                 }
-                return edgeIdMultiple;
             }
+            return edgeIdMultiple;
         }
         /// <summary>
         /// The directions of the logical edges of every loop.
@@ -296,8 +298,8 @@ namespace CaeMesh
         /// <summary>
         /// The number the elements of edge k must be a multiple of: 2 for an edge that turns once, 4 for one that turns
         /// twice, and for an edge of a round hole of m edges of equal length 4 over the greatest common divisor of 4 and
-        /// m, so that the equal counts of its edges add up to a multiple of four; otherwise 1, the number around a hole
-        /// of unequal edges being made a multiple of four by its own row.
+        /// m. A single closed circle can carry an even pin. Otherwise the number around a hole
+        /// of unequal edges is made a multiple of four by its own row.
         /// </summary>
         public int GetEdgeMultiple(int k)
         {
@@ -474,6 +476,21 @@ namespace CaeMesh
             for (int k = 0; k < _edgeIds.Length; k++) counts[k] = edgeIdCount[_edgeIds[k]];
             return counts;
         }
+        internal static bool AllowsRectangularHole(int[] edges, int count)
+        {
+            return edges.Length == 1 && count >= 6 && count % 4 == 2;
+        }
+        internal static string GetRoundCountReason(int[] edges, int count)
+        {
+            string expected = edges.Length == 1 ? "it needs an even count of at least four" : "not a multiple of four";
+            return "the round hole of Edge " + edges[0] + " carries " + count + " elements around it, " + expected;
+        }
+        internal static int[] GetRoundSideCounts(int n)
+        {
+            int shortSide = n / 4;
+            int longSide = n / 2 - shortSide;
+            return new int[] { shortSide, longSide, shortSide, longSide };
+        }
         /// <summary>
         /// The numbers of elements of the logical edges, a turn edge giving half its count to each half, the larger
         /// half second when the count is odd, and an edge that turns twice a quarter to its first and its last piece
@@ -486,8 +503,7 @@ namespace CaeMesh
             {
                 int total = 0;
                 foreach (var edgeId in _edgeIds) total += edgeIdCount[edgeId];
-                for (int p = 0; p < 4; p++) counts.Add(total / 4);
-                return counts.ToArray();
+                return GetRoundSideCounts(total);
             }
             for (int k = 0; k < _edgeIds.Length; k++)
             {
@@ -551,9 +567,8 @@ namespace CaeMesh
                                    first + " and " + count + " elements, which must be equal";
                         total += count;
                     }
-                    if (total % 4 != 0)
-                        return "the round hole of Edge " + loop._edgeIds[0] + " carries " + total + " elements around it, " +
-                               "not a multiple of four";
+                    if (total % 4 != 0 && !AllowsRectangularHole(loop._edgeIds, total))
+                        return GetRoundCountReason(loop._edgeIds, total);
                     continue;
                 }
                 for (int k = 0; k < loop._edgeIds.Length; k++)
@@ -693,6 +708,11 @@ namespace CaeMesh
         /// </summary>
         public List<SubmapSeparation> GetRoomRows(double[][][] loopVertexPoints, int bound, double elementSize)
         {
+            return GetRoomRows(loopVertexPoints, bound, elementSize, null);
+        }
+        internal List<SubmapSeparation> GetRoomRows(double[][][] loopVertexPoints, int bound, double elementSize,
+                                                    Func<int[], bool> rectangularHole)
+        {
             List<SubmapSeparation> rows = new List<SubmapSeparation>();
             if (!HasHoles) return rows;
             double[][][] points = GetLogicalLoopPoints(loopVertexPoints);
@@ -801,14 +821,14 @@ namespace CaeMesh
                     {
                         SubmapSeparation row = GetRoomRow(towardsEdgeIds, backEdgeIds, new int[] { h }, towards,
                                                           denominator, 2 * bound, edgeIds[sideStarts[a]],
-                                                          edgeIds[sideStarts[b]]);
+                                                          edgeIds[sideStarts[b]], rectangularHole);
                         rows.Add(row);
                         // Walls on both sides thinner than an element are a cell each
                         if (elementSize > 0 && holeMin[h][1 - axis] - across[a] < elementSize &&
                             across[b] - holeMax[h][1 - axis] < elementSize)
                         {
                             SubmapSeparation thinRow = new SubmapSeparation(_faceId, row.BackEdgeIds, row.TowardsEdgeIds,
-                                                                            -2 * bound, row.FirstSideEdgeId,
+                                                                            -row.Bound, row.FirstSideEdgeId,
                                                                             row.SecondSideEdgeId, row.HoleEdgeIds);
                             thinRow.IsThinWallRow = true;
                             rows.Add(thinRow);
@@ -826,7 +846,7 @@ namespace CaeMesh
                             double overlapMax = Math.Min(commonMax, Math.Min(holeMax[h1][axis], holeMax[h2][axis]));
                             if (overlapMax - overlapMin <= tolerance) continue;
                             rows.Add(GetRoomRow(towardsEdgeIds, backEdgeIds, new int[] { h1, h2 }, towards, denominator,
-                                                3 * bound, edgeIds[sideStarts[a]], edgeIds[sideStarts[b]]));
+                                                3 * bound, edgeIds[sideStarts[a]], edgeIds[sideStarts[b]], rectangularHole));
                         }
                     }
                 }
@@ -914,7 +934,8 @@ namespace CaeMesh
         /// denominator.
         /// </summary>
         private SubmapSeparation GetRoomRow(List<int> towardsEdgeIds, List<int> backEdgeIds, int[] holes, int towards,
-                                            int denominator, int bound, int firstSideEdgeId, int secondSideEdgeId)
+                                            int denominator, int bound, int firstSideEdgeId, int secondSideEdgeId,
+                                            Func<int[], bool> rectangularHole)
         {
             List<int> lessEdgeIds = new List<int>(backEdgeIds);
             int[] holeEdgeIds = new int[holes.Length];
@@ -924,6 +945,9 @@ namespace CaeMesh
                 holeEdgeIds[i] = hole._edgeIds[0];
                 if (hole._isRound)
                 {
+                    // A 4k+2 pin uses k+1 intervals along i and k along j, half an interval from the mean width.
+                    if (rectangularHole != null && rectangularHole(hole._edgeIds))
+                        bound += towards == 0 ? denominator / 2 : -denominator / 2;
                     foreach (var edgeId in hole._edgeIds)
                     {
                         for (int m = 0; m < denominator / 4; m++) lessEdgeIds.Add(edgeId);

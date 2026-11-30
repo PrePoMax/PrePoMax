@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CaeGlobals;
 
 namespace CaeMesh
@@ -1271,7 +1272,7 @@ namespace CaeMesh
                     int n = counts[l].Length;
                     if (loops[l].IsRound)
                     {
-                        roundXyz[l] = GetRoundLoopNodes(logicalPolylines[l], counts[l][0]);
+                        roundXyz[l] = GetRoundLoopNodes(logicalPolylines[l], counts[l].Sum());
                         divisible = roundXyz[l] != null;
                         if (divisible) nodePoints[l] = Array.ConvertAll(roundXyz[l], point => ToPlane(frame, point));
                         continue;
@@ -1345,9 +1346,8 @@ namespace CaeMesh
         /// The nodes of a round hole for the grid of GetGridQuality, edgeCount elements on each of its four logical edges:
         /// spread evenly over the polylines of its edges, as many on each, in boundary order.
         /// </summary>
-        private static double[][] GetRoundLoopNodes(List<double[]>[] polylines, int edgeCount)
+        private static double[][] GetRoundLoopNodes(List<double[]>[] polylines, int numOfNodes)
         {
-            int numOfNodes = 4 * edgeCount;
             if (numOfNodes % polylines.Length != 0) return null;
             int numOfEdgeElements = numOfNodes / polylines.Length;
             List<double[]> ringXyz = new List<double[]>();

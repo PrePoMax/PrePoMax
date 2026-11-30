@@ -22,19 +22,25 @@ namespace CaeMesh
     internal static class GmshRingTransition
     {
         // Methods                                                                                                                  
-        internal static bool TryGetCentre(RingFace face, int outerCount, int innerCount, out Vec3D centre)
+        internal static bool TryGetCentres(RingFace face, int outerCount, int innerCount, out Vec3D outerCentre,
+                                           out Vec3D innerCentre)
         {
-            centre = null;
-            int difference = Math.Abs(outerCount - innerCount);
-            int smaller = Math.Min(outerCount, innerCount);
-            if (difference == 0 || difference % 2 != 0 || smaller < 6 || difference > smaller / 2 ||
+            outerCentre = innerCentre = null;
+            if (!CanTransition(outerCount, innerCount) ||
                 face.OuterEdgeIds.Length != 1 || face.InnerEdgeIds.Length != 1 || Gmsh.Model.GetType(2, face.FaceId) != "Plane")
                 return false;
             int outer = face.OuterEdgeIds[0];
             int inner = face.InnerEdgeIds[0];
             if (Gmsh.Model.GetType(1, outer) != "Circle" || Gmsh.Model.GetType(1, inner) != "Circle") return false;
-            centre = GetCircleCentre(outer, out double radius);
-            return (centre - GetCircleCentre(inner, out _)).Len <= 1E-8 * radius;
+            outerCentre = GetCircleCentre(outer, out double outerRadius);
+            innerCentre = GetCircleCentre(inner, out double innerRadius);
+            return (outerCentre - innerCentre).Len + innerRadius < outerRadius;
+        }
+        internal static bool CanTransition(int a, int b)
+        {
+            int difference = Math.Abs(a - b);
+            int smaller = Math.Min(a, b);
+            return difference > 0 && difference % 2 == 0 && smaller >= 6 && difference <= smaller / 2;
         }
         private static Vec3D GetCircleCentre(int edge, out double radius)
         {
@@ -46,7 +52,7 @@ namespace CaeMesh
             radius = 0.5 * (b - a).Len;
             return a + 0.5 * (b - a);
         }
-        internal static bool Mesh(int faceId, Vec3D centre, List<IntPtr> outerTags, List<IntPtr> innerTags,
+        internal static bool Mesh(int faceId, Vec3D outerCentre, Vec3D innerCentre, List<IntPtr> outerTags, List<IntPtr> innerTags,
                                   List<double[]> outerXyz, List<double[]> innerXyz, double[][] outerUv, double[][] innerUv,
                                   bool quads, out string reason)
         {
@@ -55,14 +61,15 @@ namespace CaeMesh
             List<double[]> coarse = fineOutside ? innerXyz : outerXyz;
             int n = fine.Count;
             int m = coarse.Count;
-            int events = (n - m) / 2;
-            int[] first = new int[m + 1];
-            for (int j = 0; j <= m; j++)
-                first[j] = j + 2 * (int)Math.Floor((double)j * events / m + 0.5);
+            int[] first = GetGroupStarts(n, m);
+            Vec3D fineCentre = fineOutside ? outerCentre : innerCentre;
+            Vec3D coarseCentre = fineOutside ? innerCentre : outerCentre;
+            Vec3D offsetVector = coarseCentre - fineCentre;
+            double[][] aligned = coarse.Select(point => (new Vec3D(point) - offsetVector).Coor).ToArray();
             // Locate the fine node facing the first coarse node, then align the group centres across both seams.
             int nearest = 0;
             for (int i = 1; i < n; i++)
-                if (Vec3D.GetDirVec(fine[i], coarse[0]).Len2 < Vec3D.GetDirVec(fine[nearest], coarse[0]).Len2) nearest = i;
+                if (Vec3D.GetDirVec(fine[i], aligned[0]).Len2 < Vec3D.GetDirVec(fine[nearest], aligned[0]).Len2) nearest = i;
             int shift = nearest;
             double best = double.PositiveInfinity;
             for (int offset = -2; offset <= 2; offset++)
@@ -70,16 +77,16 @@ namespace CaeMesh
                 int trial = (nearest + offset + n) % n;
                 double score = 0;
                 for (int j = 0; j < m; j++)
-                    score += Vec3D.GetDirVec(fine[(trial + (first[j] + first[j + 1] - 1) / 2) % n], coarse[j]).Len2;
+                    score += Vec3D.GetDirVec(fine[(trial + (first[j] + first[j + 1] - 1) / 2) % n], aligned[j]).Len2;
                 if (score < best) { best = score; shift = trial; }
             }
             //
-            double fineRadius = (new Vec3D(fine[0]) - centre).Len;
-            double coarseRadius = (new Vec3D(coarse[0]) - centre).Len;
+            double fineRadius = (new Vec3D(fine[0]) - fineCentre).Len;
+            double coarseRadius = (new Vec3D(coarse[0]) - coarseCentre).Len;
             double width = coarseRadius - fineRadius;
             double pitch = Math.PI * (fineRadius / n + coarseRadius / m);
             // Reserve about three circumferential pitches across the transition. A wider annulus adds regular
-            // concentric rows on either side. Inside the band the 0.45 and 0.82 rows straddle the closing quads;
+            // circular rows on either side. Inside the band the 0.45 and 0.82 rows straddle the closing quads;
             // moving the centre of each triple back to 0.12 opens its otherwise nearly straight corner.
             int extraRows = Math.Max(0, (int)Math.Round((Math.Abs(width) / pitch - 3) / 2));
             double band = 3.0 / (3 + 2 * extraRows);
@@ -88,9 +95,7 @@ namespace CaeMesh
             List<int[]> cells = new List<int[]>();
             int[] fineRow = new int[n];
             int[] coarseRow = new int[m];
-            bool[] middle = new bool[n];
-            for (int j = 0; j < m; j++)
-                if (first[j + 1] - first[j] == 3) middle[first[j] + 1] = true;
+            bool[] middle = GetTripleCentres(first);
             for (int i = 0; i < n; i++) fineRow[i] = (fineOutside ? 0 : m) + (i + shift) % n;
             for (int j = 0; j < m; j++) coarseRow[j] = (fineOutside ? n : 0) + j;
             for (int layer = 1; layer <= extraRows + 1; layer++)
@@ -103,26 +108,22 @@ namespace CaeMesh
                     // Bow the middle of each triple toward the fine rim to give the closing quad four convex corners.
                     double t = transition ? start + band * (middle[i] ? 0.12 : 0.45) : (double)layer / (2 * extraRows + 3);
                     nextFine[i] = n + m + interior.Count;
-                    interior.Add((centre + (1 + t * width / fineRadius) * (new Vec3D(fine[(i + shift) % n]) - centre)).Coor);
+                    Vec3D radial = new Vec3D(fine[(i + shift) % n]) - fineCentre;
+                    interior.Add((fineCentre + t * offsetVector + (1 + t * width / fineRadius) * radial).Coor);
                 }
                 for (int j = 0; j < m; j++)
                 {
                     double t = transition ? band * 0.18 + start : (double)layer / (2 * extraRows + 3);
                     nextCoarse[j] = n + m + interior.Count;
-                    interior.Add((centre + (1 - t * width / coarseRadius) * (new Vec3D(coarse[j]) - centre)).Coor);
+                    Vec3D radial = new Vec3D(coarse[j]) - coarseCentre;
+                    interior.Add((coarseCentre - t * offsetVector + (1 - t * width / coarseRadius) * radial).Coor);
                 }
                 JoinRows(fineRow, nextFine, cells);
                 JoinRows(nextCoarse, coarseRow, cells);
                 fineRow = nextFine;
                 coarseRow = nextCoarse;
             }
-            for (int j = 0; j < m; j++)
-            {
-                int k = first[j];
-                int last = first[j + 1] - 1;
-                if (last != k) cells.Add(new int[] { fineRow[k], fineRow[k + 1], fineRow[last], coarseRow[j] });
-                cells.Add(new int[] { fineRow[last], fineRow[(last + 1) % n], coarseRow[(j + 1) % m], coarseRow[j] });
-            }
+            cells.AddRange(JoinTransition(fineRow, coarseRow, first));
             if (!fineOutside)
                 foreach (var cell in cells) Array.Reverse(cell);
             int[][] elements = cells.ToArray();
@@ -139,6 +140,32 @@ namespace CaeMesh
                                                     uv, interior.ToArray(), quads);
             reason = null;
             return true;
+        }
+        internal static int[] GetGroupStarts(int n, int m)
+        {
+            int events = (n - m) / 2;
+            int[] first = new int[m + 1];
+            for (int j = 0; j <= m; j++)
+                first[j] = j + 2 * (int)Math.Floor((double)j * events / m + 0.5);
+            return first;
+        }
+        internal static bool[] GetTripleCentres(int[] starts)
+        {
+            bool[] middle = new bool[starts[starts.Length - 1]];
+            for (int j = 0; j < starts.Length - 1; j++)
+                if (starts[j + 1] - starts[j] == 3) middle[starts[j] + 1] = true;
+            return middle;
+        }
+        internal static IEnumerable<T[]> JoinTransition<T>(T[] fineRow, T[] coarseRow, int[] first)
+        {
+            for (int j = 0; j < coarseRow.Length; j++)
+            {
+                int k = first[j];
+                int last = first[j + 1] - 1;
+                if (last != k) yield return new T[] { fineRow[k], fineRow[k + 1], fineRow[last], coarseRow[j] };
+                yield return new T[] { fineRow[last], fineRow[(last + 1) % fineRow.Length],
+                                       coarseRow[(j + 1) % coarseRow.Length], coarseRow[j] };
+            }
         }
         private static void JoinRows(int[] a, int[] b, List<int[]> cells)
         {

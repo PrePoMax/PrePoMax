@@ -3,8 +3,9 @@
 #
 #Checks the submapped faces with round holes and with edges that turn twice. A hole whose loop is a circle - one
 #closed edge, two half circles or four quarters, every vertex tangent and the edges of the same length - is round: in
-#the lattice it is a square of a quarter of its elements on each side, so it carries a multiple of four elements, as
-#many on each of its edges, and SubmapHolePlacement starts it at the node nearest 45 degrees about its centre in the
+#the lattice a loop of several equal edges has four equal sides, equal counts per edge and a multiple of four
+#intervals in total. A single closed edge pinned to 4k+2 uses alternating k and k+1 sides. In both cases
+#SubmapHolePlacement selects the corner nodes closest to the diagonals about the centre of the hole in the
 #lattice. An edge that turns by about 180 degrees, a half circle, turns twice: three logical edges of a quarter, a
 #half and a quarter of its elements, so it carries a multiple of four. A round hole with room beside it - one and a
 #half lengths of its elements to the nearest other loop - is meshed with a ring of quads around it
@@ -41,8 +42,8 @@
 #    The centred round-hole plate keeps its baseline nodes and elements.
 #  - A round hole takes a multiple of eight elements where nothing else asks otherwise, so that a node lies at every
 #    corner of its square: the off-centre hole carries 16, not 12, and each bolt hole 8.
-#  - Pinned counts: 10 elements on the closed edge of the round hole and on a half circle of the slot are not a
-#    multiple of four and leave the face free with a message naming the edge; 6 elements on one half circle of the
+#  - Pinned counts: 10 or 14 intervals on the closed bore preserve the entire plate boundary. An odd bore or
+#    10 intervals on a slot half circle leaves the face free; 6 elements on one half circle of the
 #    round hole are carried to the other, 3 on a quarter to the other three.
 #  - A full-quad recombination meshes the round hole and the slot submapped, and second order elements keep the round
 #    hole submapped.
@@ -518,13 +519,35 @@ def check_pins(parts):
     part = parts["round hole"]
     edges = edges_by_length(part)[round(2 * math.pi * 10, 3)]
     check(len(edges) == 1, "the round hole has not one closed edge: " + str(edges))
-    mesh(part, pins=[(edges[0][0], 10)])
-    face = FaceMesh(part.name)
+    for count, quads in [(10, 100), (14, 98)]:
+        mesh(part, pins=[(edges[0][0], count)])
+        face = FaceMesh(part.name)
+        messages = submapping_messages(part.name)
+        quality = check_submapped(face, "round bore with " + str(count) + " intervals", 1)
+        outer = {(x, y) for x in range(0, 61, 5) for y in (0, 40)} | {(x, y) for x in (0, 60) for y in range(0, 41, 5)}
+        bore = {(round(30 + 10 * math.cos(2 * math.pi * i / count), 6),
+                 round(20 + 10 * math.sin(2 * math.pi * i / count), 6)) for i in range(count)}
+        actual = {tuple(round(c, 6) for c in face.uv[n]) for n in boundary_nodes(face.elements)}
+        check(actual == outer | bore and len(face.elements) == quads and not messages,
+              "the round bore changed the plate boundary or topology: " + str(messages))
+        print("round bore", count, "quads", quads, "minimum scaled Jacobian", quality)
+    # The 3 x 2 lattice hole needs one cell of material on every side, so its smallest outer grid is 5 x 4.
+    plate_edges = edges_by_length(part)
+    for nx, ny in [(5, 4), (4, 5)]:
+        pins = [(edge, nx) for edge, _ in plate_edges[60]] + [(edge, ny) for edge, _ in plate_edges[40]]
+        mesh(part, pins=pins + [(edges[0][0], 10)])
+        face = FaceMesh(part.name)
+        messages = submapping_messages(part.name)
+        if nx == 5:
+            check_submapped(face, "bore with one cell on every side", 1)
+            check(len(face.elements) == 24 and not messages, "the tight 5 x 4 bore was refused: " + str(messages))
+        else:
+            check(is_free(face) and any("no room for the hole" in line for line in messages),
+                  "the 4 x 5 bore must fall back at the width check: " + str(messages))
+    mesh(part, pins=[(edges[0][0], 11)])
     messages = submapping_messages(part.name)
-    print("round hole with 10 elements on its edge:", face.kinds(), messages)
-    check(is_free(face) and len(messages) == 1 and "round hole of Edge" in messages[0] and
-          "not a multiple of four" in messages[0], "10 elements on the round hole must leave it free with a message: " +
-          str(messages))
+    check(any("round hole of Edge" in line and "is meshed free" in line for line in messages),
+          "odd bore count fallback: " + str(messages))
     # 10 elements on a half circle of the slot
     part = parts["slot along"]
     edges = edges_by_length(part)[round(math.pi * 6, 3)]
@@ -634,17 +657,25 @@ def check_sweeps():
     pmx.import_file(os.path.join(MODELS, "submap_round_sweep.brep"))
     parts = parts_by_x(SOLIDS, known)
     items = pmx.model.mesh.setup_items
-    for name in SOLIDS:
+    for name, pin in [(name, None) for name in SOLIDS] + [("plate round", 10), ("plate round", 14)]:
         part = parts[name]
         selection = pmx.create.selection_by_ids('geometry', 'parts', 'parts', [part.id])
         items.add_meshing_parameters("PyTest_Round_Size", selection, relative_size=False, max_size=MAX_SIZE,
                                      min_size=MAX_SIZE / 10)
         items.add_sweep_mesh("PyTest_Round_Sweep", pmx.create.selection_by_ids('geometry', 'geometry', 'parts',
                                                                                [part.id]))
+        names = ["PyTest_Round_Sweep", "PyTest_Round_Size"]
+        if pin:
+            rims = edges_by_length(part)[round(2 * math.pi * 10, 3)]
+            for edge_id, geometry_id in rims:
+                item = "PyTest_Round_Pin_" + str(edge_id)
+                items.add_local_mesh_size(item, pmx.create.selection_by_ids('geometry', 'geometry', 'edges',
+                                                                           {part.id: [edge_id]}), number_of_elements=pin)
+                names.append(item)
         try:
             report = pmx.model.mesh.generate(part.name)
         finally:
-            items.remove(["PyTest_Round_Sweep", "PyTest_Round_Size"])
+            items.remove(names)
         check(report[part.name] == "", "sweeping the " + name + " reported: " + report[part.name])
         mesh_ = SweptMesh(part.name)
         kinds = mesh_.kinds()
@@ -663,7 +694,13 @@ def check_sweeps():
               "Jacobian of " + str(quality))
         check(len(source) > 0 and len(mesh_.elements) % len(source) == 0,
               "the hexahedra of the " + name + " are not a multiple of its " + str(len(source)) + " source quads")
-        if name in EXPECTED_HEXAHEDRA:
+        if pin:
+            # Each quadratic rim has one corner and one midside node per pinned interval.
+            check(set(mesh_.node_counts) == {20} and len(rims) == 2 and all(edge_nodes(g) == 2 * pin for _, g in rims),
+                  "the sweep changed a pinned bore")
+            check(len(source) == {10: 100, 14: 98}[pin] and len(mesh_.elements) == 6 * len(source),
+                  "the sweep lost a layer of the pinned bore")
+        elif name in EXPECTED_HEXAHEDRA:
             check(len(mesh_.elements) == EXPECTED_HEXAHEDRA[name], "the swept " + name + " has " +
                   str(len(mesh_.elements)) + " hexahedra instead of " + str(EXPECTED_HEXAHEDRA[name]))
         print("   hexahedra", len(mesh_.elements), "source", len(source), "quads x",

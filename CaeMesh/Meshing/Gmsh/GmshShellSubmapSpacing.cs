@@ -193,7 +193,8 @@ namespace CaeMesh
             for (int l = 1; l < loops.Length; l++)
             {
                 var round = roundNodes.Where(node => node.Loop == l).ToArray();
-                if (round.Length == 0) continue;
+                // A rectangular lattice hole fits the existing outside spacing. Its unequal sides have no square symmetry.
+                if (round.Length == 0 || SubmapFace.AllowsRectangularHole(loops[l].EdgeIds, round.Length)) continue;
                 double x = round.Average(node => node.X);
                 double y = round.Average(node => node.Y);
                 double half = 0;
