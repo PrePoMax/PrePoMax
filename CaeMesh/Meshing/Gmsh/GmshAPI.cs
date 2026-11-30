@@ -6511,7 +6511,9 @@ namespace CaeMesh
         /// Lays a structured grid over the faces of a shell the one definition all meshers follow found. A side is a
         /// chain of edges, so every surface is given its corners. Opposite sides are balanced to the same number of
         /// elements for the coarser mesh, an edge beside a face meshed free lowered only close to its own count; when
-        /// the numbers the user set on edges make that impossible, the meshing is refused. A three-sided face mapped is
+        /// the numbers the user set on edges make that impossible, the meshing is refused. Faces linked so that no counts
+        /// balance them whatever is set (GetStructurallyUnbalancedFaces) are meshed free with a message instead, and
+        /// the balance is made again without them. A three-sided face mapped is
         /// meshed as three blocks of quads around one inner node, which needs an even sum on its sides and no side with
         /// as many elements as the other two; gmsh meshes it free first and the blocks replace that mesh. A polar one
         /// is the grid gmsh collapses at one corner, which needs the two sides meeting there to carry the same number
@@ -6716,20 +6718,9 @@ namespace CaeMesh
                                                                                              naturalCounts[face.SeamEdgeId]);
             }
             //
-            List<TransfiniteSidePair> pairs = new List<TransfiniteSidePair>();
-            List<TransfiniteSideTriple> triples = new List<TransfiniteSideTriple>();
-            foreach (var face in faces)
-            {
-                if (face.NumberOfSides == 4)
-                {
-                    pairs.Add(new TransfiniteSidePair(face.FaceId, face.SideEdgeIds[0], face.SideEdgeIds[2]));
-                    pairs.Add(new TransfiniteSidePair(face.FaceId, face.SideEdgeIds[1], face.SideEdgeIds[3]));
-                }
-                else if (IsPolar(face)) pairs.Add(face.GetPolarSidePair(GetPolarCornerIndex(face)));
-                else triples.Add(new TransfiniteSideTriple(face.FaceId, face.SideEdgeIds));
-            }
-            HashSet<int> transfiniteEdgeIds = new HashSet<int>(faces.SelectMany(face => face.SideEdgeIds
-                                                                                         .SelectMany(side => side)));
+            List<TransfiniteSidePair> pairs = null;
+            List<TransfiniteSideTriple> triples = null;
+            HashSet<int> transfiniteEdgeIds = null;
             // The sides of a submapped face that face each other across it keep a cell between them, two under a full-quad
             // recombination, whose halved counts keep one then
             int bound = fullQuad ? 2 : 1;
@@ -6783,6 +6774,19 @@ namespace CaeMesh
             MirrorCountRows mirrorRows = null;
             while (true)
             {
+                pairs = new List<TransfiniteSidePair>();
+                triples = new List<TransfiniteSideTriple>();
+                foreach (var face in faces)
+                {
+                    if (face.NumberOfSides == 4)
+                    {
+                        pairs.Add(new TransfiniteSidePair(face.FaceId, face.SideEdgeIds[0], face.SideEdgeIds[2]));
+                        pairs.Add(new TransfiniteSidePair(face.FaceId, face.SideEdgeIds[1], face.SideEdgeIds[3]));
+                    }
+                    else if (IsPolar(face)) pairs.Add(face.GetPolarSidePair(GetPolarCornerIndex(face)));
+                    else triples.Add(new TransfiniteSideTriple(face.FaceId, face.SideEdgeIds));
+                }
+                transfiniteEdgeIds = new HashSet<int>(faces.SelectMany(face => face.SideEdgeIds.SelectMany(side => side)));
                 HashSet<int> edgeIds = new HashSet<int>(transfiniteEdgeIds);
                 edgeIds.UnionWith(submapped.SelectMany(face => face.AllEdgeIds));
                 edgeIds.UnionWith(rings.SelectMany(face => face.AllEdgeIds));
@@ -7069,6 +7073,24 @@ namespace CaeMesh
                                              unbalanced.Any(pair => !submapPairFaces.ContainsKey(pair) &&
                                                                     !ringPairFaces.ContainsKey(pair) &&
                                                                     !tubePairFaces.ContainsKey(pair));
+                // Transfinite faces linked so that no counts balance them, whatever numbers are set, are meshed free
+                if (transfiniteUnbalanced)
+                {
+                    List<TransfiniteFace> blockedFaces = GetStructurallyUnbalancedFaces(faces, pairs, triples, targetCounts);
+                    if (blockedFaces.Count > 0)
+                    {
+                        foreach (var face in blockedFaces)
+                        {
+                            WriteTransfiniteFreeMessage(face.FaceId, face.NumberOfSides == 4 || IsPolar(face) ?
+                                "its opposite sides cannot be given the same number of elements together with those of " +
+                                "the structured faces linked to it, whatever the element sizes" :
+                                "its three sides cannot be given numbers of elements three blocks of quads fill together " +
+                                "with those of the structured faces linked to it, whatever the element sizes");
+                        }
+                        faces = faces.Except(blockedFaces).ToList();
+                        continue;
+                    }
+                }
                 if (dropped.Count == 0 && droppedRings.Count == 0 && droppedTubes.Count == 0 && droppedCaps.Count == 0 &&
                     droppedLenses.Count == 0 && transfiniteUnbalanced &&
                     (submapped.Count > 0 || rings.Count > 0 || tubes.Count > 0 || caps.Count > 0 || lenses.Count > 0))
@@ -7948,6 +7970,29 @@ namespace CaeMesh
                 _surfaceIdPolarCornerIndex.Add(face.FaceId, polarCornerIndex);
             }
             return polarCornerIndex;
+        }
+        /// <summary>
+        /// The transfinite faces whose grids no counts balance however the edges are divided, as when the opposite sides
+        /// of a ring of four-sided faces close on a side one edge longer: the faces balanced alone, with no number or
+        /// element size the user set, leave rows unequal. The four-sided and polar faces of those rows are returned,
+        /// as freeing one of them usually leaves the three-sided faces beside it room, and the three-sided ones only
+        /// when no other is left. None when the rows balance, so that a conflict is the numbers the user set.
+        /// </summary>
+        private List<TransfiniteFace> GetStructurallyUnbalancedFaces(List<TransfiniteFace> faces,
+                                                                     List<TransfiniteSidePair> pairs,
+                                                                     List<TransfiniteSideTriple> triples,
+                                                                     Dictionary<int, int> targetCounts)
+        {
+            Dictionary<int, int> edgeIdCount = faces.SelectMany(face => face.SideEdgeIds.SelectMany(side => side)).Distinct()
+                                                    .ToDictionary(edgeId => edgeId, edgeId => targetCounts[edgeId]);
+            List<TransfiniteSideTriple> unbalancedTriples;
+            List<TransfiniteSidePair> unbalanced = TransfiniteEdgeCountBalancer.Balance(edgeIdCount,
+                                                                                         new Dictionary<int, int>(edgeIdCount),
+                                                                                         new HashSet<int>(), pairs, triples,
+                                                                                         out unbalancedTriples);
+            HashSet<int> faceIds = new HashSet<int>(unbalanced.Count > 0 ? unbalanced.Select(pair => pair.FaceId) :
+                                                                           unbalancedTriples.Select(triple => triple.FaceId));
+            return faces.Where(face => faceIds.Contains(face.FaceId)).ToList();
         }
         private static string GetUnbalancedSidesMessage(List<TransfiniteSidePair> unbalanced,
                                                         List<TransfiniteSideTriple> unbalancedTriples,
