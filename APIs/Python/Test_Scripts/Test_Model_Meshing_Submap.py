@@ -706,18 +706,18 @@ def check_settings(names):
           "replace_shell_gmsh must keep transfinite_submapped when it is not given: " + str(values))
     # The angle is used while a face is submapped, and refused only once nothing is structured
     items.replace_shell_gmsh("PyTest_Submap_Settings", transfinite_three_sided="No", transfinite_four_sided=False,
-                             transfinite_submapped=True, transfinite_angle_deg=120.0)
+                             transfinite_submapped=True, transfinite_min_angle_deg=60.0)
     values = items["PyTest_Submap_Settings"].get_settings()
-    check(values["transfinite_angle_deg"] == 120.0, "the angle of a submapped item was not kept: " + str(values))
+    check(values["transfinite_min_angle_deg"] == 60.0, "the angle of a submapped item was not kept: " + str(values))
     message = raised_message(lambda: items.replace_shell_gmsh("PyTest_Submap_Settings", transfinite_submapped=False,
-                                                              transfinite_angle_deg=100.0))
+                                                              transfinite_min_angle_deg=80.0))
     check(message is not None and "transfinite_submapped" in message,
           "an unused angle must be refused naming transfinite_submapped: " + str(message))
     values = items["PyTest_Submap_Settings"].get_settings()
     check(values["transfinite_submapped"] is True, "a refused replace changed the item: " + str(values))
     items.replace_shell_gmsh("PyTest_Submap_Settings", transfinite_submapped=False)
     values = items["PyTest_Submap_Settings"].get_settings()
-    check("transfinite_angle_deg" not in values, "an unused angle was read back: " + str(values))
+    check("transfinite_min_angle_deg" not in values, "an unused angle was read back: " + str(values))
     items.remove(["PyTest_Submap_Settings"])
 
 
