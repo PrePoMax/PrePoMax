@@ -12475,10 +12475,12 @@ namespace PrePoMax
             generatedMeshes = SortGeneratedMeshesByGeometryOrder(generatedMeshes);
             OrderedDictionaryItemLayout<string> oldMeshPartLayout = null;
             HashSet<string> oldMeshPartNames = new HashSet<string>();
+            HashSet<Guid> oldMeshPartGroupIds = new HashSet<Guid>();
             if (_model.Mesh != null)
             {
                 oldMeshPartNames = new HashSet<string>(_model.Mesh.Parts.Keys, _model.Mesh.Parts.Comparer);
                 oldMeshPartLayout = _model.Mesh.Parts.GetItemLayoutSnapshot();
+                AddOrderedDictionaryGroupIds(oldMeshPartLayout.Nodes, oldMeshPartGroupIds);
             }
             //
             HashSet<string> meshPartNamesToRemove = new HashSet<string>();
@@ -12562,6 +12564,7 @@ namespace PrePoMax
             //
             if (oldMeshPartLayout != null) _model.Mesh.Parts.RestoreItemLayout(oldMeshPartLayout);
             CreateNewMeshPartGroups(generatedMeshes, oldMeshPartNames);
+            PlaceNewMeshPartsByGeometryOrder(oldMeshPartNames, oldMeshPartGroupIds);
             _model.UpdateMeshPartsElementTypes(false);
             //
             phaseWatch.Restart();
@@ -12595,6 +12598,123 @@ namespace PrePoMax
                 generatedMesh.GeometryPart != null &&
                 geometryPartOrder.TryGetValue(generatedMesh.GeometryPart.Name, out int partOrder)
                 ? partOrder : int.MaxValue).ToList();
+        }
+        private void PlaceNewMeshPartsByGeometryOrder(HashSet<string> oldMeshPartNames,
+                                                      HashSet<Guid> oldMeshPartGroupIds)
+        {
+            IOrderedDictionaryItemLayout<string> meshParts = _model.Mesh.Parts;
+            Dictionary<Guid, long> linkedGroupRanks;
+            Dictionary<string, long> partRanks = GetGeometryOrderRanks(out linkedGroupRanks);
+            //
+            List<OrderedDictionaryItemNode<string>> newNodes = new List<OrderedDictionaryItemNode<string>>();
+            CollectNewLayoutNodes(meshParts.GetItemLayoutSnapshot().Nodes, oldMeshPartNames, oldMeshPartGroupIds,
+                                  newNodes);
+            foreach (OrderedDictionaryItemNode<string> newNode in newNodes)
+            {
+                OrderedDictionaryItemLayout<string> layout = meshParts.GetItemLayoutSnapshot();
+                Guid? parentGroupId;
+                IList<OrderedDictionaryItemNode<string>> siblings;
+                if (!TryFindLayoutNodeSiblings(layout.Nodes, newNode, meshParts.Comparer, null,
+                                               out parentGroupId, out siblings))
+                    continue;
+                //
+                OrderedDictionaryItemNode<string> currentNode =
+                    siblings.First(node => IsSameLayoutNode(node, newNode, meshParts.Comparer));
+                long? rank = GetLayoutNodeRank(currentNode, partRanks, linkedGroupRanks);
+                if (!rank.HasValue) continue;
+                //
+                List<OrderedDictionaryItemNode<string>> otherSiblings =
+                    siblings.Where(node => !ReferenceEquals(node, currentNode)).ToList();
+                int targetIndex = otherSiblings.FindIndex(node =>
+                    GetLayoutNodeRank(node, partRanks, linkedGroupRanks) > rank.Value);
+                if (targetIndex < 0 || targetIndex == siblings.IndexOf(currentNode)) continue;
+                //
+                if (currentNode.IsItem) meshParts.MoveItems(new string[] { currentNode.Key }, parentGroupId, targetIndex);
+                else meshParts.MoveGroup(currentNode.Id, parentGroupId, targetIndex);
+            }
+        }
+        private Dictionary<string, long> GetGeometryOrderRanks(out Dictionary<Guid, long> linkedGroupRanks)
+        {
+            Dictionary<string, long> partRanks = new Dictionary<string, long>(_model.Geometry.Parts.Comparer);
+            linkedGroupRanks = new Dictionary<Guid, long>();
+            string[] geometryPartNames = _model.Geometry.Parts.Keys.ToArray();
+            for (int i = 0; i < geometryPartNames.Length; i++)
+            {
+                if (!(_model.Geometry.Parts[geometryPartNames[i]] is CompoundGeometryPart compoundPart)) continue;
+                //
+                long compoundRank = (long)i << 32;
+                partRanks[compoundPart.Name] = compoundRank;
+                linkedGroupRanks[compoundPart.LinkedGroupId] = compoundRank;
+                string[] subPartNames = compoundPart.HasCellSubParts
+                    ? compoundPart.GetSplitSubPartNames() : compoundPart.SubPartNames;
+                for (int j = 0; j < subPartNames.Length; j++) partRanks[subPartNames[j]] = compoundRank + j + 1;
+            }
+            for (int i = 0; i < geometryPartNames.Length; i++)
+            {
+                if (!partRanks.ContainsKey(geometryPartNames[i])) partRanks[geometryPartNames[i]] = (long)i << 32;
+            }
+            return partRanks;
+        }
+        private static long? GetLayoutNodeRank(OrderedDictionaryItemNode<string> node,
+                                               Dictionary<string, long> partRanks,
+                                               Dictionary<Guid, long> linkedGroupRanks)
+        {
+            if (node.IsItem) return partRanks.TryGetValue(node.Key, out long itemRank) ? itemRank : (long?)null;
+            if (linkedGroupRanks.TryGetValue(node.Id, out long groupRank)) return groupRank;
+            //
+            long? minRank = null;
+            foreach (OrderedDictionaryItemNode<string> child in node.Children)
+            {
+                long? childRank = GetLayoutNodeRank(child, partRanks, linkedGroupRanks);
+                if (childRank.HasValue && (!minRank.HasValue || childRank.Value < minRank.Value)) minRank = childRank;
+            }
+            return minRank;
+        }
+        private static void CollectNewLayoutNodes(IEnumerable<OrderedDictionaryItemNode<string>> nodes,
+                                                  HashSet<string> oldItemNames, HashSet<Guid> oldGroupIds,
+                                                  List<OrderedDictionaryItemNode<string>> newNodes)
+        {
+            foreach (OrderedDictionaryItemNode<string> node in nodes)
+            {
+                if (node.IsItem)
+                {
+                    if (!oldItemNames.Contains(node.Key)) newNodes.Add(node);
+                }
+                else
+                {
+                    if (!oldGroupIds.Contains(node.Id)) newNodes.Add(node);
+                    CollectNewLayoutNodes(node.Children, oldItemNames, oldGroupIds, newNodes);
+                }
+            }
+        }
+        private static bool IsSameLayoutNode(OrderedDictionaryItemNode<string> node,
+                                             OrderedDictionaryItemNode<string> otherNode,
+                                             IEqualityComparer<string> comparer)
+        {
+            if (node.IsItem != otherNode.IsItem) return false;
+            return node.IsItem ? comparer.Equals(node.Key, otherNode.Key) : node.Id == otherNode.Id;
+        }
+        private static bool TryFindLayoutNodeSiblings(IList<OrderedDictionaryItemNode<string>> nodes,
+                                                      OrderedDictionaryItemNode<string> nodeToFind,
+                                                      IEqualityComparer<string> comparer, Guid? currentParentId,
+                                                      out Guid? parentGroupId,
+                                                      out IList<OrderedDictionaryItemNode<string>> siblings)
+        {
+            foreach (OrderedDictionaryItemNode<string> node in nodes)
+            {
+                if (IsSameLayoutNode(node, nodeToFind, comparer))
+                {
+                    parentGroupId = currentParentId;
+                    siblings = nodes;
+                    return true;
+                }
+                if (node.IsGroup && TryFindLayoutNodeSiblings(node.Children, nodeToFind, comparer, node.Id,
+                                                              out parentGroupId, out siblings))
+                    return true;
+            }
+            parentGroupId = null;
+            siblings = null;
+            return false;
         }
         private void CreateNewMeshPartGroups(List<GeneratedMeshData> generatedMeshes,
                                              HashSet<string> oldMeshPartNames)
