@@ -12472,6 +12472,7 @@ namespace PrePoMax
         }
         private void CommitGeneratedMeshes(List<GeneratedMeshData> generatedMeshes, MeshBatchPerformance performance)
         {
+            generatedMeshes = SortGeneratedMeshesByGeometryOrder(generatedMeshes);
             OrderedDictionaryItemLayout<string> oldMeshPartLayout = null;
             HashSet<string> oldMeshPartNames = new HashSet<string>();
             if (_model.Mesh != null)
@@ -12583,6 +12584,17 @@ namespace PrePoMax
             _lastInvertedElementPartNames = invertedPartNames.ToArray();
             phaseWatch.Stop();
             performance.Finalization += phaseWatch.Elapsed.TotalSeconds;
+        }
+        private List<GeneratedMeshData> SortGeneratedMeshesByGeometryOrder(List<GeneratedMeshData> generatedMeshes)
+        {
+            Dictionary<string, int> geometryPartOrder = new Dictionary<string, int>(_model.Geometry.Parts.Comparer);
+            int order = 0;
+            foreach (string partName in _model.Geometry.Parts.Keys) geometryPartOrder[partName] = order++;
+            //
+            return generatedMeshes.OrderBy(generatedMesh =>
+                generatedMesh.GeometryPart != null &&
+                geometryPartOrder.TryGetValue(generatedMesh.GeometryPart.Name, out int partOrder)
+                ? partOrder : int.MaxValue).ToList();
         }
         private void CreateNewMeshPartGroups(List<GeneratedMeshData> generatedMeshes,
                                              HashSet<string> oldMeshPartNames)

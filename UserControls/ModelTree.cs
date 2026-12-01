@@ -620,6 +620,23 @@ namespace UserControls
             if (!(node?.Tag is NamedClass item) || context == null) return false;
             return ContainsOrderedDictionaryItem(context, item.Name);
         }
+        private static TreeNode GetCompoundGeometryPartAncestorNode(TreeNode node)
+        {
+            for (TreeNode parent = node?.Parent; parent != null; parent = parent.Parent)
+            {
+                if (parent.Tag is CompoundGeometryPart) return parent;
+            }
+            return null;
+        }
+        private static bool IsLastVisibleNodeOfSubtree(TreeNode node, TreeNode subtreeRoot)
+        {
+            TreeNode nextVisibleNode = node.NextVisibleNode;
+            for (TreeNode parent = nextVisibleNode?.Parent; parent != null; parent = parent.Parent)
+            {
+                if (ReferenceEquals(parent, subtreeRoot)) return false;
+            }
+            return true;
+        }
         private bool IsCompoundGeometrySubPartNode(TreeNode node)
         {
             if (node?.Parent == null) return false;
@@ -1529,14 +1546,27 @@ namespace UserControls
             if (!TryGetOrderedDictionaryContext(targetNode, out targetContext) ||
                 !ReferenceEquals(data.Context, targetContext))
                 return false;
-            // Compound geometry parts are fixed presentation subtrees. Their child rows
-            // cannot be reordered and their parent row cannot accept additional parts.
-            if (targetContext.View == ViewType.Geometry &&
-                (targetNode.Tag is CompoundGeometryPart || IsCompoundGeometrySubPartNode(targetNode)))
-                return false;
-            //
             OrderedDictionaryItemLayout<string> layout = data.Context.Dictionary.GetItemLayoutSnapshot();
-            if (ReferenceEquals(targetNode, data.Context.RootNode))
+            TreeNode compoundPartNode = GetCompoundGeometryPartAncestorNode(targetNode);
+            if (compoundPartNode != null)
+            {
+                if (!IsLastVisibleNodeOfSubtree(targetNode, compoundPartNode) ||
+                    tree.GetDropPosition(targetNode, point, false) != TreeDropPosition.After)
+                    return false;
+                position = TreeDropPosition.After;
+                string compoundPartName = ((NamedClass)compoundPartNode.Tag).Name;
+                FindLayoutItem(layout.Nodes, compoundPartName, targetContext.Dictionary.Comparer,
+                               out targetGroupId, out targetIndex);
+                targetIndex++;
+            }
+            else if (targetNode.Tag is CompoundGeometryPart && targetNode.IsExpanded && targetNode.Nodes.Count > 0)
+            {
+                position = TreeDropPosition.Before;
+                string key = ((NamedClass)targetNode.Tag).Name;
+                FindLayoutItem(layout.Nodes, key, targetContext.Dictionary.Comparer,
+                               out targetGroupId, out targetIndex);
+            }
+            else if (ReferenceEquals(targetNode, data.Context.RootNode))
             {
                 targetIndex = layout.Nodes.Count;
             }
