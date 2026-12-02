@@ -464,7 +464,7 @@ namespace PrePoMax.Forms
         }
         private void ShowHideSelectionForm()
         {
-            if (BoundaryCondition != null && BoundaryCondition.RegionType == RegionTypeEnum.Selection)
+            if (BoundaryCondition != null && _viewBc.IsRegionPickedInView())
                 ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
             else
                 ItemSetDataEditor.SelectionForm.Hide();
@@ -473,7 +473,7 @@ namespace PrePoMax.Forms
         }
         private void SetSelectItem()
         {
-            if (BoundaryCondition != null && BoundaryCondition.RegionType == RegionTypeEnum.Selection)
+            if (BoundaryCondition != null && _viewBc.IsRegionPickedInView())
             {
                 if (BoundaryCondition is null) { }
                 else if (BoundaryCondition is FixedBC) _controller.SetSelectItemToGeometry();
@@ -496,6 +496,8 @@ namespace PrePoMax.Forms
         //
         public void SelectionChanged(int[] ids)
         {
+            if (BoundaryCondition != null && _viewBc.SetRegionToPickedSelection(ids)) ShowHideSelectionForm();
+            //
             if (BoundaryCondition != null && BoundaryCondition.RegionType == RegionTypeEnum.Selection)
             {
                 if (BoundaryCondition is FixedBC || BoundaryCondition is DisplacementRotation ||
@@ -524,8 +526,7 @@ namespace PrePoMax.Forms
             BoundaryCondition boundaryCondition = BoundaryCondition;
             if (boundaryCondition == null) return false;
             //
-            if (item is FeReferencePoint && boundaryCondition.RegionType == RegionTypeEnum.ReferencePointName)
-                boundaryCondition.RegionName = item.Name;
+            if (item is FeReferencePoint && _viewBc.SetRegionToPickedReferencePoint(item.Name)) ShowHideSelectionForm();
             else if (item is CoordinateSystem &&
                      _viewBc.DynamicCustomTypeDescriptor.GetProperty(nameof(_viewBc.CoordinateSystemName)).IsBrowsable)
                 _viewBc.CoordinateSystemName = item.Name;

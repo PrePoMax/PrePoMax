@@ -361,7 +361,7 @@ namespace PrePoMax.Forms
         }
         private void ShowHideSelectionForm()
         {
-            if (HistoryOutput != null && HistoryOutput.RegionType == RegionTypeEnum.Selection)
+            if (HistoryOutput != null && _viewHistoryOutput.IsRegionPickedInView())
                 ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
             else
                 ItemSetDataEditor.SelectionForm.Hide();
@@ -370,7 +370,7 @@ namespace PrePoMax.Forms
         }
         private void SetSelectItem()
         {
-            if (HistoryOutput != null && HistoryOutput.RegionType == RegionTypeEnum.Selection)
+            if (HistoryOutput != null && _viewHistoryOutput.IsRegionPickedInView())
             {
                 if (HistoryOutput is null) { }
                 else if (HistoryOutput is NodalHistoryOutput) _controller.SetSelectItemToNode();
@@ -383,6 +383,8 @@ namespace PrePoMax.Forms
         //
         public void SelectionChanged(int[] ids)
         {
+            if (HistoryOutput != null && _viewHistoryOutput.SetRegionToPickedSelection(ids)) ShowHideSelectionForm();
+            //
             if (HistoryOutput != null && HistoryOutput.RegionType == RegionTypeEnum.Selection)
             {
                 if (HistoryOutput is NodalHistoryOutput || HistoryOutput is ElementHistoryOutput ||
@@ -411,8 +413,8 @@ namespace PrePoMax.Forms
             HistoryOutput historyOutput = HistoryOutput;
             if (historyOutput == null) return false;
             //
-            if (item is CaeMesh.FeReferencePoint && historyOutput.RegionType == RegionTypeEnum.ReferencePointName)
-                historyOutput.RegionName = item.Name;
+            if (item is CaeMesh.FeReferencePoint && _viewHistoryOutput.SetRegionToPickedReferencePoint(item.Name))
+                ShowHideSelectionForm();
             else return false;
             //
             propertyGrid.Refresh();

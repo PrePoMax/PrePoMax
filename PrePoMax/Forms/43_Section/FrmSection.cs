@@ -1087,7 +1087,7 @@ namespace PrePoMax.Forms
         }
         private void ShowHideSelectionForm()
         {
-            if (Section != null && Section.RegionType == RegionTypeEnum.Selection)
+            if (Section != null && _viewSection.IsRegionPickedInView())
                 ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
             else
                 ItemSetDataEditor.SelectionForm.Hide();
@@ -1096,7 +1096,7 @@ namespace PrePoMax.Forms
         }
         private void SetSelectItem()
         {
-            if (Section != null && Section.RegionType == RegionTypeEnum.Selection)
+            if (Section != null && _viewSection.IsRegionPickedInView())
             {
                 if (Section is null) { }
                 else if (Section is SolidSection) _controller.SetSelectItemToPart();
@@ -1111,6 +1111,8 @@ namespace PrePoMax.Forms
         //
         public void SelectionChanged(int[] ids)
         {
+            if (Section != null && _viewSection.SetRegionToPickedSelection(ids)) ShowHideSelectionForm();
+            //
             if (Section != null && Section.RegionType == RegionTypeEnum.Selection)
             {
                 if (Section is SolidSection || Section is ShellSection || Section is MembraneSection ||
@@ -1139,8 +1141,8 @@ namespace PrePoMax.Forms
             Section section = Section;
             if (section == null) return false;
             //
-            if (item is FeReferencePoint && section.RegionType == RegionTypeEnum.ReferencePointName)
-                section.RegionName = item.Name;
+            if (item is FeReferencePoint && _viewSection.SetRegionToPickedReferencePoint(item.Name))
+                ShowHideSelectionForm();
             else return false;
             //
             propertyGrid.Refresh();

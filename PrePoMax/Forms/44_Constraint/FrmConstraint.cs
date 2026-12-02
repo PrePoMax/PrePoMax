@@ -1012,7 +1012,7 @@ namespace PrePoMax.Forms
             {
                 ItemSetDataEditor.SelectionForm.SetOnlyGeometrySelection(false, false);
                 //
-                if (Constraint is PointSpring ps && ps.RegionType == RegionTypeEnum.Selection)
+                if (Constraint is PointSpring && _viewConstraint.IsMasterRegionPickedInView())
                     ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
                 else if (Constraint is SurfaceSpring ss && ss.RegionType == RegionTypeEnum.Selection)
                     ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
@@ -1070,9 +1070,9 @@ namespace PrePoMax.Forms
             string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
             //
             if (Constraint == null) { }
-            else if (Constraint is PointSpring ps)
+            else if (Constraint is PointSpring)
             {
-                if (ps.RegionType == RegionTypeEnum.Selection) _controller.SetSelectItemToNode();
+                if (_viewConstraint.IsMasterRegionPickedInView()) _controller.SetSelectItemToNode();
                 else _controller.SetSelectByToOff();
             }
             else if (Constraint is SurfaceSpring ss)
@@ -1178,6 +1178,8 @@ namespace PrePoMax.Forms
                 }
                 else if (Constraint is PointSpring ps)
                 {
+                    if (_viewConstraint.SetMasterRegionToPickedSelection(ids)) ShowHideSelectionForm();
+                    //
                     if (ps.RegionType == RegionTypeEnum.Selection)
                     {
                         ps.CreationIds = ids;
@@ -1305,8 +1307,8 @@ namespace PrePoMax.Forms
             Constraint constraint = Constraint;
             if (constraint == null) return false;
             //
-            if (item is FeReferencePoint && constraint.MasterRegionType == RegionTypeEnum.ReferencePointName)
-                constraint.MasterRegionName = item.Name;
+            if (item is FeReferencePoint && _viewConstraint.SetMasterRegionToPickedReferencePoint(item.Name))
+                ShowHideSelectionForm();
             else return false;
             //
             propertyGrid.Refresh();

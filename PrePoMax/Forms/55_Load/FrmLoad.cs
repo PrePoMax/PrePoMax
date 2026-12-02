@@ -1251,7 +1251,7 @@ namespace PrePoMax.Forms
         }
         private void ShowHideSelectionForm()
         {
-            if (FELoad != null && FELoad.RegionType == RegionTypeEnum.Selection && Enabled)
+            if (FELoad != null && _viewLoad.IsRegionPickedInView() && Enabled)
                 ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
             else
                 ItemSetDataEditor.SelectionForm.Hide();
@@ -1260,7 +1260,7 @@ namespace PrePoMax.Forms
         }
         private void SetSelectItem()
         {
-            if (FELoad != null && FELoad.RegionType == RegionTypeEnum.Selection)
+            if (FELoad != null && _viewLoad.IsRegionPickedInView())
             {
                 if (FELoad is null) { }
                 else if (FELoad is CLoad) _controller.SetSelectItemToNode();
@@ -1301,6 +1301,8 @@ namespace PrePoMax.Forms
         {
             if (Enabled)
             {
+                if (FELoad != null && _viewLoad.SetRegionToPickedSelection(ids)) ShowHideSelectionForm();
+                //
                 if (FELoad != null && FELoad.RegionType == RegionTypeEnum.Selection)
                 {
                     if (FELoad is CLoad ||
@@ -1418,8 +1420,8 @@ namespace PrePoMax.Forms
             Load load = FELoad;
             if (load == null) return false;
             //
-            if (item is FeReferencePoint && load.RegionType == RegionTypeEnum.ReferencePointName)
-                load.RegionName = item.Name;
+            if (item is FeReferencePoint && Enabled && _viewLoad.SetRegionToPickedReferencePoint(item.Name))
+                ShowHideSelectionForm();
             else if (item is CoordinateSystem && _viewLoad.DynamicCustomTypeDescriptor
                      .GetProperty(nameof(_viewLoad.CoordinateSystemName)).IsBrowsable)
                 _viewLoad.CoordinateSystemName = item.Name;

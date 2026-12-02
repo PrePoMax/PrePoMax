@@ -2,15 +2,16 @@
 #The PrePoMax object is available as 'pmx'
 #
 #A click on a symbol of the view while an item dialog is open goes to the dialog: a click on a reference point sets
-#the reference point of a region whose type is Reference point name, and a click on a coordinate system sets the
-#coordinate system of a dialog that shows one. The dialogs are opened as the menus open them, and the click is a
-#real one (Win32 messages to the VTK window). Checked for a reference point: a boundary condition, a load, an
-#initial condition, a nodal history output, a point spring, a point mass and the reference point of a rigid body
-#while its other region is being selected, where only a click on the dot itself is taken from the selection; a
-#region of another type leaves the click to the selection. Checked for a coordinate system: a boundary condition
-#while its region is being selected, a load on a reference point, a material orientation and a distribution; a
-#load that shows no coordinate system leaves the click alone. Without a dialog the click still selects the item
-#in the model tree.
+#the reference point of a region that can lie on one, and a click on a coordinate system sets the coordinate
+#system of a dialog that shows one. The click decides the region type: on a reference point a region that is being
+#selected becomes a Reference point name region, and a click on the model turns it back into a selection. The
+#dialogs are opened as the menus open them, and the click is a real one (Win32 messages to the VTK window).
+#Checked for a reference point: a boundary condition, a load, an initial condition, a nodal history output, a
+#point spring, a point mass and the reference point of a rigid body while its other region is being selected,
+#where only a click on the dot itself is taken from the selection; an item that cannot lie on a reference point
+#leaves the click to the selection. Checked for a coordinate system: a boundary condition while its region is
+#being selected, a load on a reference point, a material orientation and a distribution; a load that shows no
+#coordinate system leaves the click alone. Without a dialog the click still selects the item in the model tree.
 #
 #  PrePoMax.com -f cube.inp -u MM_TON_S_C --script Test_Symbol_Item_Pick.py --scriptArgs "<harness>" -g No -w <work>
 #
@@ -105,6 +106,20 @@ def near_miss_point(symbol_name, point):
     return on_ui(scan)
 
 
+def model_point():
+    """A point of the view on the model with no symbol within the selection distance"""
+    distance = 2 * vtkport.get_field(VTK, "_selectionDistance")
+    width, height = SIZE
+
+    def scan():
+        for y in range(height // 2, height // 2 + 120, 6):
+            for x in range(width // 2, width // 2 + 120, 6):
+                if VTK.NativeMirror.PickSymbol(x, y, distance) is None:
+                    return x, y
+        return None
+    return on_ui(scan)
+
+
 def click(x, y):
     child, height = on_ui(lambda: [USER32.GetWindow(VTK.NativeHost.Handle.ToInt64(), 5),
                                    VTK.NativeHost.ClientSize.Height])
@@ -159,36 +174,64 @@ def close_dialog(dialog):
     on_ui(System.Windows.Forms.Application.DoEvents)
 
 
+def selected_ids(dialog, item_property, ids_property):
+    def run():
+        ids = get_property(get_property(dialog, item_property), ids_property)
+        return 0 if ids is None else len(ids)
+    return on_ui(run)
+
+
 def check_dialog(label, form_field, create_method, arguments, type_text, view_field, item_property, points,
-                 name_property="RegionName", type_property="RegionType", view_type_property="RegionType"):
+                 name_property="RegionName", type_property="RegionType", view_type_property="RegionType",
+                 ids_property="CreationIds"):
     dialog = open_dialog(form_field, create_method, *arguments)
     check(dialog is not None, label + ": the dialog opens")
     if dialog is None:
         return
     try:
         select_type(dialog, type_text)
-        set_region_type(dialog, view_field, view_type_property, REFERENCE_POINT_TYPE)
-        for name in [POINT_B, POINT_A]:
-            click(*points[name])
-            picked = region(dialog, item_property, name_property, type_property)
-            check(picked == [name, "ReferencePointName"], label + ": a click on " + name + " sets it", picked)
+        picked = region(dialog, item_property, name_property, type_property)
+        check(picked[1] == "Selection", label + ": the region starts as a selection", picked)
+        click(*points[POINT_B])
+        picked = region(dialog, item_property, name_property, type_property)
+        check(picked == [POINT_B, "ReferencePointName"], label + ": a click on " + POINT_B + " turns the selection "
+              "into a region on it", picked)
         changed = on_ui(lambda: vtkport.get_field(dialog, "_propertyItemChanged"))
         check(changed, label + ": the pick counts as a change of the item")
+        click(*points[POINT_A])
+        picked = region(dialog, item_property, name_property, type_property)
+        check(picked == [POINT_A, "ReferencePointName"], label + ": a click on " + POINT_A + " sets it", picked)
+        #
+        click(*points["model"])
+        picked = region(dialog, item_property, name_property, type_property)
+        ids = selected_ids(dialog, item_property, ids_property)
+        check(picked[1] == "Selection" and ids > 0, label + ": a click on the model turns the region back into a "
+              "selection", picked + [ids])
+        click(*points[POINT_B])
+        picked = region(dialog, item_property, name_property, type_property)
+        check(picked == [POINT_B, "ReferencePointName"], label + ": a click on " + POINT_B + " after a selection "
+              "sets it", picked)
+        #
+        set_region_type(dialog, view_field, view_type_property, "Selection")
+        set_region_type(dialog, view_field, view_type_property, REFERENCE_POINT_TYPE)
+        click(*points[POINT_A])
+        picked = region(dialog, item_property, name_property, type_property)
+        check(picked == [POINT_A, "ReferencePointName"], label + ": a click on " + POINT_A + " sets it for a region "
+              "type chosen in the list", picked)
     finally:
         close_dialog(dialog)
 
 
-def check_other_region_type(points):
-    label = "boundary condition by selection"
-    dialog = open_dialog("_frmBoundaryCondition", "CreateBoundaryCondition", STEP)
+def check_item_without_reference_point(points):
+    label = "pressure load"
+    dialog = open_dialog("_frmLoad", "CreateLoad", STEP)
     if dialog is None:
         check(False, label + ": the dialog opens")
         return
     try:
-        select_type(dialog, "Fixed")
-        set_region_type(dialog, "_viewBc", "RegionType", "Selection")
+        select_type(dialog, "Pressure")
         click(*points[POINT_B])
-        picked = region(dialog, "BoundaryCondition", "RegionName", "RegionType")
+        picked = region(dialog, "FELoad", "RegionName", "RegionType")
         check(picked[1] == "Selection" and picked[0] != POINT_B, label + ": a click on a reference point is left to "
               "the selection", picked)
     finally:
@@ -287,6 +330,8 @@ def main():
         points[name] = symbol_point("COORDINATE_SYSTEM:" + name, False)
         check(points[name] is not None, "the symbol of " + name + " is found in the view",
               points[name] if points[name] is not None else sorted(FOUND_SYMBOLS))
+    points["model"] = model_point()
+    check(points["model"] is not None, "a point of the model without a symbol is found in the view", points["model"])
     if all(points.values()):
         check_dialog("boundary condition", "_frmBoundaryCondition", "CreateBoundaryCondition", [STEP],
                      "Displacement/Rotation", "_viewBc", "BoundaryCondition", points)
@@ -298,7 +343,7 @@ def main():
         check_dialog("point spring", "_frmConstraint", "tsmiCreateConstraint_Click", [None, None], "Point Spring", "_viewConstraint",
                      "Constraint", points, "MasterRegionName", "MasterRegionType", "MasterRegionType")
         check_dialog("section", "_frmSection", "CreateSection", [], "Point Mass", "_viewSection", "Section", points)
-        check_other_region_type(points)
+        check_item_without_reference_point(points)
         check_rigid_body_while_selecting(points)
         check_coordinate_system("boundary condition by selection", "_frmBoundaryCondition", "CreateBoundaryCondition",
                                 [STEP], "Displacement/Rotation", "_viewBc", points, region_type="Selection")
