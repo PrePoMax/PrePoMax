@@ -277,6 +277,7 @@ namespace CaeMesh
                     if (gsi is SweepMesh sweepSetupItem) PrepareSweepBlocks(sweepSetupItem);
                     // Mesh size
                     SetMeshSizes(gsi);
+                    PinShortStraightCurves(gsi);
                     // 2D meshing algorithm
                     Gmsh.Option.SetNumber("Mesh.Algorithm", (int)GetAlgorithmMesh2D(gsi));
                     // 3D meshing algorithm
@@ -410,7 +411,8 @@ namespace CaeMesh
         /// across the surfaces: a flat face bounded by curves fine for their curvature stays as fine inside, and a long
         /// edge beside fine ones stays at the maximum size, the surface between them going from one to the other at once.
         /// The sizes it grades from are those of a curve mesh made without the grading, the first time it is applied:
-        /// the curve mesh there is, or one made for it and cleared again.
+        /// the curve mesh there is, or one made for it and cleared again. The edges along a sweep are left out: their length
+        /// is the length of the sweep, a thin plate's thickness, and graded from them its source would be meshed as finely.
         ///
         /// The quasi-structured quad algorithm, which meshes with sizes of its own, is not graded.
         /// </summary>
@@ -430,7 +432,10 @@ namespace CaeMesh
                     return elementTags.Any(tags => tags != null && tags.Length > 0);
                 });
                 if (!meshed) Gmsh.Model.Mesh.Generate(1);
-                _sizeGrading = GmshSizeGrading.FromCurveMesh(_gmshData.PartMeshingParameters.Grading, _gradingMaxSize);
+                HashSet<int> sweepLayerEdgeIds = _gmshData.EdgeIdsBySweepLayer == null ? null :
+                    new HashSet<int>(_gmshData.EdgeIdsBySweepLayer.SelectMany(layer => layer));
+                _sizeGrading = GmshSizeGrading.FromCurveMesh(_gmshData.PartMeshingParameters.Grading, _gradingMaxSize,
+                                                             sweepLayerEdgeIds);
                 if (!meshed) Gmsh.Model.Mesh.Clear();
             }
             Gmsh.Option.SetNumber("Mesh.MeshSizeExtendFromBoundary", 0);
@@ -476,6 +481,17 @@ namespace CaeMesh
             //
             double sf = GetMeshSizeFactor(algorithm2D);
             SetGlobalMeshSizes(algorithm2D);
+            // A vertex with no size of its own is given one by gmsh from the edges at it, so the end of a short edge along
+            // a sweep - a thin plate's thickness - would mesh its source as finely. A sweep gives such vertices the maximum
+            if (_isOCC && gmshSetupItem is SweepMesh)
+            {
+                Tuple<int, int>[] vertexDimTags;
+                Gmsh.Model.GetEntities(out vertexDimTags, 0);
+                vertexDimTags = vertexDimTags.Where(dimTag => !_gmshData.VertexNodeIdMeshSize.ContainsKey(dimTag.Item2))
+                                             .ToArray();
+                if (vertexDimTags.Length > 0)
+                    Gmsh.Model.OCC.SetSize(vertexDimTags, _gmshData.PartMeshingParameters.MaxH * sf);
+            }
             // Local vertex mesh size
             Tuple<int, int>[] dimTags = new Tuple<int, int>[1];
             foreach (var entry in _gmshData.VertexNodeIdMeshSize)
@@ -534,6 +550,52 @@ namespace CaeMesh
             }
             //
             Synchronize(); // must be here for mesh refinement
+        }
+        /// <summary>
+        /// gmsh meshes a curve that is not a line, a circle or an ellipse with 2 elements at least (Mesh.MinimumCurveNodes),
+        /// however short it is. An edge that is geometrically a segment arrives from an imported file as a spline often
+        /// enough, and the thickness of a thin plate then gets 2 elements where a line gets 1, and a sweep through it 2
+        /// layers. The curves that run straight and that gmsh meshes with 1 element at the minimum of a line are pinned to 1
+        /// element. A curve the user set a count on is left alone, and so are the curves of a full-quad recombination, which
+        /// needs even counts.
+        /// </summary>
+        private void PinShortStraightCurves(GmshSetupItem gmshSetupItem)
+        {
+            if (!_isOCC || IsFullQuad(GetAlgorithmRecombine(gmshSetupItem))) return;
+            //
+            int[] vertexIds;
+            Tuple<int, int>[] curveDimTags;
+            Gmsh.Model.GetEntities(out curveDimTags, 1);
+            List<int> straightCurveIds = new List<int>();
+            foreach (var curveDimTag in curveDimTags)
+            {
+                int curveId = curveDimTag.Item2;
+                string type = Gmsh.Model.GetType(1, curveId);
+                if (type == "Line" || type == "Circle" || type == "Ellipse") continue;
+                if (_gmshData.EdgeIdNumElements != null && _gmshData.EdgeIdNumElements.ContainsKey(curveId)) continue;
+                Gmsh.Model.GetAdjacencies(1, curveId, out _, out vertexIds);
+                if (vertexIds.Length != 2 || vertexIds[0] == vertexIds[1]) continue;
+                //
+                double[] start = GetVertexCoor(vertexIds[0]);
+                Vec3D chord = new Vec3D(GetVertexCoor(vertexIds[1])) - new Vec3D(start);
+                if (chord.Len > 0 && IsStraightEdge(curveId, start, chord)) straightCurveIds.Add(curveId);
+            }
+            if (straightCurveIds.Count == 0) return;
+            //
+            List<int> singleElementCurveIds;
+            double minimumCurveNodes = Gmsh.Option.GetNumber("Mesh.MinimumCurveNodes");
+            Gmsh.Option.SetNumber("Mesh.MinimumCurveNodes", 2);
+            try
+            {
+                GenerateMesh(1);
+                singleElementCurveIds = straightCurveIds.Where(id => SweepWallTopology.GetElementCount(id) == 1).ToList();
+            }
+            finally
+            {
+                Gmsh.Model.Mesh.Clear();
+                Gmsh.Option.SetNumber("Mesh.MinimumCurveNodes", minimumCurveNodes);
+            }
+            foreach (var curveId in singleElementCurveIds) Gmsh.Model.Mesh.SetTransfiniteCurve(curveId, 2);
         }
         /// <summary>
         /// Full-quad recombination meshes a surface on every second node of its curves and subdivides the result.

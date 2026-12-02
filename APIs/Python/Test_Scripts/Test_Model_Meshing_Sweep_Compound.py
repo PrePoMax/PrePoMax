@@ -80,6 +80,10 @@
 #piece the carrying leaves has to be traced back to the face it came from, the closed cylinder included.
 #Swept from the plate's top the post's footprint ends inside the plate's target, which is refused.
 #
+#sweep_thin_discs.step is two discs 2 thick side by side, whose thickness edges came from the STEP file as straight
+#splines. At an element size of 8 a disc is swept in one layer, a minimum size of 0.5 meshes it no finer than one
+#of 8, and one element set on its thickness edge is kept although it is shorter than the minimum size.
+#
 #A block whose walls close a loop and reduce to four sides is not yet a block the sweep can mesh, so the
 #last tests cover the measurements that judge the geometry rather than the topology.
 #
@@ -537,6 +541,55 @@ def test_spline_edges_and_round_post():
     items.remove([SWEEP_NAME])
 
 
+def thickness_levels(part):
+    return len(set(round(float(list(c)[0]), 6) for c in part.get_node_coordinates()))
+
+
+def test_thin_discs():
+    # A disc 2 thick and 20 across, one of two side by side, whose thickness edge came from a STEP file as a straight
+    # spline. gmsh meshes a curve that is not a line with 2 elements at least, which swept the disc in 2 layers
+    # at an element size of 8; the end of the short edge also gave its vertex a size of its own, and the disc
+    # was meshed more finely across than the element size asked for once the minimum size allowed it
+    items = pmx.model.mesh.setup_items
+    solids, compound = import_geometry("sweep_thin_discs.step")
+    check(compound is None and len(solids) == 2, "the two discs must import as 2 parts")
+    disc = solids[0]
+    selection = pmx.create.selection_by_ids('geometry', 'parts', 'parts', [disc.id])
+    # Too few elements per curve to size the rims by their curvature, as in the model the disc came from
+    items.add_meshing_parameters(PARAMETERS_NAME, selection, relative_size=False, max_size=8.0, min_size=8.0,
+                                 elements_per_curve=0.1, second_order=False)
+    items.add_sweep_mesh(SWEEP_NAME, selection)
+    counts = None
+    for min_size in (8.0, 0.5):
+        items.replace_meshing_parameters(PARAMETERS_NAME, min_size=min_size)
+        report = pmx.model.mesh.generate(disc.name)
+        check(report[disc.name] == "", "the sweep of the thin disc reported: " + report[disc.name])
+        meshed = [part for part in pmx.model.parts if part.name == disc.name][0]
+        check(thickness_levels(meshed) == 2, "the thin disc at the minimum size %g is swept in %d layers instead of 1" %
+              (min_size, thickness_levels(meshed) - 1))
+        meshed_counts = meshed.element_count
+        print("thin disc at the minimum size %g:" % min_size, meshed_counts, "elements")
+        if counts is not None:
+            check(meshed_counts == counts,
+                  "the thin disc at the minimum size %g has %d elements instead of the %d of the minimum size 8" %
+                  (min_size, meshed_counts, counts))
+        counts = meshed_counts
+    # One element on the thickness edge is kept with the minimum size above the thickness: a single element is the
+    # coarsest an edge can have
+    items.replace_meshing_parameters(PARAMETERS_NAME, min_size=8.0)
+    data = disc.get_edge_data()
+    edge_ids = [int(list(data.ids)[i]) for i in range(data.count) if abs(list(data.lengths)[i] - 2.0) < 1e-3]
+    check(len(edge_ids) == 1, "the thin disc must have one thickness edge, not %d" % len(edge_ids))
+    edges = pmx.create.selection_by_ids('geometry', 'geometry', 'edges', {disc.id: edge_ids})
+    items.add_local_mesh_size("PyTest_Thickness", edges, number_of_elements=1)
+    report = pmx.model.mesh.generate(disc.name)
+    check(report[disc.name] == "", "one element on the thickness edge of the thin disc reported: " + report[disc.name])
+    meshed = [part for part in pmx.model.parts if part.name == disc.name][0]
+    check(thickness_levels(meshed) == 2, "the thin disc with one element on its thickness edge is swept in %d layers" %
+          (thickness_levels(meshed) - 1))
+    items.remove(["PyTest_Thickness", SWEEP_NAME, PARAMETERS_NAME])
+
+
 def find_face(part, axis, value):
     """The face of a part whose centroid has the given coordinate on the given axis."""
     faces = part.get_face_data()
@@ -795,6 +848,7 @@ def main():
     test_cells_at_either_order()
     test_midside_nodes_on_geometry()
     test_spline_edges_and_round_post()
+    test_thin_discs()
     test_bent_plate()
     test_geometric_constraints()
     print("TEST PASSED")

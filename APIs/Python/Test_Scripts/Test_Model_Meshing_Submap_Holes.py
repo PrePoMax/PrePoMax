@@ -71,7 +71,7 @@ EXPECTED = {"centred hole": (1, [1], [], 72), "off-centre hole": (1, [1], [], 88
             "L with hole": (1, [1], [], 68), "U with hole": (1, [1], [], 84), "sheared": (1, [1], [], 73),
             "mirrored L with hole": (1, [1], [], 68), "thin border": (1, [1], [], 80)}
 # The hexahedra of the swept solids at the element size 5
-EXPECTED_HEXAHEDRA = {"tube": 384, "thin tube": 240, "box section": 312, "L with hole": 408, "filleted tube": 368}
+EXPECTED_HEXAHEDRA = {"tube": 384, "thin tube": 240, "box section": 312, "L with hole": 408, "filleted tube": 322}
 
 
 def check(condition, message):

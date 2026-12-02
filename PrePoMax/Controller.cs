@@ -11892,7 +11892,8 @@ namespace PrePoMax
         /// <summary>
         /// Refuses the meshing of the part when a local mesh size on it asks for elements its meshing parameters do not
         /// allow: an element size below the minimum or above the maximum element size, or so many elements on an edge
-        /// that they are shorter than the minimum element size. Neither value is changed to fit, as both are the user's.
+        /// that they are shorter than the minimum element size. A single element is the coarsest an edge can have, so it is
+        /// kept on an edge shorter than the minimum element size. Neither value is changed to fit, as both are the user's.
         /// </summary>
         private void CheckLocalMeshSizes(string partName, OrderedDictionary<string, MeshSetupItem> meshSetupItems)
         {
@@ -11937,7 +11938,7 @@ namespace PrePoMax
                         foreach (var edgeId in edgeIds)
                         {
                             double elementLength = vis.EdgeLengths[edgeId] / localMeshSize.NumOfElements;
-                            if (elementLength >= meshingParameters.MinH) continue;
+                            if (elementLength >= meshingParameters.MinH || localMeshSize.NumOfElements <= 1) continue;
                             errors.Add("Edge " + (edgeId + 1) + " of " + part.Name + " is set to " +
                                        localMeshSize.NumOfElements + " elements by the local mesh size " +
                                        localMeshSize.Name + ", which makes them " + elementLength.ToString("G4") +

@@ -69,7 +69,7 @@ PLOT_DIR = os.environ.get("PMX_RING_PLOT_DIR")
 MAX_SIZE = 5.0
 LONG_FACE_SIZE = 2.63
 SPLIT_END_SIZE = 2.0
-SPLIT_END_QUADS = 20
+SPLIT_END_QUADS = 19
 SPACING = 150.0
 SHELLS = ["annulus", "annulus of halves", "turned seam", "thin washer", "eccentric", "very eccentric",
           "tube with radii", "thin tube", "thick tube", "plate large bore", "plate small bore", "elliptic ring",
@@ -92,7 +92,7 @@ EXPECTED = {"annulus": (True, False, "ring", 3, 78),
             "L with small hole": (None, True, "ringed lattice", 1, 91),
             "two holes": (None, True, "ringed lattice", 2, 128),
             "small diamond": (None, True, "ringed lattice", 1, 148)}
-EXPECTED_HEXAHEDRA = {"pipe": 312, "thin pipe": 156, "tube with radii": 468, "flange": 576}
+EXPECTED_HEXAHEDRA = {"pipe": 312, "thin pipe": 156, "tube with radii": 416, "flange": 576}
 PLOTTED = ["annulus", "turned seam", "thin washer", "eccentric", "tube with radii", "thin tube", "plate large bore",
            "elliptic ring"]
 

@@ -57,9 +57,9 @@ namespace CaeMesh
         // Methods
         /// <summary>
         /// The sizes of the curve mesh there is: one at the middle of every line element, as long as the element. Elements
-        /// as long as the maximum size grade nothing and are left out.
+        /// as long as the maximum size grade nothing and are left out, and so are the excluded curves.
         /// </summary>
-        public static GmshSizeGrading FromCurveMesh(double grading, double maxSize)
+        public static GmshSizeGrading FromCurveMesh(double grading, double maxSize, ICollection<int> excludedCurveIds = null)
         {
             List<double> coor = new List<double>();
             List<double> sizes = new List<double>();
@@ -67,6 +67,8 @@ namespace CaeMesh
             Gmsh.Model.GetEntities(out curveDimTags, 1);
             foreach (var curveDimTag in curveDimTags)
             {
+                if (excludedCurveIds != null && excludedCurveIds.Contains(curveDimTag.Item2)) continue;
+                //
                 int[] elementTypes;
                 IntPtr[][] elementTags;
                 IntPtr[][] elementNodeTags;
