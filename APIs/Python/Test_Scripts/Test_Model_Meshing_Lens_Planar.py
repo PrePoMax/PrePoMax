@@ -60,6 +60,8 @@
 #  and the sphere intersected with a box (generator Models/Generators/Make_Lens_Planar.py).
 #  With the environment variable PMX_LENS_PLOT_DIR set, the meshes are written into that folder as PNG images, the
 #  inner nodes without four quads marked red.
+#  The shapes are meshed with the corner range of 45 to 135 degrees they were drawn for: at the default of 30 to 150
+#  the apex of 150 degrees of the obtuse triangle is a corner, and the face is a three-sided grid rather than a lens.
 #
 #  PrePoMax.com -f lens_planar.brep -u MM_TON_S_C --script Test_Model_Meshing_Lens_Planar.py -g No -x Yes -w <dir>
 #
@@ -181,10 +183,11 @@ def mesh(part, recombine, size, pins=(), submapped=True, second_order=False, alg
         names.append(name)
     selection = pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id])
     if algorithm_2d is None:
-        items.add_shell_gmsh("PyTest_Lens", selection, algorithm_recombine=recombine, transfinite_submapped=submapped)
+        items.add_shell_gmsh("PyTest_Lens", selection, algorithm_recombine=recombine, transfinite_submapped=submapped,
+                             transfinite_min_angle_deg=45.0)
     else:
         items.add_shell_gmsh("PyTest_Lens", selection, algorithm_2d=algorithm_2d, algorithm_recombine=recombine,
-                             transfinite_submapped=submapped)
+                             transfinite_submapped=submapped, transfinite_min_angle_deg=45.0)
     names.append("PyTest_Lens")
     start = time.time()
     try:

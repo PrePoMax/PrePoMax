@@ -15,6 +15,8 @@
 #A strip shares its pin pattern with a plate through a round hole at both sides of the 5-degree threshold; the lines
 #of the plate are straight away from the hole, on which the lattice is centred.
 #A mixed-hole plate aligns the cornered hole with the outer edge it faces while both cases keep their round rims fixed.
+#The plates are meshed with the corner range of 45 to 135 degrees they were drawn for: at the default of 30 to 150 the
+#joints of 143 degrees beside the notch of the different shape are corners, not points of its side.
 #
 #  PrePoMax.com -f side_spacing.brep -u MM_TON_S_C --script Test_Model_Meshing_Side_Spacing.py -g No -x Yes -w <dir>
 #
@@ -54,7 +56,8 @@ def mesh(part, pins, recombine, second_order, algorithm_2d, max_size=MAX_SIZE, m
     items.add_meshing_parameters(names[0], selection, relative_size=False, max_size=max_size, min_size=min_size,
                                  second_order=second_order)
     selection = pmx.create.selection_by_ids("geometry", "geometry", "parts", [part.id])
-    items.add_shell_gmsh(names[1], selection, algorithm_2d=algorithm_2d, algorithm_recombine=recombine)
+    items.add_shell_gmsh(names[1], selection, algorithm_2d=algorithm_2d, algorithm_recombine=recombine,
+                         transfinite_min_angle_deg=45.0)
     for edge_id, count in pins:
         names.append("Spacing_Pin" + str(len(names)))
         items.add_local_mesh_size(names[-1], edge_selection(part, edge_id), number_of_elements=count)
