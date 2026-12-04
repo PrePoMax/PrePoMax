@@ -48,6 +48,11 @@ namespace PrePoMax
         private const double _smallFeatureSizeFraction = 1E-3;
         private static readonly Color _missingAnnotationColor = Color.FromArgb(230, 26, 26);
         private const string _missingAnnotationName = "Missing";
+        private static readonly Color _freeEdgeColor = Load.DefaultColor;
+        private static readonly Color _junctionEdgeColor = Constraint.DefaultColor;
+        private static readonly Color _edgeConnectivityFaceColor = Color.FromArgb(215, 215, 215);
+        private const string _freeEdgesName = "Free_edges";
+        private const string _junctionEdgesName = "Junction_edges";
         // The chunks of a .pmx container file
         private const string _pmxDocumentChunkName = "document";
         private const string _pmxMeshChunkName = "mesh";
@@ -84,6 +89,9 @@ namespace PrePoMax
         [NonSerialized] protected ExplodedViewsCollection _explodedViews;
         [NonSerialized] protected FollowerViewsCollection _followerViews;
         [NonSerialized] protected AnnotateWithColorEnum _annotateWithColor;
+        [NonSerialized] protected FeMesh _edgeConnectivityMesh;
+        [NonSerialized] protected List<vtkMaxActorData> _edgeConnectivityActorData;
+        [NonSerialized] protected Dictionary<string, HashSet<int>> _edgeConnectivityEdgeCellIds;
         [NonSerialized] protected ElementQualityMetricEnum _elementQualityMetric;
         [NonSerialized] protected Dictionary<int, double> _elementQualityValues;
         [NonSerialized] protected string _elementQualityValuesKey;
@@ -26640,6 +26648,7 @@ namespace PrePoMax
             //
             vtkRendererLayer layer = vtkRendererLayer.Base;
             List<string> hiddenActors = new List<string>();
+            PrepareEdgeConnectivity(_model.Geometry);
             //
             foreach (var entry in _model.Geometry.Parts)
             {
@@ -26656,6 +26665,7 @@ namespace PrePoMax
                 }
                 else if (!entry.Value.Visible) hiddenActors.Add(entry.Key);
             }
+            DrawEdgeConnectivity();
             if (hiddenActors.Count > 0) _form.HideActors(hiddenActors.ToArray(), false);
             //
             _form.AdjustCameraDistanceAndClipping();
@@ -26679,11 +26689,17 @@ namespace PrePoMax
         }
         private PartExchangeData GetModelEdgesToDraw(FeMesh mesh, BasePart part)
         {
+            HashSet<int> edgeCellIds = null;
             CompoundGeometryPart compoundPart = GetCompoundPartOfSubPart(mesh, part.Name);
-            if (compoundPart == null) return null;
-            //
-            HashSet<int> edgeCellIds =
-                compoundPart.GetSharedEdges(mesh).GetEdgeCellIdsDrawnByAnotherSubPart(part.Name, mesh);
+            if (compoundPart != null)
+                edgeCellIds = compoundPart.GetSharedEdges(mesh).GetEdgeCellIdsDrawnByAnotherSubPart(part.Name, mesh);
+            // The edges the edge connectivity draws in color
+            HashSet<int> coloredEdgeCellIds = GetEdgeConnectivityEdgeCellIds(mesh, part);
+            if (coloredEdgeCellIds != null)
+            {
+                if (edgeCellIds == null) edgeCellIds = coloredEdgeCellIds;
+                else edgeCellIds.UnionWith(coloredEdgeCellIds);
+            }
             if (edgeCellIds == null) return null;
             //
             PartExchangeData modelEdges = new PartExchangeData();
@@ -26824,6 +26840,7 @@ namespace PrePoMax
             //
             ConcurrentBag<string> hiddenActors = new ConcurrentBag<string>();
             ConcurrentBag<vtkMaxActorData> allData = new ConcurrentBag<vtkMaxActorData>();
+            PrepareEdgeConnectivity(_model.Mesh);
             //
             Parallel.ForEach(parts, entry =>
             //foreach (var entry in parts)
@@ -26841,6 +26858,7 @@ namespace PrePoMax
             );
             //
             if (allData.Count > 0) _form.Add3DCells(allData.ToArray());
+            DrawEdgeConnectivity();
             //
             if (hiddenActors.Count > 0) _form.HideActors(hiddenActors.ToArray(), false);
         }
@@ -26928,6 +26946,16 @@ namespace PrePoMax
                 data.ModelEdges = new PartExchangeData();
                 mesh.GetNodesAndCellsForModelEdges(part, out data.ModelEdges.Nodes.Ids, out data.ModelEdges.Nodes.Coor,
                                                    out data.ModelEdges.Cells.CellNodeIds, out data.ModelEdges.Cells.Types);
+                // The edges the edge connectivity draws in color
+                HashSet<int> coloredEdgeCellIds = GetEdgeConnectivityEdgeCellIds(mesh, part);
+                if (coloredEdgeCellIds != null && coloredEdgeCellIds.Count > 0)
+                {
+                    data.ModelEdgesToDraw = new PartExchangeData();
+                    mesh.GetNodesAndCellsForModelEdges(part, coloredEdgeCellIds, out data.ModelEdgesToDraw.Nodes.Ids,
+                                                       out data.ModelEdgesToDraw.Nodes.Coor,
+                                                       out data.ModelEdgesToDraw.Cells.CellNodeIds,
+                                                       out data.ModelEdgesToDraw.Cells.Types);
+                }
             }
             //
             data.NodeSize = Globals.BeamNodeSize;
@@ -26966,6 +26994,138 @@ namespace PrePoMax
             {
                 color = GetMeanColor(GetMeshTypeFaceColors(geometryPart));
             }
+            // The faces step back, so the colored edges are what is read
+            else if (_annotateWithColor == AnnotateWithColorEnum.EdgeConnectivity && part.PartType != PartType.Wire)
+            {
+                color = Color.FromArgb(part.Color.A, _edgeConnectivityFaceColor);
+            }
+        }
+        // The free and the junction edges of the shell parts are found before the parts are drawn, since a part leaves
+        // them out of its model edges: those are drawn see-through and would darken the colored edges beneath them.
+        // Each colored edge is an actor of the actor its faces are drawn by, which hides, shows and moves it
+        private void PrepareEdgeConnectivity(FeMesh mesh)
+        {
+            _edgeConnectivityMesh = null;
+            _edgeConnectivityActorData = null;
+            _edgeConnectivityEdgeCellIds = null;
+            if (_annotateWithColor != AnnotateWithColorEnum.EdgeConnectivity || mesh == null) return;
+            //
+            _edgeConnectivityMesh = mesh;
+            _edgeConnectivityActorData = new List<vtkMaxActorData>();
+            _edgeConnectivityEdgeCellIds = new Dictionary<string, HashSet<int>>();
+            bool geometry = mesh == _model.Geometry;
+            List<BasePart> shellParts = new List<BasePart>();
+            foreach (var entry in mesh.Parts)
+            {
+                if (!(entry.Value is CompoundGeometryPart) && entry.Value.PartType == PartType.Shell &&
+                    entry.Value.Labels.Length > 0 && entry.Value.Visualization.Cells != null) shellParts.Add(entry.Value);
+            }
+            if (shellParts.Count == 0) return;
+            // The parts of the model mesh are connected by the nodes they share, a geometry part only to itself and
+            // to the other sub parts of its compound part
+            Dictionary<int[], int> cellEdgeCounts = geometry ? null : ShellEdgeConnectivity.GetCellEdgeCounts(shellParts);
+            Dictionary<int[], int> otherCellEdgeCounts = null;
+            Dictionary<string, Dictionary<int[], int>> cellEdgeCountsByPartName =
+                new Dictionary<string, Dictionary<int[], int>>();
+            CompoundGeometryPart compoundPart;
+            //
+            foreach (BasePart part in shellParts)
+            {
+                if (geometry)
+                {
+                    cellEdgeCounts = ShellEdgeConnectivity.GetCellEdgeCounts(part, cellEdgeCountsByPartName);
+                    compoundPart = GetCompoundPartOfSubPart(mesh, part.Name);
+                    if (compoundPart == null) otherCellEdgeCounts = null;
+                    else otherCellEdgeCounts = ShellEdgeConnectivity.GetCellEdgeCountsOfOtherSubParts(
+                        compoundPart, part, mesh, cellEdgeCountsByPartName);
+                }
+                ShellEdgeConnectivity.GetFreeAndJunctionEdges(part, cellEdgeCounts, otherCellEdgeCounts,
+                                                              out int[][] freeEdges, out int[] freeEdgeCellIds,
+                                                              out int[][] junctionEdges, out int[] junctionEdgeCellIds);
+                //
+                if (freeEdges.Length + junctionEdges.Length == 0) continue;
+                //
+                _edgeConnectivityEdgeCellIds.Add(part.Name,
+                                                 ShellEdgeConnectivity.GetEdgeCellIds(part, freeEdges, junctionEdges));
+                string[] cellActorNames = geometry ? GetShellSubPartCellActorNames(part) : null;
+                AddEdgeConnectivityActorData(mesh, part, freeEdges, freeEdgeCellIds, cellActorNames, _freeEdgeColor,
+                                             _freeEdgesName);
+                AddEdgeConnectivityActorData(mesh, part, junctionEdges, junctionEdgeCellIds, cellActorNames,
+                                             _junctionEdgeColor, _junctionEdgesName);
+            }
+        }
+        private void DrawEdgeConnectivity()
+        {
+            if (_edgeConnectivityActorData == null) return;
+            //
+            foreach (vtkMaxActorData data in _edgeConnectivityActorData)
+            {
+                ApplyLighting(data);
+                _form.Add3DCells(data);
+            }
+            _edgeConnectivityActorData = null;
+        }
+        private HashSet<int> GetEdgeConnectivityEdgeCellIds(FeMesh mesh, BasePart part)
+        {
+            HashSet<int> edgeCellIds;
+            if (_edgeConnectivityEdgeCellIds != null && mesh == _edgeConnectivityMesh &&
+                _edgeConnectivityEdgeCellIds.TryGetValue(part.Name, out edgeCellIds)) return edgeCellIds;
+            return null;
+        }
+        private void AddEdgeConnectivityActorData(FeMesh mesh, BasePart part, int[][] edges, int[] edgeCellIds,
+                                                  string[] cellActorNames, Color color, string name)
+        {
+            if (edges.Length == 0) return;
+            //
+            string actorName;
+            List<int[]> actorEdges;
+            Dictionary<string, List<int[]>> edgesByActorName = new Dictionary<string, List<int[]>>();
+            for (int i = 0; i < edges.Length; i++)
+            {
+                actorName = cellActorNames == null ? part.Name : cellActorNames[edgeCellIds[i]];
+                if (!edgesByActorName.TryGetValue(actorName, out actorEdges))
+                {
+                    actorEdges = new List<int[]>();
+                    edgesByActorName.Add(actorName, actorEdges);
+                }
+                actorEdges.Add(edges[i]);
+            }
+            //
+            foreach (var entry in edgesByActorName)
+            {
+                vtkMaxActorData data = new vtkMaxActorData();
+                mesh.GetNodesAndCellsForEdges(entry.Value.ToArray(), out data.Geometry.Nodes.Ids,
+                                              out data.Geometry.Nodes.Coor, out data.Geometry.Cells.CellNodeIds,
+                                              out data.Geometry.Cells.Types);
+                data.Name = entry.Key + Globals.NameSeparator + name;
+                data.ParentName = entry.Key;
+                // Just short of opaque, so the edge is drawn with the see-through model edges and mesh lines and not
+                // beneath them, where they and the shading of a crease darken it
+                data.Color = Color.FromArgb(254, color);
+                data.Layer = vtkRendererLayer.Base;
+                data.LineWidth = 3;
+                data.DrawOnGeometry = true;
+                _edgeConnectivityActorData.Add(data);
+            }
+        }
+        // The actor each visualization cell of a shell part with sub parts is drawn by
+        private string[] GetShellSubPartCellActorNames(BasePart part)
+        {
+            if (!HasShellSubPartActors(part)) return null;
+            //
+            GeometryPart shellPart = (GeometryPart)part;
+            int[][] cellIdsByFace = shellPart.Visualization.CellIdsByFace;
+            int[] faceShellSubPartIds = shellPart.GetFaceShellSubPartIds();
+            ShellSubPart[] shellSubParts = shellPart.ShellSubParts;
+            string[] cellActorNames = new string[shellPart.Visualization.Cells.Length];
+            for (int i = 0; i < cellActorNames.Length; i++) cellActorNames[i] = shellPart.Name;
+            //
+            for (int i = 0; i < cellIdsByFace.Length; i++)
+            {
+                if (faceShellSubPartIds[i] < 0) continue;
+                foreach (int cellId in cellIdsByFace[i]) cellActorNames[cellId] = shellSubParts[faceShellSubPartIds[i]].Name;
+            }
+            return cellActorNames;
         }
         // The faces of a shell part with sub parts are colored by the sub part each belongs to, so the geometry shows
         // which mesh part every face is meshed into
@@ -27161,7 +27321,7 @@ namespace PrePoMax
             int[][] cellIdsByFace = visualization.CellIdsByFace;
             int[] faceShellSubPartIds = part.GetFaceShellSubPartIds();
             ShellSubPart[] shellSubParts = part.ShellSubParts;
-            HashSet<int> coloredEdgeCellIds = null;
+            HashSet<int> coloredEdgeCellIds = GetEdgeConnectivityEdgeCellIds(mesh, part);
             // The cells are drawn face by face
             int[] cellShellSubPartIds = new int[partData.Geometry.Cells.Ids.Length];
             int count = 0;
@@ -27333,6 +27493,7 @@ namespace PrePoMax
             switch (_annotateWithColor)
             {
                 case AnnotateWithColorEnum.FaceOrientation: return "Face orientations";
+                case AnnotateWithColorEnum.EdgeConnectivity: return "Edge connectivity";
                 case AnnotateWithColorEnum.MeshTypes: return "Mesh types";
                 case AnnotateWithColorEnum.ElementQuality:
                     return Forms.ViewElementQuality.GetMetricName(_elementQualityMetric);
@@ -27410,6 +27571,12 @@ namespace PrePoMax
             {
                 _form.SetColorBarColorsAndLabels(new Color[] { colorSettings.FrontFaceColor, colorSettings.BackFaceColor },
                                                                new string[] { "Front face", "Back face" });
+            }
+            if (_annotateWithColor == AnnotateWithColorEnum.EdgeConnectivity)
+            {
+                if (_currentView == ViewGeometryModelResults.Results) return;
+                _form.SetColorBarColorsAndLabels(new Color[] { _freeEdgeColor, _junctionEdgeColor },
+                                                 new string[] { "Free edge", "Junction edge" });
             }
             if (_annotateWithColor == AnnotateWithColorEnum.MeshTypes)
             {

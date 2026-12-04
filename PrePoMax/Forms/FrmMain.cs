@@ -3621,6 +3621,10 @@ namespace PrePoMax
         {
             _controller.AnnotateWithColor = ChangeAnnotationStatus(sender);
         }
+        private void tsmiAnnotateEdgeConnectivity_Click(object sender, EventArgs e)
+        {
+            _controller.AnnotateWithColor = ChangeAnnotationStatus(sender);
+        }
         private void tsmiAnnotateMeshTypes_Click(object sender, EventArgs e)
         {
             _controller.AnnotateWithColor = ChangeAnnotationStatus(sender);
@@ -3714,9 +3718,9 @@ namespace PrePoMax
                 else
                 {
                     // Only one possibility - Face orientations or parts
-                    if (tsmi == tsmiAnnotateFaceOrientations || tsmi == tsmiAnnotateMeshTypes ||
-                        tsmi == tsmiAnnotateElementQuality || tsmi == tsmiAnnotateParts ||
-                        tsmi == tsmiAnnotateMaterials || tsmi == tsmiAnnotateSections ||
+                    if (tsmi == tsmiAnnotateFaceOrientations || tsmi == tsmiAnnotateEdgeConnectivity ||
+                        tsmi == tsmiAnnotateMeshTypes || tsmi == tsmiAnnotateElementQuality ||
+                        tsmi == tsmiAnnotateParts || tsmi == tsmiAnnotateMaterials || tsmi == tsmiAnnotateSections ||
                         tsmi == tsmiAnnotateSectionThicknesses)
                     {
                         ClearAnnotationStatus();
@@ -3726,6 +3730,7 @@ namespace PrePoMax
                     else
                     {
                         tsmiAnnotateFaceOrientations.Checked = false;
+                        tsmiAnnotateEdgeConnectivity.Checked = false;
                         tsmiAnnotateMeshTypes.Checked = false;
                         tsmiAnnotateElementQuality.Checked = false;
                         tsmiAnnotateParts.Checked = false;
@@ -3740,6 +3745,7 @@ namespace PrePoMax
                 UpdateColorByComboBox();
                 //
                 if (tsmiAnnotateFaceOrientations.Checked) return AnnotateWithColorEnum.FaceOrientation;
+                else if (tsmiAnnotateEdgeConnectivity.Checked) return AnnotateWithColorEnum.EdgeConnectivity;
                 else if (tsmiAnnotateMeshTypes.Checked) return AnnotateWithColorEnum.MeshTypes;
                 else if (tsmiAnnotateElementQuality.Checked) return AnnotateWithColorEnum.ElementQuality;
                 else if (tsmiAnnotateParts.Checked) return AnnotateWithColorEnum.Parts;
@@ -3798,6 +3804,7 @@ namespace PrePoMax
             switch (annotateWithColor)
             {
                 case AnnotateWithColorEnum.FaceOrientation: return tsmiAnnotateFaceOrientations;
+                case AnnotateWithColorEnum.EdgeConnectivity: return tsmiAnnotateEdgeConnectivity;
                 case AnnotateWithColorEnum.MeshTypes: return tsmiAnnotateMeshTypes;
                 case AnnotateWithColorEnum.ElementQuality: return tsmiAnnotateElementQuality;
                 case AnnotateWithColorEnum.Parts: return tsmiAnnotateParts;
@@ -11448,6 +11455,7 @@ namespace PrePoMax
         private ToolStripMenuItem GetColorByMenuItem(string name)
         {
             if (name == tsmiAnnotateFaceOrientations.Text) return tsmiAnnotateFaceOrientations;
+            else if (name == tsmiAnnotateEdgeConnectivity.Text) return tsmiAnnotateEdgeConnectivity;
             else if (name == tsmiAnnotateMeshTypes.Text) return tsmiAnnotateMeshTypes;
             else if (name == tsmiAnnotateElementQuality.Text) return tsmiAnnotateElementQuality;
             else if (name == tsmiAnnotateParts.Text) return tsmiAnnotateParts;
@@ -11462,6 +11470,7 @@ namespace PrePoMax
             //
             string name;
             if (tsmiAnnotateFaceOrientations.Checked) name = tsmiAnnotateFaceOrientations.Text;
+            else if (tsmiAnnotateEdgeConnectivity.Checked) name = tsmiAnnotateEdgeConnectivity.Text;
             else if (tsmiAnnotateMeshTypes.Checked) name = tsmiAnnotateMeshTypes.Text;
             else if (tsmiAnnotateElementQuality.Checked) name = tsmiAnnotateElementQuality.Text;
             else if (tsmiAnnotateParts.Checked) name = tsmiAnnotateParts.Text;
@@ -12376,6 +12385,7 @@ namespace PrePoMax
         private void ClearAnnotationStatus()
         {
             tsmiAnnotateFaceOrientations.Checked = false;
+            tsmiAnnotateEdgeConnectivity.Checked = false;
             tsmiAnnotateMeshTypes.Checked = false;
             tsmiAnnotateElementQuality.Checked = false;
             tsmiAnnotateParts.Checked = false;

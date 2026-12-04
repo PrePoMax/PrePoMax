@@ -198,6 +198,7 @@ namespace PrePoMax
             this.tsmiDividerView6 = new System.Windows.Forms.ToolStripSeparator();
             this.tsmiColorAnnotations = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiAnnotateFaceOrientations = new System.Windows.Forms.ToolStripMenuItem();
+            this.tsmiAnnotateEdgeConnectivity = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiAnnotateMeshTypes = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiAnnotateElementQuality = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiDividerColorAnnotations1 = new System.Windows.Forms.ToolStripSeparator();
@@ -1074,6 +1075,7 @@ namespace PrePoMax
             this.tscbColorBy.Items.AddRange(new object[] {
             "None",
             "Face Orientations",
+            "Edge Connectivity",
             "Mesh Types",
             "Element Quality",
             "Parts",
@@ -2074,6 +2076,7 @@ namespace PrePoMax
             // 
             this.tsmiColorAnnotations.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.tsmiAnnotateFaceOrientations,
+            this.tsmiAnnotateEdgeConnectivity,
             this.tsmiAnnotateMeshTypes,
             this.tsmiAnnotateElementQuality,
             this.tsmiDividerColorAnnotations1,
@@ -2100,6 +2103,13 @@ namespace PrePoMax
             this.tsmiAnnotateFaceOrientations.Size = new System.Drawing.Size(179, 22);
             this.tsmiAnnotateFaceOrientations.Text = "Face Orientations";
             this.tsmiAnnotateFaceOrientations.Click += new System.EventHandler(this.tsmiAnnotateFaceOrientations_Click);
+            // 
+            // tsmiAnnotateEdgeConnectivity
+            // 
+            this.tsmiAnnotateEdgeConnectivity.Name = "tsmiAnnotateEdgeConnectivity";
+            this.tsmiAnnotateEdgeConnectivity.Size = new System.Drawing.Size(179, 22);
+            this.tsmiAnnotateEdgeConnectivity.Text = "Edge Connectivity";
+            this.tsmiAnnotateEdgeConnectivity.Click += new System.EventHandler(this.tsmiAnnotateEdgeConnectivity_Click);
             // 
             // tsmiAnnotateMeshTypes
             // 
@@ -5873,6 +5883,7 @@ namespace PrePoMax
         private System.Windows.Forms.ToolStripSeparator tsmiDividerView5;
         private System.Windows.Forms.ToolStripSeparator tsmiDividerView6;
         private System.Windows.Forms.ToolStripMenuItem tsmiAnnotateFaceOrientations;
+        private System.Windows.Forms.ToolStripMenuItem tsmiAnnotateEdgeConnectivity;
         private System.Windows.Forms.ToolStripSeparator tsmiDividerGeometry2;
         private System.Windows.Forms.ToolStripMenuItem tsmiFlipFaceNormalCAD;
         private System.Windows.Forms.ToolStripMenuItem tsmiSplitSolid;
