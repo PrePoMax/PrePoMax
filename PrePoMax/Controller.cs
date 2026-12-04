@@ -8527,7 +8527,7 @@ namespace PrePoMax
                 UpdateAfterImport(extension);
                 // A click is resolved on the drawn geometry, so the items follow the drawing of the new part
                 UpdateMeshSetupItems(false);
-                // A click is resolved on the drawn geometry, so the items follow the drawing of the new part
+                //
                 CheckAndUpdateModelValidity();
                 //_form.ScreenUpdating = true;
             }
