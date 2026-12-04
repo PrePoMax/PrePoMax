@@ -6565,7 +6565,7 @@ namespace PrePoMax
             _model.Geometry.Parts.Replace(part2.Name, part1.Name, part1);
             _model.Geometry.Parts.Replace(part.Name, part2.Name, part2);
             // Swap in tree
-            _form.SwapTreeNode(_currentView, partName1, part1, partName2, part2, null);
+            _form.SwapTreeNode(ViewGeometryModelResults.Geometry, partName1, part1, partName2, part2, null);
         }
         public void SwapGeometryPartGeometries(string partName1, string partName2)
         {

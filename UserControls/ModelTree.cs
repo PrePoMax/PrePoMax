@@ -4257,9 +4257,18 @@ namespace UserControls
                 TreeNode secondNode = FindTreeNode(view, secondItemName, secondItem, parentName);
                 if (secondNode == null) return;
                 //
-                if (firstNode.Parent != secondNode.Parent) return;
+                TreeNode firstParent = firstNode.Parent;
+                TreeNode secondParent = secondNode.Parent;
+                if (firstParent == null || secondParent == null) return;
                 //
-                TreeNode parent = firstNode.Parent;
+                for (TreeNode node = firstParent; node != null; node = node.Parent)
+                {
+                    if (node == secondNode) return;
+                }
+                for (TreeNode node = secondParent; node != null; node = node.Parent)
+                {
+                    if (node == firstNode) return;
+                }
                 //
                 int firstIndex = firstNode.Index;
                 int secondIndex = secondNode.Index;
@@ -4267,15 +4276,15 @@ namespace UserControls
                 firstNode.Remove();
                 secondNode.Remove();
                 //
-                if (firstIndex < secondIndex)
+                if (firstParent != secondParent || firstIndex < secondIndex)
                 {
-                    parent.Nodes.Insert(firstIndex, secondNode);
-                    parent.Nodes.Insert(secondIndex, firstNode);
+                    firstParent.Nodes.Insert(firstIndex, secondNode);
+                    secondParent.Nodes.Insert(secondIndex, firstNode);
                 }
                 else
                 {
-                    parent.Nodes.Insert(secondIndex, firstNode);
-                    parent.Nodes.Insert(firstIndex, secondNode);
+                    secondParent.Nodes.Insert(secondIndex, firstNode);
+                    firstParent.Nodes.Insert(firstIndex, secondNode);
                 }
             }
             catch { }
