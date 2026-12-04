@@ -99,6 +99,9 @@ def build_and_solve():
     add_plate_supports(step, "Inclined_", local, PREFIX + "Inclined")
     part, nodes = nodes_of("CYLINDER")
     step.bcs.add_fixed(PREFIX + "Fix_CYLINDER", node_region(nodes.keys()))
+    # The groups of the model parts are taken over by the result parts
+    pmx.model.tree.add_group('femodel', 'parts', PREFIX + "Plates", item_names=[plate_part.name, inclined_part.name])
+    pmx.model.tree.add_group('femodel', 'parts', PREFIX + "Shells", item_names=[part.name])
     pmx.jobs.add(JOB)
     status = pmx.jobs[JOB].run(timeout=300)
     check(status == "OK", "the analysis did not succeed, got " + status + "\n" + pmx.jobs[JOB].get_output())
@@ -229,12 +232,18 @@ def main():
         check(name in result.mesh.parts and set(result.mesh.parts[name].get_element_ids()) ==
               set(result.mesh.element_sets[PREFIX + "Plate_LAYER-" + str(k + 1)].get_element_ids()),
               "the layer %d must be the result part %s: %s" % (k + 1, name, list(result.mesh.parts.get_names())))
-    groups = {entry["group_name"]: list(entry["items"]) for entry in pmx.model.tree.get_layout("results", "parts")
-              if isinstance(entry, dict)}
+    layout = pmx.model.tree.get_layout("results", "parts")
+    groups = {entry["group_name"]: list(entry["items"]) for entry in layout if isinstance(entry, dict)}
+    plate_groups = {entry["group_name"]: list(entry["items"]) for entry in groups.get(PREFIX + "Plates", [])
+                    if isinstance(entry, dict)}
     inclined_part, inclined = nodes_of("INCLINED")
-    check(groups.get(plate_part.name) == layer_part_names and
-          groups.get(inclined_part.name) == [inclined_part.name + "_Layer-" + str(k) for k in (1, 2, 3, 4)],
-          "the layers of each plate must be gathered in a group named after it: %s" % groups)
+    cylinder_part, cylinder = nodes_of("CYLINDER")
+    check(plate_groups.get(plate_part.name) == layer_part_names and
+          plate_groups.get(inclined_part.name) == [inclined_part.name + "_Layer-" + str(k) for k in (1, 2, 3, 4)],
+          "the layers of each plate must be gathered in a group named after it, in the group of the model "
+          "parts: %s" % layout)
+    check(groups.get(PREFIX + "Shells") == [cylinder_part.name],
+          "the shell result part must be in the group of its model part: %s" % layout)
     # The plies in the material axes, as Phase 0 found them
     layers = {k: layer_nodes(result, k) for k in (1, 2, 3, 4)}
     check(all(len(nodes) > 0 for nodes in layers.values()), "every layer must have its own result element set")

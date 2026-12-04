@@ -1743,6 +1743,8 @@ namespace PrePoMax
                                                 "sets and surfaces were not copied to the 3D result mesh, which does not " +
                                                 "have their nodes; its element sets were.");
                 }
+                if (mappedPartNames.Length > 0)
+                    _allResults.CurrentResult.Mesh.Parts.RestoreItemLayout(_model.Mesh.Parts.GetItemLayoutSnapshot());
                 //
                 SetShellResultData(_allResults.CurrentResult);
                 //
@@ -2023,19 +2025,76 @@ namespace PrePoMax
                 // The group takes the place of the first layer, and the name of its model part when no result part has it
                 string groupName = resultMesh.Parts.ContainsKey(entry.Key) ? entry.Key + "_Layers" : entry.Key;
                 OrderedDictionaryItemLayout<string> layout = resultMesh.Parts.GetItemLayoutSnapshot();
-                int index = 0;
-                HashSet<string> names = new HashSet<string>(layerPartNames, resultMesh.Parts.Comparer);
-                for (int i = 0; i < layout.Nodes.Count; i++)
+                Guid? parentGroupId;
+                int index;
+                if (!TryGetModelPartPlaceInResultLayout(entry.Key, layout, resultMesh.Parts.Comparer, out parentGroupId,
+                                                        out index))
                 {
-                    if (layout.Nodes[i].IsItem && names.Contains(layout.Nodes[i].Key))
+                    parentGroupId = null;
+                    index = 0;
+                    HashSet<string> names = new HashSet<string>(layerPartNames, resultMesh.Parts.Comparer);
+                    for (int i = 0; i < layout.Nodes.Count; i++)
                     {
-                        index = i;
-                        break;
+                        if (layout.Nodes[i].IsItem && names.Contains(layout.Nodes[i].Key))
+                        {
+                            index = i;
+                            break;
+                        }
                     }
                 }
-                Guid groupId = resultMesh.Parts.CreateGroup(groupName, null, index);
+                Guid groupId = resultMesh.Parts.CreateGroup(groupName, parentGroupId, index);
                 MoveOrderedDictionaryItemsToGroup(resultMesh.Parts, layerPartNames, groupId);
             }
+        }
+        private bool TryGetModelPartPlaceInResultLayout(string modelPartName, OrderedDictionaryItemLayout<string> resultLayout,
+                                                        IEqualityComparer<string> comparer, out Guid? parentGroupId,
+                                                        out int index)
+        {
+            parentGroupId = null;
+            index = 0;
+            IList<OrderedDictionaryItemNode<string>> modelSiblings;
+            if (!TryFindOrderedDictionaryItemSiblings(_model.Mesh.Parts.GetItemLayoutSnapshot().Nodes, null, modelPartName,
+                                                      comparer, out modelSiblings, out parentGroupId)) return false;
+            //
+            IList<OrderedDictionaryItemNode<string>> resultSiblings = resultLayout.Nodes;
+            if (parentGroupId.HasValue)
+            {
+                OrderedDictionaryItemNode<string> resultGroup = GetOrderedDictionaryGroupNode(resultLayout.Nodes,
+                                                                                              parentGroupId.Value);
+                if (resultGroup == null) return false;
+                resultSiblings = resultGroup.Children;
+            }
+            HashSet<Guid> resultGroupIds = new HashSet<Guid>(resultSiblings.Where(node => node.IsGroup)
+                                                                           .Select(node => node.Id));
+            HashSet<string> resultItemNames = new HashSet<string>(resultSiblings.Where(node => node.IsItem)
+                                                                                .Select(node => node.Key), comparer);
+            foreach (OrderedDictionaryItemNode<string> node in modelSiblings)
+            {
+                if (node.IsItem && comparer.Equals(node.Key, modelPartName)) break;
+                if (node.IsGroup ? resultGroupIds.Contains(node.Id) : resultItemNames.Contains(node.Key)) index++;
+            }
+            return true;
+        }
+        private static bool TryFindOrderedDictionaryItemSiblings(IList<OrderedDictionaryItemNode<string>> nodes,
+                                                                 Guid? groupId, string itemName,
+                                                                 IEqualityComparer<string> comparer,
+                                                                 out IList<OrderedDictionaryItemNode<string>> siblings,
+                                                                 out Guid? parentGroupId)
+        {
+            foreach (OrderedDictionaryItemNode<string> node in nodes)
+            {
+                if (node.IsItem && comparer.Equals(node.Key, itemName))
+                {
+                    siblings = nodes;
+                    parentGroupId = groupId;
+                    return true;
+                }
+                if (node.IsGroup && TryFindOrderedDictionaryItemSiblings(node.Children, node.Id, itemName, comparer,
+                                                                         out siblings, out parentGroupId)) return true;
+            }
+            siblings = null;
+            parentGroupId = null;
+            return false;
         }
         private void AddShellResultElement(ShellResultData data, int resultElementId, int shellElementId, Section section,
                                            int layerNumber, string materialName, double layerAngle,
