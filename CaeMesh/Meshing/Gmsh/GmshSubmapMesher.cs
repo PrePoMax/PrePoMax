@@ -61,6 +61,7 @@ namespace CaeMesh
         private const int RingZoneDivisor = 4;
         private static readonly Regex LoopEdge = new Regex(@"(?<![A-Za-z])[Ee]dge(s?) (\d+)(?: and (\d+))?",
                                                            RegexOptions.Compiled);
+        private static Dictionary<long, double> _edgeDistances;
 
 
         // Methods                                                                                                                  
@@ -460,13 +461,47 @@ namespace CaeMesh
                     double share = loops[l].IsRound ? 2.0 / 3 : 1;
                     foreach (int otherEdgeId in loops[l].EdgeIds)
                     {
-                        Gmsh.Model.OCC.GetDistance(1, edgeId, 1, otherEdgeId, out double distance);
+                        double distance = GetEdgeDistance(edgeId, otherEdgeId);
                         if (!(distance >= 0) || double.IsInfinity(distance)) return 0;
                         room = Math.Min(room, share * distance);
                     }
                 }
             }
             return room;
+        }
+        /// <summary>
+        /// The distance OCC measures from one edge to another. While KeepEdgeDistances has them kept, a distance is
+        /// measured once: the counts, the trial grids and the spacing of a face all ask for the room of its holes, and
+        /// OCC takes its time over every pair of edges.
+        /// </summary>
+        private static double GetEdgeDistance(int edgeId, int otherEdgeId)
+        {
+            double distance;
+            if (_edgeDistances == null)
+            {
+                Gmsh.Model.OCC.GetDistance(1, edgeId, 1, otherEdgeId, out distance);
+                return distance;
+            }
+            long key = ((long)edgeId << 32) | (uint)otherEdgeId;
+            if (!_edgeDistances.TryGetValue(key, out distance))
+            {
+                Gmsh.Model.OCC.GetDistance(1, edgeId, 1, otherEdgeId, out distance);
+                _edgeDistances.Add(key, distance);
+            }
+            return distance;
+        }
+        /// <summary>
+        /// Has the distances between the edges kept from here on, or no longer. Only the caller knows how long the
+        /// edges stay the same ones: it forgets the distances with ForgetEdgeDistances whenever the geometry changes,
+        /// and stops keeping them when it is done with the geometry.
+        /// </summary>
+        internal static void KeepEdgeDistances(bool keep)
+        {
+            _edgeDistances = keep ? new Dictionary<long, double>() : null;
+        }
+        internal static void ForgetEdgeDistances()
+        {
+            if (_edgeDistances != null) _edgeDistances.Clear();
         }
         /// <summary>
         /// The same four interface corners for both edge spacing and meshing. If their surface parameters cannot be

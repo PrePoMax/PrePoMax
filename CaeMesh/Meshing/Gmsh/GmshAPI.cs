@@ -185,6 +185,7 @@ namespace CaeMesh
             {
                 Gmsh.Initialize();
                 Gmsh.Model.Add("Model-1");
+                GmshSubmapMesher.KeepEdgeDistances(true);
                 Gmsh.Logger.Start();
                 _currentLogLine = 0;
                 // Common options
@@ -220,6 +221,7 @@ namespace CaeMesh
             }
             finally
             {
+                GmshSubmapMesher.KeepEdgeDistances(false);
                 Gmsh.Logger.Stop();
                 Gmsh.FinalizeAll();
                 // Check if the thread was not aborted on error
@@ -2288,6 +2290,7 @@ namespace CaeMesh
             Gmsh.Model.GetEntities(out volumeDimTags, 3);
             Gmsh.Model.OCC.Fragment(volumeDimTags, curveDimTags.ToArray(), out outDimTags, out outDimTagsMap, true, true);
             Gmsh.Model.OCC.Synchronize();
+            GmshSubmapMesher.ForgetEdgeDistances();
             RemoveFreeCurves();
             //
             double[] closestCoord;
@@ -2539,6 +2542,7 @@ namespace CaeMesh
             {
                 Gmsh.Model.OCC.Remove(surfaceDimTags, true);
                 Gmsh.Model.OCC.Synchronize();
+                GmshSubmapMesher.ForgetEdgeDistances();
             }
             finally
             {
@@ -2580,6 +2584,7 @@ namespace CaeMesh
             if (freeDimTags.Count == 0) return;
             Gmsh.Model.OCC.Remove(freeDimTags.ToArray(), true);
             Gmsh.Model.OCC.Synchronize();
+            GmshSubmapMesher.ForgetEdgeDistances();
         }
         /// <summary>
         /// The surfaces with an edge lying inside them (an internal edge): a curve that is not on the boundary of the
@@ -9524,6 +9529,7 @@ namespace CaeMesh
         {
             if (_isOCC) Gmsh.Model.OCC.Synchronize();
             else Gmsh.Model.Geo.Synchronize();
+            GmshSubmapMesher.ForgetEdgeDistances();
         }
         private void WriteLog()
         {
