@@ -28455,6 +28455,7 @@ namespace PrePoMax
                 Color colorBorder = Color.Black;
                 //
                 double[][] coor = new double[][] { GetDrawnReferencePointCoor(referencePoint) };
+                if (coor[0] == null || coor[0].Any(value => double.IsNaN(value) || double.IsInfinity(value))) return;
                 string prefixName = GetSymbolPrefixName(null, "REFERENCE_POINT", referencePoint.Name);
                 // Draw the larger circle
                 DrawNodes(prefixName + Globals.NameSeparator + "Border", coor, colorBorder, layer, nodeSize,

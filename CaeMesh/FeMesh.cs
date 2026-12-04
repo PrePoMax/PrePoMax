@@ -779,12 +779,8 @@ namespace CaeMesh
             foreach (var entry in _referencePoints)
             {
                 referencePoint = entry.Value;
-                validFromSelection = (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.OnPoint &&
-                                      referencePoint.CreationIds != null && referencePoint.CreationIds.Length == 1) ||
-                                     (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BetweenTwoPoints &&
-                                      referencePoint.CreationIds != null && referencePoint.CreationIds.Length == 2) ||
-                                     (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.CircleCenter &&
-                                      referencePoint.CreationIds != null && referencePoint.CreationIds.Length == 3);
+                validFromSelection = IsReferencePointCreatedFromSelection(referencePoint) &&
+                                     GetReferencePointCoorFromCreationIds(referencePoint) != null;
                 validFromCoordinates = referencePoint.CreatedFrom == FeReferencePointCreatedFrom.Coordinates;
                 validFromBB = (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BoundingBoxCenter &&
                                (_nodeSets.ContainsValidKey(referencePoint.RegionName) ||
@@ -9595,37 +9591,15 @@ namespace CaeMesh
         {
             try
             {
-                if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.OnPoint &&
-                    referencePoint.CreationIds != null &&
-                    referencePoint.CreationIds.Length == 1)
+                if (IsReferencePointCreatedFromSelection(referencePoint))
                 {
-                    Vec3D center = new Vec3D(_nodes[referencePoint.CreationIds[0]].Coor);
-                    referencePoint.X.SetEquationFromValue(center.X, true);
-                    referencePoint.Y.SetEquationFromValue(center.Y, true);
-                    referencePoint.Z.SetEquationFromValue(center.Z, true);
-                }
-                else if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BetweenTwoPoints &&
-                         referencePoint.CreationIds != null &&
-                         referencePoint.CreationIds.Length == 2)
-                {
-                    Vec3D v1 = new Vec3D(_nodes[referencePoint.CreationIds[0]].Coor);
-                    Vec3D v2 = new Vec3D(_nodes[referencePoint.CreationIds[1]].Coor);
-                    Vec3D center = (v1 + v2) * 0.5;
-                    referencePoint.X.SetEquationFromValue(center.X, true);
-                    referencePoint.Y.SetEquationFromValue(center.Y, true);
-                    referencePoint.Z.SetEquationFromValue(center.Z, true);
-                }
-                else if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.CircleCenter &&
-                         referencePoint.CreationIds != null &&
-                         referencePoint.CreationIds.Length == 3)
-                {
-                    Vec3D v1 = new Vec3D(_nodes[referencePoint.CreationIds[0]].Coor);
-                    Vec3D v2 = new Vec3D(_nodes[referencePoint.CreationIds[1]].Coor);
-                    Vec3D v3 = new Vec3D(_nodes[referencePoint.CreationIds[2]].Coor);
-                    Vec3D.GetCircle(v1, v2, v3, out double r, out Vec3D center, out Vec3D axis);
-                    referencePoint.X.SetEquationFromValue(center.X, true);
-                    referencePoint.Y.SetEquationFromValue(center.Y, true);
-                    referencePoint.Z.SetEquationFromValue(center.Z, true);
+                    double[] center = GetReferencePointCoorFromCreationIds(referencePoint);
+                    if (center != null)
+                    {
+                        referencePoint.X.SetEquationFromValue(center[0], true);
+                        referencePoint.Y.SetEquationFromValue(center[1], true);
+                        referencePoint.Z.SetEquationFromValue(center[2], true);
+                    }
                 }
                 else if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BoundingBoxCenter ||
                          referencePoint.CreatedFrom == FeReferencePointCreatedFrom.CenterOfGravity)
@@ -9667,6 +9641,30 @@ namespace CaeMesh
             catch (Exception ex)
             {
             }
+        }
+        private static bool IsReferencePointCreatedFromSelection(FeReferencePoint referencePoint)
+        {
+            return referencePoint.CreatedFrom == FeReferencePointCreatedFrom.OnPoint ||
+                   referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BetweenTwoPoints ||
+                   referencePoint.CreatedFrom == FeReferencePointCreatedFrom.CircleCenter;
+        }
+        private double[] GetReferencePointCoorFromCreationIds(FeReferencePoint referencePoint)
+        {
+            int numberOfNodes;
+            if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.OnPoint) numberOfNodes = 1;
+            else if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.BetweenTwoPoints) numberOfNodes = 2;
+            else if (referencePoint.CreatedFrom == FeReferencePointCreatedFrom.CircleCenter) numberOfNodes = 3;
+            else return null;
+            //
+            if (referencePoint.CreationIds == null || referencePoint.CreationIds.Length != numberOfNodes) return null;
+            //
+            double[] coor = GetPointFromNodeIds(referencePoint.CreationIds);
+            if (coor == null) return null;
+            foreach (var value in coor)
+            {
+                if (double.IsNaN(value) || double.IsInfinity(value)) return null;
+            }
+            return coor;
         }
         public void UpdateCoordinateSystem(CoordinateSystem coordinateSystem)
         {
@@ -9733,6 +9731,9 @@ namespace CaeMesh
                 Vec3D v1 = new Vec3D(_nodes[nodeIds[0]].Coor);
                 Vec3D v2 = new Vec3D(_nodes[nodeIds[1]].Coor);
                 Vec3D v3 = new Vec3D(_nodes[nodeIds[2]].Coor);
+                Vec3D v12 = v2 - v1;
+                Vec3D v13 = v3 - v1;
+                if (Vec3D.CrossProduct(v12, v13).Len <= 1E-6 * v12.Len * v13.Len) return null;
                 Vec3D.GetCircle(v1, v2, v3, out double r, out Vec3D center, out Vec3D axis);
                 return center.Coor;
             }
