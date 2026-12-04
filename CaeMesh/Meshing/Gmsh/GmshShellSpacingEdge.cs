@@ -22,7 +22,7 @@ namespace CaeMesh
     internal class GmshShellSpacingEdge
     {
         // Variables                                                                                                    
-        private const double MinimumIntervalFactor = 1.0 / 3;
+        internal const double MinimumIntervalFactor = 1.0 / 3;
         //
         private readonly SweepSideNodes _nodes;
         private readonly double[] _fractions;
@@ -44,6 +44,7 @@ namespace CaeMesh
         public int EndVertexId { get { return _nodes.EndVertexId; } }
         public int NumOfNodes { get { return _fractions.Length; } }
         public bool HasProposedNodes { get { return _proposedPoints != null; } }
+        public bool IsMovable { get { return _movable; } }
 
 
         // Constructors                                                                                                 
@@ -66,6 +67,17 @@ namespace CaeMesh
         public double GetFraction(int node)
         {
             return _fractions[node];
+        }
+        /// <summary>
+        /// The fraction of the length the edge was meshed with at the node.
+        /// </summary>
+        public double GetMeshedFraction(int node)
+        {
+            return _nodes.GetFraction(node);
+        }
+        public void SetFraction(int node, double fraction)
+        {
+            _fractions[node] = fraction;
         }
         public void SetMovable(bool movable)
         {

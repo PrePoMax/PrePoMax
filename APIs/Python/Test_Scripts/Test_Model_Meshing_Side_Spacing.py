@@ -11,7 +11,7 @@
 #or a shared edge beside a free face can prevent alignment and leave the whole mesh unchanged. A second frame
 #has a wall a third of the default element size. The GmshCommon generator is
 #Models/Generators/Make_Side_Spacing.py. Closed shells from the fillet3 and twist examples cover the removal
-#of refused submaps and a free face beside a chain, which keeps the evened boundary as it stays above 0.5.
+#of refused submaps and a free face beside a chain, which keeps its own boundary as the evened one takes it below 0.5.
 #A strip shares its pin pattern with a plate through a round hole at both sides of the 5-degree threshold; the lines
 #of the plate are straight away from the hole, on which the lattice is centred.
 #A mixed-hole plate aligns the cornered hole with the outer edge it faces while both cases keep their round rims fixed.
@@ -197,7 +197,7 @@ def fractions_lean(rows, height):
 def check_baseline(label, grid):
     fingerprints = {
         "different shape": "f38987573725471903b8a480eb24d1d36fd215761ad774c5c94b054f6bcdc2af",
-        "filleted L with 46 elements": "2a4a512343d6fd737df68453c316d751de1e54a89e8b167a74ef7e56cc1b2ef0",
+        "filleted L with 46 elements": "bb1250b20b8248381a4fec6d530cd1fce4a07386f91e9fe43ad5bda9e015decf",
         "hole plate": "9a70daade7aa049577d0d3137d71f2e4f2fc79c2a531b59c86b56386162033b0",
         "below threshold with fixed vertices": "6112b70cbf9f86544be1a2e3e3ec852c4a5f64c8844fd6afb359ea1e46fbc850",
         "below threshold with a free neighbour": "93e59d09cfd2a4a72d050f8901bf9414d283bbfbba99ff2605582bb5bf5ac22d",
@@ -290,8 +290,8 @@ print("  trapezoid fingerprint " + grid.fingerprint())
 check(grid.node_counts == {4} and not output and lean < 0.1, "the trapezoid's side fractions differ")
 check_count(rows[0], 0, 30, 12)
 
-free_neighbour_baseline = {"Simple": "25b0c6eaed336f4c3e5abe8d9c3044819aed49633ba948bd55583194bd304a0d",
-                           "QuadDominant": "7baffc0c5e37aa5e797b4aef01e509ae22b35b6fb1f55d1330f66f49442e4ec7"}
+free_neighbour_baseline = {"Simple": "8696e7c5fb59a1bdbf0849948184ba923f0d38779fc4aa431f17fab0b4b2f4e5",
+                           "QuadDominant": "b07636b739dc6f8a4ab478be0ea52d8328af8fd4f6e059bf6356598f1eb3ade7"}
 for recombine in ("Simple", "QuadDominant"):
     grid, rows, lean, worst, output = case("free neighbour " + recombine, 1200, 12, recombine=recombine)
     plate = [element for element in grid.elements if max(grid.uv[node][1] for node in element) <= 40 + EPS]
@@ -313,7 +313,7 @@ for recombine in ("Simple", "QuadDominant"):
 pins = ((0, 30, 4), (0, 170, 4), (40, 170, 4), (40, 30, 4))
 grid, rows, lean, worst, output = case("wide QuadDominant", 1350, recombine="QuadDominant", edge_pins=pins)
 check(any("is meshed free" in line and "lean its grid" in line for line in output), "the wide free mesh was not kept")
-check(grid.node_counts == {4} and len(grid.elements) == 45 and abs(worst - 0.525039) < EPS,
+check(grid.node_counts == {4} and len(grid.elements) == 45 and abs(worst - 0.508083) < EPS,
       "the wide plate did not retain the expected free quads")
 check(worst > math.cos(math.radians(lean)) and lean > 60, "the wide plate has a worse corner than its grid")
 
@@ -562,13 +562,13 @@ def check_free_face_guard():
     grid = FaceMesh(part, planar(4350))
     free = face_elements(part, grid, 6)
     submap = face_elements(part, grid, 9)
-    check(boundary_fingerprint(grid, free) == "471f3bf6fa6b710678b31fa493a48f315bec432b4e8e0b261221f7f019a439d9",
-          "the free face beside the chain did not keep its matched boundary")
-    check(len(free) == 704 and abs(grid.worst_corner(free) - 0.568664) < EPS,
+    check(boundary_fingerprint(grid, free) == "bc90d909fd813d1b34b258bc17098202a05d7147e23abe38e4c9bc98ec1bf83f",
+          "the free face beside the chain did not keep its own boundary")
+    check(len(free) == 683 and abs(grid.worst_corner(free) - 0.644742) < EPS,
           "the free face beside the chain fell below 0.5 or changed quality")
-    check(grid.fingerprint(free) == "77bb5bec4cf704c38c3f642d66c4cd6965aa091c561ac0243b51af7af6fd8dd9",
+    check(grid.fingerprint(free) == "98cb8c2d37e34025d3edf6299df0043fa05e1e3a481f0c9d8a2ae38aedb85c70",
           "the free face beside the chain changed from its baseline mesh")
-    check(len(submap) == 476 and abs(grid.worst_corner(submap) - 0.421954) < EPS,
+    check(len(submap) == 476 and abs(grid.worst_corner(submap) - 0.414856) < EPS,
           "the chain beside the free face changed its grid")
 
 

@@ -34,6 +34,9 @@ namespace CaeMesh
     /// The structured sources of a sweep are matched the same way, with the walls of the sweep in their chains.
     /// The edges given as fixed, as those with a node at the image of a vertex across a mirror plane, keep their
     /// nodes.
+    /// A chain is relaxed by GmshShellSpacingRelaxation, which takes the steps of a relaxation at once: a thousand
+    /// edges whose pairs cannot all agree took the steps twenty minutes. A chain it does not take is relaxed step by
+    /// step, until the steps have put MaxSteppedWork pairs right: its nodes are then left as even as they are.
     /// </summary>
     internal static class GmshShellSideSpacing
     {
@@ -51,6 +54,7 @@ namespace CaeMesh
         private const int MaxEveningSteps = 2000;
         private const double EveningTolerance = 1E-7;
         private const double TargetWeight = 0.01;
+        private const long MaxSteppedWork = 1L << 30;
 
 
         // Methods                                                                                                      
@@ -287,12 +291,26 @@ namespace CaeMesh
         }
         private static void RelaxAndEven(List<GmshShellSpacingPatch> chain, GmshShellSpacingEdge[] chainEdges)
         {
+            GmshShellSpacingRelaxation relaxation =
+                GmshShellSpacingRelaxation.Create(chain, chainEdges, MaxRelaxationSteps, RelaxationTolerance, TargetWeight);
+            if (relaxation != null) relaxation.RelaxAndEven(MaxEveningSteps, EveningTolerance);
+            else RelaxAndEvenBySteps(chain, chainEdges);
+        }
+        private static void RelaxAndEvenBySteps(List<GmshShellSpacingPatch> chain, GmshShellSpacingEdge[] chainEdges)
+        {
             // The nodes are moved until the pairs agree, which moves them as little as that takes, and then evened out
             // along their edges, a step at a time with the pairs put right again after each, until they settle
+            int numOfTerms = 0;
+            foreach (GmshShellSpacingPatch patch in chain)
+            {
+                numOfTerms += patch.Pairs.Count;
+                if (patch.Targets != null) numOfTerms += patch.Targets.Count;
+            }
+            long work = 0;
             double[][] fractions = new double[chainEdges.Length][];
             for (int evening = 0; evening <= MaxEveningSteps; evening++)
             {
-                Relax(chain, chainEdges, true);
+                work += (long)numOfTerms * Relax(chain, chainEdges, true);
                 double evened = 0;
                 for (int e = 0; e < chainEdges.Length; e++)
                 {
@@ -307,17 +325,18 @@ namespace CaeMesh
                         fractions[e][k] = chainEdges[e].GetFraction(k);
                     }
                 }
-                if (evened <= EveningTolerance || evening == MaxEveningSteps) break;
+                if (evened <= EveningTolerance || evening == MaxEveningSteps || work > MaxSteppedWork) break;
                 foreach (GmshShellSpacingEdge edge in chainEdges) edge.Even();
             }
             // A target a paired node cannot follow leaves the pair a little apart
             if (chain.Any(patch => patch.Targets != null)) Relax(chain, chainEdges, false);
         }
-        private static void Relax(List<GmshShellSpacingPatch> chain, GmshShellSpacingEdge[] chainEdges,
-                                  bool withTargets)
+        private static int Relax(List<GmshShellSpacingPatch> chain, GmshShellSpacingEdge[] chainEdges, bool withTargets)
         {
-            for (int step = 0; step < MaxRelaxationSteps; step++)
+            int steps = 0;
+            while (steps < MaxRelaxationSteps)
             {
+                steps++;
                 foreach (GmshShellSpacingPatch patch in chain)
                 {
                     foreach (var pair in patch.Pairs)
@@ -334,6 +353,7 @@ namespace CaeMesh
                 foreach (GmshShellSpacingEdge edge in chainEdges) change = Math.Max(change, edge.Relax());
                 if (change <= RelaxationTolerance) break;
             }
+            return steps;
         }
         private static bool HasRoundHole(SubmapFace face)
         {
