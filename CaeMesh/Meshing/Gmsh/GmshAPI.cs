@@ -96,6 +96,7 @@ namespace CaeMesh
         private Dictionary<SweepRevolvedBlock, double[]> _revolvedLevels = new Dictionary<SweepRevolvedBlock, double[]>();
         private const int _maxQuadWildRounds = 4;
         private const double _sideTranslationTolerance = 0.02;
+        private const double _countIntegrationPrecision = 1E-6;
         private const double _ringConnectorMinAngleDeg = 70;
         private static readonly Regex _entityProgress =
             new Regex(@"Meshing (curve|surface|volume) \d+", RegexOptions.Compiled);
@@ -433,7 +434,7 @@ namespace CaeMesh
                     Gmsh.Model.Mesh.GetElements(out elementTypes, out elementTags, out nodeTags, 1, dimTag.Item2);
                     return elementTags.Any(tags => tags != null && tags.Length > 0);
                 });
-                if (!meshed) Gmsh.Model.Mesh.Generate(1);
+                if (!meshed) GenerateAtCountPrecision(() => Gmsh.Model.Mesh.Generate(1));
                 HashSet<int> sweepLayerEdgeIds = _gmshData.EdgeIdsBySweepLayer == null ? null :
                     new HashSet<int>(_gmshData.EdgeIdsBySweepLayer.SelectMany(layer => layer));
                 _sizeGrading = GmshSizeGrading.FromCurveMesh(_gmshData.PartMeshingParameters.Grading, _gradingMaxSize,
@@ -589,7 +590,7 @@ namespace CaeMesh
             Gmsh.Option.SetNumber("Mesh.MinimumCurveNodes", 2);
             try
             {
-                GenerateMesh(1);
+                GenerateCurveMeshForCounts();
                 singleElementCurveIds = straightCurveIds.Where(id => SweepWallTopology.GetElementCount(id) == 1).ToList();
             }
             finally
@@ -6732,7 +6733,7 @@ namespace CaeMesh
             if (faces.Count == 0 && submapped.Count == 0 && rings.Count == 0 && tubes.Count == 0 && caps.Count == 0 &&
                 lenses.Count == 0 && freeFaceLoopEdgeIds.Count == 0) return;
             // The numbers of elements the mesh size asks for, which the pinned edges already carry
-            GenerateMesh(1);
+            GenerateCurveMeshForCounts();
             IntPtr[] nodeTags;
             Dictionary<int, int> naturalCounts = new Dictionary<int, int>();
             foreach (var edgeId in faces.SelectMany(face => face.SideEdgeIds.SelectMany(side => side))
@@ -6759,7 +6760,7 @@ namespace CaeMesh
                 double recombineAll = Gmsh.Option.GetNumber("Mesh.RecombineAll");
                 Gmsh.Model.Mesh.Clear();
                 Gmsh.Option.SetNumber("Mesh.RecombineAll", 1);
-                GenerateMesh(1);
+                GenerateCurveMeshForCounts();
                 foreach (var edgeId in freeFaceLoopEdgeIds.Values.SelectMany(edgeIds => edgeIds).Distinct())
                 {
                     Gmsh.Model.Mesh.GetNodes(out nodeTags, out _, 1, edgeId, true, false);
@@ -8318,6 +8319,31 @@ namespace CaeMesh
             if (dim == 2) Gmsh.Model.Mesh.Generate(2);
             if (dim == 3) Gmsh.Model.Mesh.Generate(3);
             return;
+        }
+        /// <summary>
+        /// Meshes the curves for the numbers of elements the mesh sizes ask for, a mesh that is cleared again. gmsh
+        /// adds up the sizes along a curve to a billionth of an element, and the graded sizes, which change their slope
+        /// wherever another size of the curve mesh becomes the nearest, take it thousands of size evaluations a curve
+        /// that way: most of the time of such a pass. A millionth still counts the elements the same. The curve mesh
+        /// the sizes are graded from (SetSizeGrading), which is cleared as well, is made to a millionth too: its nodes
+        /// move by less than that part of an element, and it took twice the time of a counting pass.
+        /// </summary>
+        private void GenerateCurveMeshForCounts()
+        {
+            GenerateAtCountPrecision(() => GenerateMesh(1));
+        }
+        private static void GenerateAtCountPrecision(Action generate)
+        {
+            double precision = Gmsh.Option.GetNumber("Mesh.LcIntegrationPrecision");
+            Gmsh.Option.SetNumber("Mesh.LcIntegrationPrecision", Math.Max(precision, _countIntegrationPrecision));
+            try
+            {
+                generate();
+            }
+            finally
+            {
+                Gmsh.Option.SetNumber("Mesh.LcIntegrationPrecision", precision);
+            }
         }
         // Background methods
         private void GetOccNormalsBackground()
