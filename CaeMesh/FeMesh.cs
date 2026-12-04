@@ -4103,6 +4103,126 @@ namespace CaeMesh
             //
             return _parts.GetNextNumberedKey(baseName);
         }
+        /// <summary>
+        /// Divides a shell mesh part, whose faces are the faces of its geometry part in their order, into one part for
+        /// each sub part and keeps the faces of no sub part in the part. The parts share their nodes where they meet, and
+        /// each takes the faces, the edges and their kernel ids of the faces it is made of. When every face belongs to a
+        /// sub part the part itself becomes the first of them. Answers the names of the parts the mesh part became.
+        /// </summary>
+        public string[] SplitShellPartIntoSubParts(string partName, string[] subPartNames, int[] faceSubPartIds,
+                                                   VisualizationData geometryVisualization)
+        {
+            BasePart part = _parts[partName];
+            VisualizationData vis = part.Visualization;
+            if (vis.CellIdsByFace == null || vis.FaceCount != faceSubPartIds.Length)
+                throw new CaeException("The mesh of the part " + partName + " has " + vis.FaceCount + " faces and its " +
+                                       "geometry " + faceSubPartIds.Length + ", so its sub-parts cannot be made.");
+            // The faces and edges as they are before the parts are made, keyed by their ids plus one, since a face or
+            // an edge the renumbering cannot pair is given the key 0
+            Dictionary<int, HashSet<int>> faceKeyNodeIds = vis.GetSurfaceIdNodeIds().ToDictionary(entry => entry.Key + 1,
+                                                                                                  entry => entry.Value);
+            Dictionary<int, HashSet<int>> faceIdElementIds = vis.GetSurfaceIdElementIds();
+            Dictionary<int, HashSet<int>> edgeKeyNodeIds = vis.EdgeCellIdsByEdge != null ?
+                vis.GetEdgeIdNodeIds().ToDictionary(entry => entry.Key + 1, entry => entry.Value) : null;
+            // The faces, and the edges when there are as many, are those of the geometry in their order, so they take
+            // the kernel ids of the geometry
+            VisualizationData kernelVis = geometryVisualization ?? vis;
+            int[] faceKernelIds = kernelVis.FaceKernelIds != null && kernelVis.FaceKernelIds.Length == vis.FaceCount ?
+                                  kernelVis.FaceKernelIds.ToArray() : null;
+            int edgeCount = vis.EdgeCellIdsByEdge != null ? vis.EdgeCellIdsByEdge.Length : 0;
+            int geometryEdgeCount = kernelVis.EdgeCellIdsByEdge != null ? kernelVis.EdgeCellIdsByEdge.Length : 0;
+            if (geometryEdgeCount != edgeCount) kernelVis = vis;
+            int[] edgeKernelIds = kernelVis.EdgeKernelIds != null && kernelVis.EdgeKernelIds.Length == edgeCount ?
+                                  kernelVis.EdgeKernelIds.ToArray() : null;
+            Dictionary<int, GeomFaceType> faceTypes = null;
+            if (vis.FaceTypes != null && vis.FaceTypes.Length == vis.FaceCount)
+            {
+                faceTypes = new Dictionary<int, GeomFaceType>();
+                for (int i = 0; i < vis.FaceTypes.Length; i++) faceTypes.Add(i + 1, vis.FaceTypes[i]);
+            }
+            Dictionary<int, GeomCurveType> edgeTypes = null;
+            if (vis.EdgeTypes != null && vis.EdgeCellIdsByEdge != null && vis.EdgeTypes.Length == vis.EdgeCellIdsByEdge.Length)
+            {
+                edgeTypes = new Dictionary<int, GeomCurveType>();
+                for (int i = 0; i < vis.EdgeTypes.Length; i++) edgeTypes.Add(i + 1, vis.EdgeTypes[i]);
+            }
+            //
+            HashSet<int>[] subPartElementIds = new HashSet<int>[subPartNames.Length];
+            for (int i = 0; i < subPartNames.Length; i++) subPartElementIds[i] = new HashSet<int>();
+            bool partKeepsFaces = false;
+            for (int i = 0; i < faceSubPartIds.Length; i++)
+            {
+                if (faceSubPartIds[i] < 0) partKeepsFaces = true;
+                else subPartElementIds[faceSubPartIds[i]].UnionWith(faceIdElementIds[i]);
+            }
+            int partSubPartId = -1;
+            if (!partKeepsFaces)
+            {
+                for (int i = 0; i < subPartNames.Length && partSubPartId < 0; i++)
+                {
+                    if (subPartElementIds[i].Count > 0) partSubPartId = i;
+                }
+            }
+            //
+            List<int> movedSubPartIds = new List<int>();
+            List<string> elementSetNames = new List<string>();
+            for (int i = 0; i < subPartNames.Length; i++)
+            {
+                if (i == partSubPartId || subPartElementIds[i].Count == 0) continue;
+                //
+                string elementSetName = _elementSets.GetNextNumberedKey(Globals.InternalName + "_Shell_sub_part");
+                FeElementSet elementSet = new FeElementSet(elementSetName, subPartElementIds[i].ToArray());
+                elementSet.Internal = true;
+                _elementSets.Add(elementSetName, elementSet);
+                elementSetNames.Add(elementSetName);
+                movedSubPartIds.Add(i);
+            }
+            //
+            List<string> partNames = new List<string>();
+            if (elementSetNames.Count > 0)
+            {
+                CreatePartsFromElementSets(elementSetNames.ToArray(), out _, out BasePart[] newParts);
+                for (int i = 0; i < newParts.Length; i++)
+                    RenamePart(newParts[i].Name, subPartNames[movedSubPartIds[i]]);
+            }
+            if (partSubPartId >= 0) RenamePart(partName, subPartNames[partSubPartId]);
+            else partNames.Add(partName);
+            partNames.AddRange(movedSubPartIds.Select(id => subPartNames[id]));
+            if (partSubPartId >= 0) partNames.Insert(0, subPartNames[partSubPartId]);
+            // Each part takes the faces and the edges of the geometry
+            foreach (string name in partNames)
+            {
+                BasePart newPart = _parts[name];
+                VisualizationData newVis = newPart.Visualization;
+                RenumberVisualizationSurfaces(newPart, faceKeyNodeIds, faceTypes);
+                if (newVis.FaceKernelIds != null)
+                    newVis.FaceKernelIds = newVis.FaceKernelIds.Select(faceKey => GetKernelIdOfKey(faceKernelIds, faceKey))
+                                                               .ToArray();
+                if (edgeKeyNodeIds != null && newVis.EdgeCellIdsByEdge != null)
+                {
+                    RenumberPartVisualizationEdges(newPart, edgeKeyNodeIds, null, edgeTypes);
+                    if (newVis.EdgeKernelIds != null)
+                        newVis.EdgeKernelIds = newVis.EdgeKernelIds.Select(edgeKey => GetKernelIdOfKey(edgeKernelIds, edgeKey))
+                                                                   .ToArray();
+                }
+                ComputeEdgeLengths(newPart);
+                ComputeFaceAreas(newPart);
+            }
+            return partNames.ToArray();
+        }
+        private static int GetKernelIdOfKey(int[] kernelIds, int key)
+        {
+            if (key <= 0) return 0;
+            if (kernelIds == null) return key;
+            return key - 1 < kernelIds.Length ? kernelIds[key - 1] : 0;
+        }
+        private void RenamePart(string oldName, string newName)
+        {
+            if (oldName == newName) return;
+            BasePart part = _parts[oldName];
+            part.Name = newName;
+            _parts.Replace(oldName, newName, part);
+        }
         public void SplitSolidCompoundMesh()
         {
             bool found;

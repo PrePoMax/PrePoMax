@@ -239,6 +239,9 @@
     <Compile Include="Commands\0030_Geometry\01_Part\CFuseBodies.cs" />
     <Compile Include="Commands\0030_Geometry\01_Part\CGroupSplitCells.cs" />
     <Compile Include="Commands\0030_Geometry\01_Part\CRenameSplitSubPart.cs" />
+    <Compile Include="Commands\0030_Geometry\01_Part\CMoveShellFacesToSubPart.cs" />
+    <Compile Include="Commands\0030_Geometry\01_Part\CRenameShellSubPart.cs" />
+    <Compile Include="Commands\0030_Geometry\01_Part\CExtractSubPartsToParts.cs" />
     <Compile Include="Commands\0030_Geometry\01_Part\CReplaceGeometryPartProperties.cs" />
     <Compile Include="Commands\0030_Geometry\01_Part\CShowGeometryParts.cs" />
     <Compile Include="Commands\0030_Geometry\CFindEdgesByAngleForGeometryParts.cs" />
@@ -562,6 +565,10 @@
     <Compile Include="Forms\04_GeometryFeature\FrmOffsetFace.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Forms\04_GeometryFeature\FrmMoveShellFaces.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\04_GeometryFeature\ViewMoveShellFaces.cs" />
     <Compile Include="Forms\04_GeometryFeature\FrmSurfaceOperation.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -1234,6 +1241,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\04_GeometryFeature\FrmOffsetFace.resx">
       <DependentUpon>FrmOffsetFace.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\04_GeometryFeature\FrmMoveShellFaces.resx">
+      <DependentUpon>FrmMoveShellFaces.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\04_GeometryFeature\FrmSurfaceOperation.resx">
       <DependentUpon>FrmSurfaceOperation.cs</DependentUpon>

@@ -46,6 +46,8 @@ namespace PrePoMax
         private const string _itemLabelsActorName = "Items";
         private const int _selectionDistanceInPixels = 7;   // the setting does not work as expected
         private const double _smallFeatureSizeFraction = 1E-3;
+        private static readonly Color _missingAnnotationColor = Color.FromArgb(230, 26, 26);
+        private const string _missingAnnotationName = "Missing";
         // The chunks of a .pmx container file
         private const string _pmxDocumentChunkName = "document";
         private const string _pmxMeshChunkName = "mesh";
@@ -89,6 +91,9 @@ namespace PrePoMax
         [NonSerialized] protected string[] _elementQualityLabels;
         [NonSerialized] protected Dictionary<int, int> _drawnElementIdColorId;
         [NonSerialized] protected int _drawnElementColorCount;
+        [NonSerialized] protected bool _highlightSelectionBothSides;
+        [NonSerialized] protected Selection _selectionBeforeNewPick;
+        [NonSerialized] protected int _selectionNodeCountAfterNewPick;
         [NonSerialized] protected Dictionary<string, string> _colorBarTitles;
         [NonSerialized] protected ShowItemIdsEnum _showItemIds;
         [NonSerialized] protected bool _itemIdsSuppressed;
@@ -127,6 +132,7 @@ namespace PrePoMax
         [NonSerialized] protected string[] _lastOffsetFacePartNames;
         [NonSerialized] protected Dictionary<string, int> _lastGeometryOperationCounts;
         [NonSerialized] protected string _lastFusedSplitCellName;
+        [NonSerialized] protected string[] _lastExtractedPartNames;
         [NonSerialized] private int _numOfAutomaticSplitFaces;
         [NonSerialized] private Dictionary<string, MeshTypeEnum[]> _effectiveMeshTypes;
         [NonSerialized] private Dictionary<string, KeyValuePair<string, SweepMesh>> _defaultSweepMeshes;
@@ -143,6 +149,14 @@ namespace PrePoMax
         // Properties                                                                                                               
         public FrmMain Form { get { return _form; } }
         internal ExecutableJobRunner JobRunner { get { return _jobRunner; } }
+        /// <summary>
+        /// Highlights both sides of the selected faces, for a dialog that picks the faces of shells.
+        /// </summary>
+        public bool HighlightSelectionBothSides
+        {
+            get { return _highlightSelectionBothSides; }
+            set { _highlightSelectionBothSides = value; }
+        }
         public SettingsContainer Settings
         {
             get
@@ -916,6 +930,7 @@ namespace PrePoMax
         }
         public void ClearSelectionHistory()
         {
+            _selectionBeforeNewPick = null;
             _selection.Clear();
             //_selection.ClearNodeIds();
             Clear3DSelection();
@@ -2889,10 +2904,24 @@ namespace PrePoMax
         }
         public void CreateAndImportCompoundPart(string[] partNames, out string compoundPartName, out string[] importedPartNames)
         {
+            CreateAndImportCompoundPart(partNames, false, false, out compoundPartName, out importedPartNames);
+        }
+        /// <summary>
+        /// Creates a compound part. A compound recorded since sub parts can be compounded extracts the named sub
+        /// parts to parts first, and puts the parts it is made from into the group of the base compound parts. A
+        /// merged compound of shell parts keeps none of the sub parts the parts it is made from would be.
+        /// </summary>
+        public void CreateAndImportCompoundPart(string[] partNames, bool extractSubPartsAndGroupBaseParts,
+                                                bool mergeShellSubParts, out string compoundPartName,
+                                                out string[] importedPartNames)
+        {
             compoundPartName = null;
             importedPartNames = null;
+            HashSet<string> partNamesBefore = new HashSet<string>(_model.Geometry.Parts.Keys);
+            if (extractSubPartsAndGroupBaseParts) partNames = ExtractSubPartsToCompound(partNames);
             Guid? targetGroupId =
                 GetLastOrderedDictionaryItemParentGroupId(_model.Geometry.Parts, partNames);
+            if (targetGroupId.HasValue && targetGroupId == GetBaseCompoundPartsGroupId(false)) targetGroupId = null;
             //
             GeometryPart part;
             HashSet<PartType> stlPartTypes = new HashSet<PartType>();
@@ -2915,6 +2944,7 @@ namespace PrePoMax
                 mesh.MergeGeometryParts(partNames, out geometryPart, out mergedPartNames);
                 // Hide parts
                 HideGeometryParts(mergedPartNames);
+                if (extractSubPartsAndGroupBaseParts) MoveToBaseCompoundPartsGroup(mergedPartNames);
                 // Add parts
                 importedPartNames =
                     _model.Geometry.AddPartsFromMesh(mesh, new string[] { geometryPart.Name }, null,
@@ -2932,12 +2962,269 @@ namespace PrePoMax
                 {
                     string brepFileName = createdFileNames[0];
                     HideGeometryParts(partNames);
+                    if (extractSubPartsAndGroupBaseParts) MoveToBaseCompoundPartsGroup(partNames);
                     ImportBrepCompoundPart(brepFileName, partNames, targetGroupId,
                                            out compoundPartName, out importedPartNames);
                     SetCompoundedSplitSubParts(partNames, compoundPartName, brepFileName);
+                    if (mergeShellSubParts) MergeShellSubPartsOfAddedParts(partNamesBefore);
                 }
             }
             else throw new NotSupportedException();
+        }
+        private void MergeShellSubPartsOfAddedParts(HashSet<string> partNamesBefore)
+        {
+            bool merged = false;
+            foreach (var entry in _model.Geometry.Parts)
+            {
+                if (partNamesBefore.Contains(entry.Key) || !IsShellPartWithSubParts(entry.Value)) continue;
+                ((GeometryPart)entry.Value).ShellSubParts = null;
+                merged = true;
+            }
+            if (!merged) return;
+            //
+            if (_currentView == ViewGeometryModelResults.Geometry) DrawGeometry(false);
+            _form.RegenerateTree();
+        }
+        /// <summary>
+        /// The group of the geometry tree the parts a compound was made from are put into, made when it is asked for
+        /// and missing.
+        /// </summary>
+        private Guid? GetBaseCompoundPartsGroupId(bool create)
+        {
+            OrderedDictionaryItemLayout<string> layout = _model.Geometry.Parts.GetItemLayoutSnapshot();
+            OrderedDictionaryItemNode<string> group = layout.Nodes.FirstOrDefault(
+                node => node.IsGroup && String.Equals(node.Name, Globals.BaseCompoundPartsGroupName,
+                                                      StringComparison.OrdinalIgnoreCase));
+            if (group != null) return group.Id;
+            if (!create) return null;
+            return _model.Geometry.Parts.CreateGroup(Globals.BaseCompoundPartsGroupName, null, layout.Nodes.Count);
+        }
+        private void MoveToBaseCompoundPartsGroup(string[] partNames)
+        {
+            HashSet<string> names = new HashSet<string>(partNames);
+            names.UnionWith(GetMeshablePartNames(partNames));
+            MoveOrderedDictionaryItemsToParent(_model.Geometry.Parts, names, GetBaseCompoundPartsGroupId(true));
+        }
+        /// <summary>
+        /// Extracts the named sub parts to parts, and answers the names of the parts to compound: the parts made of
+        /// the sub parts with the parts that were named. A shell part all the sub parts of which are named is
+        /// compounded itself.
+        /// </summary>
+        private string[] ExtractSubPartsToCompound(string[] names)
+        {
+            List<string> partNames = new List<string>();
+            List<string> subPartNames = new List<string>();
+            foreach (string name in names)
+            {
+                if (_model.Geometry.Parts.ContainsKey(name))
+                {
+                    CompoundGeometryPart compoundPart = GetCompoundPartOfSubPart(_model.Geometry, name);
+                    if (compoundPart != null && !compoundPart.HasCellSubParts && !names.Contains(compoundPart.Name))
+                        subPartNames.Add(name);
+                    else if (!partNames.Contains(name)) partNames.Add(name);
+                    continue;
+                }
+                //
+                GeometryPart shellPart = GetShellPartOfSubPart(name);
+                if (shellPart == null) throw new CaeException("The part " + name + " does not exist.");
+                if (names.Contains(shellPart.Name)) continue;
+                if (shellPart.GetShellSubPartNames().All(names.Contains))
+                {
+                    if (!partNames.Contains(shellPart.Name)) partNames.Add(shellPart.Name);
+                }
+                else subPartNames.Add(name);
+            }
+            if (subPartNames.Count > 0) partNames.AddRange(ExtractSubPartsToParts(subPartNames.ToArray()));
+            return partNames.ToArray();
+        }
+        public void CheckExtractSubPartsToParts(string[] subPartNames)
+        {
+            if (subPartNames == null || subPartNames.Length == 0)
+                throw new CaeException("Extract to part: no sub-parts are selected.");
+            foreach (string name in subPartNames)
+            {
+                if (_model.Geometry.Parts.ContainsKey(name))
+                {
+                    CompoundGeometryPart compoundPart = GetCompoundPartOfSubPart(_model.Geometry, name);
+                    if (compoundPart == null)
+                        throw new CaeException("Extract to part: the part " + name + " is not a sub-part.");
+                    if (compoundPart.HasCellSubParts)
+                        throw new CaeException("Extract to part: the cells of the split compound part " +
+                                               compoundPart.Name + " cannot be extracted.");
+                    if (!compoundPart.IsCADPart)
+                        throw new CaeException("Extract to part: only the sub-parts of a CAD part can be extracted.");
+                }
+                else
+                {
+                    GeometryPart shellPart = GetShellPartOfSubPart(name);
+                    if (shellPart == null) throw new CaeException("Extract to part: the sub-part " + name +
+                                                                  " does not exist.");
+                    if (!shellPart.IsCADPart)
+                        throw new CaeException("Extract to part: only the sub-parts of a CAD part can be extracted.");
+                }
+            }
+        }
+        /// <summary>
+        /// Makes a part of each named sub part and leaves the compound as it is. A solid of a compound part and the
+        /// faces of a sub part of a shell part are copied into a new part named after the sub part. Answers the names
+        /// of the new parts.
+        /// </summary>
+        public string[] ExtractSubPartsToParts(string[] subPartNames)
+        {
+            subPartNames = subPartNames.Distinct().ToArray();
+            CheckExtractSubPartsToParts(subPartNames);
+            //
+            List<string> solidSubPartNames = new List<string>();
+            List<GeometryPart> shellParts = new List<GeometryPart>();
+            List<List<string>> shellSubPartNames = new List<List<string>>();
+            foreach (string name in subPartNames)
+            {
+                if (_model.Geometry.Parts.ContainsKey(name)) solidSubPartNames.Add(name);
+                else
+                {
+                    GeometryPart shellPart = GetShellPartOfSubPart(name);
+                    int index = shellParts.IndexOf(shellPart);
+                    if (index < 0)
+                    {
+                        shellParts.Add(shellPart);
+                        shellSubPartNames.Add(new List<string>());
+                        index = shellParts.Count - 1;
+                    }
+                    shellSubPartNames[index].Add(name);
+                }
+            }
+            //
+            List<string> extractedPartNames = new List<string>();
+            if (solidSubPartNames.Count > 0)
+            {
+                extractedPartNames.AddRange(ExtractCompoundSubParts(solidSubPartNames.ToArray()));
+            }
+            for (int i = 0; i < shellParts.Count; i++)
+                extractedPartNames.AddRange(ExtractShellSubParts(shellParts[i], shellSubPartNames[i].ToArray()));
+            //
+            _lastExtractedPartNames = extractedPartNames.ToArray();
+            return _lastExtractedPartNames;
+        }
+        private string[] ExtractCompoundSubParts(string[] subPartNames)
+        {
+            string workDirectory = _settings.GetWorkDirectory();
+            List<string> extractedPartNames = new List<string>();
+            foreach (string subPartName in subPartNames)
+            {
+                GeometryPart subPart = (GeometryPart)_model.Geometry.Parts[subPartName];
+                if (subPart.CADFileData == null)
+                    throw new CaeException("Extract to part: the sub-part " + subPartName + " holds no geometry.");
+                //
+                string brepFileName = Tools.GetNonExistentRandomFileName(workDirectory, ".brep");
+                try
+                {
+                    File.WriteAllText(brepFileName, subPart.CADFileData);
+                    string[] importedNames = ImportBrepPartFile(brepFileName);
+                    if (importedNames == null || importedNames.Length != 1)
+                        throw new CaeException("Extract to part: the sub-part " + subPartName +
+                                               " could not be imported as a part.");
+                    string partName = GetDeleteCompoundFacesPartName(subPartName, importedNames[0]);
+                    BasePart extractedPart = _model.Geometry.Parts[importedNames[0]];
+                    extractedPart.Name = partName;
+                    extractedPart.Color = subPart.Color;
+                    _model.Geometry.Parts.Replace(importedNames[0], partName, extractedPart);
+                    extractedPartNames.Add(partName);
+                }
+                finally
+                {
+                    if (File.Exists(brepFileName)) File.Delete(brepFileName);
+                }
+            }
+            UpdateAfterImport(".brep");
+            CheckAndUpdateModelValidity(true);
+            return extractedPartNames.ToArray();
+        }
+        private string[] ExtractShellSubParts(GeometryPart part, string[] subPartNames)
+        {
+            string workDirectory = _settings.GetWorkDirectory();
+            string[] allSubPartNames = part.GetShellSubPartNames();
+            int[] faceShellSubPartIds = part.GetFaceShellSubPartIds();
+            Guid? targetGroupId = GetLastOrderedDictionaryItemParentGroupId(_model.Geometry.Parts,
+                                                                            new string[] { part.Name });
+            // The faces of each sub part are written out of the part, which keeps them
+            string[] brepFileNames = new string[subPartNames.Length];
+            int[] numOfPieces = new int[subPartNames.Length];
+            Color[] colors = new Color[subPartNames.Length];
+            bool[] visibilities = new bool[subPartNames.Length];
+            try
+            {
+                for (int i = 0; i < subPartNames.Length; i++)
+                {
+                    int shellSubPartId = Array.IndexOf(allSubPartNames, subPartNames[i]);
+                    colors[i] = part.ShellSubParts[shellSubPartId].Color;
+                    visibilities[i] = part.Visible && part.ShellSubParts[shellSubPartId].Visible;
+                    List<int> otherKernelFaceIds = new List<int>();
+                    for (int faceId = 0; faceId < faceShellSubPartIds.Length; faceId++)
+                    {
+                        int geometryId = FeMesh.GetGeometryId(faceId, (int)GeometryType.ShellFrontSurface, part.PartId);
+                        if (faceShellSubPartIds[faceId] != shellSubPartId)
+                            otherKernelFaceIds.Add(GetSplitGeometryKernelId(geometryId));
+                    }
+                    if (otherKernelFaceIds.Count == faceShellSubPartIds.Length)
+                        throw new CaeException("Extract to part: the sub-part " + subPartNames[i] + " holds no faces.");
+                    //
+                    string writtenFileName = DeleteCadPartFaces(part, otherKernelFaceIds.ToArray());
+                    if (writtenFileName == null)
+                        throw new CaeException("Extract to part: the faces of the sub-part " + subPartNames[i] +
+                                               " could not be written out of the part " + part.Name + ".");
+                    string[] writtenPieceFileNames = GetDeleteFacesPieceFileNames(
+                        writtenFileName, 1, ReadDeleteFacesNumber(writtenFileName + ".pieces"));
+                    brepFileNames[i] = Tools.GetNonExistentRandomFileName(workDirectory, ".brep");
+                    numOfPieces[i] = writtenPieceFileNames.Length;
+                    File.Copy(writtenFileName, brepFileNames[i], true);
+                    string[] pieceFileNames = GetDeleteFacesPieceFileNames(brepFileNames[i], 1, numOfPieces[i]);
+                    for (int j = 0; j < pieceFileNames.Length; j++)
+                        File.Copy(writtenPieceFileNames[j], pieceFileNames[j], true);
+                }
+                HashSet<string> oldPartNames = CaptureOrderedDictionaryItemNamesForGroupPlacement(
+                    _model.Geometry.Parts, targetGroupId);
+                List<string> extractedPartNames = new List<string>();
+                for (int i = 0; i < subPartNames.Length; i++)
+                {
+                    string[] importedNames = ImportBrepPartFile(brepFileNames[i]);
+                    if (importedNames == null || importedNames.Length != 1)
+                        throw new CaeException("Extract to part: the sub-part " + subPartNames[i] +
+                                               " could not be imported as a shell part.");
+                    string partName = GetDeleteCompoundFacesPartName(subPartNames[i], importedNames[0]);
+                    BasePart extractedPart = _model.Geometry.Parts[importedNames[0]];
+                    extractedPart.Name = partName;
+                    extractedPart.Color = colors[i];
+                    extractedPart.Visible = visibilities[i];
+                    _model.Geometry.Parts.Replace(importedNames[0], partName, extractedPart);
+                    extractedPartNames.Add(partName);
+                    //
+                    int numOfFaces = 0;
+                    string[] pieceNames = ImportDeleteFacesPieces(
+                        partName, GetDeleteFacesPieceFileNames(brepFileNames[i], 1, numOfPieces[i]), ref numOfFaces);
+                    foreach (string pieceName in pieceNames)
+                    {
+                        _model.Geometry.Parts[pieceName].Color = colors[i];
+                        _model.Geometry.Parts[pieceName].Visible = visibilities[i];
+                    }
+                    extractedPartNames.AddRange(pieceNames);
+                }
+                MoveAddedOrderedDictionaryItemsToGroup(_model.Geometry.Parts, oldPartNames, targetGroupId);
+                UpdateAfterImport(".brep");
+                CheckAndUpdateModelValidity(true);
+                return extractedPartNames.ToArray();
+            }
+            finally
+            {
+                for (int i = 0; i < brepFileNames.Length; i++)
+                {
+                    if (brepFileNames[i] == null) continue;
+                    if (File.Exists(brepFileNames[i])) File.Delete(brepFileNames[i]);
+                    foreach (string pieceFileName in GetDeleteFacesPieceFileNames(brepFileNames[i], 1, numOfPieces[i]))
+                    {
+                        if (File.Exists(pieceFileName)) File.Delete(pieceFileName);
+                    }
+                }
+            }
         }
         public string[] CreateBrepCompoundPart(string[] partNames)
         {
@@ -3035,6 +3322,7 @@ namespace PrePoMax
                     PartProperties properties = _model.Geometry.Parts[partName].GetProperties();
                     properties.Name = compoundPartName;
                     ReplaceGeometryPartProperties(partName, properties);
+                    SetShellSubPartsFromSourceParts(compoundPartName, createdFromPartNames);
                 }
             }
             else
@@ -4799,6 +5087,66 @@ namespace PrePoMax
             CRenameSplitSubPart comm = new CRenameSplitSubPart(compoundPartName, oldSubPartName, newSubPartName);
             _commands.AddAndExecute(comm);
         }
+        public void MoveShellFacesToSubPartCommand(GeometrySelection geometrySelection, string subPartName)
+        {
+            // The faces and the name are checked before the command is recorded, so a refused move leaves nothing in
+            // the history
+            if (string.IsNullOrWhiteSpace(subPartName))
+                throw new CaeException("Move faces to sub-part: enter the name of the sub-part.");
+            subPartName = subPartName.Trim();
+            GeometryPart part = GetShellPartOfFaces(geometrySelection.GeometryIds, out _);
+            if (part.GetShellSubPart(subPartName) == null)
+            {
+                GeometryPart otherPart = GetShellPartOfSubPart(subPartName);
+                if (otherPart != null)
+                    throw new CaeException("Move faces to sub-part: the sub-part " + subPartName + " belongs to the part " +
+                                           otherPart.Name + " and the selected faces to the part " + part.Name +
+                                           ". Faces can only be moved between the sub-parts of the part they lie on.");
+                CheckName(null, subPartName, _model.GetReservedPartNames(), "part");
+            }
+            CMoveShellFacesToSubPart comm = new CMoveShellFacesToSubPart(geometrySelection, subPartName);
+            _commands.AddAndExecute(comm);
+        }
+        /// <summary>
+        /// Merges the named sub parts of a shell part into the first of them, which is moving the faces of the others
+        /// to it.
+        /// </summary>
+        public void MergeShellSubPartsCommand(string partName, string[] subPartNames)
+        {
+            GeometryPart part = GetGeometryPart(partName);
+            if (part == null || !IsShellPartWithSubParts(part))
+                throw new CaeException("Merge sub-parts: the part " + partName + " has no sub-parts.");
+            if (subPartNames == null || subPartNames.Length < 2)
+                throw new CaeException("Merge sub-parts: select at least two sub-parts of one shell part.");
+            //
+            string[] allSubPartNames = part.GetShellSubPartNames();
+            List<int> geometryIds = new List<int>();
+            foreach (string subPartName in subPartNames)
+            {
+                int shellSubPartId = Array.IndexOf(allSubPartNames, subPartName);
+                if (shellSubPartId < 0)
+                    throw new CaeException("Merge sub-parts: the part " + partName + " has no sub-part " + subPartName +
+                                           ".");
+                if (subPartName == subPartNames[0]) continue;
+                foreach (int faceId in GetShellSubPartFaceIds(part, shellSubPartId))
+                    geometryIds.Add(FeMesh.GetGeometryId(faceId, (int)GeometryType.ShellFrontSurface, part.PartId));
+            }
+            if (geometryIds.Count == 0)
+                throw new CaeException("Merge sub-parts: the sub-parts to merge hold no faces.");
+            //
+            Selection selection = new Selection();
+            selection.CurrentView = (int)ViewGeometryModelResults.Geometry;
+            selection.SelectItem = vtkSelectItem.GeometrySurface;
+            selection.Add(new SelectionNodeIds(vtkSelectOperation.None, false, geometryIds.ToArray(), true));
+            MoveShellFacesToSubPartCommand(new GeometrySelection("Selection", geometryIds.ToArray(), selection),
+                                           subPartNames[0]);
+        }
+        public void RenameShellSubPartCommand(string partName, string oldSubPartName, string newSubPartName)
+        {
+            CheckRenameShellSubPart(partName, oldSubPartName, newSubPartName);
+            CRenameShellSubPart comm = new CRenameShellSubPart(partName, oldSubPartName, newSubPartName);
+            _commands.AddAndExecute(comm);
+        }
         public string GroupSplitCellsCommand(string compoundPartName, string[] cellNames, string subPartName)
         {
             // The sub part is resolved before the command is recorded, so a refused grouping leaves nothing in the
@@ -4871,9 +5219,21 @@ namespace PrePoMax
             CRemoveGeometryParts comm = new CRemoveGeometryParts(partNames);
             _commands.AddAndExecute(comm);
         }
+        // Returns the parts the sub parts became
+        public string[] ExtractSubPartsToPartsCommand(string[] subPartNames)
+        {
+            CheckExtractSubPartsToParts(subPartNames);
+            CExtractSubPartsToParts comm = new CExtractSubPartsToParts(subPartNames);
+            _commands.AddAndExecute(comm);
+            return _lastExtractedPartNames;
+        }
         public void CreateAndImportCompoundPartCommand(string[] partNames)
         {
-            CCreateAndImportCompoundPart comm = new CCreateAndImportCompoundPart(partNames);
+            CreateAndImportCompoundPartCommand(partNames, false);
+        }
+        public void CreateAndImportCompoundPartCommand(string[] partNames, bool mergeShellSubParts)
+        {
+            CCreateAndImportCompoundPart comm = new CCreateAndImportCompoundPart(partNames, mergeShellSubParts);
             _commands.AddAndExecute(comm);
         }
         public void RegenerateCompoundPartsCommand(string[] compoundPartNames)
@@ -5233,6 +5593,191 @@ namespace PrePoMax
             }
             //
             _form.RegenerateTree();
+        }
+        /// <summary>
+        /// Moves the selected faces of a shell part to its sub part of the given name, made when the part has none of
+        /// that name, or back to the part itself when no name is given. A sub part left with no faces is dropped unless
+        /// the part was meshed into it, so that the next mesh of the part replaces that mesh part.
+        /// </summary>
+        public void MoveShellFacesToSubPart(GeometrySelection geometrySelection, string subPartName)
+        {
+            if (geometrySelection.CreationData != null)
+            {
+                // In order for the Regenerate history to work perform the selection
+                _selection = geometrySelection.CreationData.DeepCopy(true, false);
+                geometrySelection.GeometryIds = GetSelectionIds();
+                _selection.Clear();
+            }
+            int[] faceIds;
+            GeometryPart part = GetShellPartOfFaces(geometrySelection.GeometryIds, out faceIds);
+            HashSet<int> faceKeys = new HashSet<int>(faceIds.Select(faceId => part.GetFaceKey(faceId)));
+            if (string.IsNullOrWhiteSpace(subPartName))
+                throw new CaeException("Move faces to sub-part: enter the name of the sub-part.");
+            subPartName = subPartName.Trim();
+            //
+            List<ShellSubPart> shellSubParts = part.HasShellSubParts ? part.ShellSubParts.ToList() :
+                                                                       new List<ShellSubPart>();
+            foreach (ShellSubPart shellSubPart in shellSubParts)
+                shellSubPart.FaceKeys = shellSubPart.FaceKeys.Where(faceKey => !faceKeys.Contains(faceKey)).ToArray();
+            //
+            HashSet<string> reservedNames = new HashSet<string>(_model.GetReservedPartNames(),
+                                                                StringComparer.OrdinalIgnoreCase);
+            HashSet<int> reservedPartIds = _model.GetReservedPartIds();
+            ShellSubPart targetSubPart = part.GetShellSubPart(subPartName);
+            if (targetSubPart == null)
+            {
+                CheckName(null, subPartName, reservedNames, "part");
+                targetSubPart = CreateShellSubPart(subPartName, reservedPartIds);
+                shellSubParts.Add(targetSubPart);
+                reservedNames.Add(subPartName);
+            }
+            targetSubPart.FaceKeys = targetSubPart.FaceKeys.Union(faceKeys).OrderBy(faceKey => faceKey).ToArray();
+            // The part becomes a compound of its sub parts, so the faces the first move leaves are a sub part as well
+            if (!part.HasShellSubParts)
+            {
+                int[] otherFaceKeys = Enumerable.Range(0, part.Visualization.FaceCount)
+                                                .Select(faceId => part.GetFaceKey(faceId))
+                                                .Where(faceKey => !faceKeys.Contains(faceKey)).ToArray();
+                if (otherFaceKeys.Length > 0)
+                {
+                    ShellSubPart otherSubPart = CreateShellSubPart(GetShellSubPartNameSuggestion(reservedNames),
+                                                                   reservedPartIds);
+                    otherSubPart.FaceKeys = otherFaceKeys;
+                    otherSubPart.Color = part.Color;
+                    shellSubParts.Insert(0, otherSubPart);
+                }
+            }
+            shellSubParts.RemoveAll(shellSubPart => shellSubPart.FaceKeys.Length == 0 &&
+                                                    (_model.Mesh == null ||
+                                                     !_model.Mesh.Parts.ContainsKey(shellSubPart.Name)));
+            part.ShellSubParts = GetShellSubPartsToKeep(part, shellSubParts);
+            //
+            if (_currentView == ViewGeometryModelResults.Geometry) DrawGeometry(false);
+            _form.RegenerateTree();
+            CheckAndUpdateModelValidity();
+        }
+        private ShellSubPart CreateShellSubPart(string name, HashSet<int> reservedPartIds)
+        {
+            int subPartId = 1;
+            while (reservedPartIds.Contains(subPartId)) subPartId++;
+            reservedPartIds.Add(subPartId);
+            Color[] colorTable = CaeMesh.Globals.ColorTable;
+            return new ShellSubPart(name, subPartId, colorTable[(subPartId - 1) % colorTable.Length], new int[0]);
+        }
+        public string GetShellSubPartNameSuggestion()
+        {
+            return GetShellSubPartNameSuggestion(_model.GetReservedPartNames());
+        }
+        private string GetShellSubPartNameSuggestion(HashSet<string> reservedNames)
+        {
+            string name = reservedNames.GetNextNumberedKey("Sub_part");
+            reservedNames.Add(name);
+            return name;
+        }
+        /// <summary>
+        /// The names of the sub parts of the shell part the faces with the geometry ids lie on, or none when they do not
+        /// lie on one shell part.
+        /// </summary>
+        /// <summary>
+        /// The sub parts the selected faces can be moved to: the sub parts of the shell part the faces lie on, and
+        /// the sub parts of every shell part while no faces are selected.
+        /// </summary>
+        public string[] GetShellSubPartNamesOfFaces(int[] geometryIds)
+        {
+            if (geometryIds == null || geometryIds.Length == 0)
+            {
+                List<string> subPartNames = new List<string>();
+                foreach (var entry in _model.Geometry.Parts)
+                {
+                    if (IsShellPartWithSubParts(entry.Value))
+                        subPartNames.AddRange(((GeometryPart)entry.Value).GetShellSubPartNames());
+                }
+                return subPartNames.ToArray();
+            }
+            //
+            HashSet<int> partIds = new HashSet<int>();
+            foreach (int geometryId in geometryIds)
+            {
+                int[] itemTypePartIds = FeMesh.GetItemTypePartIdsFromGeometryId(geometryId);
+                if (!((GeometryType)itemTypePartIds[1]).IsShellSurface()) return new string[0];
+                partIds.Add(itemTypePartIds[2]);
+            }
+            if (partIds.Count != 1) return new string[0];
+            //
+            if (_model.Geometry.GetPartFromId(partIds.First()) is GeometryPart part) return part.GetShellSubPartNames();
+            return new string[0];
+        }
+        public void RenameShellSubPart(string partName, string oldSubPartName, string newSubPartName)
+        {
+            ShellSubPart shellSubPart = CheckRenameShellSubPart(partName, oldSubPartName, newSubPartName);
+            if (newSubPartName == oldSubPartName) return;
+            //
+            shellSubPart.Name = newSubPartName;
+            if (_currentView == ViewGeometryModelResults.Geometry)
+            {
+                GeometryPart part = (GeometryPart)_model.Geometry.Parts[partName];
+                _form.UpdateActor(oldSubPartName, newSubPartName,
+                                  GetShellSubPartActorColor(part, shellSubPart, GetDrawnGeometryPartColor(part)));
+            }
+            // The mesh part the sub part was meshed into carries its name
+            if (_model.Mesh != null && _model.Mesh.Parts.ContainsKey(oldSubPartName))
+            {
+                MeshPart meshPart = GetModelPart(oldSubPartName);
+                meshPart.Name = newSubPartName;
+                _model.Mesh.Parts.Replace(oldSubPartName, meshPart.Name, meshPart);
+                if (_currentView == ViewGeometryModelResults.Model)
+                    _form.UpdateActor(oldSubPartName, meshPart.Name, meshPart.Color);
+                _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldSubPartName, meshPart, null, false);
+                UpdateAfterPartsChanged();
+            }
+            //
+            _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, oldSubPartName, shellSubPart, null);
+        }
+        private ShellSubPart CheckRenameShellSubPart(string partName, string oldSubPartName, string newSubPartName)
+        {
+            GeometryPart part = _model.Geometry.Parts.TryGetValue(partName, out BasePart basePart) ?
+                                basePart as GeometryPart : null;
+            ShellSubPart shellSubPart = part?.GetShellSubPart(oldSubPartName);
+            if (shellSubPart == null)
+                throw new CaeException("The sub-part " + oldSubPartName + " of the part " + partName + " does not exist.");
+            if (newSubPartName != oldSubPartName)
+            {
+                HashSet<string> reservedNames = new HashSet<string>(_model.GetReservedPartNames(),
+                                                                    StringComparer.OrdinalIgnoreCase);
+                reservedNames.Remove(oldSubPartName);
+                CheckName(oldSubPartName, newSubPartName, reservedNames, "part");
+            }
+            return shellSubPart;
+        }
+        /// <summary>
+        /// The shell part all the selected faces lie on, and their face ids, or an exception when they are not faces of
+        /// one shell part.
+        /// </summary>
+        private GeometryPart GetShellPartOfFaces(int[] geometryIds, out int[] faceIds)
+        {
+            if (geometryIds == null || geometryIds.Length == 0)
+                throw new CaeException("Move faces to sub-part: no faces are selected.");
+            //
+            HashSet<int> partIds = new HashSet<int>();
+            HashSet<int> faceIdSet = new HashSet<int>();
+            foreach (int geometryId in geometryIds)
+            {
+                int[] itemTypePartIds = FeMesh.GetItemTypePartIdsFromGeometryId(geometryId);
+                if (!((GeometryType)itemTypePartIds[1]).IsShellSurface())
+                    throw new CaeException("Move faces to sub-part: only the faces of a shell part can be moved.");
+                faceIdSet.Add(itemTypePartIds[0]);
+                partIds.Add(itemTypePartIds[2]);
+            }
+            if (partIds.Count != 1)
+                throw new CaeException("Move faces to sub-part: the selected faces must belong to one shell part.");
+            //
+            BasePart basePart = _model.Geometry.GetPartFromId(partIds.First());
+            if (!(basePart is GeometryPart part) || part is CompoundGeometryPart || part.PartType != PartType.Shell)
+                throw new CaeException("Move faces to sub-part: the selected faces must belong to a shell part.");
+            //
+            faceIds = faceIdSet.Where(faceId => faceId >= 0 && faceId < part.Visualization.FaceCount)
+                               .OrderBy(faceId => faceId).ToArray();
+            return part;
         }
         private void SetSplitSubPartName(CompoundGeometryPart compoundPart, string oldSubPartName,
                                          string newSubPartName)
@@ -6050,6 +6595,213 @@ namespace PrePoMax
             }
             _form.RegenerateTree();
         }
+        /// <summary>
+        /// Gives each face of a shell part made by compounding shell parts to the part it came from, the one whose
+        /// surface lies closest to it, and makes a shell sub part of the faces of each part. A part that has sub parts
+        /// hands them on: each takes the faces that came from it and keeps its name and color, and the sub part it was
+        /// is given the next free name. A compound of the faces of one source only needs none.
+        /// </summary>
+        private void SetShellSubPartsFromSourceParts(string shellPartName, string[] sourcePartNames)
+        {
+            BasePart basePart;
+            if (!_model.Geometry.Parts.TryGetValue(shellPartName, out basePart) || !(basePart is GeometryPart shellPart) ||
+                shellPart is CompoundGeometryPart || shellPart.PartType != PartType.Shell) return;
+            //
+            List<GeometryPart> sourceParts = new List<GeometryPart>();
+            List<ShellSubPart> sourceSubParts = new List<ShellSubPart>();
+            List<int[][]> sourceCells = new List<int[][]>();
+            foreach (string sourcePartName in sourcePartNames)
+            {
+                if (!_model.Geometry.Parts.TryGetValue(sourcePartName, out basePart) ||
+                    !(basePart is GeometryPart sourcePart) || sourcePart is CompoundGeometryPart ||
+                    sourcePart.Visualization.Cells == null) continue;
+                //
+                if (sourcePart.HasShellSubParts)
+                {
+                    int[] faceShellSubPartIds = sourcePart.GetFaceShellSubPartIds();
+                    for (int i = 0; i < sourcePart.ShellSubParts.Length; i++)
+                    {
+                        List<int[]> cells = new List<int[]>();
+                        for (int faceId = 0; faceId < faceShellSubPartIds.Length; faceId++)
+                        {
+                            if (faceShellSubPartIds[faceId] != i) continue;
+                            foreach (int cellId in sourcePart.Visualization.CellIdsByFace[faceId])
+                                cells.Add(sourcePart.Visualization.Cells[cellId]);
+                        }
+                        sourceParts.Add(sourcePart);
+                        sourceSubParts.Add(sourcePart.ShellSubParts[i]);
+                        sourceCells.Add(cells.ToArray());
+                    }
+                }
+                else
+                {
+                    sourceParts.Add(sourcePart);
+                    sourceSubParts.Add(null);
+                    sourceCells.Add(sourcePart.Visualization.Cells);
+                }
+            }
+            if (sourceParts.Count < 2) return;
+            //
+            int[] faceSourceIds = GetNearestSourceIdOfFaces(shellPart, sourceCells.ToArray());
+            List<int> usedSourceIds = faceSourceIds.Where(id => id >= 0).Distinct().OrderBy(id => id).ToList();
+            if (usedSourceIds.Count < 2)
+            {
+                shellPart.ShellSubParts = null;
+                return;
+            }
+            //
+            HashSet<string> reservedNames = _model.GetReservedPartNames();
+            HashSet<int> reservedPartIds = _model.GetReservedPartIds();
+            List<ShellSubPart> shellSubParts = new List<ShellSubPart>();
+            foreach (int sourceId in usedSourceIds)
+            {
+                string subPartName;
+                Color color;
+                ShellSubPart sourceSubPart = sourceSubParts[sourceId];
+                if (sourceSubPart != null)
+                {
+                    subPartName = sourceSubPart.Name;
+                    color = sourceSubPart.Color;
+                    string sourceSubPartName =
+                        reservedNames.GetNextNumberedKey(NamedClass.GetNameWithoutLastValue(subPartName));
+                    reservedNames.Add(sourceSubPartName);
+                    RenameShellSubPart(sourceParts[sourceId].Name, subPartName, sourceSubPartName);
+                }
+                else
+                {
+                    subPartName =
+                        reservedNames.GetNextNumberedKey(NamedClass.GetNameWithoutLastValue(sourceParts[sourceId].Name));
+                    reservedNames.Add(subPartName);
+                    color = sourceParts[sourceId].Color;
+                }
+                int subPartId = 1;
+                while (reservedPartIds.Contains(subPartId)) subPartId++;
+                reservedPartIds.Add(subPartId);
+                //
+                int[] faceKeys = Enumerable.Range(0, faceSourceIds.Length).Where(faceId => faceSourceIds[faceId] == sourceId)
+                                           .Select(faceId => shellPart.GetFaceKey(faceId)).ToArray();
+                shellSubParts.Add(new ShellSubPart(subPartName, subPartId, color, faceKeys));
+            }
+            shellPart.ShellSubParts = shellSubParts.ToArray();
+        }
+        /// <summary>
+        /// Hands the sub parts of a shell part on to the part its geometry was rebuilt into. The rebuilt faces are
+        /// numbered anew, so each takes the sub part of the old faces it lies on. A sub part left without faces is
+        /// kept only while a mesh part still carries its name.
+        /// </summary>
+        private void CopyShellSubPartsToRebuiltPart(GeometryPart part, GeometryPart rebuiltPart)
+        {
+            if (!part.HasShellSubParts || rebuiltPart is CompoundGeometryPart || rebuiltPart.PartType != PartType.Shell ||
+                part.Visualization == null || rebuiltPart.Visualization == null ||
+                rebuiltPart.Visualization.FaceCount == 0) return;
+            //
+            ShellSubPart[] shellSubParts = part.ShellSubParts;
+            int[] faceShellSubPartIds = part.GetFaceShellSubPartIds();
+            List<int[]>[] sourceCells = new List<int[]>[shellSubParts.Length + 1];
+            for (int i = 0; i < sourceCells.Length; i++) sourceCells[i] = new List<int[]>();
+            for (int i = 0; i < faceShellSubPartIds.Length; i++)
+            {
+                int sourceId = faceShellSubPartIds[i] < 0 ? shellSubParts.Length : faceShellSubPartIds[i];
+                foreach (int cellId in part.Visualization.CellIdsByFace[i])
+                    sourceCells[sourceId].Add(part.Visualization.Cells[cellId]);
+            }
+            int[] faceSourceIds = GetNearestSourceIdOfFaces(rebuiltPart, sourceCells.Select(cells => cells.ToArray())
+                                                                                  .ToArray());
+            List<ShellSubPart> rebuiltShellSubParts = new List<ShellSubPart>();
+            for (int i = 0; i < shellSubParts.Length; i++)
+            {
+                int[] faceKeys = Enumerable.Range(0, faceSourceIds.Length).Where(faceId => faceSourceIds[faceId] == i)
+                                           .Select(faceId => rebuiltPart.GetFaceKey(faceId)).ToArray();
+                if (faceKeys.Length == 0 && (_model.Mesh == null || !_model.Mesh.Parts.ContainsKey(shellSubParts[i].Name)))
+                    continue;
+                ShellSubPart shellSubPart = shellSubParts[i].DeepCopy();
+                shellSubPart.FaceKeys = faceKeys;
+                rebuiltShellSubParts.Add(shellSubPart);
+            }
+            rebuiltPart.ShellSubParts = GetShellSubPartsToKeep(rebuiltPart, rebuiltShellSubParts);
+        }
+        /// <summary>
+        /// The sub parts a shell part keeps. A single sub part that holds every face of the part is the part itself,
+        /// so the part takes its color and keeps none, unless a mesh part still carries the name of the sub part.
+        /// </summary>
+        private ShellSubPart[] GetShellSubPartsToKeep(GeometryPart part, List<ShellSubPart> shellSubParts)
+        {
+            if (shellSubParts.Count == 0) return null;
+            if (shellSubParts.Count == 1 && shellSubParts[0].FaceKeys.Length == part.Visualization.FaceCount &&
+                (_model.Mesh == null || !_model.Mesh.Parts.ContainsKey(shellSubParts[0].Name)))
+            {
+                part.Color = shellSubParts[0].Color;
+                return null;
+            }
+            return shellSubParts.ToArray();
+        }
+        private int[] GetNearestSourceIdOfFaces(GeometryPart part, int[][][] sourceCells)
+        {
+            FeMesh geometry = _model.Geometry;
+            Func<int, double[]> getCoor = nodeId => geometry.Nodes[nodeId].Coor;
+            List<double[][]>[] sourceTriangles = new List<double[][]>[sourceCells.Length];
+            BoundingBox[] sourceBoxes = new BoundingBox[sourceCells.Length];
+            for (int i = 0; i < sourceCells.Length; i++)
+            {
+                sourceTriangles[i] = new List<double[][]>();
+                sourceBoxes[i] = new BoundingBox();
+                foreach (int[] cell in sourceCells[i])
+                {
+                    if (cell.Length < 3) continue;
+                    // Polygons are fanned into triangles from their first node
+                    for (int j = 1; j < cell.Length - 1; j++)
+                        sourceTriangles[i].Add(new double[][] { getCoor(cell[0]), getCoor(cell[j]), getCoor(cell[j + 1]) });
+                    foreach (int nodeId in cell) sourceBoxes[i].IncludeCoor(getCoor(nodeId));
+                }
+            }
+            //
+            VisualizationData vis = part.Visualization;
+            int[] faceSourceIds = new int[vis.FaceCount];
+            const int numOfSamples = 5;
+            for (int faceId = 0; faceId < vis.FaceCount; faceId++)
+            {
+                int[] cellIds = vis.CellIdsByFace[faceId];
+                List<double[]> samples = new List<double[]>();
+                for (int j = 0; j < Math.Min(numOfSamples, cellIds.Length); j++)
+                {
+                    int[] cell = vis.Cells[cellIds[j * cellIds.Length / Math.Min(numOfSamples, cellIds.Length)]];
+                    double[] centroid = new double[3];
+                    foreach (int nodeId in cell)
+                    {
+                        double[] coor = getCoor(nodeId);
+                        for (int k = 0; k < 3; k++) centroid[k] += coor[k] / cell.Length;
+                    }
+                    samples.Add(centroid);
+                }
+                //
+                faceSourceIds[faceId] = -1;
+                double minDistance = double.MaxValue;
+                for (int i = 0; i < sourceCells.Length; i++)
+                {
+                    if (sourceTriangles[i].Count == 0) continue;
+                    // The distance to the box of a part is never larger than the distance to the part
+                    double distance = samples.Sum(sample => Math.Sqrt(sourceBoxes[i].MinOutsideDistance2(sample)));
+                    if (distance >= minDistance) continue;
+                    //
+                    distance = 0;
+                    foreach (double[] sample in samples)
+                    {
+                        double sampleDistance = double.MaxValue;
+                        foreach (double[][] triangle in sourceTriangles[i])
+                            sampleDistance = Math.Min(sampleDistance, SweepSymmetry.DistanceToTriangle(sample, triangle[0],
+                                                                                                    triangle[1], triangle[2]));
+                        distance += sampleDistance;
+                        if (distance >= minDistance) break;
+                    }
+                    if (distance < minDistance)
+                    {
+                        minDistance = distance;
+                        faceSourceIds[faceId] = i;
+                    }
+                }
+            }
+            return faceSourceIds;
+        }
         // End Transform
         public void CopyGeometryPartsToResults(string[] partNames)
         {
@@ -6178,7 +6930,126 @@ namespace PrePoMax
             }
             return false;
         }
+        /// <summary>
+        /// Hides or shows the named shell sub parts, and the sub parts of the named shell parts with them, and answers
+        /// the geometry parts to hide or show: the named ones, and a shell part whose sub parts all became hidden or one
+        /// of which became visible.
+        /// </summary>
+        private string[] SetShellSubPartsVisibility(string[] names, bool visible, out string[] shellSubPartNames)
+        {
+            bool shellSubPartsChanged = false;
+            List<string> namedShellSubPartNames = new List<string>();
+            List<string> geometryPartNames = new List<string>();
+            foreach (string name in names)
+            {
+                if (_model.Geometry.Parts.TryGetValue(name, out BasePart basePart))
+                {
+                    geometryPartNames.Add(name);
+                    if (basePart is GeometryPart part && !(part is CompoundGeometryPart) && part.HasShellSubParts)
+                    {
+                        foreach (ShellSubPart shellSubPart in part.ShellSubParts) shellSubPart.Visible = visible;
+                        shellSubPartsChanged = true;
+                    }
+                    continue;
+                }
+                //
+                GeometryPart shellPart = GetShellPartOfSubPart(name);
+                if (shellPart == null) continue;
+                shellPart.GetShellSubPart(name).Visible = visible;
+                shellSubPartsChanged = true;
+                namedShellSubPartNames.Add(name);
+                bool anyVisible = shellPart.ShellSubParts.Any(shellSubPart => shellSubPart.Visible);
+                if ((visible && !shellPart.Visible) || (!visible && !anyVisible)) geometryPartNames.Add(shellPart.Name);
+            }
+            shellSubPartNames = shellSubPartsChanged ? namedShellSubPartNames.ToArray() : null;
+            return geometryPartNames.Distinct().ToArray();
+        }
+        /// <summary>
+        /// Updates the tree nodes of the named shell sub parts and of the sub parts of the named shell parts.
+        /// </summary>
+        private void UpdateShellSubPartTreeNodes(string[] names)
+        {
+            foreach (string name in names)
+            {
+                if (_model.Geometry.Parts.TryGetValue(name, out BasePart basePart))
+                {
+                    if (!IsShellPartWithSubParts(basePart)) continue;
+                    foreach (ShellSubPart shellSubPart in ((GeometryPart)basePart).ShellSubParts)
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, shellSubPart.Name, shellSubPart, null,
+                                             false);
+                }
+                else
+                {
+                    ShellSubPart shellSubPart = GetShellPartOfSubPart(name)?.GetShellSubPart(name);
+                    if (shellSubPart != null)
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, name, shellSubPart, null, false);
+                }
+            }
+        }
+        private void UpdateShellSubPartActorColor(GeometryPart shellPart, ShellSubPart shellSubPart)
+        {
+            if (_currentView != ViewGeometryModelResults.Geometry) return;
+            _form.UpdateActor(shellSubPart.Name, shellSubPart.Name,
+                              GetShellSubPartActorColor(shellPart, shellSubPart, GetDrawnGeometryPartColor(shellPart)));
+        }
+        private static bool IsShellPartWithSubParts(BasePart part)
+        {
+            return part is GeometryPart geometryPart && !(part is CompoundGeometryPart) && geometryPart.HasShellSubParts;
+        }
+        /// <summary>
+        /// The properties a sub part of a shell part is edited with: its name, its color and the number of its facets.
+        /// </summary>
+        public PartProperties GetShellSubPartProperties(string subPartName, out string shellPartName)
+        {
+            GeometryPart shellPart = GetShellPartOfSubPart(subPartName);
+            if (shellPart == null) throw new CaeException("The sub-part " + subPartName + " does not exist.");
+            shellPartName = shellPart.Name;
+            //
+            int shellSubPartId = Array.IndexOf(shellPart.GetShellSubPartNames(), subPartName);
+            PartProperties properties = shellPart.GetProperties();
+            properties.Name = subPartName;
+            properties.Color = shellPart.ShellSubParts[shellSubPartId].Color;
+            properties.MassProperties = new PartMassProperties();
+            properties.NumberOfElements = 0;
+            foreach (int faceId in GetShellSubPartFaceIds(shellPart, shellSubPartId))
+                properties.NumberOfElements += shellPart.Visualization.CellIdsByFace[faceId].Length;
+            return properties;
+        }
+        public bool IsShellPartWithSubParts(string partName)
+        {
+            return _model.Geometry.Parts.TryGetValue(partName, out BasePart part) && IsShellPartWithSubParts(part);
+        }
+        public void ReplaceShellSubPartPropertiesCommand(string shellPartName, string subPartName,
+                                                         PartProperties properties)
+        {
+            ShellSubPart shellSubPart = GetGeometryPart(shellPartName).GetShellSubPart(subPartName);
+            Color color = shellSubPart.Color;
+            if (properties.Name != subPartName) RenameShellSubPartCommand(shellPartName, subPartName, properties.Name);
+            if (Color.FromArgb(255, properties.Color) != Color.FromArgb(255, color))
+                SetColorForGeometryPartsCommand(new string[] { properties.Name }, properties.Color);
+            if (properties.Color.A != color.A)
+                SetTransparencyForGeometryPartsCommand(new string[] { properties.Name }, properties.Color.A);
+        }
+        public Color GetGeometryPartColor(string name)
+        {
+            if (_model.Geometry.Parts.TryGetValue(name, out BasePart part)) return part.Color;
+            GeometryPart shellPart = GetShellPartOfSubPart(name);
+            if (shellPart != null) return shellPart.GetShellSubPart(name).Color;
+            throw new CaeException("The part " + name + " does not exist.");
+        }
         public void HideGeometryParts(string[] partNames)
+        {
+            string[] namedPartNames = partNames;
+            partNames = SetShellSubPartsVisibility(partNames, false, out string[] shellSubPartNames);
+            HideGeometryPartsWithoutShellSubParts(partNames);
+            if (shellSubPartNames != null)
+            {
+                if (_currentView == ViewGeometryModelResults.Geometry && shellSubPartNames.Length > 0)
+                    _form.HideActors(shellSubPartNames, false);
+                UpdateShellSubPartTreeNodes(namedPartNames);
+            }
+        }
+        private void HideGeometryPartsWithoutShellSubParts(string[] partNames)
         {
             BeforeHideShow();
             //
@@ -6227,6 +7098,18 @@ namespace PrePoMax
         }
         public void ShowGeometryParts(string[] partNames)
         {
+            string[] namedPartNames = partNames;
+            partNames = SetShellSubPartsVisibility(partNames, true, out string[] shellSubPartNames);
+            ShowGeometryPartsWithoutShellSubParts(partNames);
+            if (shellSubPartNames != null)
+            {
+                if (_currentView == ViewGeometryModelResults.Geometry && shellSubPartNames.Length > 0)
+                    _form.ShowActors(shellSubPartNames, false);
+                UpdateShellSubPartTreeNodes(namedPartNames);
+            }
+        }
+        private void ShowGeometryPartsWithoutShellSubParts(string[] partNames)
+        {
             BeforeHideShow();
             //
             bool show;
@@ -6274,6 +7157,52 @@ namespace PrePoMax
         }
         public void SetColorForGeometryParts(string[] partNames, Color color)
         {
+            partNames = SetShellSubPartsColor(partNames, shellSubPart => Color.FromArgb(shellSubPart.Color.A, color));
+            SetColorForGeometryPartsWithoutShellSubParts(partNames, color);
+        }
+        /// <summary>
+        /// Colors the named shell sub parts and answers the other names, which are the names of geometry parts.
+        /// </summary>
+        private string[] SetShellSubPartsColor(string[] names, Func<ShellSubPart, Color> getColor)
+        {
+            List<string> geometryPartNames = new List<string>();
+            List<KeyValuePair<GeometryPart, ShellSubPart>> changedShellSubParts =
+                new List<KeyValuePair<GeometryPart, ShellSubPart>>();
+            foreach (string name in names)
+            {
+                BasePart part;
+                if (_model.Geometry.Parts.TryGetValue(name, out part))
+                {
+                    geometryPartNames.Add(name);
+                    // A shell part hands the color on to its sub parts, as a compound part does
+                    if (IsShellPartWithSubParts(part))
+                    {
+                        foreach (ShellSubPart shellSubPart in ((GeometryPart)part).ShellSubParts)
+                            changedShellSubParts.Add(new KeyValuePair<GeometryPart, ShellSubPart>((GeometryPart)part,
+                                                                                                    shellSubPart));
+                    }
+                    continue;
+                }
+                GeometryPart shellPart = GetShellPartOfSubPart(name);
+                if (shellPart == null) geometryPartNames.Add(name);
+                else changedShellSubParts.Add(new KeyValuePair<GeometryPart, ShellSubPart>(shellPart,
+                                                                                           shellPart.GetShellSubPart(name)));
+            }
+            foreach (var entry in changedShellSubParts)
+            {
+                entry.Value.Color = getColor(entry.Value);
+                UpdateShellSubPartActorColor(entry.Key, entry.Value);
+            }
+            if (changedShellSubParts.Count > 0)
+            {
+                if (_currentView == ViewGeometryModelResults.Geometry) AnnotateWithColorLegend();
+                foreach (var entry in changedShellSubParts)
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, entry.Value.Name, entry.Value, null, false);
+            }
+            return geometryPartNames.ToArray();
+        }
+        private void SetColorForGeometryPartsWithoutShellSubParts(string[] partNames, Color color)
+        {
             BasePart part;
             HashSet<string> partNamesToSet = new HashSet<string>(partNames);
             // Find all sub parts to set except the compound parts
@@ -6299,6 +7228,10 @@ namespace PrePoMax
         }
         public void ResetColorForGeometryParts(string[] partNames)
         {
+            Color[] colorTable = CaeMesh.Globals.ColorTable;
+            partNames = SetShellSubPartsColor(partNames, shellSubPart =>
+                                              Color.FromArgb(shellSubPart.Color.A,
+                                                             colorTable[(shellSubPart.PartId - 1) % colorTable.Length]));
             BasePart part;
             HashSet<string> partNamesToSet = new HashSet<string>(partNames);
             // Find all sub parts to set except the compound parts
@@ -6324,6 +7257,8 @@ namespace PrePoMax
         }
         public void SetTransparencyForGeometryParts(string[] partNames, byte alpha)
         {
+            // The sub parts of a shell part hold its transparency, each its own
+            partNames = SetShellSubPartsColor(partNames, shellSubPart => Color.FromArgb(alpha, shellSubPart.Color));
             BasePart part;
             HashSet<string> partNamesToSet = new HashSet<string>(partNames);
             // Find all sub parts to set except the compound parts
@@ -6340,7 +7275,7 @@ namespace PrePoMax
             foreach (var name in partNamesToSet)
             {
                 part = _model.Geometry.Parts[name];
-                part.Color = Color.FromArgb(alpha, part.Color);
+                part.Color = Color.FromArgb(IsShellPartWithSubParts(part) ? (byte)255 : alpha, part.Color);
                 _form.UpdateActor(name, name, GetDrawnGeometryPartColor(part));
                 _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, name, part, null, false);
             }
@@ -6350,6 +7285,9 @@ namespace PrePoMax
         public void RemoveGeometryParts(string[] partNames, bool keepGeometrySelections, bool checkValidity = true,
                                         bool drawGeometry = true)
         {
+            partNames = RemoveShellSubParts(partNames);
+            if (partNames.Length == 0) return;
+            //
             BasePart part;
             HashSet<string> partNamesToRemove = new HashSet<string>();
             HashSet<string> compoundPartNamesToRemove = new HashSet<string>();
@@ -6404,6 +7342,31 @@ namespace PrePoMax
                 cellsRenamed = true;
             }
             if (cellsRenamed) _form.RegenerateTree();
+        }
+        /// <summary>
+        /// Deletes the named sub parts of shell parts, which is deleting their faces from the geometry of the shell
+        /// part, and answers the other names, which are the names of geometry parts.
+        /// </summary>
+        private string[] RemoveShellSubParts(string[] names)
+        {
+            List<string> partNames = new List<string>();
+            List<int> geometryIds = new List<int>();
+            foreach (string name in names)
+            {
+                if (_model.Geometry.Parts.ContainsKey(name)) { partNames.Add(name); continue; }
+                //
+                GeometryPart shellPart = GetShellPartOfSubPart(name);
+                if (shellPart == null) throw new CaeException("The part " + name + " does not exist.");
+                if (names.Contains(shellPart.Name)) continue;
+                if (!shellPart.IsCADPart)
+                    throw new CaeException("The sub-part " + name + " cannot be deleted: only the faces of a CAD " +
+                                           "part can be deleted.");
+                int shellSubPartId = Array.IndexOf(shellPart.GetShellSubPartNames(), name);
+                foreach (int faceId in GetShellSubPartFaceIds(shellPart, shellSubPartId))
+                    geometryIds.Add(FeMesh.GetGeometryId(faceId, (int)GeometryType.ShellFrontSurface, shellPart.PartId));
+            }
+            if (geometryIds.Count > 0) DeleteCadPartFaces(geometryIds.ToArray());
+            return partNames.ToArray();
         }
         /// <summary>
         /// Takes the sub parts that are being removed out of the compounds that hold them. A sub part is
@@ -7534,13 +8497,17 @@ namespace PrePoMax
             else if (importedFileNames.Length == 1)
             {
                 //_form.ScreenUpdating = false;
+                // The imported part is not shown before it has taken the place of the old one
+                GeometryPart newPart = (GeometryPart)_model.Geometry.Parts[importedFileNames[0]];
+                newPart.Visible = false;
                 // Add the imported part to the model tree
                 UpdateAfterImport(extension);
                 // Copy old part properties to the new part
-                GeometryPart newPart = (GeometryPart)_model.Geometry.Parts[importedFileNames[0]];
+                newPart.Visible = !part.HasShellSubParts || part.Visible;
                 newPart.Name = part.Name;
                 newPart.Color = part.Color;
                 newPart.AddElementTypeEnums(part.GetElementTypeEnums());
+                CopyShellSubPartsToRebuiltPart(part, newPart);
                 // Switch old and new part in the dictionary
                 _model.Geometry.Parts.Replace(part.Name, newPart.Name, newPart);
                 part.Name = importedFileNames[0];
@@ -7549,10 +8516,10 @@ namespace PrePoMax
                 RemoveGeometryParts(new string[] { part.Name }, keepGeometrySelections, false, false);
                 _model.Geometry.ChangePartId(newPart.Name, part.PartId);
                 //
-                UpdateMeshSetupItems(false);
-                //
                 UpdateAfterImport(extension);
-                //
+                // A click is resolved on the drawn geometry, so the items follow the drawing of the new part
+                UpdateMeshSetupItems(false);
+                // A click is resolved on the drawn geometry, so the items follow the drawing of the new part
                 CheckAndUpdateModelValidity();
                 //_form.ScreenUpdating = true;
             }
@@ -11112,6 +12079,10 @@ namespace PrePoMax
                 _selection.Clear();
             }
             else throw new NotSupportedException("The geometry selection does not contain any selection data.");
+            DeleteCadPartFaces(geometrySelection.GeometryIds);
+        }
+        private void DeleteCadPartFaces(int[] geometryIds)
+        {
             // A sub part of a compound carries no geometry of its own, so its faces are numbered inside the solid
             // it was written out of and the compound is what the faces are deleted from, once for all its sub
             // parts, so that a face two of them share is deleted from both
@@ -11127,7 +12098,7 @@ namespace PrePoMax
             Dictionary<string, List<string>> pickedSubPartNamesByCompound = new Dictionary<string, List<string>>();
             int numOfSkippedFaces = 0;
             //
-            foreach (int geometryId in geometrySelection.GeometryIds)
+            foreach (int geometryId in geometryIds)
             {
                 itemTypePartIds = FeMesh.GetItemTypePartIdsFromGeometryId(geometryId);
                 part = _model.Geometry.GetPartFromId(itemTypePartIds[2]);
@@ -12211,6 +13182,7 @@ namespace PrePoMax
                             PrepareGeneratedMesh(generatedMesh);
                             ApplyThickenShellMesh(generatedMesh);
                             AddQuadWildDebugVisualization(generatedMesh);
+                            SplitShellSubPartMeshes(generatedMesh);
                         }
                         finally
                         {
@@ -12360,11 +13332,47 @@ namespace PrePoMax
                 relatedPartNames.AddRange(compoundPart.GetSplitSubPartNames());
             }
             else relatedPartNames.Add(part.Name);
+            relatedPartNames.AddRange(part.GetShellSubPartNames());
             // The parts of an earlier QuadWild debug visualization are replaced too
             if (generatedMesh.QuadWildInputFileInfo != null && _model.Mesh != null)
                 relatedPartNames.AddRange(_model.Mesh.Parts.Keys.Where(name =>
                     QuadWildDebugVisualization.IsDebugItemName(name, part.Name)));
             generatedMesh.RelatedPartNames = relatedPartNames.ToArray();
+        }
+        /// <summary>
+        /// Divides the mesh of a shell part with sub parts into the mesh parts of its sub parts. The mesh is divided
+        /// by its faces, which are the faces of the geometry part in their order, so a mesh with other faces is left
+        /// whole.
+        /// </summary>
+        private void SplitShellSubPartMeshes(GeneratedMeshData generatedMesh)
+        {
+            GeometryPart part = generatedMesh.GeometryPart;
+            if (part is CompoundGeometryPart || !part.HasShellSubParts || generatedMesh.Mesh == null) return;
+            //
+            FeMesh mesh = generatedMesh.Mesh;
+            BasePart meshPart;
+            if (!mesh.Parts.TryGetValue(part.Name, out meshPart) || meshPart.PartType != PartType.Shell)
+            {
+                _form.WriteDataToOutput("Warning: the mesh of the part " + part.Name + " is not a shell mesh, so it is " +
+                                        "not divided into its sub-parts.");
+                return;
+            }
+            if (meshPart.Visualization.FaceCount != part.Visualization.FaceCount)
+            {
+                _form.WriteDataToOutput("Warning: the mesh of the part " + part.Name + " has " +
+                                        meshPart.Visualization.FaceCount + " faces and its geometry " +
+                                        part.Visualization.FaceCount + ", so it is not divided into its sub-parts.");
+                return;
+            }
+            //
+            string[] partNames = mesh.SplitShellPartIntoSubParts(part.Name, part.GetShellSubPartNames(),
+                                                                 part.GetFaceShellSubPartIds(), part.Visualization);
+            foreach (string partName in partNames)
+            {
+                _model.FillMissingGeometryDataOfMeshPart(mesh, partName, part.Name);
+                ShellSubPart shellSubPart = part.GetShellSubPart(partName);
+                if (shellSubPart != null) mesh.Parts[partName].Color = shellSubPart.Color;
+            }
         }
         private void AddQuadWildDebugVisualization(GeneratedMeshData generatedMesh)
         {
@@ -12438,14 +13446,29 @@ namespace PrePoMax
             BasePart part;
             if (_model.Geometry.Parts.TryGetValue(meshPartName, out part)) return part as GeometryPart;
             //
+            GeometryPart shellPart = GetShellPartOfSubPart(meshPartName);
+            if (shellPart != null) return shellPart;
+            //
             CompoundGeometryPart splitCompoundPart = GetSplitCompoundOfSubPart(meshPartName);
             if (splitCompoundPart == null) return null;
             //
             string firstCellName = splitCompoundPart.GetCellNames(meshPartName).FirstOrDefault();
             return firstCellName == null ? null : GetGeometryPart(firstCellName);
         }
+        public GeometryPart GetShellPartOfSubPart(string subPartName)
+        {
+            if (_model?.Geometry == null) return null;
+            foreach (var entry in _model.Geometry.Parts)
+            {
+                if (entry.Value is GeometryPart geometryPart && geometryPart.GetShellSubPart(subPartName) != null)
+                    return geometryPart;
+            }
+            return null;
+        }
         private int GetPartIdOfMeshPart(string meshPartName, GeometryPart geometryPart)
         {
+            ShellSubPart shellSubPart = geometryPart.GetShellSubPart(meshPartName);
+            if (shellSubPart != null) return shellSubPart.PartId;
             // The only cell of a sub part is named after it, and is meshed as the sub part
             CompoundGeometryPart splitCompoundPart = GetSplitCompoundOfSubPart(meshPartName);
             int subPartId = splitCompoundPart == null ? -1 : GetSplitSubPartId(splitCompoundPart, meshPartName);
@@ -12474,6 +13497,7 @@ namespace PrePoMax
         private void CommitGeneratedMeshes(List<GeneratedMeshData> generatedMeshes, MeshBatchPerformance performance)
         {
             generatedMeshes = SortGeneratedMeshesByGeometryOrder(generatedMeshes);
+            Dictionary<string, bool>[] treeState = _form.GetStableTreeExpandCollapseState();
             OrderedDictionaryItemLayout<string> oldMeshPartLayout = null;
             HashSet<string> oldMeshPartNames = new HashSet<string>();
             HashSet<Guid> oldMeshPartGroupIds = new HashSet<Guid>();
@@ -12540,7 +13564,9 @@ namespace PrePoMax
                         {
                             _model.Mesh.ChangePartId(partName, GetPartIdOfMeshPart(partName, geometryPart));
                             renumbered = true;
-                            if (geometryPart.Name != partName) meshPart.Color = geometryPart.Color;
+                            ShellSubPart shellSubPart = geometryPart.GetShellSubPart(partName);
+                            if (shellSubPart != null) meshPart.Color = shellSubPart.Color;
+                            else if (geometryPart.Name != partName) meshPart.Color = geometryPart.Color;
                         }
                         //
                         if (oldMeshPartNames.Contains(partName) && meshPart is MeshPart modelPart &&
@@ -12550,6 +13576,11 @@ namespace PrePoMax
                         if (generatedMesh.SmoothShaded) meshPart.SmoothShaded = true;
                     }
                 }
+                // A sub part left without faces was kept only so that this mesh replaced the mesh part it had
+                GeometryPart meshedPart = generatedMesh.GeometryPart;
+                if (meshedPart.HasShellSubParts)
+                    meshedPart.ShellSubParts = meshedPart.ShellSubParts.Where(shellSubPart => shellSubPart.FaceKeys.Length > 0)
+                                                                       .ToArray();
             }
             phaseWatch.Stop();
             performance.Import = phaseWatch.Elapsed.TotalSeconds;
@@ -12585,6 +13616,7 @@ namespace PrePoMax
             if (renumbered) UpdateGeometryBasedItems(false, true);
             FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
             _form.RegenerateTree(true);
+            _form.SetStableTreeExpandCollapseState(treeState);
             _lastInvertedElementPartNames = invertedPartNames.ToArray();
             phaseWatch.Stop();
             performance.Finalization += phaseWatch.Elapsed.TotalSeconds;
@@ -14264,6 +15296,7 @@ namespace PrePoMax
             BasePart geometryPart;
             if (_model.Geometry == null || _model.Mesh == null) return false;
             if (!_model.Mesh.Parts.TryGetValue(partName, out meshPart)) return false;
+            if (GetShellSubPartTopologyIds(partName, out _, out _, out _)) return true;
             if (!_model.Geometry.GetAllCADPartNames().Contains(partName)) return false;
             if (!_model.Geometry.Parts.TryGetValue(partName, out geometryPart)) return false;
             if (!(geometryPart is GeometryPart gp) || gp.CADFileData == null) return false;
@@ -14271,6 +15304,67 @@ namespace PrePoMax
             return meshPart.Visualization.FaceCount == geometryPart.Visualization.FaceCount &&
                    (meshPart.Visualization.EdgeCellIdsByEdge == null ? 0 : meshPart.Visualization.EdgeCount) ==
                    (geometryPart.Visualization.EdgeCellIdsByEdge == null ? 0 : geometryPart.Visualization.EdgeCount);
+        }
+        /// <summary>
+        /// For a mesh part of a shell part with sub parts, the shell part and the face and edge of the shell part each
+        /// face and edge of the mesh part lies on, paired by their kernel ids. False when the mesh part is not such a
+        /// part or one of its faces or edges cannot be paired.
+        /// </summary>
+        private bool GetShellSubPartTopologyIds(string meshPartName, out GeometryPart shellPart, out int[] geometryFaceIds,
+                                                out int[] geometryEdgeIds)
+        {
+            geometryFaceIds = null;
+            geometryEdgeIds = null;
+            shellPart = GetShellPartOfSubPart(meshPartName);
+            if (shellPart == null && _model.Geometry.Parts.TryGetValue(meshPartName, out BasePart part) &&
+                part is GeometryPart geometryPart && geometryPart.HasShellSubParts)
+                shellPart = geometryPart;
+            if (shellPart == null || shellPart.CADFileData == null) return false;
+            if (!_model.Mesh.Parts.TryGetValue(meshPartName, out BasePart meshPart)) return false;
+            //
+            VisualizationData meshVis = meshPart.Visualization;
+            VisualizationData shellVis = shellPart.Visualization;
+            geometryFaceIds = GetIdsByKernelIds(meshVis.FaceKernelIds, meshVis.FaceCount, shellVis.FaceKernelIds,
+                                                shellVis.FaceCount);
+            int meshEdgeCount = meshVis.EdgeCellIdsByEdge == null ? 0 : meshVis.EdgeCount;
+            int shellEdgeCount = shellVis.EdgeCellIdsByEdge == null ? 0 : shellVis.EdgeCount;
+            geometryEdgeIds = GetIdsByKernelIds(meshVis.EdgeKernelIds, meshEdgeCount, shellVis.EdgeKernelIds,
+                                                shellEdgeCount);
+            return geometryFaceIds != null && geometryEdgeIds != null;
+        }
+        private int[] GetIdsByKernelIds(int[] kernelIds, int count, int[] targetKernelIds, int targetCount)
+        {
+            if (count == 0) return new int[0];
+            if (kernelIds == null || kernelIds.Length != count || targetKernelIds == null ||
+                targetKernelIds.Length != targetCount) return null;
+            //
+            Dictionary<int, int> kernelIdTargetId = new Dictionary<int, int>();
+            for (int i = 0; i < targetKernelIds.Length; i++)
+            {
+                if (targetKernelIds[i] > 0 && !kernelIdTargetId.ContainsKey(targetKernelIds[i]))
+                    kernelIdTargetId.Add(targetKernelIds[i], i);
+            }
+            int[] ids = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                if (!kernelIdTargetId.TryGetValue(kernelIds[i], out ids[i])) return null;
+            }
+            return ids;
+        }
+        private Dictionary<int, FeNode[]> GetNodesByGeometryIds(Dictionary<int, FeNode[]> idNodes, int[] geometryIds)
+        {
+            Dictionary<int, List<FeNode>> geometryIdNodes = new Dictionary<int, List<FeNode>>();
+            foreach (var entry in idNodes)
+            {
+                int geometryId = geometryIds[entry.Key];
+                if (!geometryIdNodes.TryGetValue(geometryId, out List<FeNode> nodes))
+                {
+                    nodes = new List<FeNode>();
+                    geometryIdNodes.Add(geometryId, nodes);
+                }
+                nodes.AddRange(entry.Value);
+            }
+            return geometryIdNodes.ToDictionary(entry => entry.Key, entry => entry.Value.ToArray());
         }
         public void ChangeElementOrder(string[] partNames, bool secondOrder, bool projectToGeometry)
         {
@@ -14287,6 +15381,13 @@ namespace PrePoMax
                 {
                     projectMidNodesToGeometry = (partName, edgeIdNodes, faceIdNodes) =>
                     {
+                        GeometryPart shellPart;
+                        int[] geometryFaceIds;
+                        int[] geometryEdgeIds;
+                        if (GetShellSubPartTopologyIds(partName, out shellPart, out geometryFaceIds, out geometryEdgeIds))
+                            return _gmshRunner.ProjectNodesToGeometry(shellPart,
+                                                                      GetNodesByGeometryIds(edgeIdNodes, geometryEdgeIds),
+                                                                      GetNodesByGeometryIds(faceIdNodes, geometryFaceIds));
                         if (CanProjectMidNodesToGeometry(partName))
                             return _gmshRunner.ProjectNodesToGeometry((GeometryPart)_model.Geometry.Parts[partName],
                                                                       edgeIdNodes, faceIdNodes);
@@ -22939,6 +24040,14 @@ namespace PrePoMax
         }
         public void RenameCommand(NamedClass item, string newName, string stepName, ViewGeometryModelResults view)
         {
+            if (item is ShellSubPart)
+            {
+                GeometryPart shellPart = GetShellPartOfSubPart(item.Name);
+                if (shellPart == null) throw new CaeException("The sub-part " + item.Name + " does not exist.");
+                RenameShellSubPartCommand(shellPart.Name, item.Name, newName);
+                return;
+            }
+            //
             Command comm;
             if (view == ViewGeometryModelResults.Geometry || view == ViewGeometryModelResults.Model)
                 comm = new CRenamePre(item.GetType(), item.Name, newName, stepName, view);
@@ -23128,12 +24237,17 @@ namespace PrePoMax
                 if (pickedPoint == null && planeParameters == null)
                 {
                     if (selectOperation == vtkSelectOperation.None) // must be here
+                    {
+                        Selection selectionBeforeNewPick = GetSelectionToKeepForUndo();
                         ClearSelectionHistoryAndCallSelectionChanged();
+                        KeepSelectionForUndo(selectionBeforeNewPick, 0);
+                    }
                 }
                 else
                 {
                     vtkSelectBy selectBy = _selectBy;
                     double selectAngle = _selectAngle;
+                    Selection selectionBeforeNewPick = null;
                     // Where only surfaces can be selected, a click near an edge or a vertex means the surface under
                     // it rather than nothing. The click is recorded as a surface pick, so the picks recorded before
                     // are replayed as they were made.
@@ -23151,11 +24265,16 @@ namespace PrePoMax
                     else
                     {
                         // New pick - Clear history
-                        if (selectOperation == vtkSelectOperation.None) ClearSelectionHistoryAndCallSelectionChanged();
+                        if (selectOperation == vtkSelectOperation.None)
+                        {
+                            selectionBeforeNewPick = GetSelectionToKeepForUndo();
+                            ClearSelectionHistoryAndCallSelectionChanged();
+                        }
                     }
                     // Part ids
                     int[] pickedPartIds = null;
                     double[][] pickedPartOffsets = null;
+                    pickedPartNames = GetPartNamesOfActors(pickedPartNames);
                     if (pickedPartNames != null && pickedPartNames.Length > 0)
                     {
                         FeMesh mesh = DisplayedMesh;
@@ -23197,6 +24316,7 @@ namespace PrePoMax
                     }
                     // Add
                     AddSelectionNode(selectionNode, true, false);
+                    KeepSelectionForUndo(selectionBeforeNewPick, _selection.Nodes.Count);
                 }
             }
             catch { }
@@ -23411,11 +24531,29 @@ namespace PrePoMax
                 }
             }
         }
+        // A pick made with no key held replaces the selection, and a click beside the model clears it. Either may be
+        // made by accident, so the selection it replaced is kept and Undo brings it back
+        private Selection GetSelectionToKeepForUndo()
+        {
+            return _selection.Nodes.Count > 0 ? _selection.DeepCopy(true, false) : _selectionBeforeNewPick;
+        }
+        private void KeepSelectionForUndo(Selection selectionBeforeNewPick, int nodeCountAfterNewPick)
+        {
+            if (selectionBeforeNewPick == null) return;
+            _selectionBeforeNewPick = selectionBeforeNewPick;
+            _selectionNodeCountAfterNewPick = nodeCountAfterNewPick;
+        }
         public void RemoveLastSelectionNode()
         {
             _form.SetStateWorking("Undo selection...");
             //
-            _selection.RemoveLast(true);
+            if (_selectionBeforeNewPick != null && _selection.Nodes.Count <= _selectionNodeCountAfterNewPick)
+            {
+                Selection selectionBeforeNewPick = _selectionBeforeNewPick;
+                ClearSelectionHistory();
+                _selection = selectionBeforeNewPick;
+            }
+            else _selection.RemoveLast(true);
             HighlightSelection();       // one color selection
             //
             _form.SelectionChanged();   // if two color selection is needed it is done from the form 
@@ -25055,7 +26193,7 @@ namespace PrePoMax
             // Name for the probe widget
             data.Name = geometryIds.ToString();
             //
-            noEdgePartNames = noEdgePartNamesHash.ToArray();
+            noEdgePartNames = GetActorNamesOfParts(noEdgePartNamesHash.ToArray(), true);
             //
             return data;
         }
@@ -25509,7 +26647,14 @@ namespace PrePoMax
                 //
                 DrawGeomPart(_model.Geometry, entry.Value, layer, true, true);
                 //
-                if (!entry.Value.Visible) hiddenActors.Add(entry.Key);
+                if (HasShellSubPartActors(entry.Value))
+                {
+                    GeometryPart shellPart = (GeometryPart)entry.Value;
+                    string[] actorNames = GetShellSubPartActorNames(shellPart, false);
+                    if (!shellPart.Visible) hiddenActors.AddRange(actorNames);
+                    else hiddenActors.AddRange(actorNames.Except(GetShellSubPartActorNames(shellPart, true)));
+                }
+                else if (!entry.Value.Visible) hiddenActors.Add(entry.Key);
             }
             if (hiddenActors.Count > 0) _form.HideActors(hiddenActors.ToArray(), false);
             //
@@ -25518,9 +26663,15 @@ namespace PrePoMax
         private void DrawGeomPart(FeMesh mesh, BasePart part, vtkRendererLayer layer, bool canHaveElementEdges,
                                   bool pickable)
         {
-            vtkMaxActorData data = GetGeometryPartActorData(mesh, part, layer, canHaveElementEdges, pickable);
+            vtkMaxActorData partData = GetGeometryPartActorData(mesh, part, layer, canHaveElementEdges, pickable);
+            if (partData == null) return;
             //
-            if (data != null)
+            vtkMaxActorData[] allData;
+            if (_model != null && mesh == _model.Geometry && HasShellSubPartActors(part))
+                allData = GetShellSubPartActorData(partData, mesh, (GeometryPart)part, layer, canHaveElementEdges, pickable);
+            else allData = new vtkMaxActorData[] { partData };
+            //
+            foreach (vtkMaxActorData data in allData)
             {
                 ApplyLighting(data);
                 _form.Add3DCells(data);
@@ -25559,17 +26710,7 @@ namespace PrePoMax
         {
             if (part.Labels.Length == 0) return null;
             //
-            vtkMaxActorData data = new vtkMaxActorData();
-            data.Name = part.Name;
-            GetPartColor(part, ref data.Color, ref data.BackfaceColor);
-            data.Layer = layer;
-            data.CanHaveElementEdges = canHaveElementEdges;
-            data.Pickable = pickable;
-            data.SmoothShaded = part.SmoothShaded;
-            data.IsAPart = true;
-            data.ActorRepresentation = GetRepresentation(part);
-            // All nodes and elements are built on demand
-            if (pickable) SetVolumeGridData(data, mesh, part);
+            vtkMaxActorData data = GetGeometryPartActorDataWithoutCells(mesh, part, layer, canHaveElementEdges, pickable);
             // Get only needed nodes and elements - renumbered
             mesh.GetVisualizationNodesAndCells(part, out data.Geometry.Nodes.Ids, out data.Geometry.Nodes.Coor,
                                                out data.Geometry.Cells.Ids, out data.Geometry.Cells.CellNodeIds,
@@ -25589,6 +26730,22 @@ namespace PrePoMax
             //
             data.NodeSize = Globals.BeamNodeSize;
             //
+            return data;
+        }
+        private vtkMaxActorData GetGeometryPartActorDataWithoutCells(FeMesh mesh, BasePart part, vtkRendererLayer layer,
+                                                                     bool canHaveElementEdges, bool pickable)
+        {
+            vtkMaxActorData data = new vtkMaxActorData();
+            data.Name = part.Name;
+            GetPartColor(part, ref data.Color, ref data.BackfaceColor);
+            data.Layer = layer;
+            data.CanHaveElementEdges = canHaveElementEdges;
+            data.Pickable = pickable;
+            data.SmoothShaded = part.SmoothShaded;
+            data.IsAPart = true;
+            data.ActorRepresentation = GetRepresentation(part);
+            // All nodes and elements are built on demand
+            if (pickable) SetVolumeGridData(data, mesh, part);
             return data;
         }
         // Model
@@ -25732,13 +26889,15 @@ namespace PrePoMax
                 double sumB = 0;
                 float[] values = new float[data.Geometry.Cells.Ids.Length];
                 Color[] colorTable = elementColorTable != null ? elementColorTable : _settings.Color.ColorTable;
+                int cellColorId;
                 for (int i = 0; i < values.Length; i++)
                 {
-                    value = elementIdColorId[data.Geometry.Cells.Ids[i]] % colorTable.Length;
+                    if (!elementIdColorId.TryGetValue(data.Geometry.Cells.Ids[i], out cellColorId)) cellColorId = -1;
+                    value = cellColorId < 0 ? -1 : cellColorId % colorTable.Length;
                     values[i] = value;
                     if (value > maxColor) maxColor = (int)value;
                     //
-                    cellColor = value < 0 ? Color.White : colorTable[(int)value];
+                    cellColor = value < 0 ? _missingAnnotationColor : colorTable[(int)value];
                     sumR += cellColor.R;
                     sumG += cellColor.G;
                     sumB += cellColor.B;
@@ -25752,8 +26911,7 @@ namespace PrePoMax
                 }
                 data.Geometry.Cells.Values = values;
                 // The shading and the highlights of the cell colors are taken from their mean color
-                int alpha = maxColor < 0 ? data.Color.A / 2 : data.Color.A;
-                data.Color = Color.FromArgb(alpha, (int)(sumR / values.Length), (int)(sumG / values.Length),
+                data.Color = Color.FromArgb(data.Color.A, (int)(sumR / values.Length), (int)(sumG / values.Length),
                                             (int)(sumB / values.Length));
                 //
                 maxColor++; // first color is 0 so add +1
@@ -25808,6 +26966,284 @@ namespace PrePoMax
             {
                 color = GetMeanColor(GetMeshTypeFaceColors(geometryPart));
             }
+        }
+        // The faces of a shell part with sub parts are colored by the sub part each belongs to, so the geometry shows
+        // which mesh part every face is meshed into
+        private bool AreShellSubPartFaceColorsDrawn(FeMesh mesh, BasePart part)
+        {
+            return (_annotateWithColor == AnnotateWithColorEnum.None ||
+                    _annotateWithColor == AnnotateWithColorEnum.Parts) &&
+                   _currentView == ViewGeometryModelResults.Geometry && _model != null && mesh == _model.Geometry &&
+                   part is GeometryPart geometryPart && !(part is CompoundGeometryPart) &&
+                   geometryPart.HasShellSubParts && part.Visualization.FaceCount > 0;
+        }
+        // A shell part with sub parts is drawn as one actor for each sub part, named after it, so a sub part is hidden,
+        // colored and picked as a part is. Faces of no sub part are drawn as an actor named after the part
+        private static bool HasShellSubPartActors(BasePart part)
+        {
+            return part is GeometryPart geometryPart && !(part is CompoundGeometryPart) && geometryPart.HasShellSubParts &&
+                   part.Visualization != null && part.Visualization.FaceCount > 0;
+        }
+        private static string[] GetShellSubPartActorNames(GeometryPart part, bool onlyVisible)
+        {
+            List<string> actorNames = new List<string>();
+            foreach (ShellSubPart shellSubPart in part.ShellSubParts)
+            {
+                if (!onlyVisible || shellSubPart.Visible) actorNames.Add(shellSubPart.Name);
+            }
+            if (part.GetFaceShellSubPartIds().Contains(-1)) actorNames.Add(part.Name);
+            return actorNames.ToArray();
+        }
+        /// <summary>
+        /// The actors the named parts are drawn with in the geometry view: a shell part with sub parts gives the
+        /// actors of its sub parts, and any other name is the name of its actor.
+        /// </summary>
+        public string[] GetActorNamesOfParts(string[] partNames, bool onlyVisibleSubParts = false)
+        {
+            return GetActorNamesOfParts(partNames, onlyVisibleSubParts, false);
+        }
+        /// <summary>
+        /// The actors a pick on the named parts is resolved on in the geometry view. A click lands only on the visible
+        /// sub parts of a shell part, so a shell part gives those. A hidden shell part is named only by a recorded pick,
+        /// which is resolved again whatever the visibility, as it is on any other part, so it gives all its sub parts.
+        /// </summary>
+        public string[] GetPickActorNamesOfParts(string[] partNames)
+        {
+            return GetActorNamesOfParts(partNames, true, true);
+        }
+        private string[] GetActorNamesOfParts(string[] partNames, bool onlyVisibleSubParts, bool allSubPartsOfHiddenParts)
+        {
+            if (partNames == null || _model == null || _model.Geometry == null ||
+                _currentView != ViewGeometryModelResults.Geometry) return partNames;
+            //
+            List<string> actorNames = null;
+            for (int i = 0; i < partNames.Length; i++)
+            {
+                BasePart part;
+                if (partNames[i] != null && _model.Geometry.Parts.TryGetValue(partNames[i], out part) &&
+                    HasShellSubPartActors(part))
+                {
+                    if (actorNames == null) actorNames = new List<string>(partNames.Take(i));
+                    bool onlyVisible = onlyVisibleSubParts && (part.Visible || !allSubPartsOfHiddenParts);
+                    actorNames.AddRange(GetShellSubPartActorNames((GeometryPart)part, onlyVisible));
+                }
+                else if (actorNames != null) actorNames.Add(partNames[i]);
+            }
+            return actorNames == null ? partNames : actorNames.Distinct().ToArray();
+        }
+        /// <summary>
+        /// The geometry parts the named actors of the geometry view belong to.
+        /// </summary>
+        public string[] GetPartNamesOfActors(string[] actorNames)
+        {
+            if (actorNames == null || _model == null || _model.Geometry == null ||
+                _currentView != ViewGeometryModelResults.Geometry) return actorNames;
+            //
+            List<string> partNames = new List<string>();
+            foreach (string actorName in actorNames)
+            {
+                GeometryPart shellPart = actorName == null || _model.Geometry.Parts.ContainsKey(actorName) ? null :
+                                         GetShellPartOfSubPart(actorName);
+                string partName = shellPart == null ? actorName : shellPart.Name;
+                if (!partNames.Contains(partName)) partNames.Add(partName);
+            }
+            return partNames.ToArray();
+        }
+        private bool TryGetShellSubPartOfActor(string actorName, out GeometryPart shellPart, out int shellSubPartId)
+        {
+            shellPart = null;
+            shellSubPartId = -1;
+            if (actorName == null || _model == null || _model.Geometry == null ||
+                _currentView != ViewGeometryModelResults.Geometry) return false;
+            //
+            BasePart part;
+            if (_model.Geometry.Parts.TryGetValue(actorName, out part))
+            {
+                if (!HasShellSubPartActors(part)) return false;
+                shellPart = (GeometryPart)part;
+                return true;
+            }
+            shellPart = GetShellPartOfSubPart(actorName);
+            if (shellPart == null || !HasShellSubPartActors(shellPart)) return false;
+            shellSubPartId = Array.IndexOf(shellPart.GetShellSubPartNames(), actorName);
+            return true;
+        }
+        private Color GetShellSubPartActorColor(GeometryPart part, ShellSubPart shellSubPart, Color partColor)
+        {
+            Color color = AreShellSubPartFaceColorsDrawn(_model.Geometry, part) ? shellSubPart.Color : partColor;
+            return Color.FromArgb(Math.Min(partColor.A, shellSubPart.Color.A), color);
+        }
+        /// <summary>
+        /// The colors the actors of a shell part with sub parts take when the part is given a color: a sub part keeps
+        /// its own color while the parts are colored as parts, and takes the transparency of the two that shows more.
+        /// </summary>
+        public bool GetShellSubPartActorColors(string partName, Color partColor, out string[] actorNames,
+                                               out Color[] colors)
+        {
+            actorNames = null;
+            colors = null;
+            GeometryPart shellPart;
+            int shellSubPartId;
+            if (!TryGetShellSubPartOfActor(partName, out shellPart, out shellSubPartId) || shellSubPartId >= 0 ||
+                shellPart.Name != partName) return false;
+            //
+            actorNames = shellPart.GetShellSubPartNames();
+            colors = new Color[actorNames.Length];
+            for (int i = 0; i < colors.Length; i++)
+                colors[i] = GetShellSubPartActorColor(shellPart, shellPart.ShellSubParts[i], partColor);
+            return true;
+        }
+        private static HashSet<int> GetShellSubPartFaceIds(GeometryPart part, int shellSubPartId)
+        {
+            HashSet<int> faceIds = new HashSet<int>();
+            int[] faceShellSubPartIds = part.GetFaceShellSubPartIds();
+            for (int i = 0; i < faceShellSubPartIds.Length; i++)
+            {
+                if (faceShellSubPartIds[i] == shellSubPartId) faceIds.Add(i);
+            }
+            return faceIds;
+        }
+        private static HashSet<int> GetElementIdsOfFaces(VisualizationData visualization, HashSet<int> faceIds)
+        {
+            HashSet<int> elementIds = new HashSet<int>();
+            foreach (int faceId in faceIds)
+            {
+                foreach (int cellId in visualization.CellIdsByFace[faceId]) elementIds.Add(visualization.CellIds[cellId]);
+            }
+            return elementIds;
+        }
+        private static void KeepCells(PartExchangeData data, Func<int, bool> keepCell)
+        {
+            NodesExchangeData nodes = data.Nodes;
+            CellsExchangeData cells = data.Cells;
+            int[] newNodeIds = new int[nodes.Ids.Length];
+            for (int i = 0; i < newNodeIds.Length; i++) newNodeIds[i] = -1;
+            //
+            List<int> nodeIds = new List<int>();
+            List<double[]> nodeCoor = new List<double[]>();
+            List<int> cellIds = new List<int>();
+            List<int[]> cellNodeIds = new List<int[]>();
+            List<int> cellTypes = new List<int>();
+            List<float> cellValues = cells.Values == null ? null : new List<float>();
+            for (int i = 0; i < cells.Ids.Length; i++)
+            {
+                if (!keepCell(i)) continue;
+                //
+                int[] cell = new int[cells.CellNodeIds[i].Length];
+                for (int j = 0; j < cell.Length; j++)
+                {
+                    int nodeId = cells.CellNodeIds[i][j];
+                    if (newNodeIds[nodeId] < 0)
+                    {
+                        newNodeIds[nodeId] = nodeIds.Count;
+                        nodeIds.Add(nodes.Ids[nodeId]);
+                        nodeCoor.Add(nodes.Coor[nodeId]);
+                    }
+                    cell[j] = newNodeIds[nodeId];
+                }
+                cellIds.Add(cells.Ids[i]);
+                cellNodeIds.Add(cell);
+                cellTypes.Add(cells.Types[i]);
+                if (cellValues != null) cellValues.Add(cells.Values[i]);
+            }
+            nodes.Ids = nodeIds.ToArray();
+            nodes.Coor = nodeCoor.ToArray();
+            cells.Ids = cellIds.ToArray();
+            cells.CellNodeIds = cellNodeIds.ToArray();
+            cells.Types = cellTypes.ToArray();
+            if (cellValues != null) cells.Values = cellValues.ToArray();
+        }
+        private vtkMaxActorData[] GetShellSubPartActorData(vtkMaxActorData partData, FeMesh mesh, GeometryPart part,
+                                                           vtkRendererLayer layer, bool canHaveElementEdges,
+                                                           bool pickable)
+        {
+            VisualizationData visualization = part.Visualization;
+            int[][] cellIdsByFace = visualization.CellIdsByFace;
+            int[] faceShellSubPartIds = part.GetFaceShellSubPartIds();
+            ShellSubPart[] shellSubParts = part.ShellSubParts;
+            HashSet<int> coloredEdgeCellIds = null;
+            // The cells are drawn face by face
+            int[] cellShellSubPartIds = new int[partData.Geometry.Cells.Ids.Length];
+            int count = 0;
+            for (int i = 0; i < cellIdsByFace.Length; i++)
+            {
+                for (int j = 0; j < cellIdsByFace[i].Length && count < cellShellSubPartIds.Length; j++)
+                    cellShellSubPartIds[count++] = faceShellSubPartIds[i];
+            }
+            if (count != cellShellSubPartIds.Length) return new vtkMaxActorData[] { partData };
+            //
+            List<vtkMaxActorData> allData = new List<vtkMaxActorData>();
+            for (int i = -1; i < shellSubParts.Length; i++)
+            {
+                int shellSubPartId = i;
+                if (!cellShellSubPartIds.Contains(shellSubPartId)) continue;
+                //
+                vtkMaxActorData data = GetGeometryPartActorDataWithoutCells(mesh, part, layer, canHaveElementEdges, pickable);
+                data.BackfaceCulling = partData.BackfaceCulling;
+                data.NodeSize = partData.NodeSize;
+                data.ColorTable = partData.ColorTable;
+                data.Color = partData.Color;
+                if (shellSubPartId >= 0)
+                {
+                    data.Name = shellSubParts[shellSubPartId].Name;
+                    data.Color = GetShellSubPartActorColor(part, shellSubParts[shellSubPartId], partData.Color);
+                }
+                //
+                data.Geometry = new PartExchangeData(partData.Geometry);
+                KeepCells(data.Geometry, cellId => cellShellSubPartIds[cellId] == shellSubPartId);
+                if (pickable)
+                {
+                    data.PartNodeIds = data.Geometry.Nodes.Ids.Distinct().ToArray();
+                    data.PartElementIds = data.Geometry.Cells.Ids.Distinct().ToArray();
+                }
+                // Model edges
+                if (partData.ModelEdges != null)
+                {
+                    if (visualization.FaceEdgeIds == null) data.ModelEdges = new PartExchangeData(partData.ModelEdges);
+                    else
+                    {
+                        HashSet<int> edgeIds = new HashSet<int>();
+                        for (int j = 0; j < faceShellSubPartIds.Length; j++)
+                        {
+                            if (faceShellSubPartIds[j] == shellSubPartId) edgeIds.UnionWith(visualization.FaceEdgeIds[j]);
+                        }
+                        List<int[]> edgeCells = new List<int[]>();
+                        List<int[]> edgeCellsToDraw = new List<int[]>();
+                        foreach (int edgeId in edgeIds)
+                        {
+                            foreach (int edgeCellId in visualization.EdgeCellIdsByEdge[edgeId])
+                            {
+                                edgeCells.Add(visualization.EdgeCells[edgeCellId]);
+                                if (coloredEdgeCellIds == null || !coloredEdgeCellIds.Contains(edgeCellId))
+                                    edgeCellsToDraw.Add(visualization.EdgeCells[edgeCellId]);
+                            }
+                        }
+                        data.ModelEdges = new PartExchangeData();
+                        mesh.GetNodesAndCellsForEdges(edgeCells.ToArray(), out data.ModelEdges.Nodes.Ids,
+                                                      out data.ModelEdges.Nodes.Coor, out data.ModelEdges.Cells.CellNodeIds,
+                                                      out data.ModelEdges.Cells.Types);
+                        if (edgeCellsToDraw.Count < edgeCells.Count)
+                        {
+                            data.ModelEdgesToDraw = new PartExchangeData();
+                            mesh.GetNodesAndCellsForEdges(edgeCellsToDraw.ToArray(), out data.ModelEdgesToDraw.Nodes.Ids,
+                                                          out data.ModelEdgesToDraw.Nodes.Coor,
+                                                          out data.ModelEdgesToDraw.Cells.CellNodeIds,
+                                                          out data.ModelEdgesToDraw.Cells.Types);
+                        }
+                    }
+                }
+                allData.Add(data);
+            }
+            return allData.ToArray();
+        }
+        private PartExchangeData GetShellSubPartVolumeGridData(FeMesh mesh, GeometryPart part, int shellSubPartId)
+        {
+            HashSet<int> elementIds = GetElementIdsOfFaces(part.Visualization, GetShellSubPartFaceIds(part, shellSubPartId));
+            PartExchangeData data = new PartExchangeData();
+            mesh.GetSetNodesAndCells(part, out data.Nodes.Ids, out data.Nodes.Coor, out data.Cells.Ids,
+                                     out data.Cells.CellNodeIds, out data.Cells.Types);
+            KeepCells(data, cellId => elementIds.Contains(data.Cells.Ids[cellId]));
+            return data;
         }
         // The faces are colored by the mesh type of each, since a shell is structured only on some of its faces
         private bool AreMeshTypeFaceColorsDrawn(FeMesh mesh, BasePart part)
@@ -25930,6 +27366,27 @@ namespace PrePoMax
             //
             _form.SetColorBarTitle(GetColorBarTitle());
         }
+        private void AddMissingAnnotationLegendItem(Dictionary<int, int> elementIdColorId, List<Color> colors,
+                                                    List<string> names)
+        {
+            if (elementIdColorId == null) return;
+            //
+            int colorId;
+            foreach (var entry in _model.Mesh.Parts)
+            {
+                if (!entry.Value.Visible || entry.Value is CompoundGeometryPart) continue;
+                //
+                foreach (int elementId in entry.Value.Labels)
+                {
+                    if (elementIdColorId.TryGetValue(elementId, out colorId) && colorId < 0)
+                    {
+                        colors.Add(_missingAnnotationColor);
+                        names.Add(_missingAnnotationName);
+                        return;
+                    }
+                }
+            }
+        }
         private void AnnotateWithColorLegend()
         {
             if (_annotateWithColor == AnnotateWithColorEnum.None) return;
@@ -26014,6 +27471,20 @@ namespace PrePoMax
                                 partColors.Add(entry.Value.Color);
                                 partNames.Add(subPartName);
                             }
+                            else if (mesh == _model.Geometry && entry.Value is GeometryPart shellPart &&
+                                     shellPart.HasShellSubParts)
+                            {
+                                foreach (ShellSubPart shellSubPart in shellPart.ShellSubParts)
+                                {
+                                    partColors.Add(shellSubPart.Color);
+                                    partNames.Add(shellSubPart.Name);
+                                }
+                                if (shellPart.GetFaceShellSubPartIds().Contains(-1))
+                                {
+                                    partColors.Add(entry.Value.Color);
+                                    partNames.Add(entry.Value.Name);
+                                }
+                            }
                             else
                             {
                                 partColors.Add(entry.Value.Color);
@@ -26043,6 +27514,8 @@ namespace PrePoMax
                             materialNames.Add(entry.Value.Name);
                         }
                     }
+                    _model.GetMaterialAssignments(out Dictionary<int, int> elementIdMaterialId);
+                    AddMissingAnnotationLegendItem(elementIdMaterialId, materialColors, materialNames);
                     _form.SetColorBarColorsAndLabels(materialColors.ToArray(), materialNames.ToArray());
                 }
             }
@@ -26058,6 +27531,8 @@ namespace PrePoMax
                         sectionColors.Add(colorSettings.ColorTable[count++ % colorSettings.ColorTable.Length]);
                         sectionNames.Add(entry.Value.Name);
                     }
+                    _model.GetSectionAssignments(out Dictionary<int, int> elementIdSectionId);
+                    AddMissingAnnotationLegendItem(elementIdSectionId, sectionColors, sectionNames);
                     _form.SetColorBarColorsAndLabels(sectionColors.ToArray(), sectionNames.ToArray());
                 }
             }
@@ -26083,11 +27558,13 @@ namespace PrePoMax
                     double[] sectionThicknessArray = sectionThickness.ToArray();
                     Array.Sort(sectionThicknessArray);
                     // Add unit
-                    string[] sectionThicknessNames = new string[sectionThicknessArray.Length];
+                    List<string> sectionThicknessNames = new List<string>();
                     for (int i = 0; i < sectionThicknessArray.Length; i++)
-                        sectionThicknessNames[i] = sectionThicknessArray[i] + " " + _model.UnitSystem.LengthUnitAbbreviation;
+                        sectionThicknessNames.Add(sectionThicknessArray[i] + " " + _model.UnitSystem.LengthUnitAbbreviation);
                     //
-                    _form.SetColorBarColorsAndLabels(sectionThicknessColors.ToArray(), sectionThicknessNames);
+                    _model.GetSectionThicknessAssignments(out Dictionary<int, int> elementIdThicknessId);
+                    AddMissingAnnotationLegendItem(elementIdThicknessId, sectionThicknessColors, sectionThicknessNames);
+                    _form.SetColorBarColorsAndLabels(sectionThicknessColors.ToArray(), sectionThicknessNames.ToArray());
                 }
             }
             if (_annotateWithColor.HasFlag(AnnotateWithColorEnum.ReferencePoints))
@@ -30648,6 +32125,10 @@ namespace PrePoMax
                     {
                         HighlightMeshSetupItem(msi.Name);
                     }
+                    else if (obj is ShellSubPart shellSubPart)
+                    {
+                        if (_form.ContainsActor(shellSubPart.Name)) _form.HighlightActor(shellSubPart.Name);
+                    }
                 }
                 else if (view == ViewGeometryModelResults.Model)
                 {
@@ -32385,6 +33866,7 @@ namespace PrePoMax
         public void HighlightSelection(bool clear = true, bool backFaceCulling = true, bool useSecondaryHighlightColor = false)
         {
             if (clear) Clear3DSelection();
+            if (HighlightSelectionBothSides) backFaceCulling = false;
             //
             int[] ids = GetSelectionIds(false);
             //if (ids.Length > 0) Debug.WriteLine("Selection ids: " + ids.Length + ": " + ids[0]);
@@ -33960,7 +35442,13 @@ namespace PrePoMax
         {
             FeMesh mesh = DisplayedMesh;
             BasePart part;
-            if (mesh == null || !mesh.Parts.TryGetValue(partName, out part)) return null;
+            if (mesh == null) return null;
+            //
+            GeometryPart shellPart;
+            int shellSubPartId;
+            if (TryGetShellSubPartOfActor(partName, out shellPart, out shellSubPartId))
+                return GetShellSubPartVolumeGridData(mesh, shellPart, shellSubPartId);
+            if (!mesh.Parts.TryGetValue(partName, out part)) return null;
             //
             PartExchangeData data;
             if (_currentView == ViewGeometryModelResults.Results && _allResults.CurrentResult != null)

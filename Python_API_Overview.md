@@ -1446,9 +1446,10 @@ mesh move with the new mesh when it is meshed again.
 | `set_element_type(part_names, element_type, value)` | Sets one element type slot using command history. A value that names no element type of the slot is refused, and so is `None`. An element kind the part does not contain is refused with an error naming the kinds it has. |
 | `replace_properties(old_name, name=None, color=None, element_types=None)` | Replaces the name, the colour and the element type slots in one call. The element types are a map of the slot name to its value, the way `get_element_types` names them. A value that is not given is kept. An element kind the part does not contain is refused, naming the kinds it has, and so is the value `None`. A color with an alpha below 25 is refused, as by `set_color`. |
 
-`GeometryParts` adds `add_compound`, `regenerate_compound`, `swap_geometries`,
+`GeometryParts` adds `add_compound`, `add_merged_compound`, `regenerate_compound`, `swap_geometries`,
 `convert_shell_to_solid`, `convert_solid_to_shell`, `find_edges_by_angle`, `flip_face_orientations`,
-`split_solid`, `split_face`, `rename_split_sub_part`, `group_split_cells`, `fuse_bodies`, `defeature`, `offset_face`,
+`split_solid`, `split_face`, `rename_split_sub_part`, `group_split_cells`, `move_faces_to_sub_part`,
+`get_shell_sub_part_names`, `rename_shell_sub_part`, `merge_shell_sub_parts`, `extract_sub_parts`, `fuse_bodies`, `defeature`, `offset_face`,
 `delete_cad_faces`, `fuse_faces`, `repair`, `repair_preview`, `split_periodic_faces`, `flip_stl_normals` and
 `delete_stl_faces`. The selection based methods take a
 selection built in the `geometry` view, with the `geometry` target except for the two splits: `split_solid` takes the
@@ -1559,6 +1560,35 @@ the parts overlap is a sub-part of its own, `Overlap-1`, ..., which `group_split
 part it belongs to. The parts the compound is made of stay in the model, hidden, so its sub-parts take
 names and part ids of their own, as a copy does. `regenerate_compound` keeps the sub-parts the compound
 has, including any grouping or renaming done on it.
+
+A compound of shell parts is one shell part, and its faces are grouped into sub-parts, one for each part
+it was made of, named after that part with a number of its own. The part is still meshed as one shell,
+and every sub-part becomes a mesh part of its own, with a part id of its own, that shares its nodes with
+the mesh parts beside it, so a section is assigned to a sub-part by its name. `get_shell_sub_part_names(part_name)`
+lists the sub-parts, and `move_faces_to_sub_part(selection, sub_part_name)` is Move Faces to Sub-Part in the
+Geometry menu: it moves the selected faces of one shell part to the named sub-part, made when the part
+has none of that name. The first sub-part of a part makes the part a compound of its sub-parts, so the
+faces it leaves become a sub-part `Sub_part-N` as well. A sub-part left without faces is dropped once
+the part is meshed again. `rename_shell_sub_part(part_name, old_name, new_name)` renames a sub-part, and
+the mesh part it was meshed into with it. `merge_shell_sub_parts(part_name, sub_part_names)` moves the faces
+of the named sub-parts to the first of them, and merging them all leaves the part without sub-parts.
+`extract_sub_parts(sub_part_names)` makes a part of each named sub-part and returns the names of the new
+parts: a solid of a compound part, or the faces of a sub-part of a shell part, are copied into a new part
+named after the sub-part, and the compound keeps its sub-parts.
+`add_merged_compound(part_names)` compounds CAD shell parts into one shell part without sub-parts.
+`add_compound` extracts the solid sub-parts it is given and compounds the new parts, and puts the parts a
+compound is made from into the tree group `Base compound parts`. A shell part that has sub-parts hands them on
+to the compound it is put into: they keep their names and colors there, and the sub-parts it had are given the
+next free names. The tree shows such a part as a compound with its sub-parts
+under it, which are selected, hidden, shown, colored and renamed there as parts are. The geometry view
+colors every face of such a part by its sub-part, and the Parts legend lists the sub-parts.
+
+```python
+plate = pmx.model.geometry.parts['Compound-1']
+top = pmx.create.selection_by_ids('geometry', 'geometry_surfaces', 'surfaces', {plate.id: [3]})
+pmx.model.geometry.parts.move_faces_to_sub_part(top, 'Top')
+pmx.model.mesh.generate('Compound-1')   # mesh parts Shell_part-3, Shell_part-4 and Top
+```
 
 `fuse_bodies(part_name, body_names)` is Fuse Bodies in the tree, and it changes the geometry: the
 named bodies of a compound become one solid. A body is a sub-part of the compound, whether the

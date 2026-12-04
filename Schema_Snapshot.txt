@@ -1023,6 +1023,7 @@ F 2137.3 System.Int32[] _errorEdgeCellIds
 F 2137.4 System.Int32[] _freeNodeIds
 F 2137.5 System.Int32[] _errorNodeIds
 F 2137.6 System.String _cadFileData
+F 2137.7 #2154[] _shellSubParts
 T 2138 class CaeMesh.MeshPart
 F 2138.0 #2032 _linearBeamType
 F 2138.1 #2033 _parabolicBeamType
@@ -1163,6 +1164,10 @@ E 2153.17 member angleShape
 E 2153.18 member minEdge
 E 2153.19 member maxEdge
 E 2153.20 member volume
+T 2154 class CaeMesh.ShellSubPart
+F 2154.1 System.Int32 _partId
+F 2154.2 System.Drawing.Color _color
+F 2154.3 System.Int32[] _faceKeys
 T 3000 enum CaeModel.AmplitudeTimeSpanEnum
 E 3000.0 member StepTime
 E 3000.1 member TotalTime
@@ -3236,6 +3241,8 @@ T 10055 class PrePoMax.Commands.CConvertSolidToShell
 F 10055.0 System.String[] _partNames
 T 10056 class PrePoMax.Commands.CCreateAndImportCompoundPart
 F 10056.0 System.String[] _partNames
+F 10056.1 System.Boolean _extractSubPartsAndGroupBaseParts
+F 10056.2 System.Boolean _mergeShellSubParts
 T 10057 class PrePoMax.Commands.CDefeature
 F 10057.0 #2089 _geometrySelection
 T 10058 class PrePoMax.Commands.CDeleteCadPartFaces
@@ -4844,6 +4851,15 @@ F 10551.16 #1019 _alpha3
 F 10551.17 #1019 _d1
 F 10551.18 #1019 _d2
 F 10551.19 #1019 _d3
+T 10552 class PrePoMax.Commands.CMoveShellFacesToSubPart
+F 10552.0 #2089 _geometrySelection
+F 10552.1 System.String _subPartName
+T 10553 class PrePoMax.Commands.CRenameShellSubPart
+F 10553.0 System.String _partName
+F 10553.1 System.String _oldSubPartName
+F 10553.2 System.String _newSubPartName
+T 10554 class PrePoMax.Commands.CExtractSubPartsToParts
+F 10554.0 System.String[] _subPartNames
 R F 10348.13 System.Boolean _colorElements
 R F 10348.11 System.Int32 _numberOfFailures
 R F 10348.12 System.Double _warningLimit

@@ -49,6 +49,8 @@ namespace PrePoMax
         public static string MeshingText = "Meshing...";
         public static string UndoingText = "Undoing...";
         public static string CreatingCompoundText = "Creating compound...";
+        public static string ExtractingSubPartsText = "Extracting sub-parts...";
+        public static string BaseCompoundPartsGroupName = "Base compound parts";
         public static string RegeneratingCompoundText = "Regenerating compound...";
         public static string RegeneratingText = "Regenerating history...";
         public static string FlippingNormalsText = "Flipping normals...";

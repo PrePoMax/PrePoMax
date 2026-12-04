@@ -1023,7 +1023,8 @@ namespace vtkn
             vtkNew<vtkLookupTable> cellLut;
             cellLut->SetNumberOfTableValues(count + 1);
             cellLut->Build();
-            cellLut->SetTableValue(0, 1, 1, 1, 1);
+            // A cell without a color id (-1), such as an element missing a section, is drawn red
+            cellLut->SetTableValue(0, 0.9, 0.1, 0.1, 1);
             for (int i = 0; i < count; i++)
                 cellLut->SetTableValue(i + 1, ColorTable[i][0], ColorTable[i][1], ColorTable[i][2], 1);
             Geometry->GetMapper()->SetLookupTable(cellLut);

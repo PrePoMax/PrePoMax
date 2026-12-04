@@ -130,6 +130,7 @@ namespace PrePoMax
         private FrmSplitSolid _frmSplitSolid;
         private FrmSplitShell _frmSplitShell;
         private FrmOffsetFace _frmOffsetFace;
+        private FrmMoveShellFaces _frmMoveShellFaces;
         private FrmSurfaceOperation _frmSurfaceOperation;
         private FrmRepairGeometry _frmRepairGeometry;
         private FrmSplitPeriodicFaces _frmSplitPeriodicFaces;
@@ -431,6 +432,8 @@ namespace PrePoMax
                 _modelTree.RenameSplitSubPartEvent += ModelTree_RenameSplitSubPartEvent;
                 _modelTree.GroupSplitCellsEvent += ModelTree_GroupSplitCellsEvent;
                 _modelTree.FuseBodiesEvent += ModelTree_FuseBodiesEvent;
+                _modelTree.MergeShellSubPartsEvent += ModelTree_MergeShellSubPartsEvent;
+                _modelTree.ExtractSubPartsToPartsEvent += ModelTree_ExtractSubPartsToPartsEvent;
                 _modelTree.SetPartColorEvent += ModelTree_SetPartColorEvent;
                 _modelTree.ResetPartColorEvent += ModelTree_ResetPartColorEvent;
                 _modelTree.EditStepControlsEvent += EditStepControls;
@@ -442,6 +445,7 @@ namespace PrePoMax
                 _modelTree.AddItemsToNewPlotEvent += AddItemsToNewPlot;
                 _modelTree.CanAddItemsToNewPlot = CanAddItemsToNewPlot;
                 _modelTree.CreateCompoundPart += CreateAndImportCompoundPart;
+                _modelTree.CreateMergedCompoundPart += CreateAndImportMergedCompoundPart;
                 _modelTree.SwapPartGeometries += SwapPartGeometries;
                 _modelTree.PreviewEdgeMesh += PreviewEdgeMeshAsync;
                 _modelTree.CreateMeshEvent += CreatePartMeshes;
@@ -563,6 +567,9 @@ namespace PrePoMax
                 //
                 _frmOffsetFace = new FrmOffsetFace(_controller);
                 AddFormToAllForms(_frmOffsetFace);
+                //
+                _frmMoveShellFaces = new FrmMoveShellFaces(_controller);
+                AddFormToAllForms(_frmMoveShellFaces);
                 //
                 _frmSurfaceOperation = new FrmSurfaceOperation(_controller);
                 AddFormToAllForms(_frmSurfaceOperation);
@@ -1376,7 +1383,7 @@ namespace PrePoMax
             // Geometry
             if (_controller.CurrentView == ViewGeometryModelResults.Geometry)
             {
-                if (namedClass is GeometryPart) EditGeometryPart(namedClass.Name);
+                if (namedClass is GeometryPart || namedClass is ShellSubPart) EditGeometryPart(namedClass.Name);
                 else if (namedClass is MeshSetupItem) EditMeshSetupItem(namedClass.Name);
             }
             // Model
@@ -1437,6 +1444,29 @@ namespace PrePoMax
         private void ModelTree_FuseBodiesEvent(string compoundPartName, string[] cellNames)
         {
             FuseBodiesAndSelect(compoundPartName, cellNames);
+        }
+        private void ModelTree_MergeShellSubPartsEvent(string shellPartName, string[] subPartNames)
+        {
+            _controller.MergeShellSubPartsCommand(shellPartName, subPartNames);
+        }
+        private async void ModelTree_ExtractSubPartsToPartsEvent(string[] subPartNames)
+        {
+            try
+            {
+                SetStateWorking(Globals.ExtractingSubPartsText, true);
+                CloseAllForms();
+                _controller.CheckExtractSubPartsToParts(subPartNames);
+                string[] partNames = await Task.Run(() => _controller.ExtractSubPartsToPartsCommand(subPartNames));
+                if (partNames != null && partNames.Length > 0) SelectBaseParts(partNames);
+            }
+            catch (Exception ex)
+            {
+                ExceptionTools.Show(this, ex);
+            }
+            finally
+            {
+                SetStateReady(Globals.ExtractingSubPartsText);
+            }
         }
         private void ModelTree_QueryEvent()
         {
@@ -1546,7 +1576,8 @@ namespace PrePoMax
         {
             if (_controller.CurrentView == ViewGeometryModelResults.Geometry)
             {
-                HideShowItems<GeometryPart>(items, operation, HideGeometryParts, ShowGeometryParts, ShowOnlyGeometryParts);
+                NamedClass[] parts = items.Where(item => item is GeometryPart || item is ShellSubPart).ToArray();
+                HideShowItems<NamedClass>(parts, operation, HideGeometryParts, ShowGeometryParts, ShowOnlyGeometryParts);
             }
             else if (_controller.CurrentView == ViewGeometryModelResults.Model)
             {
@@ -1614,7 +1645,8 @@ namespace PrePoMax
             {
                 ApplyActionOnItems<MeshSetupItem>(items, DeleteMeshSetupItems);
                 // At last delete the parts
-                ApplyActionOnItems<GeometryPart>(items, DeleteGeometryParts);
+                NamedClass[] parts = items.Where(item => item is GeometryPart || item is ShellSubPart).ToArray();
+                ApplyActionOnItems<NamedClass>(parts, DeleteGeometryParts);
             }
             else if (_controller.CurrentView == ViewGeometryModelResults.Model)
             {
@@ -4301,9 +4333,25 @@ namespace PrePoMax
                     }
                 }
             }
+            // A sub part of a shell part is shown with its part, and the other sub parts of the part are hidden
+            List<string> shellSubPartsToHide = new List<string>();
+            HashSet<string> partsNotToHide = new HashSet<string>();
+            foreach (var entry in _controller.Model.Geometry.Parts)
+            {
+                if (!(entry.Value is GeometryPart shellPart) || !shellPart.HasShellSubParts) continue;
+                string[] shellSubPartNames = shellPart.GetShellSubPartNames();
+                if (partNames.Contains(shellPart.Name)) continue;
+                if (shellSubPartNames.Any(partNames.Contains))
+                {
+                    partsNotToHide.Add(shellPart.Name);
+                    shellSubPartsToHide.AddRange(shellSubPartNames.Where(name => !partNames.Contains(name)));
+                }
+            }
             //
             HashSet<string> allNames = new HashSet<string>(_controller.Model.Geometry.Parts.Keys);
             allNames.ExceptWith(partsToShow);
+            allNames.ExceptWith(partsNotToHide);
+            allNames.UnionWith(shellSubPartsToHide);
             _controller.HideGeometryPartsCommand(allNames.ToArray());
             _controller.ShowGeometryPartsCommand(partsToShow.ToArray());
         }
@@ -4313,7 +4361,7 @@ namespace PrePoMax
             //
             using (FrmGetColor frmGetColor = new FrmGetColor())
             {
-                Color color = _controller.Model.Geometry.Parts[partNames[0]].GetProperties().Color;
+                Color color = _controller.GetGeometryPartColor(partNames[0]);
                 SetFormLocation(frmGetColor);
                 frmGetColor.PrepareForm("Set Part Color: " + partNames.ToShortString(), color);
                 if (frmGetColor.ShowDialog(this) == DialogResult.OK)
@@ -4359,7 +4407,15 @@ namespace PrePoMax
                 _controller.RemoveGeometryPartsCommand(partNames);
         }
         //
-        private async void CreateAndImportCompoundPart(string[] partNames)
+        private void CreateAndImportCompoundPart(string[] partNames)
+        {
+            CreateAndImportCompoundPart(partNames, false);
+        }
+        private void CreateAndImportMergedCompoundPart(string[] partNames)
+        {
+            CreateAndImportCompoundPart(partNames, true);
+        }
+        private async void CreateAndImportCompoundPart(string[] partNames, bool mergeShellSubParts)
         {
             try
             {
@@ -4372,14 +4428,18 @@ namespace PrePoMax
                 string[] allPartNames = _controller.GetMeshablePartNames(partNames);
                 foreach (var partName in allPartNames)
                 {
-                    part = (GeometryPart)_controller.Model.Geometry.Parts[partName];
+                    // A sub part of a shell part is extracted to a part of the type of its part
+                    if (_controller.Model.Geometry.Parts.ContainsKey(partName))
+                        part = (GeometryPart)_controller.Model.Geometry.Parts[partName];
+                    else part = _controller.GetShellPartOfSubPart(partName);
+                    if (part == null) throw new CaeException("The part " + partName + " does not exist.");
                     if (part.IsCADPart) cadPartTypes.Add(part.PartType);
                     else stlPartTypes.Add(part.PartType);
                 }
                 if (stlPartTypes.Count + cadPartTypes.Count != 1)
                     throw new CaeException("Compound part can be made from only CAD or only stl based geometry parts " + 
                                            "of the same type.");
-                await Task.Run(() => _controller.CreateAndImportCompoundPartCommand(partNames));
+                await Task.Run(() => _controller.CreateAndImportCompoundPartCommand(partNames, mergeShellSubParts));
             }
             catch (Exception ex)
             {
@@ -4611,6 +4671,20 @@ namespace PrePoMax
             try
             {
                 CreateOffsetFace();
+            }
+            catch (Exception ex)
+            {
+                ExceptionTools.Show(this, ex);
+            }
+        }
+        private void tsmiMoveShellFacesToSubPart_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                if (_controller.Model.Geometry == null) return;
+                // Data editor
+                ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmMoveShellFaces);
+                ShowForm(_frmMoveShellFaces, "Move Faces to Sub-Part", null);
             }
             catch (Exception ex)
             {
@@ -10970,6 +11044,7 @@ namespace PrePoMax
             if (_frmSplitSolid != null && _frmSplitSolid.Visible) _frmSplitSolid.SelectionChanged(ids);
             if (_frmSplitShell != null && _frmSplitShell.Visible) _frmSplitShell.SelectionChanged(ids);
             if (_frmOffsetFace != null && _frmOffsetFace.Visible) _frmOffsetFace.SelectionChanged(ids);
+            if (_frmMoveShellFaces != null && _frmMoveShellFaces.Visible) _frmMoveShellFaces.SelectionChanged(ids);
             if (_frmSurfaceOperation != null && _frmSurfaceOperation.Visible) _frmSurfaceOperation.SelectionChanged(ids);
             if (_frmRepairGeometry != null && _frmRepairGeometry.Visible) _frmRepairGeometry.SelectionChanged(ids);
             if (_frmSplitPeriodicFaces != null && _frmSplitPeriodicFaces.Visible) _frmSplitPeriodicFaces.SelectionChanged(ids);
@@ -11029,7 +11104,8 @@ namespace PrePoMax
             {
                 try
                 {
-                    if (selectionPartNames != null) _vtk.SetSelectableActorsFilter(selectionPartNames);
+                    if (selectionPartNames != null)
+                        _vtk.SetSelectableActorsFilter(GetPointPickActorNames(selectionPartNames, point));
                     _vtk.GetGeometryPickProperties(point, out pickedElementId, out pickedEdgeNodeIds,
                                                    out pickedCellFaceNodeIds);
                 }
@@ -11043,13 +11119,61 @@ namespace PrePoMax
             edgeNodeIds = pickedEdgeNodeIds;
             cellFaceNodeIds = pickedCellFaceNodeIds;
         }
+        // A click lands only on the visible sub parts of a shell part. A recorded pick is resolved again whatever the
+        // visibility, as it is on any other part, so a hidden sub part carries it when the point lies closer to it
+        // than to every visible one
+        private string[] GetPointPickActorNames(string[] partNames, double[] point)
+        {
+            string[] pickActorNames = _controller.GetPickActorNamesOfParts(partNames);
+            string[] actorNames = _controller.GetActorNamesOfParts(partNames);
+            if (pickActorNames.Length == actorNames.Length) return pickActorNames;
+            //
+            double[] distances;
+            _vtk.GetClosestCellsOnActors(point, actorNames, out distances, out _);
+            HashSet<string> pickActorNamesHash = new HashSet<string>(pickActorNames);
+            double minPickDistance = double.MaxValue;
+            double minHiddenDistance = double.MaxValue;
+            for (int i = 0; i < actorNames.Length; i++)
+            {
+                if (distances[i] < 0) continue;
+                //
+                if (pickActorNamesHash.Contains(actorNames[i])) minPickDistance = Math.Min(minPickDistance, distances[i]);
+                else minHiddenDistance = Math.Min(minHiddenDistance, distances[i]);
+            }
+            return minHiddenDistance < minPickDistance ? actorNames : pickActorNames;
+        }
         public void GetClosestCellsOnParts(double[] point, string[] partNames, out double[] distances,
                                            out double[][] normals)
         {
             double[] closestDistances = null;
             double[][] closestNormals = null;
-            InvokeIfRequired(() => _vtk.GetClosestCellsOnActors(point, partNames, out closestDistances,
+            // A part drawn as the actors of its sub parts is as close as the closest of them
+            string[][] actorNames = new string[partNames.Length][];
+            for (int i = 0; i < partNames.Length; i++)
+                actorNames[i] = _controller.GetActorNamesOfParts(new string[] { partNames[i] });
+            string[] allActorNames = actorNames.SelectMany(names => names).ToArray();
+            InvokeIfRequired(() => _vtk.GetClosestCellsOnActors(point, allActorNames, out closestDistances,
                                                                 out closestNormals));
+            if (closestDistances != null && allActorNames.Length != partNames.Length)
+            {
+                double[] partDistances = new double[partNames.Length];
+                double[][] partNormals = new double[partNames.Length][];
+                int count = 0;
+                for (int i = 0; i < partNames.Length; i++)
+                {
+                    partDistances[i] = -1;
+                    for (int j = 0; j < actorNames[i].Length; j++, count++)
+                    {
+                        if (closestDistances[count] >= 0 && (partDistances[i] < 0 || closestDistances[count] < partDistances[i]))
+                        {
+                            partDistances[i] = closestDistances[count];
+                            partNormals[i] = closestNormals == null ? null : closestNormals[count];
+                        }
+                    }
+                }
+                closestDistances = partDistances;
+                closestNormals = partNormals;
+            }
             distances = closestDistances;
             normals = closestNormals;
         }
@@ -11066,7 +11190,8 @@ namespace PrePoMax
             {
                 try
                 {
-                    if (selectionPartNames != null) _vtk.SetSelectableActorsFilter(selectionPartNames);
+                    if (selectionPartNames != null)
+                        _vtk.SetSelectableActorsFilter(_controller.GetPickActorNamesOfParts(selectionPartNames));
                     _vtk.GetPointAndCellIdsInsideFrustum(planeParameters, out insidePointIds, out insideCellIds);
                 }
                 catch { }
@@ -12413,11 +12538,17 @@ namespace PrePoMax
         // Exploded view
         public void PreviewExplodedView(Dictionary<string, double[]> partOffsets, bool animate, int timeMs)
         {
-            InvokeIfRequired(_vtk.PreviewExplodedView, partOffsets, animate, timeMs);
+            Dictionary<string, double[]> actorOffsets = new Dictionary<string, double[]>();
+            foreach (var entry in partOffsets)
+            {
+                foreach (string actorName in _controller.GetActorNamesOfParts(new string[] { entry.Key }))
+                    actorOffsets[actorName] = entry.Value;
+            }
+            InvokeIfRequired(_vtk.PreviewExplodedView, actorOffsets, animate, timeMs);
         }
         public void RemovePreviewedExplodedView(string[] partNames)
         {
-            InvokeIfRequired(_vtk.RemovePreviewedExplodedView, partNames);
+            InvokeIfRequired(_vtk.RemovePreviewedExplodedView, _controller.GetActorNamesOfParts(partNames));
         }
         public void SetExplodedViewStatus(bool status)
         {
@@ -12621,19 +12752,40 @@ namespace PrePoMax
         //
         public bool ContainsActor(string actorName)
         {
-            return InvokeIfRequired(() => _vtk.ContainsActor(actorName));
+            return InvokeIfRequired(() => _controller.GetActorNamesOfParts(new string[] { actorName })
+                                                     .Any(name => _vtk.ContainsActor(name)));
         }
         public void HighlightActor(string actorName)
         {
-            InvokeIfRequired(_vtk.HighlightActor, actorName);
+            foreach (string name in _controller.GetActorNamesOfParts(new string[] { actorName }))
+                InvokeIfRequired(_vtk.HighlightActor, name);
         }
         public void UpdateActor(string oldName, string newName, Color newColor)
         {
+            // A shell part drawn as the actors of its sub parts hands its color on to them
+            string[] actorNames;
+            Color[] colors;
+            if (_controller.GetShellSubPartActorColors(oldName, newColor, out actorNames, out colors))
+            {
+                for (int i = 0; i < actorNames.Length; i++)
+                    InvokeIfRequired(_vtk.UpdateActor, actorNames[i], actorNames[i], colors[i]);
+                if (!InvokeIfRequired(() => _vtk.ContainsActor(oldName))) return;
+            }
             InvokeIfRequired(_vtk.UpdateActor, oldName, newName, newColor);
         }
         public bool UpdateActorsColorTables(string[] actorNames, Color[][] colorTables)
         {
-            return InvokeIfRequired(() => _vtk.UpdateActorsColorTables(actorNames, colorTables));
+            List<string> allActorNames = new List<string>();
+            List<Color[]> allColorTables = new List<Color[]>();
+            for (int i = 0; i < actorNames.Length; i++)
+            {
+                foreach (string name in _controller.GetActorNamesOfParts(new string[] { actorNames[i] }))
+                {
+                    allActorNames.Add(name);
+                    allColorTables.Add(colorTables[i]);
+                }
+            }
+            return InvokeIfRequired(() => _vtk.UpdateActorsColorTables(allActorNames.ToArray(), allColorTables.ToArray()));
         }
         public void UpdateActorModelEdgesToDraw(string actorName, PartExchangeData modelEdgesToDraw)
         {
@@ -12641,11 +12793,11 @@ namespace PrePoMax
         }
         public void HideActors(string[] actorNames, bool updateColorContours)
         {
-            InvokeIfRequired(_vtk.HideActors, actorNames, updateColorContours);
+            InvokeIfRequired(_vtk.HideActors, _controller.GetActorNamesOfParts(actorNames), updateColorContours);
         }
         public void ShowActors(string[] actorNames, bool updateColorContours)
         {
-            InvokeIfRequired(_vtk.ShowActors, actorNames, updateColorContours);
+            InvokeIfRequired(_vtk.ShowActors, _controller.GetActorNamesOfParts(actorNames, true), updateColorContours);
         }
         // Settings                                             
         public void SetCoorSysVisibility(bool visibility)
@@ -13243,13 +13395,14 @@ namespace PrePoMax
                 else
                 {
                     int count = 0;
-                    BasePart[] parts;
+                    NamedClass[] parts;
                     int numOfSelectedTreeNodes = 0;
                     //
                     if (GetCurrentView() == ViewGeometryModelResults.Geometry)
                     {
                         if (selectCompoundOfSubParts) parts = GetGeometryPartsForPick(e, modifierKeys, partNames);
-                        else parts = _controller.GetGeometryParts(partNames).Where(p => p != null).ToArray();
+                        else parts = _controller.GetGeometryParts(_controller.GetPartNamesOfActors(partNames))
+                                                .Where(p => p != null).ToArray();
                     }
                     else if (GetCurrentView() == ViewGeometryModelResults.Model)
                         parts = _controller.GetModelParts(partNames);
@@ -13291,7 +13444,8 @@ namespace PrePoMax
                     // the tree and the parts are not selected there
                     if (e.Button == MouseButtons.Right && parts.Length > 0)
                     {
-                        string[] meshSetupItemPartNames = GetSelectedMeshSetupItemPartNames(parts);
+                        string[] meshSetupItemPartNames = parts.All(p => p is BasePart) ?
+                            GetSelectedMeshSetupItemPartNames(parts.Cast<BasePart>().ToArray()) : null;
                         if (meshSetupItemPartNames != null)
                         {
                             _modelTree.ShowContextMenuForGeometryParts(_vtk, e.X, _vtk.Height - e.Y,
@@ -13338,9 +13492,10 @@ namespace PrePoMax
         // A pick selects the compound of a picked sub part, and a plain left click on a sub part of a selected
         // compound selects that sub part; the picking stays on the sub parts of the compound until a part outside
         // it is picked or the selection is cleared
-        private BasePart[] GetGeometryPartsForPick(MouseEventArgs e, Keys modifierKeys, string[] partNames)
+        private NamedClass[] GetGeometryPartsForPick(MouseEventArgs e, Keys modifierKeys, string[] partNames)
         {
-            if (_modelTree.DisableMouse) return _controller.GetGeometryPartsForSelection(partNames);
+            if (_modelTree.DisableMouse)
+                return _controller.GetGeometryPartsForSelection(_controller.GetPartNamesOfActors(partNames));
             //
             HashSet<string> selectedCompoundPartNames;
             HashSet<string> compoundPartNamesWithSelectedSubParts;
@@ -13348,9 +13503,22 @@ namespace PrePoMax
                                                           out compoundPartNamesWithSelectedSubParts);
             bool drillDown = e.Button == MouseButtons.Left && modifierKeys == Keys.None;
             //
-            List<BasePart> parts = new List<BasePart>();
+            List<NamedClass> parts = new List<NamedClass>();
             foreach (string partName in partNames)
             {
+                // A sub part of a shell part is picked as a sub part of a compound is: its part first
+                GeometryPart shellPart = partName == null || _controller.Model.Geometry.Parts.ContainsKey(partName) ?
+                                         null : _controller.GetShellPartOfSubPart(partName);
+                if (shellPart != null)
+                {
+                    NamedClass pickedItem = shellPart;
+                    if (compoundPartNamesWithSelectedSubParts.Contains(shellPart.Name) ||
+                        (drillDown && selectedCompoundPartNames.Contains(shellPart.Name)))
+                        pickedItem = shellPart.GetShellSubPart(partName);
+                    if (!parts.Contains(pickedItem)) parts.Add(pickedItem);
+                    continue;
+                }
+                //
                 string compoundPartName = _controller.GetCompoundPartNameOfBody(partName);
                 BasePart[] pickedParts;
                 if (compoundPartName != null &&

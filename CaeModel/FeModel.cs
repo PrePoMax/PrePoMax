@@ -2326,7 +2326,7 @@ namespace CaeModel
                 mesh.Parts.Add(subPartMesh.Name, subPartMesh);
             }
         }
-        private void FillMissingGeometryDataOfMeshPart(FeMesh mesh, string meshPartName, string geometryPartName)
+        public void FillMissingGeometryDataOfMeshPart(FeMesh mesh, string meshPartName, string geometryPartName)
         {
             BasePart meshPart;
             BasePart geometryPart;
@@ -2736,6 +2736,8 @@ namespace CaeModel
                     names.Add(entry.Key);
                     if (entry.Value is CompoundGeometryPart splitCompoundPart)
                         names.UnionWith(splitCompoundPart.GetSplitSubPartNames());
+                    if (entry.Value is GeometryPart shellPart)
+                        names.UnionWith(shellPart.GetShellSubPartNames());
                 }
                 AddOrderedDictionaryGroupNames(_geometry.Parts.GetItemLayoutSnapshot().Nodes, names,
                                                excludedLinkedGroupId);
@@ -2770,6 +2772,8 @@ namespace CaeModel
                 {
                     if (entry.Value is CompoundGeometryPart compoundPart)
                         reservedPartIds.UnionWith(compoundPart.GetSplitSubPartIds());
+                    if (entry.Value is GeometryPart shellPart && shellPart.HasShellSubParts)
+                        reservedPartIds.UnionWith(shellPart.ShellSubParts.Select(shellSubPart => shellSubPart.PartId));
                 }
             }
             if (_mesh != null && _mesh.Parts != null) reservedPartIds.UnionWith(_mesh.GetAllPartIds());

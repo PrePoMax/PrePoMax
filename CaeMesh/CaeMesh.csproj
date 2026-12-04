@@ -302,6 +302,7 @@
     <Compile Include="Parts\PartMassProperties.cs" />
     <Compile Include="Parts\ResultPart.cs" />
     <Compile Include="Parts\MeshPart.cs" />
+    <Compile Include="Parts\ShellSubPart.cs" />
     <Compile Include="FeSurface.cs" />
     <Compile Include="Elements\1D\LinearBeamElement.cs" />
     <Compile Include="Elements\3D\LinearTetraElement.cs" />

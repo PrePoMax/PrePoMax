@@ -269,6 +269,7 @@ namespace PrePoMax
             this.tsmiCreateAndImportCompoundPart = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiRegenerateCompoundPart = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiGroupSplitCells = new System.Windows.Forms.ToolStripMenuItem();
+            this.tsmiMoveShellFacesToSubPart = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiFuseBodies = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiSwapGeometryPartGeometries = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiDividerGeometry2 = new System.Windows.Forms.ToolStripSeparator();
@@ -2287,6 +2288,7 @@ namespace PrePoMax
             this.tsmiCreateAndImportCompoundPart,
             this.tsmiRegenerateCompoundPart,
             this.tsmiGroupSplitCells,
+            this.tsmiMoveShellFacesToSubPart,
             this.tsmiFuseBodies,
             this.tsmiSwapGeometryPartGeometries,
             this.tsmiDividerGeometry2,
@@ -2638,7 +2640,14 @@ namespace PrePoMax
             this.tsmiGroupSplitCells.Size = new System.Drawing.Size(221, 22);
             this.tsmiGroupSplitCells.Text = "Group Cells";
             this.tsmiGroupSplitCells.Click += new System.EventHandler(this.tsmiGroupSplitCells_Click);
-            // 
+            //
+            // tsmiMoveShellFacesToSubPart
+            //
+            this.tsmiMoveShellFacesToSubPart.Name = "tsmiMoveShellFacesToSubPart";
+            this.tsmiMoveShellFacesToSubPart.Size = new System.Drawing.Size(221, 22);
+            this.tsmiMoveShellFacesToSubPart.Text = "Move Faces to Sub-Part";
+            this.tsmiMoveShellFacesToSubPart.Click += new System.EventHandler(this.tsmiMoveShellFacesToSubPart_Click);
+            //
             // tsmiFuseBodies
             // 
             this.tsmiFuseBodies.Name = "tsmiFuseBodies";
@@ -5931,6 +5940,7 @@ namespace PrePoMax
         private System.Windows.Forms.ToolStripMenuItem tsmiSmoothStlPart;
         private System.Windows.Forms.ToolStripMenuItem tsmiRegenerateCompoundPart;
         private System.Windows.Forms.ToolStripMenuItem tsmiGroupSplitCells;
+        private System.Windows.Forms.ToolStripMenuItem tsmiMoveShellFacesToSubPart;
         private System.Windows.Forms.ToolStripMenuItem tsmiFuseBodies;
         private System.Windows.Forms.ToolStripMenuItem tsmiResultFieldOutput;
         private System.Windows.Forms.ToolStripMenuItem tsmiDeleteResultFieldOutput;

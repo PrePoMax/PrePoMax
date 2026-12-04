@@ -4264,7 +4264,9 @@ namespace vtkControl
                 else if (Control.ModifierKeys == Keys.Shift) selectOperation = vtkSelectOperation.Add;
                 else if (Control.ModifierKeys == Keys.Control) selectOperation = vtkSelectOperation.Subtract;
                 else selectOperation = vtkSelectOperation.None;
-                bool completelyInside = x1 > x2;
+                // The box is dragged from the first point to the second one, while the highlight of the box is given the
+                // mouse first: a box dragged to the right takes what lies completely inside it in both
+                bool completelyInside = x1 < x2;
                 if (!boxSelection)
                 {
                     double[] direction;
