@@ -4955,11 +4955,17 @@ namespace UserControls
                                     node.Nodes.Count > 0 && node.Nodes[0].Tag is BasePart cell)
                                     partType = cell.PartType;
                                 // A shell part with sub parts is shown as a compound of them
-                                if (bp is GeometryPart shellPart && shellPart.HasShellSubParts &&
-                                    node.TreeView == cltvGeometry)
-                                    partType = PartType.Compound;
+                                bool shellCompound = bp is GeometryPart shellPart && shellPart.HasShellSubParts &&
+                                                     node.TreeView == cltvGeometry;
                                 //
-                                if (partType == PartType.Solid || partType == PartType.SolidAsShell)
+                                if (shellCompound)
+                                {
+                                    // The sub parts hold the transparency
+                                    if (((GeometryPart)bp).ShellSubParts.Any(shellSubPart => shellSubPart.Color.A == 255))
+                                        SetNodeImage(node, "Compound_shell.ico");
+                                    else SetNodeImage(node, "Compound_shell_transparent.ico");
+                                }
+                                else if (partType == PartType.Solid || partType == PartType.SolidAsShell)
                                 {
                                     if (bp.Color.A == 255) SetNodeImage(node, "Solid.ico");
                                     else SetNodeImage(node, "Solid_transparent.ico");
@@ -4987,9 +4993,10 @@ namespace UserControls
                             {
                                 SetNodeImage(node, "Step.ico");
                             }
-                            else if (node.Tag is ShellSubPart)
+                            else if (node.Tag is ShellSubPart shellSubPart)
                             {
-                                SetNodeImage(node, "Shell.ico");
+                                if (shellSubPart.Color.A == 255) SetNodeImage(node, "Shell.ico");
+                                else SetNodeImage(node, "Shell_transparent.ico");
                             }
                             else
                             {
@@ -5073,6 +5080,8 @@ namespace UserControls
                 case "Shell_transparent.ico":
                 case "Compound.ico":
                 case "Compound_transparent.ico":
+                case "Compound_shell.ico":
+                case "Compound_shell_transparent.ico":
                     return imageName.Replace(".ico", "_small_features.ico");
                 default:
                     return imageName;

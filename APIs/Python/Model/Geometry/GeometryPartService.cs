@@ -203,8 +203,9 @@ namespace APIs.Python.Model
         }
         public string GetMeshGroupId(string partName)
         {
-            CompoundGeometryPart compoundPart = ResolvePart(partName) as CompoundGeometryPart;
-            if (compoundPart == null || compoundPart.LinkedGroupId == System.Guid.Empty) return null;
+            GeometryPart compoundPart = ResolvePart(partName) as GeometryPart;
+            if (compoundPart == null || !compoundPart.HasLinkedGroup ||
+                compoundPart.LinkedGroupId == System.Guid.Empty) return null;
             //
             return compoundPart.LinkedGroupId.ToString();
         }

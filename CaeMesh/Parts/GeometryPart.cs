@@ -29,6 +29,8 @@ namespace CaeMesh
         [PmxKey(6)] private string _cadFileData;
         [PmxKey(7)] [System.Runtime.Serialization.OptionalField]
         private ShellSubPart[] _shellSubParts;
+        [PmxKey(8)] [System.Runtime.Serialization.OptionalField]
+        private Guid _shellLinkedGroupId;
         //
         // Derived from the geometry and recomputed from it, so they are not saved
         [NonSerialized]
@@ -107,6 +109,20 @@ namespace CaeMesh
             set { _shellSubParts = value != null && value.Length > 0 ? value : null; }
         }
         public bool HasShellSubParts { get { return _shellSubParts != null && _shellSubParts.Length > 0; } }
+        /// <summary>
+        /// A part meshed into more than one mesh part - a compound part or a shell part with sub parts - gathers them
+        /// in a group of the mesh parts that carries this id.
+        /// </summary>
+        public virtual bool HasLinkedGroup { get { return HasShellSubParts; } }
+        public virtual Guid LinkedGroupId
+        {
+            get
+            {
+                if (_shellLinkedGroupId == Guid.Empty && HasShellSubParts) _shellLinkedGroupId = Guid.NewGuid();
+                return _shellLinkedGroupId;
+            }
+            set { _shellLinkedGroupId = value; }
+        }
         /// <summary>
         /// The most structured mesh the part supports, recognized from its geometry.
         /// </summary>

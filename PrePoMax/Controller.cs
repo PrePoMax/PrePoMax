@@ -5620,8 +5620,8 @@ namespace PrePoMax
             }
             // Rename the finite element group paired with a meshed compound geometry part.
             bool compoundPartGroupRenamed =
-                nameChanged && geomPart is CompoundGeometryPart compoundPart &&
-                RenameModelPartGroup(compoundPart.LinkedGroupId, geomPart.Name);
+                nameChanged && geomPart is GeometryPart linkedPart && linkedPart.HasLinkedGroup &&
+                RenameModelPartGroup(linkedPart.LinkedGroupId, geomPart.Name);
             //
             UpdateAfterPartsChanged();
             if (nameChanged && _showItemIds.HasFlag(ShowItemIdsEnum.PartNames)) RedrawItemIds();
@@ -6786,6 +6786,7 @@ namespace PrePoMax
                 rebuiltShellSubParts.Add(shellSubPart);
             }
             rebuiltPart.ShellSubParts = GetShellSubPartsToKeep(rebuiltPart, rebuiltShellSubParts);
+            if (rebuiltPart.HasShellSubParts) rebuiltPart.LinkedGroupId = part.LinkedGroupId;
         }
         /// <summary>
         /// The sub parts a shell part keeps. A single sub part that holds every face of the part is the part itself,
@@ -7265,6 +7266,8 @@ namespace PrePoMax
                 if (_currentView == ViewGeometryModelResults.Geometry) AnnotateWithColorLegend();
                 foreach (var entry in changedShellSubParts)
                     _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, entry.Value.Name, entry.Value, null, false);
+                foreach (GeometryPart shellPart in changedShellSubParts.Select(entry => entry.Key).Distinct())
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, shellPart.Name, shellPart, null, false);
             }
             return geometryPartNames.ToArray();
         }
@@ -7297,8 +7300,7 @@ namespace PrePoMax
         {
             Color[] colorTable = CaeMesh.Globals.ColorTable;
             partNames = SetShellSubPartsColor(partNames, shellSubPart =>
-                                              Color.FromArgb(shellSubPart.Color.A,
-                                                             colorTable[(shellSubPart.PartId - 1) % colorTable.Length]));
+                                              colorTable[(shellSubPart.PartId - 1) % colorTable.Length]);
             BasePart part;
             HashSet<string> partNamesToSet = new HashSet<string>(partNames);
             // Find all sub parts to set except the compound parts
@@ -13740,6 +13742,15 @@ namespace PrePoMax
             string[] geometryPartNames = _model.Geometry.Parts.Keys.ToArray();
             for (int i = 0; i < geometryPartNames.Length; i++)
             {
+                if (_model.Geometry.Parts[geometryPartNames[i]] is GeometryPart shellPart && IsShellPartWithSubParts(shellPart))
+                {
+                    long shellPartRank = (long)i << 32;
+                    partRanks[shellPart.Name] = shellPartRank;
+                    linkedGroupRanks[shellPart.LinkedGroupId] = shellPartRank;
+                    string[] shellSubPartNames = shellPart.GetShellSubPartNames();
+                    for (int j = 0; j < shellSubPartNames.Length; j++)
+                        partRanks[shellSubPartNames[j]] = shellPartRank + j + 1;
+                }
                 if (!(_model.Geometry.Parts[geometryPartNames[i]] is CompoundGeometryPart compoundPart)) continue;
                 //
                 long compoundRank = (long)i << 32;
@@ -13824,6 +13835,12 @@ namespace PrePoMax
                 string[] meshPartNames = generatedMesh.Mesh.Parts.Keys.ToArray();
                 string[] newMeshPartNames =
                     meshPartNames.Where(name => !oldMeshPartNames.Contains(name)).ToArray();
+                // The mesh parts of a shell part meshed before its sub parts were gathered in a group
+                GeometryPart meshedPart = generatedMesh.GeometryPart;
+                if (meshedPart != null && IsShellPartWithSubParts(meshedPart) && meshPartNames.Length > 1 &&
+                    GetOrderedDictionaryGroupNode(_model.Mesh.Parts.GetItemLayoutSnapshot().Nodes,
+                                                  meshedPart.LinkedGroupId) == null)
+                    newMeshPartNames = meshPartNames;
                 if (newMeshPartNames.Length == 0) continue;
                 PlaceNewMeshedPartsInLinkedGroups(generatedMesh.GeometryPart, meshPartNames, newMeshPartNames);
             }
@@ -13848,9 +13865,9 @@ namespace PrePoMax
                 targetGroupId = EnsureModelPartGroup(geometryGroup.Id, geometryGroup.Name, targetGroupId);
             }
             //
-            if (geometryPart is CompoundGeometryPart compoundPart && meshPartNames.Length > 1)
+            if (geometryPart.HasLinkedGroup && meshPartNames.Length > 1)
             {
-                targetGroupId = EnsureModelPartGroup(compoundPart.LinkedGroupId, compoundPart.Name,
+                targetGroupId = EnsureModelPartGroup(geometryPart.LinkedGroupId, geometryPart.Name,
                                                      targetGroupId);
             }
             //
@@ -23810,8 +23827,9 @@ namespace PrePoMax
             Dictionary<Guid, string> compoundPartGroupNames = new Dictionary<Guid, string>();
             foreach (BasePart part in _model.Geometry.Parts.Values)
             {
-                if (part is CompoundGeometryPart compoundPart && groupIds.Contains(compoundPart.LinkedGroupId))
-                    compoundPartGroupNames[compoundPart.LinkedGroupId] = compoundPart.Name;
+                if (part is GeometryPart linkedPart && linkedPart.HasLinkedGroup &&
+                    groupIds.Contains(linkedPart.LinkedGroupId))
+                    compoundPartGroupNames[linkedPart.LinkedGroupId] = linkedPart.Name;
             }
             return compoundPartGroupNames.Count == 0 ? null : compoundPartGroupNames;
         }
@@ -23837,8 +23855,9 @@ namespace PrePoMax
             foreach (KeyValuePair<Guid, string> entry in compoundPartGroupNames)
             {
                 if (_model.Geometry.Parts.TryGetValue(entry.Value, out BasePart part) &&
-                    part is CompoundGeometryPart compoundPart && compoundPart.LinkedGroupId != entry.Key)
-                    groupIdMap[entry.Key] = compoundPart.LinkedGroupId;
+                    part is GeometryPart linkedPart && linkedPart.HasLinkedGroup &&
+                    linkedPart.LinkedGroupId != entry.Key)
+                    groupIdMap[entry.Key] = linkedPart.LinkedGroupId;
             }
             return groupIdMap.Count == 0 ? layout : layout.GetLayoutWithGroupIds(groupIdMap);
         }
@@ -23909,9 +23928,9 @@ namespace PrePoMax
                 if (!oldNode.IsGroup) continue;
                 //
                 string newGroupName = GetOrderedDictionaryGroupName(newNodes, oldNode.Id);
-                CompoundGeometryPart compoundPart = _model.Geometry?.Parts?.Values
-                    .OfType<CompoundGeometryPart>()
-                    .FirstOrDefault(part => part.LinkedGroupId == oldNode.Id);
+                GeometryPart compoundPart = _model.Geometry?.Parts?.Values
+                    .OfType<GeometryPart>()
+                    .FirstOrDefault(part => part.HasLinkedGroup && part.LinkedGroupId == oldNode.Id);
                 if (newGroupName != null &&
                     !String.Equals(oldNode.Name, newGroupName, StringComparison.Ordinal) &&
                     compoundPart != null)

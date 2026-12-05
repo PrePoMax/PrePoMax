@@ -2730,9 +2730,12 @@ namespace CaeModel
                 foreach (var entry in _geometry.Parts)
                 {
                     if (excludedLinkedGroupId.HasValue &&
-                        entry.Value is CompoundGeometryPart compoundPart &&
-                        compoundPart.LinkedGroupId == excludedLinkedGroupId.Value)
+                        entry.Value is GeometryPart linkedPart && linkedPart.HasLinkedGroup &&
+                        linkedPart.LinkedGroupId == excludedLinkedGroupId.Value)
+                    {
+                        names.UnionWith(linkedPart.GetShellSubPartNames());
                         continue;
+                    }
                     names.Add(entry.Key);
                     if (entry.Value is CompoundGeometryPart splitCompoundPart)
                         names.UnionWith(splitCompoundPart.GetSplitSubPartNames());

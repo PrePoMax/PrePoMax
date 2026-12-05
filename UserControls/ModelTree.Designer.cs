@@ -767,6 +767,10 @@ namespace UserControls
             this.ilIcons.Images.SetKeyName(51, "Wire.ico");
             this.ilIcons.Images.SetKeyName(52, "Wire_transparent.ico");
             this.ilIcons.Images.SetKeyName(53, "Unactive.ico");
+            this.ilIcons.Images.SetKeyName(54, "Compound_shell.ico");
+            this.ilIcons.Images.SetKeyName(55, "Compound_shell_transparent.ico");
+            this.ilIcons.Images.SetKeyName(56, "Compound_shell_small_features.ico");
+            this.ilIcons.Images.SetKeyName(57, "Compound_shell_transparent_small_features.ico");
             // 
             // tcGeometryModelResults
             // 

@@ -1024,6 +1024,7 @@ F 2137.4 System.Int32[] _freeNodeIds
 F 2137.5 System.Int32[] _errorNodeIds
 F 2137.6 System.String _cadFileData
 F 2137.7 #2154[] _shellSubParts
+F 2137.8 System.Guid _shellLinkedGroupId
 T 2138 class CaeMesh.MeshPart
 F 2138.0 #2032 _linearBeamType
 F 2138.1 #2033 _parabolicBeamType
@@ -3866,6 +3867,7 @@ E 10298.2048 member Loads
 E 10298.4096 member DefinedFields
 E 10298.8192 member MeshTypes
 E 10298.16384 member ElementQuality
+E 10298.32768 member EdgeConnectivity
 T 10299 enum PrePoMax.ShowItemIdsEnum
 E 10299.0 member None
 E 10299.1 member Vertices
