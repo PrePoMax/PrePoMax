@@ -17908,9 +17908,10 @@ namespace PrePoMax
                 _model.Sections.Add(section.Name, section);
                 _form.AddTreeNode(ViewGeometryModelResults.Model, section, null);
                 //
-                AnnotateWithColorLegend(); 
+                AnnotateWithColorLegend();
                 //
                 CheckAndUpdateModelValidity();   // Check the model in both cases: FeModelUpdate and AnnotateWithColorLegend
+                RedrawSymbolsOfWholeModelLoads();
             }
             finally
             {
@@ -17943,6 +17944,7 @@ namespace PrePoMax
                     else AnnotateWithColorLegend();
                     //
                     CheckAndUpdateModelValidity();
+                    RedrawSymbolsOfWholeModelLoads();
                 }
             }
             finally
@@ -18002,6 +18004,7 @@ namespace PrePoMax
             else AnnotateWithColorLegend();
             //
             CheckAndUpdateModelValidity();
+            RedrawSymbolsOfWholeModelLoads();
         }
         public void RemoveSections(string[] sectionNames)
         {
@@ -18018,8 +18021,23 @@ namespace PrePoMax
             else AnnotateWithColorLegend();
             //
             CheckAndUpdateModelValidity(true);
+            RedrawSymbolsOfWholeModelLoads();
         }
         //
+        private void RedrawSymbolsOfWholeModelLoads()
+        {
+            foreach (var step in _model.StepCollection.StepsList)
+            {
+                foreach (var entry in step.Loads)
+                {
+                    if (entry.Value.RegionType == RegionTypeEnum.WholeModel)
+                    {
+                        FeModelUpdate(UpdateType.RedrawSymbols);
+                        return;
+                    }
+                }
+            }
+        }
         private void ConvertSelectionBasedSection(Section section)
         {
             // Create a named set and convert a selection to a named set
@@ -30217,7 +30235,12 @@ namespace PrePoMax
             FeReferencePoint referencePoint = null;
             Section section;
             //
-            if (gLoad.RegionType == RegionTypeEnum.PartName)
+            if (gLoad.RegionType == RegionTypeEnum.WholeModel)
+            {
+                DrawWholeModelGravityLoad(prefixName, gLoad, color, symbolSize, nodeSymbolSize, layer, onlyVisible);
+                return;
+            }
+            else if (gLoad.RegionType == RegionTypeEnum.PartName)
                 count += HighlightModelParts(new string[] { gLoad.RegionName }, onlyVisible, countOnly);
             else if (gLoad.RegionType == RegionTypeEnum.ElementSetName)
             {
@@ -30291,6 +30314,44 @@ namespace PrePoMax
                     DrawGravityLoadSymbol(prefixName, gLoad, coor[0], color, symbolSize, symbolLayer);
             }
         }
+        private void DrawWholeModelGravityLoad(string prefixName, GravityLoad gLoad, Color color, int symbolSize,
+                                               int nodeSymbolSize, vtkRendererLayer layer, bool onlyVisible)
+        {
+            vtkRendererLayer symbolLayer = layer == vtkRendererLayer.Selection ? layer : vtkRendererLayer.Overlay;
+            bool countOnly = layer != vtkRendererLayer.Selection;
+            string[] partNames = _model.GetWholeModelPartNames();
+            double[] symbolCoor = null;
+            int count;
+            //
+            if (partNames.Length > 0 && HighlightModelParts(partNames, onlyVisible, countOnly) > 0)
+                symbolCoor = _model.Mesh.GetNodeSetFromPartNames(partNames, false).CenterOfGravity;
+            //
+            foreach (var massSection in _model.GetWholeModelMassSections())
+            {
+                count = HighlightMassSectionOfLoad(prefixName + Globals.NameSeparator + massSection.Name, massSection,
+                                                   color, nodeSymbolSize, layer, onlyVisible, countOnly);
+                if (count > 0 && symbolCoor == null) symbolCoor = GetMassSectionCenter(massSection);
+            }
+            //
+            if (symbolCoor != null) DrawGravityLoadSymbol(prefixName, gLoad, symbolCoor, color, symbolSize, symbolLayer);
+        }
+        private double[] GetMassSectionCenter(Section section)
+        {
+            FeNodeSet nodeSet;
+            FeSurface surface;
+            FeReferencePoint referencePoint;
+            if (section.RegionType == RegionTypeEnum.NodeSetName &&
+                _model.Mesh.NodeSets.TryGetValue(section.RegionName, out nodeSet))
+                return nodeSet.CenterOfGravity;
+            else if (section.RegionType == RegionTypeEnum.SurfaceName &&
+                     _model.Mesh.Surfaces.TryGetValue(section.RegionName, out surface) &&
+                     _model.Mesh.NodeSets.TryGetValue(surface.NodeSetName, out nodeSet))
+                return nodeSet.CenterOfGravity;
+            else if (section.RegionType == RegionTypeEnum.ReferencePointName &&
+                     _model.Mesh.ReferencePoints.TryGetValue(section.RegionName, out referencePoint))
+                return referencePoint.Coor();
+            else return null;
+        }
         public void DrawCentrifLoad(string prefixName, CentrifLoad cfLoad, Color color, int symbolSize, int nodeSymbolSize,
                                     vtkRendererLayer layer, bool onlyVisible)
         {
@@ -30299,10 +30360,19 @@ namespace PrePoMax
             //
             bool countOnly = layer != vtkRendererLayer.Selection;
             FeElementSet elementSet = null;
-            FeReferencePoint referencePoint = null;
             Section section;
             //
-            if (cfLoad.RegionType == RegionTypeEnum.PartName)
+            if (cfLoad.RegionType == RegionTypeEnum.WholeModel)
+            {
+                string[] partNames = _model.GetWholeModelPartNames();
+                if (partNames.Length > 0) count += HighlightModelParts(partNames, onlyVisible, countOnly);
+                foreach (var massSection in _model.GetWholeModelMassSections())
+                {
+                    count += HighlightMassSectionOfLoad(prefixName + Globals.NameSeparator + massSection.Name,
+                                                        massSection, color, nodeSymbolSize, layer, onlyVisible, countOnly);
+                }
+            }
+            else if (cfLoad.RegionType == RegionTypeEnum.PartName)
                 count += HighlightModelParts(new string[] { cfLoad.RegionName }, onlyVisible, countOnly);
             else if (cfLoad.RegionType == RegionTypeEnum.ElementSetName)
             {
@@ -30312,30 +30382,32 @@ namespace PrePoMax
             }
             else if (cfLoad.RegionType == RegionTypeEnum.MassSection)
             {
-                // Get the section and highlight it
                 if (_model.Sections.TryGetValue(cfLoad.RegionName, out section))
-                {
-                    if (section.RegionType == RegionTypeEnum.NodeSetName)
-                        count += DrawNodeSet(prefixName, section.RegionName, color, layer, true, nodeSymbolSize,
-                                             false, onlyVisible, countOnly);
-                    else if (section.RegionType == RegionTypeEnum.SurfaceName)
-                        count += HighlightSurface(section.RegionName, false, countOnly);
-                    else if (section.RegionType == RegionTypeEnum.ReferencePointName &&
-                             _model.Mesh.ReferencePoints.TryGetValue(section.RegionName, out referencePoint))
-                    {
-                        if (!(onlyVisible && !referencePoint.Visible))
-                        {
-                            HighlightReferencePoint(referencePoint.Name);
-                            count++;
-                        }
-                    }
-                    else throw new NotSupportedException();
-                }
+                    count += HighlightMassSectionOfLoad(prefixName, section, color, nodeSymbolSize, layer, onlyVisible,
+                                                        countOnly);
                 else return;
             }
             else throw new NotSupportedException();
             //
             if (count > 0) DrawCentrifLoadSymbol(prefixName, cfLoad, color, symbolSize, symbolLayer);
+        }
+        private int HighlightMassSectionOfLoad(string prefixName, Section section, Color color, int nodeSymbolSize,
+                                               vtkRendererLayer layer, bool onlyVisible, bool countOnly)
+        {
+            FeReferencePoint referencePoint;
+            if (section.RegionType == RegionTypeEnum.NodeSetName)
+                return DrawNodeSet(prefixName, section.RegionName, color, layer, true, nodeSymbolSize, false, onlyVisible,
+                                   countOnly);
+            else if (section.RegionType == RegionTypeEnum.SurfaceName)
+                return HighlightSurface(section.RegionName, false, countOnly);
+            else if (section.RegionType == RegionTypeEnum.ReferencePointName &&
+                     _model.Mesh.ReferencePoints.TryGetValue(section.RegionName, out referencePoint))
+            {
+                if (onlyVisible && !referencePoint.Visible) return 0;
+                HighlightReferencePoint(referencePoint.Name);
+                return 1;
+            }
+            else throw new NotSupportedException();
         }
         public void DrawPreTensionLoad(string prefixName, PreTensionLoad ptLoad, Color color, int symbolSize, int nodeSymbolSize,
                                        vtkRendererLayer layer, bool onlyVisible)
@@ -30429,7 +30501,12 @@ namespace PrePoMax
             bool countOnly = layer != vtkRendererLayer.Selection;
             FeElementSet elementSet;
             //
-            if (bForce.RegionType == RegionTypeEnum.PartName)
+            if (bForce.RegionType == RegionTypeEnum.WholeModel)
+            {
+                string[] partNames = _model.GetWholeModelPartNames();
+                if (partNames.Length > 0) count += HighlightModelParts(partNames, onlyVisible, countOnly);
+            }
+            else if (bForce.RegionType == RegionTypeEnum.PartName)
                 count += HighlightModelParts(new string[] { bForce.RegionName }, onlyVisible, countOnly);
             else if (bForce.RegionType == RegionTypeEnum.ElementSetName)
             {
@@ -33182,7 +33259,8 @@ namespace PrePoMax
                 }
                 return partElementIds.ToArray();
             }
-            else if ((region.RegionType == RegionTypeEnum.PartName && _model.Mesh.Parts.ContainsKey(region.RegionName)) ||
+            else if (region.RegionType == RegionTypeEnum.WholeModel ||
+                     (region.RegionType == RegionTypeEnum.PartName && _model.Mesh.Parts.ContainsKey(region.RegionName)) ||
                      (region.RegionType == RegionTypeEnum.ElementSetName &&
                       _model.Mesh.ElementSets.ContainsKey(region.RegionName)))
                 return _model.GetElementIdsOfRegion(region);

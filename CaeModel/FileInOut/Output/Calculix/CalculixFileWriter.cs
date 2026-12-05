@@ -3232,6 +3232,36 @@ namespace FileInOut.Output
             if (step is SteadyStateDynamicsStep && load.Complex && load.PhaseDeg.Value != 0)
                 AppendLoad(model, load, referencePoints, massElementSetNames, ComplexLoadTypeEnum.Imaginary, parent);
         }
+        // A whole model load is written on every part and, when it acts on a mass, on the mass elements of every mass
+        // section
+        static private string[] GetMassLoadRegionNames(FeModel model, Load load,
+                                                       Dictionary<MassSection, string> massElementSetNames,
+                                                       bool includeMassSections)
+        {
+            List<string> regionNames = new List<string>();
+            string elementSetName;
+            if (load.RegionType == RegionTypeEnum.WholeModel)
+            {
+                regionNames.AddRange(model.GetWholeModelPartNames());
+                if (includeMassSections)
+                {
+                    foreach (var entry in model.Sections)
+                    {
+                        if (entry.Value is MassSection massSection && massSection.Active &&
+                            massElementSetNames.TryGetValue(massSection, out elementSetName))
+                            regionNames.Add(elementSetName);
+                    }
+                }
+            }
+            else if (load.RegionType == RegionTypeEnum.MassSection)
+            {
+                massElementSetNames.TryGetValue((MassSection)model.Sections[load.RegionName], out elementSetName);
+                regionNames.Add(elementSetName);
+            }
+            else regionNames.Add(load.RegionName);
+            //
+            return regionNames.ToArray();
+        }
         static private void AppendLoad(FeModel model, Load load, Dictionary<string, CalReferencePoint> referencePoints,
                                        Dictionary<MassSection, string> massElementSetNames, ComplexLoadTypeEnum complexLoadType,
                                        CalculixKeyword parent)
@@ -3288,37 +3318,20 @@ namespace FileInOut.Output
                 }
                 else if (load is GravityLoad gl)
                 {
-                    MassSection massSection; 
-                    GravityLoad glClone = gl.DeepClone();
-                    if (gl.RegionType == RegionTypeEnum.MassSection)
-                    {
-                        massSection = (MassSection)model.Sections[glClone.RegionName];
-                        string elementSetName;
-                        massElementSetNames.TryGetValue(massSection, out elementSetName);
-                        glClone.RegionName = elementSetName;
-                    }
-                    //
-                    CalGravityLoad gLoad = new CalGravityLoad(glClone, complexLoadType);
+                    string[] regionNames = GetMassLoadRegionNames(model, gl, massElementSetNames, true);
+                    CalGravityLoad gLoad = new CalGravityLoad(gl, regionNames, complexLoadType);
                     parent.AddKeyword(gLoad);
                 }
                 else if (load is CentrifLoad cfl)
                 {
-                    MassSection massSection;
-                    CentrifLoad cflClone = cfl.DeepClone();
-                    if (cfl.RegionType == RegionTypeEnum.MassSection)
-                    {
-                        massSection = (MassSection)model.Sections[cflClone.RegionName];
-                        string elementSetName;
-                        massElementSetNames.TryGetValue(massSection, out elementSetName);
-                        cflClone.RegionName = elementSetName;
-                    }
-                    //
-                    CalCentrifLoad cLoad = new CalCentrifLoad(cflClone, complexLoadType);
+                    string[] regionNames = GetMassLoadRegionNames(model, cfl, massElementSetNames, true);
+                    CalCentrifLoad cLoad = new CalCentrifLoad(cfl, regionNames, complexLoadType);
                     parent.AddKeyword(cLoad);
                 }
                 else if (load is BodyForce bfl)
                 {
-                    CalBodyForce bForce = new CalBodyForce(model, bfl, complexLoadType);
+                    string[] regionNames = GetMassLoadRegionNames(model, bfl, massElementSetNames, false);
+                    CalBodyForce bForce = new CalBodyForce(model, bfl, regionNames, complexLoadType);
                     parent.AddKeyword(bForce);
                 }
                 else if (load is EdgeLoad edl)

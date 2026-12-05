@@ -317,12 +317,16 @@ namespace APIs.Python
 
         [PythonAPI("Names an existing region of the model, so that a model item can point at it instead of " +
                    "carrying its own selection. Possible region_type values are NodeSetName, ElementSetName, " +
-                   "SurfaceName, ReferencePointName, PartName and MassSection. A MassSection region names a " +
-                   "point mass or distributed mass section and is used by the gravity and the centrifugal " +
-                   "load. Any other region type is refused, because no named region of the model carries it.",
-                   Arguments = "region_type: str, name: str", Returns = "Region",
+                   "SurfaceName, ReferencePointName, PartName, MassSection and WholeModel. A MassSection region " +
+                   "names a point mass or distributed mass section and is used by the gravity and the " +
+                   "centrifugal load. A WholeModel region takes no name and is used by the gravity load, the " +
+                   "centrifugal load and the body force: it acts on every active part, a part without a density " +
+                   "included so that the solver reports it, and for the gravity and the centrifugal load also on " +
+                   "every mass section, resolved again whenever the solver input is written. Any other region " +
+                   "type is refused, because no named region of the model carries it.",
+                   Arguments = "region_type: str, name: str = None", Returns = "Region",
                    Example = "pmx.create.region('NodeSetName', 'Bottom')")]
-        public RegionAPI region(object region_type, object name)
+        public RegionAPI region(object region_type, object name = null)
         {
             string regionType = PythonValueConverter.ToText(region_type, "region_type", false);
             string nameText = PythonValueConverter.ToText(name, "name", true);
@@ -331,8 +335,15 @@ namespace APIs.Python
                                                                                           possibleNames);
             if (System.Array.IndexOf(RegionAPI.NamedRegionTypes, parsedRegionType) < 0)
                 throw new PythonAPIException("The argument 'region_type' must be NodeSetName, ElementSetName, " +
-                                             "SurfaceName, ReferencePointName, PartName or MassSection, not " +
-                                             parsedRegionType + ".");
+                                             "SurfaceName, ReferencePointName, PartName, MassSection or " +
+                                             "WholeModel, not " + parsedRegionType + ".");
+            if (parsedRegionType == RegionTypeEnum.WholeModel)
+            {
+                if (nameText != null)
+                    throw new PythonAPIException("A WholeModel region takes no name, but the argument 'name' was " +
+                                                 "given.");
+                return new RegionAPI(parsedRegionType, null);
+            }
             if (nameText == null || nameText.Trim().Length == 0)
                 throw new PythonAPIException("The argument 'name' must not be empty.");
             //

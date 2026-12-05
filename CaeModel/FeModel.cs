@@ -1213,7 +1213,8 @@ namespace CaeModel
             }
             else if (load is GravityLoad gl)
             {
-                valid = (gl.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(gl.RegionName)) ||
+                valid = (gl.RegionType == RegionTypeEnum.WholeModel && IsWholeModelRegionValid(true)) ||
+                        (gl.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(gl.RegionName)) ||
                         (gl.RegionType == RegionTypeEnum.ElementSetName && _mesh.ElementSets.ContainsValidKey(gl.RegionName)) ||
                         (gl.RegionType == RegionTypeEnum.MassSection && _sections.ContainsValidKey(gl.RegionName)) ||
                         (gl.RegionType == RegionTypeEnum.Selection && _mesh.GetPartNamesFromPartIds(gl.CreationIds) != null &&
@@ -1221,7 +1222,8 @@ namespace CaeModel
             }
             else if (load is CentrifLoad cf)
             {
-                valid = (cf.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(cf.RegionName)) ||
+                valid = (cf.RegionType == RegionTypeEnum.WholeModel && IsWholeModelRegionValid(true)) ||
+                        (cf.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(cf.RegionName)) ||
                         (cf.RegionType == RegionTypeEnum.ElementSetName && _mesh.ElementSets.ContainsValidKey(cf.RegionName)) ||
                         (cf.RegionType == RegionTypeEnum.MassSection && _sections.ContainsValidKey(cf.RegionName)) ||
                         (cf.RegionType == RegionTypeEnum.Selection && _mesh.GetPartNamesFromPartIds(cf.CreationIds) != null &&
@@ -1229,7 +1231,8 @@ namespace CaeModel
             }
             else if (load is BodyForce bfl)
             {
-                valid = (bfl.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(bfl.RegionName)) ||
+                valid = (bfl.RegionType == RegionTypeEnum.WholeModel && IsWholeModelRegionValid(false)) ||
+                        (bfl.RegionType == RegionTypeEnum.PartName && _mesh.Parts.ContainsValidKey(bfl.RegionName)) ||
                         (bfl.RegionType == RegionTypeEnum.ElementSetName && _mesh.ElementSets.ContainsValidKey(bfl.RegionName)) ||
                         (bfl.RegionType == RegionTypeEnum.Selection && _mesh.GetPartNamesFromPartIds(bfl.CreationIds) != null &&
                         _mesh.GetPartNamesFromPartIds(bfl.CreationIds).Length == bfl.CreationIds.Length);
@@ -1304,9 +1307,42 @@ namespace CaeModel
                    (materialOrientation.RegionType == RegionTypeEnum.ElementSetName &&
                     _mesh.ElementSets.ContainsValidKey(materialOrientation.RegionName));
         }
+        // A whole model load acts on every active part, also on one without a density, so that the solver reports it,
+        // and a load that acts on a mass also on every mass section
+        public string[] GetWholeModelPartNames()
+        {
+            List<string> partNames = new List<string>();
+            if (_mesh == null) return partNames.ToArray();
+            //
+            foreach (var entry in _mesh.Parts)
+            {
+                if (entry.Value.Active) partNames.Add(entry.Key);
+            }
+            return partNames.ToArray();
+        }
+        public MassSection[] GetWholeModelMassSections()
+        {
+            List<MassSection> massSections = new List<MassSection>();
+            foreach (var entry in _sections)
+            {
+                if (entry.Value is MassSection massSection && massSection.Active && massSection.Valid)
+                    massSections.Add(massSection);
+            }
+            return massSections.ToArray();
+        }
+        public bool IsWholeModelRegionValid(bool includeMassSections)
+        {
+            return GetWholeModelPartNames().Length > 0 || (includeMassSections && GetWholeModelMassSections().Length > 0);
+        }
         public int[] GetElementIdsOfRegion(IMultiRegion region)
         {
-            if (region.RegionType == RegionTypeEnum.PartName)
+            if (region.RegionType == RegionTypeEnum.WholeModel)
+            {
+                List<int> elementIds = new List<int>();
+                foreach (var partName in GetWholeModelPartNames()) elementIds.AddRange(_mesh.Parts[partName].Labels);
+                return elementIds.ToArray();
+            }
+            else if (region.RegionType == RegionTypeEnum.PartName)
                 return _mesh.Parts[region.RegionName].Labels;
             else if (region.RegionType == RegionTypeEnum.ElementSetName)
             {

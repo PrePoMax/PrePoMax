@@ -26,6 +26,9 @@ namespace PrePoMax.Python.Journal
             if (creationData != null && creationData.Nodes != null && creationData.Nodes.Count > 0)
                 return PythonSelectionEmitter.Emit(writer, creationData);
             //
+            if (regionType == RegionTypeEnum.WholeModel)
+                return PythonJournalWriter.Join("pmx.create.region", PythonValueFormatter.Text(regionType.ToString()));
+            //
             if (IsInternal(regionName))
                 throw new NotSupportedException("the item points at the internal region '" + regionName +
                                                 "' but carries no selection to rebuild it from");

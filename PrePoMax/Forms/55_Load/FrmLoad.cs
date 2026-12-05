@@ -665,7 +665,8 @@ namespace PrePoMax.Forms
                 {
                     selectedId = lvTypes.FindItemWithText("Gravity").Index;
                     // Check for deleted regions
-                    if (vgl.RegionType == RegionTypeEnum.Selection.ToFriendlyString()) { }
+                    if (vgl.RegionType == RegionTypeEnum.Selection.ToFriendlyString() ||
+                        vgl.RegionType == RegionTypeEnum.WholeModel.ToFriendlyString()) { }
                     else if (vgl.RegionType == RegionTypeEnum.PartName.ToFriendlyString())
                         CheckMissingValueRef(ref partNames, vgl.PartName, s => { vgl.PartName = s; });
                     else if (vgl.RegionType == RegionTypeEnum.ElementSetName.ToFriendlyString())
@@ -680,7 +681,8 @@ namespace PrePoMax.Forms
                 {
                     selectedId = lvTypes.FindItemWithText("Centrifugal Load").Index;
                     // Check for deleted regions
-                    if (vcfl.RegionType == RegionTypeEnum.Selection.ToFriendlyString()) { }
+                    if (vcfl.RegionType == RegionTypeEnum.Selection.ToFriendlyString() ||
+                        vcfl.RegionType == RegionTypeEnum.WholeModel.ToFriendlyString()) { }
                     else if (vcfl.RegionType == RegionTypeEnum.PartName.ToFriendlyString())
                         CheckMissingValueRef(ref partNames, vcfl.PartName, s => { vcfl.PartName = s; });
                     else if (vcfl.RegionType == RegionTypeEnum.ElementSetName.ToFriendlyString())
@@ -703,7 +705,8 @@ namespace PrePoMax.Forms
                 {
                     selectedId = lvTypes.FindItemWithText("Body Force").Index;
                     // Check for deleted regions
-                    if (vbfl.RegionType == RegionTypeEnum.Selection.ToFriendlyString()) { }
+                    if (vbfl.RegionType == RegionTypeEnum.Selection.ToFriendlyString() ||
+                        vbfl.RegionType == RegionTypeEnum.WholeModel.ToFriendlyString()) { }
                     else if (vbfl.RegionType == RegionTypeEnum.PartName.ToFriendlyString())
                         CheckMissingValueRef(ref partNames, vbfl.PartName, s => { vbfl.PartName = s; });
                     else if (vbfl.RegionType == RegionTypeEnum.ElementSetName.ToFriendlyString())
@@ -947,7 +950,7 @@ namespace PrePoMax.Forms
             name = "Gravity";
             loadName = GetLoadName(name);
             item = new ListViewItem(name);
-            GravityLoad gravityLoad = new GravityLoad(loadName, "", RegionTypeEnum.Selection, twoD, complex, 0);
+            GravityLoad gravityLoad = new GravityLoad(loadName, "", RegionTypeEnum.WholeModel, twoD, complex, 0);
             if (step.IsLoadSupported(gravityLoad))
             {
                 ViewGravityLoad vgl = new ViewGravityLoad(gravityLoad);
@@ -961,7 +964,8 @@ namespace PrePoMax.Forms
             loadName = GetLoadName(name);
             item = new ListViewItem(name);
             bool axisymmetric = _controller.Model.Properties.ModelSpace == ModelSpaceEnum.Axisymmetric;
-            CentrifLoad centrifLoad = new CentrifLoad(loadName, "", RegionTypeEnum.Selection, twoD, axisymmetric, complex, 0);
+            CentrifLoad centrifLoad = new CentrifLoad(loadName, "", RegionTypeEnum.WholeModel, twoD, axisymmetric, complex,
+                                                      0);
             ViewCentrifLoad vcfl = new ViewCentrifLoad(centrifLoad);
             if (step.IsLoadSupported(gravityLoad))
             {
@@ -974,7 +978,7 @@ namespace PrePoMax.Forms
             name = "Body Force";
             loadName = GetLoadName(name);
             item = new ListViewItem(name);
-            BodyForce bodyForce = new BodyForce(loadName, "", RegionTypeEnum.Selection, 0, 0, 0, twoD, complex, 0);
+            BodyForce bodyForce = new BodyForce(loadName, "", RegionTypeEnum.WholeModel, 0, 0, 0, twoD, complex, 0);
             if (step.IsLoadSupported(bodyForce))
             {
                 ViewBodyForce vbfl = new ViewBodyForce(bodyForce);
@@ -1180,6 +1184,16 @@ namespace PrePoMax.Forms
                     {
                         Section section = _controller.Model.Sections[load.RegionName];
                         _controller.Highlight3DObjects(new object[] { section.RegionName });
+                    }
+                    else if (load.RegionType == RegionTypeEnum.WholeModel)
+                    {
+                        List<object> regionNames = new List<object>(_controller.Model.GetWholeModelPartNames());
+                        if (!(load is BodyForce))
+                        {
+                            foreach (var massSection in _controller.Model.GetWholeModelMassSections())
+                                regionNames.Add(massSection.RegionName);
+                        }
+                        _controller.Highlight3DObjects(regionNames.ToArray());
                     }
                     else if (load.RegionType == RegionTypeEnum.Selection)
                     {

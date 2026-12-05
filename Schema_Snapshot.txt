@@ -82,6 +82,7 @@ E 1014.6 member ReferencePointName
 E 1014.20 member Selection
 E 1014.30 member ContactPair
 E 1014.40 member MassSection
+E 1014.50 member WholeModel
 T 1015 class CaeGlobals.CompareDoubleArray
 T 1016 class CaeGlobals.CompareIntArray
 T 1017 class DynamicTypeDescriptor.MultiChoiceContainer
@@ -1782,6 +1783,7 @@ F 3145.0 #3254 _flux
 T 3146 class FileInOut.Output.Calculix.CalCentrifLoad
 F 3146.0 #3255 _load
 F 3146.1 #3154 _complexLoadType
+F 3146.2 System.String[] _regionNames
 T 3147 class FileInOut.Output.Calculix.CalCFlux
 F 3147.0 #3256 _flux
 T 3148 class FileInOut.Output.Calculix.CalCLoad
@@ -1801,6 +1803,7 @@ F 3151.1 #2085 _surface
 T 3152 class FileInOut.Output.Calculix.CalGravityLoad
 F 3152.0 #3261 _load
 F 3152.1 #3154 _complexLoadType
+F 3152.2 System.String[] _regionNames
 T 3153 class FileInOut.Output.Calculix.CalLoad
 F 3153.0 #3123 _opType
 T 3154 enum FileInOut.Output.Calculix.ComplexLoadTypeEnum
@@ -2463,6 +2466,7 @@ F 3286.1 #3154 _complexLoadType
 F 3286.2 System.Double[] _uniformForce
 F 3286.3 System.Int32[] _elementIds
 F 3286.4 System.Double[][] _elementForces
+F 3286.5 System.String[] _regionNames
 T 3287 class CaeModel.EdgeLoad
 F 3287.0 System.String _regionName
 F 3287.1 #1014 _regionType

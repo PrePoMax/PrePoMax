@@ -2713,7 +2713,7 @@ controller keeps in a node set.
 | `add_surface_traction(name, region, f1=None, f2=None, f3=None, p1=None, p2=None, p3=None, distribution_name=None, ...)` | surfaces | A surface traction. |
 | `add_shell_edge_load(name, region, magnitude, ...)` | surfaces | A normal shell edge load (`*Dload EDNOR`). The dialog offers it only to edit an existing one; `add_edge_load` with `normal` replaces it. |
 | `add_edge_load(name, region, f1=None, f2=None, f3=None, normal=None, distribution_name=None, ...)` | edges | A force per unit length on geometry edges of solid, shell or 2D parts, written as the equivalent nodal forces in `*Cload` lines. Named, the region is a `NodeSetName` region of a node set created by picking geometry edges. A distribution is evaluated at the edge nodes and multiplies the components; in a cylindrical `coordinate_system_name` the components are radial, tangential and axial. Instead of the components, a `normal` acts normal to the edge in the plane of the shell or 2D part, a positive value pushing into the part as a pressure and `*Dload EDNOR` do; it needs edges that each bound one shell or 2D element, a scalar distribution and no coordinate system. On a shell the `normal` is written as `*Dload EDNOR` with the mean value over each element edge, so it follows the shell under NLGEOM; on a 2D part it is written as nodal forces. Giving the components or the `normal` on a replace switches between the two. An axisymmetric model refuses it. |
-| `add_gravity(name, region, f1=None, f2=None, f3=None, ...)` | parts | A gravity load. |
+| `add_gravity(name, region, f1=None, f2=None, f3=None, ...)` | parts | A gravity load. A `WholeModel` region applies it to every active part and every mass section. |
 | `add_centrifugal(name, region, axis_point=None, axis_direction=None, rotational_speed=None, ...)` | parts | A centrifugal load. The `rotational_speed` is in rad/s. The defaults of `axis_direction` and `rotational_speed` are zero, so a model that is not axisymmetric needs the direction, and every model the speed. |
 | `add_body_force(name, region, f1=None, f2=None, f3=None, distribution_name=None, ...)` | parts | A force per unit volume, written as `*Dload` `BX`, `BY` and `BZ`. A distribution is evaluated at the element centroids and multiplies the components; in a cylindrical `coordinate_system_name` the components are radial, tangential and axial. |
 | `add_pre_tension(name, region, magnitude, direction=None, tension_type=None, ..., auto_direction=None)` | surfaces | A pre-tension load. `tension_type` is `Force` or `Displacement`. |
@@ -2735,6 +2735,7 @@ refused as `None` on the add, while `None` keeps the value on a replace.
 step.loads.add_concentrated_force('Force-1', selection, f3=-1000)
 step.loads.add_pressure('Pressure-1', pmx.create.region('SurfaceName', 'Top'), 2.5)
 step.loads.add_gravity('Gravity-1', part_selection, f3=-9810)
+step.loads.add_gravity('Gravity-2', pmx.create.region('WholeModel'), f3=-9810)
 ```
 
 The details the model imposes:
@@ -2917,7 +2918,7 @@ only makes the detached **parts** that those methods take as arguments, and reco
 | `thermal_expansion(thermal_expansion, zero_temperature=None)` | Thermal expansion, same shape. `zero_temperature` is the temperature the expansion starts from and defaults to 20 in model units. |
 | `slip_wear(hardness, wear_coefficient)` | Slip wear property. |
 | `composite_strength(tensile_strength_1, compressive_strength_1, tensile_strength_2, compressive_strength_2, shear_strength_12, shear_strength_23, tsai_wu_coefficient=None)` | The ply strengths the composite failure criteria use; the solver does not use them. Index 1 is the fiber direction and 2 the transverse direction. Every strength must be larger than 0, the compressive ones given as positive values. `tsai_wu_coefficient` is the normalized Tsai-Wu interaction coefficient F12*, larger than -1 and smaller than 1, and defaults to -0.5. The property has no temperature. |
-| `region(region_type, name)` | Names an existing region of the model. Only the region types a named region of the model carries are taken; `None`, `NodeId`, `ElementId`, `Selection` and `ContactPair` are refused. |
+| `region(region_type, name=None)` | Names an existing region of the model. Only the region types a named region of the model carries are taken; `None`, `NodeId`, `ElementId`, `Selection` and `ContactPair` are refused. `WholeModel` takes no name; every other type needs one. |
 | `split_tool_line_by_two_points(points=None, splitter=None)` | A line drawn on the surfaces through two points, for `split_face` only. |
 | `split_tool_plane_by_three_points(points=None, splitter=None, offset=0)` | A plane through three points. |
 | `split_tool_plane_by_point_and_normal(point=None, normal=None, splitter=None, offset=0)` | A plane given by a point and a normal. |
@@ -3000,10 +3001,11 @@ tool can be used on several regions, and a pick is read again when the history i
 
 ### `Region`
 
-Created by `pmx.create.region(region_type, name)`. It points a model item at an existing region of
+Created by `pmx.create.region(region_type, name=None)`. It points a model item at an existing region of
 the model instead of giving the item its own selection. `region_type` is `NodeSetName`,
-`ElementSetName`, `SurfaceName`, `ReferencePointName`, `PartName` or `MassSection`; any other region type
-names no region of the model and is refused when the region is created.
+`ElementSetName`, `SurfaceName`, `ReferencePointName`, `PartName`, `MassSection` or `WholeModel`; any
+other region type names no region of the model and is refused when the region is created. `WholeModel`
+takes no name, and every other type needs one.
 
 A named region of a type the item's dialog does not offer is **refused**, before anything is recorded. What
 each item takes:
@@ -3017,6 +3019,13 @@ each item takes:
 A `MassSection` region names a point mass or a distributed mass section, and only the gravity and the
 centrifugal load accept it, because only those two act on a mass. Giving it to any other item is
 refused rather than silently stored.
+
+A `WholeModel` region names nothing and is the default region of a new gravity load, centrifugal load
+and body force in the dialog. Only those three accept it. It is resolved whenever the solver input is
+written: to every active part - a part without a density included, so that CalculiX reports the
+missing density instead of the load being dropped silently - and, for the gravity and the centrifugal
+load, also to the mass elements of every active mass section. Parts and mass sections added later are
+therefore loaded too. It reads back with `region_type` `WholeModel` and an empty region name.
 
 | Member | Description |
 | --- | --- |
