@@ -128,6 +128,7 @@ namespace vtkn
     {
         const vtkn_part_style& style = actor.GetStyle();
         if (style.draw_on_geometry || style.keep_own_color) return;
+        AddSelectionGlow(actor);
         vtkActor* geometry = actor.GetGeometry();
         vtkMapper* mapper = geometry->GetMapper();
         double color[3];
@@ -160,6 +161,22 @@ namespace vtkn
                               geometry);
     }
 
+    // A selected item that is small on the screen glows in the highlight color it is drawn in, the primary or the
+    // secondary one. Points and symbols keep their size on the screen, so they do not glow. A selected part glows
+    // when it is small as a whole, by its edges or by its silhouette
+    void View::AddSelectionGlow(PartActor& actor)
+    {
+        vtkActor* geometry = actor.GetGeometry();
+        bool wholeOnly = actor.IsPartHighlight();
+        if (actor.IsSymbol()) return;
+        if (!wholeOnly && vtkTrivialProducer::SafeDownCast(geometry->GetMapper()->GetInputAlgorithm()) == nullptr) return;
+        vtkPolyData* polyData = actor.GetPolyData();
+        if (polyData == nullptr || polyData->GetNumberOfCells() == polyData->GetNumberOfVerts()) return;
+        if (actor.GetStyle().use_secondary_highlight_color)
+            SecondarySelectionGlow->Add(polyData, geometry, Highlight.Secondary, wholeOnly);
+        else SelectionGlow->Add(polyData, geometry, Highlight.Primary, wholeOnly);
+    }
+
     void View::AddSelectionHaloActor(vtkActor* halo, vtkRenderer* renderer, vtkActor* source)
     {
         halo->PickableOff();
@@ -177,6 +194,9 @@ namespace vtkn
     {
         for (const SelectionHaloEntry& entry : SelectionHalos) entry.Renderer->RemoveActor(entry.Actor);
         SelectionHalos.clear();
+        if (SelectionGlow == nullptr) return;
+        SelectionGlow->Clear();
+        SecondarySelectionGlow->Clear();
     }
 
     // Before the halo layer is drawn, the halos of the selected lines take the visibility and the position of their

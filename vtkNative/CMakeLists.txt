@@ -73,6 +73,8 @@ add_library(vtkNative SHARED
     src/Geometry/vtkNativeViewGeometry.cpp
     src/Geometry/vtkNativeViewPicture.cpp
     src/Selection/vtkNativeApiSelection.cpp
+    src/Selection/vtkNativeSmallFeatureGlow.cpp
+    src/Selection/vtkNativeSmallFeatureGlow.h
     src/Selection/vtkNativeViewPick.cpp
     src/Selection/vtkNativeViewHighlight.cpp
     src/Selection/vtkNativeViewSelection.cpp

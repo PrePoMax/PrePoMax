@@ -123,6 +123,9 @@ namespace vtkn
         // The points of a symbol, which SetPoints moves instead of the glyphs it draws
         void SetSymbolInput(vtkPolyData* input) { SymbolInput = input; }
         bool IsSymbol() const { return SymbolInput != nullptr; }
+        // The highlight of a whole part glows only when the part is small, not around each of its small edges
+        void SetIsPartHighlight(bool isPartHighlight) { PartHighlight = isPartHighlight; }
+        bool IsPartHighlight() const { return PartHighlight; }
         // UpdateMeasurementActor: the points move and the cells stay; normals (or null) move with a symbol
         void SetPoints(const double* coordinates, int count, const double* normals);
         bool GetGeometryHiddenBySectionView() const { return GeometryHiddenBySectionView; }
@@ -208,6 +211,7 @@ namespace vtkn
         bool DrawsNodesOfPart = false;
         bool OutlineFillsSectionCrack = false;
         bool BackNodesCulled = false;
+        bool PartHighlight = false;
         unsigned long CameraObserverTag = 0;
         vtkRenderer* HostRenderer = nullptr;
         SourceKey Source = { { 0, 0 } };

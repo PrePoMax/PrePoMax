@@ -100,6 +100,8 @@ namespace vtkn
         MouseHighlightHaloRenderer = createLayerRenderer(4);
         MouseHighlightRenderer = createLayerRenderer(5);
         for (const auto& light : Lights) MouseHighlightRenderer->AddLight(light);
+        SecondarySelectionGlow.reset(new SmallFeatureGlow(HaloRenderer, SecondarySelectionGlowDiameter));
+        SelectionGlow.reset(new SmallFeatureGlow(HaloRenderer, SelectionGlowDiameter));
         UpdateMouseHighlightLayersDraw();
         WidgetRenderer->SetLayer(6);
         RenderWindow->SetNumberOfLayers(7);
@@ -418,6 +420,7 @@ namespace vtkn
             highlight.reset(new PartActor(style, silhouette->GetOutputPort()));
         }
         highlight->GetGeometry()->PickableOff();
+        highlight->SetIsPartHighlight(true);
         AddActor("highlight", std::move(highlight));
         // The section faces of a cut part are highlighted by their outline, as HighlightActor highlighted the
         // section view actor of the part by its name

@@ -10,6 +10,7 @@
 #include "vtkNativeCoorSysSymbols.h"
 #include "vtkNativePartActor.h"
 #include "vtkNativeScalarBar.h"
+#include "vtkNativeSmallFeatureGlow.h"
 #include "vtkNativeWidget.h"
 #include "vtkNativeInteractorStyle.h"
 #include "vtkNativeWidgetSet.h"
@@ -413,6 +414,13 @@ namespace vtkn
         void ClearSelectionHalos();
         static void OnHaloRendererStart(vtkObject* caller, unsigned long eventId, void* clientData, void* callData);
         std::vector<SelectionHaloEntry> SelectionHalos;
+        // The glow of the small selected items. The one of the secondary highlight color is wider and drawn under
+        // the one of the primary color, so that it shows around it where both are selected in one place
+        static constexpr float SelectionGlowDiameter = 44;
+        static constexpr float SecondarySelectionGlowDiameter = 76;
+        void AddSelectionGlow(PartActor& actor);
+        std::unique_ptr<SmallFeatureGlow> SecondarySelectionGlow;
+        std::unique_ptr<SmallFeatureGlow> SelectionGlow;
         vtkSmartPointer<vtkCallbackCommand> HaloRendererCommand;
         std::map<std::string, vtkSmartPointer<vtkUnstructuredGrid>> VolumeGrids;
         std::vector<HighlightEntry> Highlights;
