@@ -1244,7 +1244,7 @@ namespace vtkn
         {
             property->SetVertexVisibility(drawNodes);
             property->SetRenderPointsAsSpheres(drawNodes);
-            property->SetVertexColor(0.15, 0.15, 0.15);
+            property->SetVertexColor(0.25, 0.25, 0.25);
             property->SetPointSize(drawNodes ? NodeDotSize : static_cast<float>(Style.node_size));
             FlattenNodeDots(drawNodes);
         }
