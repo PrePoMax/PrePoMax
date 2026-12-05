@@ -3425,7 +3425,18 @@ namespace UserControls
                 CodersLabTreeView tree = GetActiveTree();
                 TreeNode[] selectedNodes = tree.SelectedNodes.Cast<TreeNode>().ToArray();
                 bool groupSelected = selectedNodes.Any(node => _orderedDictionaryGroups.ContainsKey(node));
-                if (groupSelected && selectedNodes.All(node => _orderedDictionaryGroups.ContainsKey(node)))
+                bool deleteGroupContent = false;
+                if (groupSelected)
+                {
+                    DialogResult result = MessageBoxes.ShowWarningQuestionYesNoCancel(
+                        "Delete also all items in the selected groups?" + Environment.NewLine +
+                        "Yes - delete the groups and their items" + Environment.NewLine +
+                        "No - delete only the groups and keep their items");
+                    if (result == DialogResult.Cancel) return;
+                    deleteGroupContent = result == DialogResult.Yes;
+                }
+                if (groupSelected && !deleteGroupContent &&
+                    selectedNodes.All(node => _orderedDictionaryGroups.ContainsKey(node)))
                 {
                     RemoveSelectedGroups();
                     return;
@@ -3441,8 +3452,22 @@ namespace UserControls
                 string parentName;
                 List<string> parentNames = new List<string>();
                 //
+                TreeNode[] nodesToDelete = selectedNodes;
+                if (deleteGroupContent)
+                {
+                    List<TreeNode> nodesIncludingGroupItems = new List<TreeNode>();
+                    HashSet<TreeNode> addedNodes = new HashSet<TreeNode>();
+                    foreach (TreeNode selectedNode in selectedNodes)
+                    {
+                        if (_orderedDictionaryGroups.ContainsKey(selectedNode))
+                            AddSelectedNodeIncludingGroupItems(selectedNode, nodesIncludingGroupItems, addedNodes);
+                        else if (addedNodes.Add(selectedNode)) nodesIncludingGroupItems.Add(selectedNode);
+                    }
+                    nodesToDelete = nodesIncludingGroupItems.ToArray();
+                }
+                //
                 HashSet<NamedClass> addedItems = new HashSet<NamedClass>();
-                foreach (TreeNode selectedNode in selectedNodes)
+                foreach (TreeNode selectedNode in nodesToDelete)
                 {
                     if (_splitSubPartNodes.ContainsKey(selectedNode))
                     {
