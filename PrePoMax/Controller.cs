@@ -2982,6 +2982,21 @@ namespace PrePoMax
                                                 bool mergeShellSubParts, out string compoundPartName,
                                                 out string[] importedPartNames)
         {
+            _form.BeginTreeUpdateBatch();
+            try
+            {
+                CreateAndImportCompoundPartInTreeBatch(partNames, extractSubPartsAndGroupBaseParts, mergeShellSubParts,
+                                                       out compoundPartName, out importedPartNames);
+            }
+            finally
+            {
+                _form.EndTreeUpdateBatch();
+            }
+        }
+        private void CreateAndImportCompoundPartInTreeBatch(string[] partNames, bool extractSubPartsAndGroupBaseParts,
+                                                            bool mergeShellSubParts, out string compoundPartName,
+                                                            out string[] importedPartNames)
+        {
             compoundPartName = null;
             importedPartNames = null;
             HashSet<string> partNamesBefore = new HashSet<string>(_model.Geometry.Parts.Keys);
