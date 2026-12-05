@@ -4331,8 +4331,9 @@ namespace CaeMesh
             {
                 part = partIdNamePairs[entry.Key];
                 part.Labels = part.Labels.Except(entry.Value).ToArray();
-                // Overwrite default part name to prevent the search for common nodes with itself
-                newBasePart = CreateBasePartFromElementIds(part.Labels, part.Name);
+                // Overwrite default part name to prevent the search for common nodes with itself. The part keeps its
+                // own edges, so the edges it gets here are only the free edges along the elements taken from it
+                newBasePart = CreateBasePartFromElementIds(part.Labels, part.Name, -1);
                 vertices.UnionWith(newBasePart.Visualization.VertexNodeIds);    // add new vertices
                 edgeElements.AddRange(GetLineElementsFromEdges(newBasePart));   // get new free edges
                 //
@@ -4408,6 +4409,10 @@ namespace CaeMesh
         }
         public BasePart CreateBasePartFromElementIds(int[] elementIds, string newPartName = null)
         {
+            return CreateBasePartFromElementIds(elementIds, newPartName, Globals.EdgeAngle);
+        }
+        public BasePart CreateBasePartFromElementIds(int[] elementIds, string newPartName, double edgeAngle)
+        {
             HashSet<Type> partElementTypes = new HashSet<Type>();
             HashSet<int> partNodeIds = new HashSet<int>();
             HashSet<int> partElementIds = new HashSet<int>();
@@ -4424,7 +4429,7 @@ namespace CaeMesh
             BasePart part = new BasePart(newPartName, -1, partNodeIds.ToArray(),
                                          partElementIds.ToArray(), partElementTypes.ToArray());
             //
-            ExtractPartVisualization(part, isCADPart: false, Globals.EdgeAngle);
+            ExtractPartVisualization(part, isCADPart: false, edgeAngle);
             //
             ComputeVolumeArea(part);
             //
