@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using CaeGlobals;
 
 namespace CaeMesh
@@ -123,11 +124,24 @@ namespace CaeMesh
             if (vis == null || vis.FaceCount == 0 || vis.FaceEdgeIds == null || vis.CellIdsByFace == null)
                 return new SubmapFace[0];
             //
-            Dictionary<int, int[]> edgeIdVertexIds = new Dictionary<int, int[]>();
-            List<SubmapFace> submapFaces = new List<SubmapFace>();
-            for (int i = 0; i < vis.FaceCount; i++)
+            // The faces are judged side by side, each by the grids of its own loops; the vertices of an edge are the
+            // same whichever face reads them first, so each face reads them into a table of its own
+            SubmapFace[] detected = new SubmapFace[vis.FaceCount];
+            try
             {
-                SubmapFace submapFace = DetectFace(mesh, vis, i, transfiniteAngleDeg, edgeIdVertexIds, anyLoopStart);
+                Parallel.For(0, detected.Length, i =>
+                {
+                    detected[i] = DetectFace(mesh, vis, i, transfiniteAngleDeg, new Dictionary<int, int[]>(),
+                                             anyLoopStart);
+                });
+            }
+            catch (AggregateException ex)
+            {
+                throw ex.InnerException;
+            }
+            List<SubmapFace> submapFaces = new List<SubmapFace>();
+            foreach (var submapFace in detected)
+            {
                 if (submapFace != null) submapFaces.Add(submapFace);
             }
             return submapFaces.ToArray();

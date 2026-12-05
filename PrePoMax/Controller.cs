@@ -884,6 +884,7 @@ namespace PrePoMax
             OrderedDictionary<string, EquationParameter> overriddenParameters = null;
             if (_model != null) overriddenParameters = _model.Parameters.OverriddenParameters;
             _model = new FeModel("Model-1", null, true, overriddenParameters);
+            _effectiveMeshTypes = null;
             //
             SetNewModelProperties(_model.Properties.ModelSpace, _model.UnitSystem.UnitSystemType);   // update widgets
             //
@@ -1186,6 +1187,7 @@ namespace PrePoMax
         public void DisableDefaultMeshTypes()
         {
             _defaultMeshTypesDisabled = true;
+            _effectiveMeshTypes = null;
         }
         /// <summary>
         /// Meshes by the default mesh types again. A replay of the whole history calls it before its first
@@ -1195,6 +1197,7 @@ namespace PrePoMax
         public void EnableDefaultMeshTypes()
         {
             _defaultMeshTypesDisabled = false;
+            _effectiveMeshTypes = null;
         }
         /// <summary>
         /// The solid and shell parts that no mesh setup item meshes, named as they are meshed - a compound part
@@ -14801,8 +14804,8 @@ namespace PrePoMax
         /// </summary>
         private void DetectMeshTypes()
         {
-            _effectiveMeshTypes = null;
             if (_model == null || _model.AreMeshTypesDetected()) return;
+            _effectiveMeshTypes = null;
             _defaultSweepMeshes = null;
             //
             try
@@ -16621,6 +16624,7 @@ namespace PrePoMax
         {
             ClearSelectionBuffer();
             //
+            _effectiveMeshTypes = null;
             DetectMeshTypes();
             //
             UpdateNCalcParameters(false);

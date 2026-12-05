@@ -43,6 +43,8 @@ namespace CaeMesh
         private const double RegionMinRaise = 1E-4;
         private const double SlopeStepFactor = 1E-3;
         private static readonly int[] CornerOffsets = new int[] { 0, 1, 3 };
+        private static readonly int[] NextCorner = new int[] { 1, 2, 3, 0 };
+        private static readonly int[] PreviousCorner = new int[] { 3, 0, 1, 2 };
         private static readonly double TriangleScale = 2 / Math.Sqrt(3);
         private static readonly double SqrtThree = Math.Sqrt(3);
 
@@ -1039,8 +1041,8 @@ namespace CaeMesh
         internal static double GetScaledJacobian(double[][] points, int[] quad, int c, double orientation)
         {
             double[] p = points[quad[c]];
-            double[] next = points[quad[(c + 1) % 4]];
-            double[] previous = points[quad[(c + 3) % 4]];
+            double[] next = points[quad[NextCorner[c]]];
+            double[] previous = points[quad[PreviousCorner[c]]];
             double ax = next[0] - p[0];
             double ay = next[1] - p[1];
             double bx = previous[0] - p[0];
@@ -1071,8 +1073,8 @@ namespace CaeMesh
         private static double GetConditionEnergy(double[][] points, int[] quad, int c, double orientation)
         {
             double[] p = points[quad[c]];
-            double[] next = points[quad[(c + 1) % 4]];
-            double[] previous = points[quad[(c + 3) % 4]];
+            double[] next = points[quad[NextCorner[c]]];
+            double[] previous = points[quad[PreviousCorner[c]]];
             double ax = next[0] - p[0];
             double ay = next[1] - p[1];
             double bx = previous[0] - p[0];

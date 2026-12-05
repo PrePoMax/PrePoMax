@@ -5993,6 +5993,19 @@ namespace CaeMesh
                                                double transfiniteAngleDeg, bool submapped = false,
                                                bool internalEdges = false)
         {
+            Task<SubmapFace[]> submapFaces = null;
+            Task<RingFace[]> ringFaces = null;
+            Task<TubeFace[]> tubeFaces = null;
+            Task<CapFace[]> capFaces = null;
+            Task<LensFace[]> lensFaces = null;
+            if (submapped)
+            {
+                submapFaces = Task.Run(() => SubmapFaceDetector.Detect(this, part, transfiniteAngleDeg));
+                ringFaces = Task.Run(() => RingFaceDetector.Detect(this, part));
+                tubeFaces = Task.Run(() => TubeFaceDetector.Detect(this, part));
+                capFaces = Task.Run(() => CapFaceDetector.Detect(part));
+                lensFaces = Task.Run(() => LensFaceDetector.Detect(this, part, transfiniteAngleDeg));
+            }
             bool[] transfinite = TransfiniteFaceDetector.GetTransfiniteFaceFlags(this, part, threeSided, fourSided,
                                                                                  transfiniteAngleDeg);
             if (!internalEdges)
@@ -6002,13 +6015,19 @@ namespace CaeMesh
             }
             if (submapped)
             {
-                foreach (var face in SubmapFaceDetector.Detect(this, part, transfiniteAngleDeg))
-                    transfinite[face.FaceId] = true;
-                foreach (var face in RingFaceDetector.Detect(this, part)) transfinite[face.FaceId] = true;
-                foreach (var face in TubeFaceDetector.Detect(this, part)) transfinite[face.FaceId] = true;
-                foreach (var face in CapFaceDetector.Detect(part)) transfinite[face.FaceId] = true;
-                foreach (var face in LensFaceDetector.Detect(this, part, transfiniteAngleDeg))
-                    transfinite[face.FaceId] = true;
+                try
+                {
+                    Task.WaitAll(submapFaces, ringFaces, tubeFaces, capFaces, lensFaces);
+                }
+                catch (AggregateException ex)
+                {
+                    throw ex.InnerException;
+                }
+                foreach (var face in submapFaces.Result) transfinite[face.FaceId] = true;
+                foreach (var face in ringFaces.Result) transfinite[face.FaceId] = true;
+                foreach (var face in tubeFaces.Result) transfinite[face.FaceId] = true;
+                foreach (var face in capFaces.Result) transfinite[face.FaceId] = true;
+                foreach (var face in lensFaces.Result) transfinite[face.FaceId] = true;
             }
             return transfinite;
         }
