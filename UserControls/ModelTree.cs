@@ -5520,6 +5520,7 @@ namespace UserControls
             if (node.Tag is MeshSetupItem) return true;
             else if (node.Tag is MeshPart) return true;
             else if (node.Tag is Material) return true;
+            else if (node.Tag is Section) return true;
             else if (node.Tag is MaterialOrientation) return true;
             else if (node.Tag is Constraint) return true;
             else if (node.Tag is ContactPair) return true;

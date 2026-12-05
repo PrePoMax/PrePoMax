@@ -17989,6 +17989,20 @@ namespace PrePoMax
                 EndUpdateBatch();
             }
         }
+        public void ActivateDeactivateSection(string sectionName, bool active)
+        {
+            Section section = _model.Sections[sectionName];
+            section.Active = active;
+            //
+            _form.UpdateTreeNode(ViewGeometryModelResults.Model, sectionName, section, null);
+            //
+            AnnotateWithColorEnum state = AnnotateWithColorEnum.Materials | AnnotateWithColorEnum.Sections |
+                                          AnnotateWithColorEnum.SectionThicknesses;
+            if (state.HasFlag(_annotateWithColor)) FeModelUpdate(UpdateType.DrawModel);
+            else AnnotateWithColorLegend();
+            //
+            CheckAndUpdateModelValidity();
+        }
         public void RemoveSections(string[] sectionNames)
         {
             foreach (var name in sectionNames)
@@ -24094,6 +24108,7 @@ namespace PrePoMax
             if (item is MeshSetupItem msi) ActivateDeactivateMeshSetupItem(msi.Name, activate);
             else if (item is MeshPart mp) ActivateDeactivateModelPart(mp.Name, activate);
             else if (item is Material ma) ActivateDeactivateMaterials(ma.Name, activate);
+            else if (item is Section se) ActivateDeactivateSection(se.Name, activate);
             else if (item is MaterialOrientation mo) ActivateDeactivateMaterialOrientation(mo.Name, activate);
             else if (item is Constraint co) ActivateDeactivateConstraint(co.Name, activate);
             else if (item is ContactPair cp) ActivateDeactivateContactPair(cp.Name, activate);
