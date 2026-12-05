@@ -1026,6 +1026,7 @@ F 2137.5 System.Int32[] _errorNodeIds
 F 2137.6 System.String _cadFileData
 F 2137.7 #2154[] _shellSubParts
 F 2137.8 System.Guid _shellLinkedGroupId
+F 2137.9 System.String[] _meshPartNamesToReplace
 T 2138 class CaeMesh.MeshPart
 F 2138.0 #2032 _linearBeamType
 F 2138.1 #2033 _parabolicBeamType

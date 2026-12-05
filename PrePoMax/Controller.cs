@@ -5714,9 +5714,6 @@ namespace PrePoMax
                     shellSubParts.Insert(0, otherSubPart);
                 }
             }
-            shellSubParts.RemoveAll(shellSubPart => shellSubPart.FaceKeys.Length == 0 &&
-                                                    (_model.Mesh == null ||
-                                                     !_model.Mesh.Parts.ContainsKey(shellSubPart.Name)));
             part.ShellSubParts = GetShellSubPartsToKeep(part, shellSubParts);
             //
             if (_currentView == ViewGeometryModelResults.Geometry) DrawGeometry(false);
@@ -6753,8 +6750,7 @@ namespace PrePoMax
         }
         /// <summary>
         /// Hands the sub parts of a shell part on to the part its geometry was rebuilt into. The rebuilt faces are
-        /// numbered anew, so each takes the sub part of the old faces it lies on. A sub part left without faces is
-        /// kept only while a mesh part still carries its name.
+        /// numbered anew, so each takes the sub part of the old faces it lies on.
         /// </summary>
         private void CopyShellSubPartsToRebuiltPart(GeometryPart part, GeometryPart rebuiltPart)
         {
@@ -6779,29 +6775,35 @@ namespace PrePoMax
             {
                 int[] faceKeys = Enumerable.Range(0, faceSourceIds.Length).Where(faceId => faceSourceIds[faceId] == i)
                                            .Select(faceId => rebuiltPart.GetFaceKey(faceId)).ToArray();
-                if (faceKeys.Length == 0 && (_model.Mesh == null || !_model.Mesh.Parts.ContainsKey(shellSubParts[i].Name)))
-                    continue;
                 ShellSubPart shellSubPart = shellSubParts[i].DeepCopy();
                 shellSubPart.FaceKeys = faceKeys;
                 rebuiltShellSubParts.Add(shellSubPart);
             }
+            rebuiltPart.MeshPartNamesToReplace = part.MeshPartNamesToReplace;
             rebuiltPart.ShellSubParts = GetShellSubPartsToKeep(rebuiltPart, rebuiltShellSubParts);
             if (rebuiltPart.HasShellSubParts) rebuiltPart.LinkedGroupId = part.LinkedGroupId;
         }
         /// <summary>
-        /// The sub parts a shell part keeps. A single sub part that holds every face of the part is the part itself,
-        /// so the part takes its color and keeps none, unless a mesh part still carries the name of the sub part.
+        /// The sub parts a shell part keeps: those with faces. A single sub part that holds every face of the part is
+        /// the part itself, so the part takes its color and keeps none. The next mesh of the part replaces the mesh
+        /// parts of the sub parts it drops.
         /// </summary>
         private ShellSubPart[] GetShellSubPartsToKeep(GeometryPart part, List<ShellSubPart> shellSubParts)
         {
-            if (shellSubParts.Count == 0) return null;
-            if (shellSubParts.Count == 1 && shellSubParts[0].FaceKeys.Length == part.Visualization.FaceCount &&
-                (_model.Mesh == null || !_model.Mesh.Parts.ContainsKey(shellSubParts[0].Name)))
+            List<ShellSubPart> keptShellSubParts = shellSubParts.Where(shellSubPart => shellSubPart.FaceKeys.Length > 0)
+                                                                .ToList();
+            if (keptShellSubParts.Count == 1 && keptShellSubParts[0].FaceKeys.Length == part.Visualization.FaceCount)
             {
-                part.Color = shellSubParts[0].Color;
-                return null;
+                part.Color = keptShellSubParts[0].Color;
+                keptShellSubParts.Clear();
             }
-            return shellSubParts.ToArray();
+            if (_model.Mesh != null)
+            {
+                part.MeshPartNamesToReplace = part.MeshPartNamesToReplace
+                    .Union(shellSubParts.Except(keptShellSubParts).Select(shellSubPart => shellSubPart.Name))
+                    .Where(name => _model.Mesh.Parts.ContainsKey(name)).ToArray();
+            }
+            return keptShellSubParts.Count == 0 ? null : keptShellSubParts.ToArray();
         }
         private int[] GetNearestSourceIdOfFaces(GeometryPart part, int[][][] sourceCells)
         {
@@ -13402,6 +13404,7 @@ namespace PrePoMax
             }
             else relatedPartNames.Add(part.Name);
             relatedPartNames.AddRange(part.GetShellSubPartNames());
+            relatedPartNames.AddRange(part.MeshPartNamesToReplace);
             // The parts of an earlier QuadWild debug visualization are replaced too
             if (generatedMesh.QuadWildInputFileInfo != null && _model.Mesh != null)
                 relatedPartNames.AddRange(_model.Mesh.Parts.Keys.Where(name =>
@@ -13645,11 +13648,7 @@ namespace PrePoMax
                         if (generatedMesh.SmoothShaded) meshPart.SmoothShaded = true;
                     }
                 }
-                // A sub part left without faces was kept only so that this mesh replaced the mesh part it had
-                GeometryPart meshedPart = generatedMesh.GeometryPart;
-                if (meshedPart.HasShellSubParts)
-                    meshedPart.ShellSubParts = meshedPart.ShellSubParts.Where(shellSubPart => shellSubPart.FaceKeys.Length > 0)
-                                                                       .ToArray();
+                generatedMesh.GeometryPart.MeshPartNamesToReplace = null;
             }
             phaseWatch.Stop();
             performance.Import = phaseWatch.Elapsed.TotalSeconds;
@@ -13841,6 +13840,16 @@ namespace PrePoMax
                     GetOrderedDictionaryGroupNode(_model.Mesh.Parts.GetItemLayoutSnapshot().Nodes,
                                                   meshedPart.LinkedGroupId) == null)
                     newMeshPartNames = meshPartNames;
+                // The group of a shell part whose sub parts were merged into the part itself
+                if (meshedPart != null && !(meshedPart is CompoundGeometryPart) && !meshedPart.HasLinkedGroup &&
+                    meshedPart.LinkedGroupId != Guid.Empty)
+                {
+                    OrderedDictionaryItemNode<string> emptyGroup =
+                        GetOrderedDictionaryGroupNode(_model.Mesh.Parts.GetItemLayoutSnapshot().Nodes,
+                                                      meshedPart.LinkedGroupId);
+                    if (emptyGroup != null && emptyGroup.Children.Count == 0)
+                        _model.Mesh.Parts.RemoveGroup(emptyGroup.Id);
+                }
                 if (newMeshPartNames.Length == 0) continue;
                 PlaceNewMeshedPartsInLinkedGroups(generatedMesh.GeometryPart, meshPartNames, newMeshPartNames);
             }

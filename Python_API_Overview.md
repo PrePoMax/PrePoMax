@@ -1576,8 +1576,8 @@ the mesh parts beside it, so a section is assigned to a sub-part by its name. `g
 lists the sub-parts, and `move_faces_to_sub_part(selection, sub_part_name)` is Move Faces to Sub-Part in the
 Geometry menu: it moves the selected faces of one shell part to the named sub-part, made when the part
 has none of that name. The first sub-part of a part makes the part a compound of its sub-parts, so the
-faces it leaves become a sub-part `Sub_part-N` as well. A sub-part left without faces is dropped once
-the part is meshed again. `rename_shell_sub_part(part_name, old_name, new_name)` renames a sub-part, and
+faces it leaves become a sub-part `Sub_part-N` as well. A sub-part left without faces is dropped at once,
+and the next mesh of the part replaces the mesh part it was meshed into. `rename_shell_sub_part(part_name, old_name, new_name)` renames a sub-part, and
 the mesh part it was meshed into with it. `merge_shell_sub_parts(part_name, sub_part_names)` moves the faces
 of the named sub-parts to the first of them, and merging them all leaves the part without sub-parts.
 `extract_sub_parts(sub_part_names)` makes a part of each named sub-part and returns the names of the new

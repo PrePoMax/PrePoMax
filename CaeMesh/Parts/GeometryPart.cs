@@ -31,6 +31,8 @@ namespace CaeMesh
         private ShellSubPart[] _shellSubParts;
         [PmxKey(8)] [System.Runtime.Serialization.OptionalField]
         private Guid _shellLinkedGroupId;
+        [PmxKey(9)] [System.Runtime.Serialization.OptionalField]
+        private string[] _meshPartNamesToReplace;
         //
         // Derived from the geometry and recomputed from it, so they are not saved
         [NonSerialized]
@@ -110,6 +112,14 @@ namespace CaeMesh
         }
         public bool HasShellSubParts { get { return _shellSubParts != null && _shellSubParts.Length > 0; } }
         /// <summary>
+        /// The mesh parts of sub parts the part no longer has, which its next mesh replaces.
+        /// </summary>
+        public string[] MeshPartNamesToReplace
+        {
+            get { return _meshPartNamesToReplace ?? new string[0]; }
+            set { _meshPartNamesToReplace = value != null && value.Length > 0 ? value : null; }
+        }
+        /// <summary>
         /// A part meshed into more than one mesh part - a compound part or a shell part with sub parts - gathers them
         /// in a group of the mesh parts that carries this id.
         /// </summary>
@@ -187,6 +197,8 @@ namespace CaeMesh
             _errorNodeIds = part.ErrorNodeIds != null ? part.ErrorNodeIds.ToArray() : null;
             _cadFileData = part._cadFileData != null ? part._cadFileData : null;
             _shellSubParts = part._shellSubParts?.Select(shellSubPart => shellSubPart.DeepCopy()).ToArray();
+            _shellLinkedGroupId = part._shellLinkedGroupId;
+            _meshPartNamesToReplace = part._meshPartNamesToReplace?.ToArray();
             _meshType = part._meshType;
             _sweepDetection = part._sweepDetection;
             _cellsSweepDetections = part._cellsSweepDetections;
