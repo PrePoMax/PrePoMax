@@ -90,7 +90,7 @@ namespace CaeMesh
                                                   TransfiniteThreeSidedEnum threeSided, bool fourSided,
                                                   double transfiniteAngleDeg, Dictionary<int, int[]> edgeIdVertexIds)
         {
-            int[] faceEdgeIds = vis.FaceEdgeIds[faceId];
+            int[] faceEdgeIds = GetBoundaryEdgeIds(vis, faceId);
             if (faceEdgeIds == null || faceEdgeIds.Length < 3) return null;
             //
             int[] loopEdgeIds;
@@ -423,6 +423,57 @@ namespace CaeMesh
                                             a[2] + f * (b[2] - a[2]) };
             }
             return samples;
+        }
+        /// <summary>
+        /// The edges of a plane face without those that lie inside it: the face meets such an edge from both sides, so
+        /// its cells run along the first segment of the edge both ways. The boundary loops of the face are made of the
+        /// others, and a structured grid is laid between them and then follows the edges inside
+        /// (GmshInternalEdgeGrid). A face that is not plane keeps all its edges: it meets its seam from both sides as
+        /// well.
+        /// </summary>
+        internal static int[] GetBoundaryEdgeIds(VisualizationData vis, int faceId)
+        {
+            int[] faceEdgeIds = vis.FaceEdgeIds[faceId];
+            if (faceEdgeIds == null || vis.CellIdsByFace == null || faceId >= vis.CellIdsByFace.Length ||
+                vis.EdgeCellIdsByEdge == null || vis.FaceTypes == null || faceId >= vis.FaceTypes.Length ||
+                vis.FaceTypes[faceId] != GeomFaceType.Plane) return faceEdgeIds;
+            //
+            HashSet<long> cellSegments = null;
+            List<int> boundaryEdgeIds = new List<int>(faceEdgeIds.Length);
+            foreach (var edgeId in faceEdgeIds)
+            {
+                int[] edgeCellIds = vis.EdgeCellIdsByEdge[edgeId];
+                if (edgeCellIds == null || edgeCellIds.Length == 0)
+                {
+                    boundaryEdgeIds.Add(edgeId);
+                    continue;
+                }
+                if (cellSegments == null)
+                {
+                    cellSegments = new HashSet<long>();
+                    foreach (var cellId in vis.CellIdsByFace[faceId])
+                    {
+                        int[] cell = vis.Cells[cellId];
+                        int numOfCorners = cell.Length == 6 ? 3 : cell.Length == 8 ? 4 : cell.Length;
+                        for (int c = 0; c < numOfCorners; c++)
+                            cellSegments.Add(((long)cell[c] << 32) | (uint)cell[(c + 1) % numOfCorners]);
+                    }
+                }
+                int[] edgeCell = vis.EdgeCells[edgeCellIds[0]];
+                int a = edgeCell[0];
+                int b = edgeCell[1];
+                if (!cellSegments.Contains(((long)a << 32) | (uint)b) || !cellSegments.Contains(((long)b << 32) | (uint)a))
+                    boundaryEdgeIds.Add(edgeId);
+            }
+            return boundaryEdgeIds.Count == faceEdgeIds.Length ? faceEdgeIds : boundaryEdgeIds.ToArray();
+        }
+        /// <summary>
+        /// Whether the face has an edge that lies inside it (GetBoundaryEdgeIds).
+        /// </summary>
+        public static bool HasInternalEdges(VisualizationData vis, int faceId)
+        {
+            int[] faceEdgeIds = vis.FaceEdgeIds[faceId];
+            return faceEdgeIds != null && GetBoundaryEdgeIds(vis, faceId).Length != faceEdgeIds.Length;
         }
         /// <summary>
         /// Orders the edges of a face head to tail into one loop. A face with a hole, an edge inside it, a closed

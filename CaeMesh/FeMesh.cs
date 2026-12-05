@@ -5981,13 +5981,20 @@ namespace CaeMesh
         /// <summary>
         /// Which faces of a shell part are meshed by a structured grid, by the one definition all meshers follow, and
         /// with submapped also the faces SubmapFaceDetector, RingFaceDetector, TubeFaceDetector, CapFaceDetector and
-        /// LensFaceDetector find.
+        /// LensFaceDetector find. A face with an edge inside it is among them only with internalEdges, for a mesher
+        /// whose grid follows such an edge.
         /// </summary>
         public bool[] GetTransfiniteShellFaces(BasePart part, TransfiniteThreeSidedEnum threeSided, bool fourSided,
-                                               double transfiniteAngleDeg, bool submapped = false)
+                                               double transfiniteAngleDeg, bool submapped = false,
+                                               bool internalEdges = false)
         {
             bool[] transfinite = TransfiniteFaceDetector.GetTransfiniteFaceFlags(this, part, threeSided, fourSided,
                                                                                  transfiniteAngleDeg);
+            if (!internalEdges)
+            {
+                for (int i = 0; i < transfinite.Length; i++)
+                    transfinite[i] &= !TransfiniteFaceDetector.HasInternalEdges(part.Visualization, i);
+            }
             if (submapped)
             {
                 foreach (var face in SubmapFaceDetector.Detect(this, part, transfiniteAngleDeg))

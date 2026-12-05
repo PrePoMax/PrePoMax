@@ -148,8 +148,9 @@ namespace CaeMesh
         private static SubmapFace DetectFace(FeMesh mesh, VisualizationData vis, int faceId, double transfiniteAngleDeg,
                                              Dictionary<int, int[]> edgeIdVertexIds, bool anyLoopStart)
         {
-            int[] faceEdgeIds = vis.FaceEdgeIds[faceId];
-            if (faceEdgeIds == null || faceEdgeIds.Length < 2 || faceId >= vis.CellIdsByFace.Length) return null;
+            if (vis.FaceEdgeIds[faceId] == null || faceId >= vis.CellIdsByFace.Length) return null;
+            int[] faceEdgeIds = TransfiniteFaceDetector.GetBoundaryEdgeIds(vis, faceId);
+            if (faceEdgeIds.Length < 2) return null;
             //
             int[] loopEdgeIds;
             int[] loopVertexIds;

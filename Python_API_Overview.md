@@ -1124,7 +1124,15 @@ loop carries over to the other, and numbers that make the two unequal leave the 
 a ring and submapped keeps its lattice when every loop has sharp corners. The other faces that qualify for both use
 their ring when both the smallest and mean distances between loops are below 1.5 element sizes, and their lattice
 otherwise. A ring that is the source of a sweep stays a ring where the vertices of the other end split the edges of
-its loops, with only the two loops carrying the same number. A face of `shell_gmsh` closed along exactly one seam
+its loops, with only the two loops carrying the same number. A plane face of `shell_gmsh` with three or four sides,
+a plane submapped face and a plane ring keep their grid when an edge lies inside the face, such as the edge a rib
+stands on: the
+grid is laid as if the edge were not there, the line of the grid nearest to the edge becomes the edge, and the other
+inner nodes are smoothed around it. An edge inside takes elements as long as those on the boundary of its face are in
+the mean, one at least, unless a number is set on it. A face whose grid has no line along the edge with that number
+of elements, as with an edge at 45 degrees to the grid, or whose grid would fold or fall below a scaled Jacobian of
+0.5 there, is meshed free, and the output says why; a grid gmsh lays itself for a polar three-sided face and the
+grids of tubes, caps, lens faces and curved faces do not follow an edge inside. A face of `shell_gmsh` closed along exactly one seam
 between exactly two closed rims - a full cylinder, a cone frustum, a pipe bend, a surface of revolution or extrusion of
 a closed profile, also cut obliquely or with its rims split into several edges - is meshed as a tube, a ring that does
 not lie flat: both rims carry the same number of elements N, the seam M, node i of one rim is joined to node i of the

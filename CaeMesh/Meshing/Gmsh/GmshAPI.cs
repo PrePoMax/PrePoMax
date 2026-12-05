@@ -878,14 +878,18 @@ namespace CaeMesh
             if (_shellSpacingFaces != null || spacingSubmaps.Length > 0)
             {
                 Action meshEdges = meshEdgesFirst ? (Action)null : () => GenerateMesh(1);
+                // A four-sided face with an edge inside it is laid by GmshThreeBlockMesher and matched as the others
+                HashSet<int> blockSurfaceIds = new HashSet<int>(_threeBlockFaces.Where(face => face.NumberOfSides == 4)
+                                                                                .Select(face => face.FaceId));
                 IEnumerable<TransfiniteFace> spacingFaces =
                     (_shellSpacingFaces ?? new List<TransfiniteFace>()).Where(face => face.NumberOfSides == 4 &&
-                                                                 _transfiniteSurfaceIds.Contains(face.FaceId));
+                                                                 (_transfiniteSurfaceIds.Contains(face.FaceId) ||
+                                                                  blockSurfaceIds.Contains(face.FaceId)));
                 if (quasiStructured) spacingFaces = spacingFaces.Where(face => !GmshLensMesher.HasPoleCorner(face));
                 HashSet<int> fixedSurfaceIds = new HashSet<int>(_capFaces.Select(face => face.FaceId)
                     .Concat(_lensFaces.Select(face => face.FaceId)).Concat(_lensFallbackFaces.Keys)
                     .Concat(_poleFourSidedFaces.Select(face => face.FaceId))
-                    .Concat(_threeBlockFaces.Select(face => face.FaceId))
+                    .Concat(_threeBlockFaces.Where(face => face.NumberOfSides == 3).Select(face => face.FaceId))
                     .Concat(_submapFaces.Select(face => face.FaceId))
                     .Concat(_ringFaces.Select(face => face.FaceId))
                     .Concat(_tubeFaces.Select(face => face.FaceId)));
@@ -905,6 +909,8 @@ namespace CaeMesh
                 movedEdgeNodes = GmshShellSideSpacing.Match(spacingFaces, spacingSubmaps, _transfiniteSurfaceIds,
                                                            fixedSurfaceIds, getSurfaceArea, meshEdges, recombine, grid =>
                 {
+                    // The grid of a face with an edge inside it is laid over its free mesh in any case
+                    if (blockSurfaceIds.Contains(grid.FaceId)) return;
                     trialGrids.Add(grid);
                     int surfaceId = grid.FaceId;
                     Gmsh.Model.Mesh.RemoveConstraints(new[] { Tuple.Create(2, surfaceId) });
@@ -2597,7 +2603,16 @@ namespace CaeMesh
         private static HashSet<int> GetSurfaceIdsWithInternalCurves(Tuple<int, int>[] surfaceDimTags,
                                                                      bool skipDegenerateCurves = false)
         {
-            HashSet<int> surfaceIdsWithInternalCurves = new HashSet<int>();
+            return new HashSet<int>(GetSurfaceInternalCurveIds(surfaceDimTags, skipDegenerateCurves, true).Keys);
+        }
+        /// <summary>
+        /// The edges lying inside every surface that has one (GetSurfaceIdsWithInternalCurves); with firstOnly only
+        /// the first one found of each surface.
+        /// </summary>
+        private static Dictionary<int, int[]> GetSurfaceInternalCurveIds(Tuple<int, int>[] surfaceDimTags,
+                                                                         bool skipDegenerateCurves, bool firstOnly)
+        {
+            Dictionary<int, int[]> surfaceIdsWithInternalCurves = new Dictionary<int, int[]>();
             if (surfaceDimTags.Length == 0) return surfaceIdsWithInternalCurves;
             //
             Tuple<int, int>[] edgeDimTags;
@@ -2610,6 +2625,7 @@ namespace CaeMesh
                 Gmsh.Model.GetBoundary(new Tuple<int, int>[] { surfaceDimTag }, out boundaryDimTags, false, false, false);
                 HashSet<int> boundaryCurveIds = new HashSet<int>(boundaryDimTags.Select(dimTag => Math.Abs(dimTag.Item2)));
                 double[] surfaceBox = GetBoundingBox(2, surfaceDimTag.Item2);
+                List<int> internalCurveIds = new List<int>();
                 for (int i = 0; i < edgeDimTags.Length; i++)
                 {
                     int curveId = edgeDimTags[i].Item2;
@@ -2624,10 +2640,12 @@ namespace CaeMesh
                     //
                     if (IsCurveInsideSurface(curveId, surfaceDimTag.Item2))
                     {
-                        surfaceIdsWithInternalCurves.Add(surfaceDimTag.Item2);
-                        break;
+                        internalCurveIds.Add(curveId);
+                        if (firstOnly) break;
                     }
                 }
+                if (internalCurveIds.Count > 0)
+                    surfaceIdsWithInternalCurves.Add(surfaceDimTag.Item2, internalCurveIds.ToArray());
             }
             return surfaceIdsWithInternalCurves;
         }
@@ -6662,34 +6680,28 @@ namespace CaeMesh
             }
             ringFaces = ringFaces.Where(face => ringFaceIds.Contains(face.FaceId)).ToArray();
             submapFaces = submapFaces.Where(face => !ringFaceIds.Contains(face.FaceId)).ToArray();
-            // An edge embedded in a face would be crossed by the grid, which gmsh then does not follow
+            // An edge embedded in a face would be crossed by the grid, which gmsh then does not follow. The grid of a
+            // face with three or four sides, of a submapped face and of a ring is laid by the meshers of this
+            // application over the mesh of gmsh and then follows the edge (GmshInternalEdgeGrid); a grid gmsh lays
+            // itself and the grids around a pole or a seam do not
             Tuple<int, int>[] surfaceDimTags;
             Gmsh.Model.GetEntities(out surfaceDimTags, 2);
-            HashSet<int> surfaceIdsWithInternalCurves = GetSurfaceIdsWithInternalCurves(surfaceDimTags, true);
+            Dictionary<int, int[]> surfaceIdInternalCurveIds = GetSurfaceInternalCurveIds(surfaceDimTags, true, false);
+            HashSet<int> surfaceIdsWithInternalCurves = new HashSet<int>(surfaceIdInternalCurveIds.Keys);
+            GmshInternalEdgeGrid.SetCurves(surfaceIdInternalCurveIds);
             List<TransfiniteFace> faces = new List<TransfiniteFace>();
             foreach (var face in transfiniteFaces)
             {
-                if (surfaceIdsWithInternalCurves.Contains(face.FaceId))
+                if (surfaceIdsWithInternalCurves.Contains(face.FaceId) &&
+                    (IsPolar(face) || GmshLensMesher.HasPoleCorner(face)))
                 {
                     _writeOutput?.Invoke(NameGmshEntities("Transfinite: Surface " + face.FaceId + " is meshed without " +
                                                           "a structured grid - it carries an edge inside it."));
                 }
                 else faces.Add(face);
             }
-            List<SubmapFace> submapped = new List<SubmapFace>();
-            foreach (var face in submapFaces)
-            {
-                if (surfaceIdsWithInternalCurves.Contains(face.FaceId))
-                    WriteSubmapFreeMessage(face.FaceId, "it carries an edge inside it");
-                else submapped.Add(face);
-            }
-            List<RingFace> rings = new List<RingFace>();
-            foreach (var face in ringFaces)
-            {
-                if (surfaceIdsWithInternalCurves.Contains(face.FaceId))
-                    WriteRingFreeMessage(face.FaceId, "it carries an edge inside it");
-                else rings.Add(face);
-            }
+            List<SubmapFace> submapped = new List<SubmapFace>(submapFaces);
+            List<RingFace> rings = new List<RingFace>(ringFaces);
             List<TubeFace> tubes = new List<TubeFace>();
             foreach (var face in tubeFaces)
             {
@@ -6746,6 +6758,18 @@ namespace CaeMesh
             {
                 Gmsh.Model.Mesh.GetNodes(out nodeTags, out _, 1, edgeId, true, false);
                 naturalCounts[edgeId] = Math.Max(1, nodeTags.Length - 1);
+            }
+            // An edge inside a face laid as a grid is asked for the number the line of the grid carries along it
+            Dictionary<int, int[]> faceIdBoundaryEdgeIds = new Dictionary<int, int[]>();
+            foreach (var face in faces)
+                faceIdBoundaryEdgeIds[face.FaceId] = face.SideEdgeIds.SelectMany(side => side).ToArray();
+            foreach (var face in submapped) faceIdBoundaryEdgeIds[face.FaceId] = face.AllEdgeIds;
+            foreach (var face in rings) faceIdBoundaryEdgeIds[face.FaceId] = face.AllEdgeIds;
+            Dictionary<int, int> internalEdgeCounts = GetInternalEdgeCounts(faceIdBoundaryEdgeIds,
+                                                                            surfaceIdInternalCurveIds, naturalCounts);
+            foreach (var entry in internalEdgeCounts)
+            {
+                if (naturalCounts.ContainsKey(entry.Key)) naturalCounts[entry.Key] = entry.Value;
             }
             // A thin lens face asks for equal counts on its sides, so that its line across is no finer than it is long
             HashSet<int> thinLensFaceIds = new HashSet<int>(lenses.Where(face => GmshLensMesher.IsThin(face, naturalCounts))
@@ -7287,14 +7311,21 @@ namespace CaeMesh
                     (pinnedEdgeIds.Contains(entry.Key) || entry.Value == freeCounts[entry.Key])) continue;
                 Gmsh.Model.Mesh.SetTransfiniteCurve(entry.Key, entry.Value + 1);
             }
+            foreach (var entry in internalEdgeCounts)
+            {
+                int count;
+                if (!edgeIdCount.TryGetValue(entry.Key, out count)) count = entry.Value;
+                Gmsh.Model.Mesh.SetTransfiniteCurve(entry.Key, count + 1);
+            }
             foreach (var face in faces)
             {
                 if (IsPolar(face))
                     Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, "AlternateLeft",
                                                           face.GetPolarCornerNodeIds(GetPolarCornerIndex(face)));
-                else if (face.NumberOfSides == 3)
+                else if (face.NumberOfSides == 3 || surfaceIdsWithInternalCurves.Contains(face.FaceId))
                 {
                     _threeBlockFaces.Add(face);
+                    if (face.NumberOfSides == 4 && _shellSpacingFaces == null) _shellSpacingFaces = faces;
                     continue;
                 }
                 else if (layPoleCornerFaces && GmshLensMesher.HasPoleCorner(face))
@@ -7311,6 +7342,34 @@ namespace CaeMesh
                 }
                 _transfiniteSurfaceIds.Add(face.FaceId);
             }
+        }
+        /// <summary>
+        /// The numbers of elements of the edges that lie inside the faces laid as grids: an edge inside takes elements
+        /// as long as those on the boundary of its face are in the mean, by the numbers the mesh size asks of them,
+        /// and one at least, so that the line of the grid it follows carries as many. An edge whose number the user
+        /// set keeps it.
+        /// </summary>
+        private Dictionary<int, int> GetInternalEdgeCounts(Dictionary<int, int[]> faceIdBoundaryEdgeIds,
+                                                           Dictionary<int, int[]> surfaceIdInternalCurveIds,
+                                                           Dictionary<int, int> naturalCounts)
+        {
+            int[] curveIds;
+            double length;
+            Dictionary<int, int> internalEdgeCounts = new Dictionary<int, int>();
+            foreach (var entry in faceIdBoundaryEdgeIds)
+            {
+                if (!surfaceIdInternalCurveIds.TryGetValue(entry.Key, out curveIds)) continue;
+                //
+                double boundaryLength = SweepWallTopology.GetEdgeLengths(entry.Value).Sum();
+                int numOfElements = entry.Value.Sum(edgeId => naturalCounts[edgeId]);
+                foreach (var curveId in curveIds)
+                {
+                    if (IsFixedEdgeCount(curveId) || internalEdgeCounts.ContainsKey(curveId)) continue;
+                    Gmsh.Model.OCC.GetMass(1, curveId, out length);
+                    internalEdgeCounts.Add(curveId, Math.Max(1, (int)Math.Round(length * numOfElements / boundaryLength)));
+                }
+            }
+            return internalEdgeCounts;
         }
         /// <summary>
         /// The mirror planes of the part across which what the user set is mirrored too (IsSetupMirrored), with the

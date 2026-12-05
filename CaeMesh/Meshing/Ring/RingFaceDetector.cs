@@ -96,8 +96,9 @@ namespace CaeMesh
         private static Func<RingFace> PrepareFace(FeMesh mesh, VisualizationData vis, int faceId,
                                                   Dictionary<int, int[]> edgeIdVertexIds)
         {
-            int[] faceEdgeIds = vis.FaceEdgeIds[faceId];
-            if (faceEdgeIds == null || faceEdgeIds.Length < 2 || faceId >= vis.CellIdsByFace.Length) return null;
+            if (vis.FaceEdgeIds[faceId] == null || faceId >= vis.CellIdsByFace.Length) return null;
+            int[] faceEdgeIds = TransfiniteFaceDetector.GetBoundaryEdgeIds(vis, faceId);
+            if (faceEdgeIds.Length < 2) return null;
             List<int[]> loopsEdgeIds;
             List<int[]> loopsVertexIds;
             if (!SubmapFaceDetector.GetBoundaryLoops(vis, faceEdgeIds, edgeIdVertexIds, out loopsEdgeIds, out loopsVertexIds) ||

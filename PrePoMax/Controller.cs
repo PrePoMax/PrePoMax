@@ -14978,7 +14978,7 @@ namespace PrePoMax
                     return _model.Geometry.GetTransfiniteShellFaces(part, shellGmsh.TransfiniteThreeSided,
                                                                     shellGmsh.TransfiniteFourSided,
                                                                     shellGmsh.TransfiniteAngleDeg,
-                                                                    shellGmsh.TransfiniteSubmapped);
+                                                                    shellGmsh.TransfiniteSubmapped, true);
                 else if (mesherSetupItem is ShellQuadWild shellQuadWild)
                     return _model.Geometry.GetTransfiniteShellFaces(part, shellQuadWild.TransfiniteThreeSided,
                                                                     shellQuadWild.TransfiniteFourSided,

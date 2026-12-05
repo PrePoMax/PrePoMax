@@ -102,6 +102,8 @@ namespace CaeMesh
                     }
                 }
             }
+            if (!GmshInternalEdgeGrid.TryFollow(face.FaceId, ref boundaryNodeTags, ref gridQuads, ref innerUv,
+                                                ref innerXyz, out reason)) return false;
             GmshThreeBlockMesher.ReplaceSurfaceMesh(face.FaceId, boundaryNodeTags, outerUv, gridQuads, innerUv,
                                                     innerXyz, quads);
             return true;

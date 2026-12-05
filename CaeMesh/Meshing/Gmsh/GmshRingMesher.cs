@@ -118,8 +118,13 @@ namespace CaeMesh
                 boundaryNodeTags[i] = outerTags[i];
                 boundaryNodeTags[outerTags.Count + i] = innerTags[i];
             }
-            GmshThreeBlockMesher.ReplaceSurfaceMesh(surfaceId, boundaryNodeTags, outerUv, grid.Quads, grid.InnerUv,
-                                                    grid.InnerXyz, quads);
+            int[][] gridQuads = grid.Quads;
+            double[][] gridInnerUv = grid.InnerUv;
+            double[][] gridInnerXyz = grid.InnerXyz;
+            if (!GmshInternalEdgeGrid.TryFollow(surfaceId, ref boundaryNodeTags, ref gridQuads, ref gridInnerUv,
+                                                ref gridInnerXyz, out reason)) return false;
+            GmshThreeBlockMesher.ReplaceSurfaceMesh(surfaceId, boundaryNodeTags, outerUv, gridQuads, gridInnerUv,
+                                                    gridInnerXyz, quads);
             return true;
         }
         /// <summary>
