@@ -17,7 +17,8 @@
 #    bore and circle is one closed edge with its seam on the +x side, on the turned plate along its long side.
 #    At the element size 5 under the quad-dominant recombination every part but the plate with the bore off its middle
 #    lines writes the mirror line with the planes and the surfaces recorded, and is quadrilaterals only, as many as
-#    recorded, none with a corner sine below 0.3; across every plane each node has a node as its mirror image, to
+#    recorded (the slot, whose outline has no corner, with a ring of quads along it), none with a corner sine below
+#    0.3; across every plane each node has a node as its mirror image, to
 #    1E-6 mm, and each element an element. The tee has one plane and the others two, the turned plate along and
 #    across its long side, and the channel across all its three faces. The three shapes that are not split alike
 #    are mirrored as the same shapes split alike are. The plate with the bore off its middle lines has no plane and
@@ -66,7 +67,7 @@ SHAPES = [("plate with bore", (30.0, 20.0, 0.0), [X, Y], 1, 96),
           ("four bores", (40.0, 25.0, 0.0), [X, Y], 1, 186),
           ("tee", (30.0, 0.0, 0.0), [X], 1, 60),
           ("disc", (20.0, 20.0, 0.0), [X, Y], 1, 76),
-          ("slot", (30.0, 15.0, 0.0), [X, Y], 1, 80),
+          ("slot", (30.0, 15.0, 0.0), [X, Y], 1, 108),
           ("annulus", (30.0, 30.0, 0.0), [X, Y], 1, 78),
           ("plate with window", (30.0, 20.0, 0.0), [X, Y], 1, 84),
           ("turned plate", (30.0, 20.0, 0.0), [ALONG, ACROSS], 1, 96),
@@ -80,7 +81,7 @@ SOLIDS = [("plate with bore", (30.0, 20.0, 10.0), [X, Y, Z], 6, 384),
           ("four bores", (40.0, 25.0, 10.0), [X, Y, Z], 9, 748),
           ("tee", (30.0, 0.0, 10.0), [X, Z], 9, 240),
           ("disc", (20.0, 20.0, 10.0), [X, Y, Z], 2, 304),
-          ("slot", (30.0, 15.0, 10.0), [X, Y, Z], 5, 320),
+          ("slot", (30.0, 15.0, 10.0), [X, Y, Z], 5, 432),
           ("annulus", (30.0, 30.0, 10.0), [X, Y, Z], 3, 312),
           ("plate with window", (30.0, 20.0, 10.0), [X, Y, Z], 9, 420),
           ("split plate", (30.0, 20.0, 10.0), [X, Y, Z], 7, 448),

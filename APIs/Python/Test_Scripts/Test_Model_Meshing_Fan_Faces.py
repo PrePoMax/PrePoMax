@@ -39,7 +39,7 @@ SHAPES = ["pentagon", "hexagon", "house", "stretched hexagon", "cut square", "sh
 EXPECTED = {"pentagon": (180, [5], 0.94),
             "hexagon": (150, [6], 0.85),
             "house": (117, [5], 0.75),
-            "stretched hexagon": (133, [], 0.75),
+            "stretched hexagon": (168, [], 0.75),
             "cut square": (108, [], 0.85),
             "short side hexagon": (168, [], 0.75)}
 HEPTAGON = (103, [7], 0.6)

@@ -10,8 +10,9 @@
 #Below 5 degrees, a split plate and the user's rectangular frame scaled by 1/11 can align. Fixed split vertices
 #or a shared edge beside a free face can prevent alignment and leave the whole mesh unchanged. A second frame
 #has a wall a third of the default element size. The GmshCommon generator is
-#Models/Generators/Make_Side_Spacing.py. Closed shells from the fillet3 and twist examples cover the removal
-#of refused submaps and a free face beside a chain, which keeps its own boundary as the evened one takes it below 0.5.
+#Models/Generators/Make_Side_Spacing.py. Closed shells from the fillet3 and twist examples cover two frames
+#submapped inside rings along both their loops (refused submaps meshed free before the rings), and a face beside a
+#chain, split into patches (a free face that kept its own boundary before the patches).
 #A strip shares its pin pattern with a plate through a round hole at both sides of the 5-degree threshold; the lines
 #of the plate are straight away from the hole, on which the lattice is centred.
 #A mixed-hole plate aligns the cornered hole with the outer edge it faces while both cases keep their round rims fixed.
@@ -203,7 +204,7 @@ def check_baseline(label, grid):
         "filleted L with 46 elements": "bb1250b20b8248381a4fec6d530cd1fce4a07386f91e9fe43ad5bda9e015decf",
         "hole plate": "9a70daade7aa049577d0d3137d71f2e4f2fc79c2a531b59c86b56386162033b0",
         "below threshold with fixed vertices": "6112b70cbf9f86544be1a2e3e3ec852c4a5f64c8844fd6afb359ea1e46fbc850",
-        "below threshold with a free neighbour": "08c3ee691da03d5f54571e9871029493ca1c34774b4570d039565ea7e53bb35f",
+        "below threshold with a free neighbour": "6b6d169a22a7db65f868e428050c51715a0bfd1f1bf6e11c9d5023ed484920da",
         "all edges fixed": "f4db3849465e14aab4aa14e0e43a39e7a916f375e608f28caea3fd3bc9aeafe3",
     }
     check(grid.fingerprint() == fingerprints[label], label + " differs from its baseline mesh")
@@ -293,10 +294,11 @@ print("  trapezoid fingerprint " + grid.fingerprint())
 check(grid.node_counts == {4} and not output and lean < 0.1, "the trapezoid's side fractions differ")
 check_count(rows[0], 0, 30, 12)
 
-# The neighbour, a face of five corners, is submapped with turns found by search since 2026-12-06 and no longer
-# meshed free; the nodes of its edges still move with the plate as those of a free face do
-free_neighbour_baseline = {"Simple": "e1ff79e9346e96d844f59919c8340c96a46b432be6dcc2aba0f4c2ec644171fe",
-                           "QuadDominant": "e1ff79e9346e96d844f59919c8340c96a46b432be6dcc2aba0f4c2ec644171fe"}
+# The neighbour, a face of five corners, is laid as five blocks of quads around one inner node since the faces of five
+# to seven sides are (submapped with turns found by search before, and meshed free before 2026-12-06); the nodes of
+# its edges still move with the plate as those of a free face do
+free_neighbour_baseline = {"Simple": "2a06b986a79705624527314830dce0a1735531109cf3fc4478cd497fc85d5151",
+                           "QuadDominant": "2a06b986a79705624527314830dce0a1735531109cf3fc4478cd497fc85d5151"}
 for recombine in ("Simple", "QuadDominant"):
     grid, rows, lean, worst, output = case("free neighbour " + recombine, 1200, 12, recombine=recombine)
     plate = [element for element in grid.elements if max(grid.uv[node][1] for node in element) <= 40 + EPS]
@@ -542,16 +544,17 @@ def check_refused_patches():
     _, output = mesh(part, ((int(split_edge), 5),), "QuadDominant", False, "Automatic",
                      max_size=0.0361, min_size=0.00361)
     grid = FaceMesh(part, planar(4200))
-    baseline = {9: "aa3eac48e46860efdc87e93501246610869f796cebc195ef2dde7cacace4a297",
-                12: "e8b153142fbed7a0d75b807a1985506a6ad7d4567bfaae34aeef2112394144ef"}
+    # Both frames are submapped inside rings along their two loops; refused for a quad corner of 0.112 and meshed free
+    # with 549 and 547 quads before the rings
+    baseline = {9: "ef2680cd3e5ab8638159db84acd8d2a52fb3491013ebd18cf94ff45d5f4569ef",
+                12: "b640f6179590ccbf5f28aa5b06e6009a456dc9caea28402dc459d49a29045cac"}
     for face_id, expected in baseline.items():
         elements = face_elements(part, grid, face_id)
-        check(any("Surface %d " % face_id in line and "is meshed free" in line for line in output),
-              "the refused submap did not fall back to a free face")
-        expected_quads = 549 if face_id == 9 else 547
-        check(len(elements) == expected_quads and grid.node_counts == {4},
-              "the refused submap lost its free quads: " + str(len(elements)))
-        check(boundary_fingerprint(grid, elements) == expected, "the refused submap kept its matched boundary")
+        check(not any("Surface %d " % face_id in line for line in output),
+              "the frame inside its rings wrote: " + str(output))
+        check(len(elements) == 528 and grid.node_counts == {4},
+              "the frame inside its rings lost its quads: " + str(len(elements)))
+        check(boundary_fingerprint(grid, elements) == expected, "the frame inside its rings changed its boundary")
     wall = face_elements(part, grid, 3)
     check(len(wall) == 132 and grid.worst_corner(wall) > 1 - EPS, "the adjoining wall lost its right-angled grid")
     sides = [sorted(y for x, y, z in grid.xyz.values() if abs(x - 4200 - side) < EPS and abs(z + 0.3) < EPS)

@@ -15,7 +15,9 @@
 #    50 high with a round hole of r 6 cut through it radially. The half disc, submapped as well, is a lens face on its
 #    own counts, its submapped grid refused, two three-sided pieces of three blocks of quads, the disc, a face with no
 #    corner, is a lens face of four such pieces (both quads only with Simple as well). The diamond and three-hole
-#    plates, the thin L and the cylinder patch with a ring around its hole are submapped. The other faces are free.
+#    plates, the thin L and the cylinder patch with a ring around its hole are submapped. The house and the heptagon
+#    are laid as five and seven blocks of quads around one inner node (Test_Model_Meshing_Fan_Faces). The other faces
+#    are free.
 #    At the element size 5, without the three-sided mapping so that the triangle is meshed free as well: Simple leaves
 #    triangles on the free faces; QuadDominant gives an even number of elements around every face and quads only, none
 #    folded, a worst scaled Jacobian of 0.2 at least measured in space, the same boundary nodes as Simple where it has
@@ -64,12 +66,14 @@ SOLIDS = SHELLS[:8]
 # of no corner exist (58 quads and 16 triangles before), on 28 elements round it since its mesh is mirrored across its
 # two planes (68 quads on 26 before); the half disc on 22 round it with a node where its plane crosses its chord (43
 # quads on 24 before), and the cylinder patch is submapped since its grid is smoothed and judged on the cylinder itself
-# and not in the plane of its parameters, which refused it (153 quads and 56 triangles of a free mesh before)
+# and not in the plane of its parameters, which refused it (153 quads and 56 triangles of a free mesh before); the
+# house and the heptagon are laid as blocks around one inner node since the faces of five to seven sides are (80 and
+# 143 quads of a grid with its turns found by search before)
 # On the three-hole plate the radius-6 hole has 6.865 mm of clearance after sharing the gap with the radius-9
 # hole. Its eight chords need 6.888 mm for a ring. Omitting those eight quads leaves 160.
-EXPECTED_SIMPLE = {"disc": (76, 0), "half disc": (38, 0), "triangle": (56, 23), "house": (80, 0),
+EXPECTED_SIMPLE = {"disc": (76, 0), "half disc": (38, 0), "triangle": (56, 23), "house": (58, 0),
                    "eccentric annulus": (58, 14), "plate with diamond": (148, 0), "three holes": (160, 0),
-                   "heptagon": (143, 0), "thin L": (17, 0), "cylinder patch": (140, 0)}
+                   "heptagon": (103, 0), "thin L": (17, 0), "cylinder patch": (140, 0)}
 CYLINDER_RADIUS = 40.0
 
 

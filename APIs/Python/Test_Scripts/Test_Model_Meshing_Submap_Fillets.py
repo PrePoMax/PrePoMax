@@ -13,12 +13,16 @@
 #    At the element size 5 every shape is classified as expected, quadrilaterals only with four quads around every
 #    inner node, no folded quad and a worst scaled Jacobian of 0.2 at least, as many quads as recorded and an even
 #    number of elements on every fillet. The rectangle with one rounded corner is a 3-sided face, which the transfinite
-#    3-sided mapping takes first, and is submapped when that is off. The half circles of the slot turn twice, each a
+#    3-sided mapping takes first, and is submapped when that is off. The house is not submapped, its grid uneven
+#    (SubmapFaceDetector.IsGridEven): it is laid as five blocks of quads around one inner node, as many quads as
+#    recorded (Test_Model_Meshing_Fan_Faces). The half circles of the slot turn twice, each a
 #    multiple of four elements (Test_Model_Meshing_Submap_Round). The slot and the rounded rectangle are lens faces as
-#    well (one loop, no corner), meshed as the kind whose grid laid on the face alone is better: the slot is a lens
-#    grid, four inner nodes of three quads and a worst scaled Jacobian of 0.5 at least (its submapped grid had 0.383);
-#    the rounded rectangle keeps its submapped grid, also under QuadDominant at the sizes 3.5 and 2.5, where that grid
-#    has 0.383 and its lens grid, better in its worst corner, stretches elements to twice the size across it.
+#    well (one loop, no corner), meshed as the kind whose grid laid on the face alone is better: the slot is a grid
+#    inside a ring of quads along its outline, four inner nodes of three quads and a worst scaled Jacobian of 0.5 at
+#    least (its submapped grid had 0.383 and its lens grid 60 quads before the ring); the rounded rectangle keeps its
+#    submapped grid, also under QuadDominant at the sizes 3.5 and 2.5, where that grid has 0.383 and its lens grid,
+#    better in its worst corner, stretches elements to twice the size across it; at 2.5 the grid lies inside a ring
+#    along its outline, four inner nodes of three quads.
 #  - The L with its outer corner rounded by r 15 at sizes 2 and 1 keeps every boundary node and is submapped
 #    with an inset patch at the middle of the arc, all quads and a minimum scaled Jacobian of at least 0.2.
 #  - An odd number of elements set on the fillet of the L leaves it free with a message naming the edge; an even one is
@@ -31,7 +35,8 @@
 #    the L submapped.
 #  - submap_fillets_sweep.brep: the filleted L, the chamfered L, an I section with four root fillets and the house,
 #    extruded by 30 mm and swept: hexahedra only, the source a grid with four quads around every inner node, the
-#    hexahedra a multiple of its quads.
+#    hexahedra a multiple of its quads. The source of the house, whose submapped grid is uneven and which a sweep does
+#    not lay as five blocks, is meshed free: quads only.
 #  The models were made by gmsh's OCC kernel through GmshCommon: plane surfaces of lines and circle arcs in z = 0, the
 #  solids extruded by 30 mm, and the cylinder L the wall of a quarter cylinder intersected with the prism the filleted
 #  L, scaled by 0.6, sweeps along x.
@@ -64,15 +69,21 @@ FILLET_LENGTH = round(math.pi * 5.0 / 2, 3)
 # By shape: the turns of the edges that turn in their middle, how many vertices of 135 degrees are sides, and the quads
 # at the element size 5
 EXPECTED = {"filleted L": ([-1], 0, 80), "chamfered L": ([], 1, 76), "filleted chamfered L": ([-1], 1, 76),
-            "filleted U": ([-1, -1], 0, 98), "rounded rectangle": ([1, 1, 1, 1], 0, 140), "house": ([], 1, 96),
-            "round L": ([1], 0, 72), "cylinder L": ([-1], 0, 45), "slot": ([2, 2], 0, 60)}
+            "filleted U": ([-1, -1], 0, 98), "rounded rectangle": ([1, 1, 1, 1], 0, 140),
+            "round L": ([1], 0, 72), "cylinder L": ([-1], 0, 45), "slot": ([2, 2], 0, 80)}
+# The quads of the house, laid as five blocks around one inner node (96 of a submapped grid before)
+HOUSE_QUADS = 65
 # The shapes meshed as lens faces, a lens grid of four inner nodes of three quads, and the worst corner it reaches
 LENS_GRIDS = ["slot"]
 MIN_LENS_SCALED_JACOBIAN = 0.5
-# The sizes under QuadDominant at which the rounded rectangle keeps its submapped grid as well
+# The sizes under QuadDominant at which the rounded rectangle keeps its submapped grid as well, and those at which
+# that grid lies inside a ring along its outline
 ROUNDED_RECTANGLE_SIZES = [3.5, 2.5]
+ROUNDED_RECTANGLE_RING_SIZES = [2.5]
 # The hexahedra of the swept solids at the element size 5
-EXPECTED_HEXAHEDRA = {"filleted L": 616, "chamfered L": 456, "I section": 532, "house": 576}
+EXPECTED_HEXAHEDRA = {"filleted L": 616, "chamfered L": 456, "I section": 532, "house": 480}
+# The swept solids whose source is meshed free (the house: 576 hexahedra on a submapped source before)
+FREE_SOURCES = ["house"]
 
 
 def check(condition, message):
@@ -331,6 +342,24 @@ def check_shells(parts):
             face.plot("fillets_one_round", "Rectangle with one rounded corner, no 3-sided mapping: " +
                       str(len(face.elements)) + " quads")
             continue
+        if name == "house":
+            check(len(detected_faces(part)) == 0, "the house must not be detected as submapped")
+            mesh(part)
+            face = FaceMesh(part.name, plane_xy)
+            valence = {}
+            for quad in face.elements:
+                for node in quad:
+                    valence[node] = valence.get(node, 0) + 1
+            irregular = face.irregular_inner_nodes()
+            quality = face.min_scaled_jacobian()
+            check(list(face.kinds().keys()) == ["quadrilateral"] and len(irregular) == 1 and
+                  valence[irregular[0]] == 5 and len(face.elements) == HOUSE_QUADS and quality >= 0.2 and
+                  len(submapping_messages(part.name)) == 0,
+                  "the house must be five blocks of " + str(HOUSE_QUADS) + " quads around one inner node: " +
+                  str(face.kinds()) + ", " + str([valence[node] for node in irregular]) + ", " + str(quality))
+            print("house: five blocks", face.kinds(), "worst scaled Jacobian", round(quality, 3))
+            face.plot("fillets_house", "House: five blocks of " + str(len(face.elements)) + " quads")
+            continue
         turns, sides = check_classification(name, part)
         mesh(part)
         face = FaceMesh(part.name, unrolled if name == "cylinder L" else plane_xy)
@@ -361,7 +390,10 @@ def check_rounded_rectangle_sizes(parts):
         mesh(part, recombine="QuadDominant", max_size=size)
         face = FaceMesh(part.name, plane_xy)
         title = "the " + name + " under QuadDominant at the size " + str(size)
-        quality = check_submapped(face, title)
+        if size in ROUNDED_RECTANGLE_RING_SIZES:
+            quality = check_lens_grid(face, title)
+        else:
+            quality = check_submapped(face, title)
         messages = submapping_messages(part.name)
         check(len(messages) == 0, title + " wrote: " + str(messages))
         print(name + " under QuadDominant at the size " + str(size) + ": submapped", face.kinds(),
@@ -528,7 +560,8 @@ def check_sweeps():
         uv = dict((node, (mesh_.xyz[node][0], mesh_.xyz[node][1])) for quad in source for node in quad)
         irregular = irregular_inner_nodes(source)
         quality = min_scaled_jacobian(source, uv)
-        check(len(irregular) == 0 and quality >= 0.2, "the source of the swept " + name + " has " +
+        check((len(irregular) == 0 or name in FREE_SOURCES) and quality >= 0.2, "the source of the swept " + name +
+              " has " +
               str(len(irregular)) + " inner nodes without four quads and a worst scaled Jacobian of " + str(quality))
         check(len(source) > 0 and len(mesh_.elements) % len(source) == 0,
               "the hexahedra of the " + name + " are not a multiple of its " + str(len(source)) + " source quads")
