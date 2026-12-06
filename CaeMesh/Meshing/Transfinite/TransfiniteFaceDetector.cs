@@ -128,6 +128,15 @@ namespace CaeMesh
                 if (anglesDeg[k] <= maxCornerAngleDeg) corners.Add(k);
             }
             bool fan = moreSided && corners.Count >= 5 && corners.Count <= MaxNumOfFanSides;
+            // The lines of a face laid around one inner node run across a side that bends into the face, as a fillet
+            // of a re-entrant corner does
+            if (fan)
+            {
+                double[] edgeTurnsDeg = SubmapFaceDetector.GetEdgeTurnsDeg(mesh, vis, faceId, loopVertexIds,
+                                                                           loopEdgeIds);
+                fan = edgeTurnsDeg != null &&
+                      edgeTurnsDeg.All(turnDeg => turnDeg >= -SubmapFaceDetector.StraightToleranceDeg);
+            }
             if (!((corners.Count == 4 && fourSided) ||
                   (corners.Count == 3 && threeSided != TransfiniteThreeSidedEnum.No) || fan)) return null;
             //

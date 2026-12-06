@@ -1199,8 +1199,8 @@ namespace CaeMesh
         /// The turn of every edge of the loop: the sum of 180° less the interior angle of the face over the inner
         /// nodes of its polyline that are corners of its cells. Null when an edge does not chain from its vertex.
         /// </summary>
-        private static double[] GetEdgeTurnsDeg(FeMesh mesh, VisualizationData vis, int faceId, int[] loopVertexIds,
-                                                int[] loopEdgeIds)
+        internal static double[] GetEdgeTurnsDeg(FeMesh mesh, VisualizationData vis, int faceId, int[] loopVertexIds,
+                                                 int[] loopEdgeIds)
         {
             int n = loopEdgeIds.Length;
             Dictionary<int, int> nodeIdIndex = new Dictionary<int, int>();
