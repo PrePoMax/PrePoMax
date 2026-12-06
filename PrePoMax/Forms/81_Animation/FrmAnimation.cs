@@ -55,6 +55,10 @@ namespace PrePoMax.Forms
         private AnimationStyle _animationStyle;
         private ColorSpectrumLimitsType _colorSpectrumLimitsType;
         private bool _setSaveAsFolder;
+        private int _numIncrementFrames;
+        private float[] _incrementFrameTimes;
+        private bool _uniformTimeAvailable;
+        private int[] _uniformTimeFrameMap;
         //
         private Controller _controller;
         private FrmMain _form;
@@ -77,6 +81,7 @@ namespace PrePoMax.Forms
             _updateAnimation = false;
             _expandedSize = Size;            
             _setSaveAsFolder = true;
+            _uniformTimeAvailable = true;
             //
             btnMoreLess_Click(null, null);
         }
@@ -224,9 +229,18 @@ namespace PrePoMax.Forms
             Stop();
             //
             if (_animationType == AnimationType.ScaleFactor) _frameDelta = 1;
-            else if (_animationType == AnimationType.TimeIncrements) _frameDelta = (int)numIncrementStep.Value;
+            else if (_animationType == AnimationType.TimeIncrements)
+                _frameDelta = _uniformTimeFrameMap != null ? 1 : (int)numIncrementStep.Value;
             else if (_animationType == AnimationType.Harmonic) _frameDelta = 1;
             else throw new NotSupportedException();
+        }
+        private void cbUniformTime_CheckedChanged(object sender, EventArgs e)
+        {
+            ApplyUniformTime();
+        }
+        private void numNumberOfTimeFrames_ValueChanged(object sender, EventArgs e)
+        {
+            ApplyUniformTime();
         }
         // Animation style
         private void rbAnimationStyle_CheckedChanged(object sender, EventArgs e)
@@ -353,12 +367,12 @@ namespace PrePoMax.Forms
         {
             Stop();
             //
+            _uniformTimeFrameMap = null;
+            //
             if (rbScaleFactor.Checked)
             {
                 lNumberOfFrames.Enabled = true;
                 numNumberOfFrames.Enabled = true;
-                lIncrementStep.Enabled = false;
-                numIncrementStep.Enabled = false;
                 lNumberOfAngles.Enabled = false;
                 numNumberOfAngles.Enabled = false;
                 //
@@ -370,8 +384,6 @@ namespace PrePoMax.Forms
             {
                 lNumberOfFrames.Enabled = false;
                 numNumberOfFrames.Enabled = false;
-                lIncrementStep.Enabled = true;
-                numIncrementStep.Enabled = true;
                 lNumberOfAngles.Enabled = false;
                 numNumberOfAngles.Enabled = false;
                 //
@@ -381,8 +393,6 @@ namespace PrePoMax.Forms
             {
                 lNumberOfFrames.Enabled = false;
                 numNumberOfFrames.Enabled = false;
-                lIncrementStep.Enabled = false;
-                numIncrementStep.Enabled = false;
                 lNumberOfAngles.Enabled = true;
                 numNumberOfAngles.Enabled = true;
                 //
@@ -391,9 +401,84 @@ namespace PrePoMax.Forms
                 SetNumberOfFrames((int)numNumberOfAngles.Value, true); // must be before SetNumberOfFrames
             }
             //
+            UpdateUniformTimeControls();
             NumIncrementStep_ValueChanged(null, null);
             //
             if (updateAnimation) UpdateAnimation();
+        }
+        private void UpdateUniformTimeControls()
+        {
+            bool timeIncrements = _animationType == AnimationType.TimeIncrements;
+            cbUniformTime.Enabled = timeIncrements && _uniformTimeAvailable;
+            bool uniformTime = cbUniformTime.Enabled && cbUniformTime.Checked;
+            lNumberOfTimeFrames.Enabled = uniformTime;
+            numNumberOfTimeFrames.Enabled = uniformTime;
+            lIncrementStep.Enabled = timeIncrements && !uniformTime;
+            numIncrementStep.Enabled = timeIncrements && !uniformTime;
+        }
+        private void UpdateUniformTimeFrameMap()
+        {
+            if (_animationType == AnimationType.TimeIncrements && cbUniformTime.Checked && _incrementFrameTimes != null)
+                _uniformTimeFrameMap = GetUniformTimeFrameMap(_incrementFrameTimes, (int)numNumberOfTimeFrames.Value);
+            else
+                _uniformTimeFrameMap = null;
+            //
+            UpdateUniformTimeControls();
+            NumIncrementStep_ValueChanged(null, null);
+        }
+        private void ApplyUniformTime()
+        {
+            if (_controller == null) return;
+            //
+            Stop();
+            UpdateUniformTimeFrameMap();
+            //
+            if (_animationType != AnimationType.TimeIncrements || _numIncrementFrames <= 0) return;
+            //
+            bool updateAnimation = _updateAnimation;
+            SetNumberOfFrames(GetNumberOfTimeIncrementFrames(), true);  // this changes _updateAnimation = true
+            _updateAnimation = updateAnimation;
+            UpdateFrame();
+        }
+        private int GetNumberOfTimeIncrementFrames()
+        {
+            if (_uniformTimeFrameMap != null) return _uniformTimeFrameMap.Length;
+            else return _numIncrementFrames;
+        }
+        private int GetDrawnFrameNumber(int frameNumber)
+        {
+            if (_uniformTimeFrameMap != null && frameNumber >= 0 && frameNumber < _uniformTimeFrameMap.Length)
+                return _uniformTimeFrameMap[frameNumber];
+            else return frameNumber;
+        }
+        private static int[] GetUniformTimeFrameMap(float[] frameTimes, int numFrames)
+        {
+            int[] frameMap = new int[numFrames];
+            double startTime = frameTimes[0];
+            double timeSpan = frameTimes[frameTimes.Length - 1] - startTime;
+            double tolerance = 1E-6 * timeSpan;
+            int drawnFrame = 0;
+            for (int i = 0; i < numFrames; i++)
+            {
+                double frameTime = startTime + timeSpan * i / (numFrames - 1);
+                while (drawnFrame + 1 < frameTimes.Length && frameTimes[drawnFrame + 1] <= frameTime + tolerance)
+                    drawnFrame++;
+                frameMap[i] = drawnFrame;
+            }
+            return frameMap;
+        }
+        private int[] GetSavedFrameNumbers()
+        {
+            int firstFrame = (int)numFirstFrame.Value - 1;
+            int lastFrame = (int)numLastFrame.Value - 1;
+            int step = Math.Max(1, Math.Abs(_frameDelta));
+            List<int> frameNumbers = new List<int>();
+            for (int i = firstFrame; i <= lastFrame; i += step) frameNumbers.Add(GetDrawnFrameNumber(i));
+            if (_animationStyle == AnimationStyle.Swing)
+            {
+                for (int i = lastFrame; i >= firstFrame; i -= step) frameNumbers.Add(GetDrawnFrameNumber(i));
+            }
+            return frameNumbers.ToArray();
         }
         public void UpdateAnimation()
         {
@@ -462,8 +547,8 @@ namespace PrePoMax.Forms
                     else fileName = saveFileDialog1.FileName;
 
                     bool scalarRangeFromAllFrames = _colorSpectrumLimitsType == ColorSpectrumLimitsType.AllFrames;
-                    _form.SaveAnimationAsAVI(fileName, new int[] { (int)numFirstFrame.Value - 1, (int)numLastFrame.Value - 1 }, _frameDelta,
-                                             _fps, scalarRangeFromAllFrames, _animationStyle == AnimationStyle.Swing, cbEncoderOptions.Checked);
+                    _form.SaveAnimationAsAVI(fileName, GetSavedFrameNumbers(), _fps, scalarRangeFromAllFrames,
+                                             cbEncoderOptions.Checked);
 
                     UpdateFrame();
 
@@ -499,8 +584,7 @@ namespace PrePoMax.Forms
                     else fileName = saveFileDialog1.FileName;
 
                     bool scalarRangeFromAllFrames = _colorSpectrumLimitsType == ColorSpectrumLimitsType.AllFrames;
-                    _form.SaveAnimationAsImages(fileName, new int[] { (int)numFirstFrame.Value - 1, (int)numLastFrame.Value - 1 }, _frameDelta,
-                                                scalarRangeFromAllFrames, _animationStyle == AnimationStyle.Swing);
+                    _form.SaveAnimationAsImages(fileName, GetSavedFrameNumbers(), scalarRangeFromAllFrames);
                     //
                     UpdateFrame();
                     //
@@ -539,8 +623,13 @@ namespace PrePoMax.Forms
                     {
                         _updateAnimation = false; // numNumOfFrames.Value causes this function to be called again
                         int numFrames; // create new variable since _numFrames gets changed by numNumOfFrames_ValueChanged
-                        if (!_controller.DrawTimeIncrementAnimation(out numFrames)) close = true;
-                        if (numFrames > 0) SetNumberOfFrames(numFrames, true); // this changes _updateAnimation = true
+                        float[] frameTimes;
+                        if (!_controller.DrawTimeIncrementAnimation(out numFrames, out frameTimes)) close = true;
+                        _numIncrementFrames = numFrames;
+                        _incrementFrameTimes = frameTimes;
+                        _uniformTimeAvailable = frameTimes != null;
+                        UpdateUniformTimeFrameMap();
+                        if (numFrames > 0) SetNumberOfFrames(GetNumberOfTimeIncrementFrames(), true); // this changes _updateAnimation = true
                     }
                     else if (_animationType == AnimationType.Harmonic)
                     {
@@ -560,7 +649,8 @@ namespace PrePoMax.Forms
                     //
                     timerAnimation.Enabled = timer;
                 }
-                _form.SetAnimationFrame(_currFrame - 1, _colorSpectrumLimitsType == ColorSpectrumLimitsType.AllFrames);
+                _form.SetAnimationFrame(GetDrawnFrameNumber(_currFrame - 1),
+                                        _colorSpectrumLimitsType == ColorSpectrumLimitsType.AllFrames);
             }
             catch (Exception ex)
             {

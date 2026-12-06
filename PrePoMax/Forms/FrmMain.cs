@@ -13226,16 +13226,14 @@ namespace PrePoMax
             CommitViewportEdit();
             InvokeIfRequired(_vtk.SetAnimationFrame, frameNum, scalarRangeFromAllFrames);
         }
-        public void SaveAnimationAsAVI(string fileName, int[] firstLastFrame, int step, int fps, bool scalarRangeFromAllFrames,
-                                       bool swing, bool encoderOptions)
+        public void SaveAnimationAsAVI(string fileName, int[] frames, int fps, bool scalarRangeFromAllFrames,
+                                       bool encoderOptions)
         {
-            InvokeIfRequired(_vtk.SaveAnimationAsAVI, fileName, firstLastFrame, step, fps, scalarRangeFromAllFrames,
-                             swing, encoderOptions);
+            InvokeIfRequired(_vtk.SaveAnimationAsAVI, fileName, frames, fps, scalarRangeFromAllFrames, encoderOptions);
         }
-        public void SaveAnimationAsImages(string fileName, int[] firstLastFrame, int step, bool scalarRangeFromAllFrames,
-                                          bool swing)
+        public void SaveAnimationAsImages(string fileName, int[] frames, bool scalarRangeFromAllFrames)
         {
-            InvokeIfRequired(_vtk.SaveAnimationAsImages, fileName, firstLastFrame, step, scalarRangeFromAllFrames, swing);
+            InvokeIfRequired(_vtk.SaveAnimationAsImages, fileName, frames, scalarRangeFromAllFrames);
         }
         // Widgets
         public void AddArrowWidget(string name, string text, string numberFormat, double[] anchorPoint,

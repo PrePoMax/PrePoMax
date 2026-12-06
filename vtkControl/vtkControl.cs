@@ -3156,11 +3156,8 @@ namespace vtkControl
             return false;
         }
         //
-        public void SaveAnimationAsAVI(string fileName, int[] firstLastFrame, int step, int fps, bool scalarRangeFromAllFrames,
-                                       bool swing, bool encoderOptions)
+        public void SaveAnimationAsAVI(string fileName, int[] frames, int fps, bool scalarRangeFromAllFrames, bool encoderOptions)
         {
-            if (step < 1) step = 1;
-            //
             if (System.IO.File.Exists(fileName))
             {
                 if (CaeGlobals.Tools.IsFileLocked(fileName))
@@ -3171,15 +3168,12 @@ namespace vtkControl
             }
             //
             if (_nativeMirror == null) return;
-            SaveNativeAnimationAsAVI(fileName, firstLastFrame, step, fps, scalarRangeFromAllFrames, swing, encoderOptions);
+            SaveNativeAnimationAsAVI(fileName, frames, fps, scalarRangeFromAllFrames, encoderOptions);
         }
-        public void SaveAnimationAsImages(string fileName, int[] firstLastFrame, int step, bool scalarRangeFromAllFrames, bool swing)
+        public void SaveAnimationAsImages(string fileName, int[] frames, bool scalarRangeFromAllFrames)
         {
-            if (step < 1) step = 1;
-
-            int count = 0;
-            for (int i = firstLastFrame[0]; i <= firstLastFrame[1]; i += step) count++;
-            if (swing) for (int i = firstLastFrame[1]; i >= firstLastFrame[0]; i -= step) count++;
+            int count = frames.Length;
+            if (count == 0) return;
 
             // create file names
             string[] fileNames = new string[count];
@@ -3202,19 +3196,10 @@ namespace vtkControl
             }
 
             if (_nativeMirror == null) return;
-            count = 0;
-            for (int i = firstLastFrame[0]; i <= firstLastFrame[1]; i += step)
+            for (int i = 0; i < count; i++)
             {
-                SetAnimationFrame(i, scalarRangeFromAllFrames);
-                _nativeMirror.WritePng(fileNames[count++], 1);
-            }
-            if (swing)
-            {
-                for (int i = firstLastFrame[1]; i >= firstLastFrame[0]; i -= step)
-                {
-                    SetAnimationFrame(i, scalarRangeFromAllFrames);
-                    _nativeMirror.WritePng(fileNames[count++], 1);
-                }
+                SetAnimationFrame(frames[i], scalarRangeFromAllFrames);
+                _nativeMirror.WritePng(fileNames[i], 1);
             }
         }
         public void RenderToPNG(string fileName)

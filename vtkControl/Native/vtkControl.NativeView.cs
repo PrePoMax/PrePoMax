@@ -82,8 +82,8 @@ namespace vtkControl
             if (_nativeMirror == null) return new double[] { 1, -1, 1, -1, 1, -1 };
             return _nativeMirror.GetBounds() ?? new double[] { 1, -1, 1, -1, 1, -1 };
         }
-        private void SaveNativeAnimationAsAVI(string fileName, int[] firstLastFrame, int step, int fps,
-                                              bool scalarRangeFromAllFrames, bool swing, bool encoderOptions)
+        private void SaveNativeAnimationAsAVI(string fileName, int[] frames, int fps, bool scalarRangeFromAllFrames,
+                                              bool encoderOptions)
         {
             int width;
             int height;
@@ -92,12 +92,6 @@ namespace vtkControl
             {
                 if (!writer.Start(fileName, width, height, fps, 2, encoderOptions)) return;
                 //
-                List<int> frames = new List<int>();
-                for (int i = firstLastFrame[0]; i <= firstLastFrame[1]; i += step) frames.Add(i);
-                if (swing)
-                {
-                    for (int i = firstLastFrame[1]; i >= firstLastFrame[0]; i -= step) frames.Add(i);
-                }
                 foreach (int frame in frames)
                 {
                     SetAnimationFrame(frame, scalarRangeFromAllFrames);

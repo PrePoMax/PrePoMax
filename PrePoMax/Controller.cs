@@ -35527,11 +35527,12 @@ namespace PrePoMax
             //
             return result;
         }
-        public bool DrawTimeIncrementAnimation(out int numFrames)
+        public bool DrawTimeIncrementAnimation(out int numFrames, out float[] frameTimes)
         {
             _form.Clear3D();
             //
             numFrames = -1;
+            frameTimes = null;
             if (_allResults.CurrentResult == null || _allResults.CurrentResult.Mesh == null) return false;
             if (_allResults.CurrentResult.GetAllComponentNames().Length == 0) _viewResultsType = ViewResultsTypeEnum.Undeformed;
             //
@@ -35634,8 +35635,26 @@ namespace PrePoMax
                                         vtkMaxAnimationType.TimeIncrements);
             //
             numFrames = animationFieldData.Length;
+            frameTimes = GetTimeIncrementAnimationFrameTimes(animationFieldData);
             //
             return result;
+        }
+        private static float[] GetTimeIncrementAnimationFrameTimes(FieldData[] animationFieldData)
+        {
+            if (animationFieldData.Length < 2) return null;
+            //
+            float[] frameTimes = new float[animationFieldData.Length];
+            for (int i = 0; i < animationFieldData.Length; i++)
+            {
+                FieldData frameFieldData = animationFieldData[i];
+                if (frameFieldData.StepType != StepTypeEnum.Static) return null;
+                if (float.IsNaN(frameFieldData.Time) || float.IsInfinity(frameFieldData.Time)) return null;
+                if (i > 0 && frameFieldData.Time < frameTimes[i - 1]) return null;
+                frameTimes[i] = frameFieldData.Time;
+            }
+            if (frameTimes[frameTimes.Length - 1] <= frameTimes[0]) return null;
+            //
+            return frameTimes;
         }
         public NodesExchangeData GetAnimationLocatorNodes(string actorName, int frameNumber)
         {
