@@ -1074,9 +1074,12 @@ namespace CaeMesh
                 string lean = "the numbers of elements on its sides lean its grid by " +
                               Math.Round(grid.LeanDegrees) + " degrees";
                 if (grid.TryRestore(fullQuad))
+                {
+                    structuredSurfaceIds.Add(grid.FaceId);
                     _writeOutput?.Invoke(NameGmshEntities("Transfinite: Surface " + grid.FaceId + " is meshed with " +
                                                           "its grid - " + lean +
                                                           " and the free mesh is no better."));
+                }
                 else
                 {
                     WriteTransfiniteFreeMessage(grid.FaceId, lean);
@@ -1084,7 +1087,49 @@ namespace CaeMesh
                         _writeOutput?.Invoke(trialQuadMessages[grid.FaceId]);
                 }
             }
+            // The faces meshed free get a row of quads along their edges
+            ShellGmsh shellGmsh = gmshSetupItem as ShellGmsh;
+            if (shellGmsh != null && shellGmsh.BoundaryLayer != GmshBoundaryLayerEnum.None)
+                InsertBoundaryRows(shellGmsh.BoundaryLayer, structuredSurfaceIds, recombine, !fullQuad,
+                                   gmshSetupItem.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant);
             MirrorSurfaceNodes(null);
+        }
+        /// <summary>
+        /// Lays a row of quads along the loops the setting asks for on every face that is not structured
+        /// (GmshBoundaryRows.Insert), joins the triangles at the ends of the rows into quads again under the quad-dominant
+        /// recombination (GmshQuadMesher) and squares the rows to the boundary (GmshBoundaryRows.Straighten). Writes why
+        /// the rows of a face were refused.
+        /// </summary>
+        private void InsertBoundaryRows(GmshBoundaryLayerEnum boundaryLayer, HashSet<int> structuredSurfaceIds,
+                                        bool quads, bool triangles, bool quadDominant)
+        {
+            Tuple<int, int>[] surfaceDimTags;
+            Gmsh.Model.GetEntities(out surfaceDimTags, 2);
+            foreach (var surfaceId in surfaceDimTags.Select(dimTag => dimTag.Item2)
+                                                    .Where(surfaceId => !structuredSurfaceIds.Contains(surfaceId)))
+            {
+                string reason;
+                bool inserted = false;
+                try
+                {
+                    inserted = GmshBoundaryRows.Insert(surfaceId, boundaryLayer, quads, triangles, out _, out reason);
+                }
+                catch (Exception ex) when (!(ex is OutOfMemoryException))
+                {
+                    reason = ex.Message.Trim().TrimEnd('.');
+                }
+                if (reason != null)
+                    _writeOutput?.Invoke(NameGmshEntities("Boundary rows: Surface " + surfaceId + " gets no row - " +
+                                                          reason + "."));
+                if (!inserted) continue;
+                // Either step leaves the face as it was when it fails
+                try
+                {
+                    if (quadDominant) GmshQuadMesher.Mesh(surfaceId, out _, out _);
+                    GmshBoundaryRows.Straighten(surfaceId, boundaryLayer, quads);
+                }
+                catch (Exception ex) when (!(ex is OutOfMemoryException)) { }
+            }
         }
         private double? TrialFreeShellSurface(int surfaceId, bool quadDominant)
         {

@@ -1,0 +1,743 @@
+﻿// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
+//
+// Licensed under the terms defined in the LICENSE file located in the root directory of this source code.
+//
+// Source code: https://github.com/PrePoMax/PrePoMax
+//
+// Author: Matej Borovinšek
+// Contributors:
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using CaeGlobals;
+using CaeMesh.Sweep;
+using GmshCommon;
+
+namespace CaeMesh
+{
+    /// <summary>
+    /// Lays one row of quads along the boundary loops of a face gmsh meshed free, so that every element touching an edge
+    /// of the face is a quad with a side on it. The mesh gmsh made is pillowed (Insert): every node of a loop gets a copy
+    /// a short step into the face, which the elements of the node take over, and every segment of the loop is joined to
+    /// the copies of its nodes by a quad. The inner nodes and the copies are then smoothed on the surface
+    /// (GmshQuadSurface.Smooth), which grows the row to the size of the elements beside it and shrinks the free mesh
+    /// inside it. The edges inside the face are cut open first (GmshQuadMesher.CutAlongEmbeddedEdges), so that each of
+    /// their sides is a loop of its own. A node gets no copy, and the row is left out beside it, where the face turns
+    /// sharper than MinCornerAngleDeg or wider than MaxCornerAngleDeg (the free end of an edge inside the face), where a
+    /// seam leaves the loop, and where the face is one element thin: an element of the node reaches a node of the
+    /// boundary that is not one of its next ones along its loop. A segment with one node left out gets a triangle, one
+    /// with both none. The rows are kept only when no element folds and no corner falls below the worst one gmsh left
+    /// or below MinScaledJacobian, whichever is lower. Straighten then squares the rows of the final mesh to the
+    /// boundary.
+    /// </summary>
+    public static class GmshBoundaryRows
+    {
+        // Variables
+        public const double MinCornerAngleDeg = 50;
+        public const double MaxCornerAngleDeg = 300;
+        public const double MinScaledJacobian = 0.3;
+        private const double StartThicknessShare = 0.25;
+        private const double StartClearanceShare = 0.5;
+        private const int NumOfPlacementAttempts = 4;
+        private const int NumOfLoopNeighbours = 2;
+        private const int NumOfSmoothingSweeps = 100;
+        private const int NumOfEvenOutPasses = 2;
+        private const double StraightenedShare = 0.9;
+        private const double StraightenedMinScaledJacobian = 0.6;
+
+
+        /// <summary>
+        /// The mesh of a face as the rows see it: the fixed nodes - on the edges of the face, cut open along the edges
+        /// inside it - followed by the inner ones, its elements, the loops of its boundary with the face on their left
+        /// and those of them that get rows.
+        /// </summary>
+        private class RowFace
+        {
+            public int SurfaceId;
+            public List<IntPtr> NodeTags;
+            public int NumOfFixedNodes;
+            public double[][] Xyz;
+            public double[][] Uv;
+            public int[][] Elements;
+            public List<int>[] NodeElements;
+            public List<List<int>> Loops;
+            public List<int> RowLoops;
+            public Dictionary<int, int> NodeLoop;
+            public Dictionary<int, int> NodePosition;
+            public HashSet<IntPtr> SeamTags;
+            public double[][] Normals;
+            public double Orientation;
+        }
+
+
+        // Methods
+        /// <summary>
+        /// Lays the rows the setting asks for on the face of the gmsh surface. Without triangles, as a full-quad mesh
+        /// needs, a loop gets its row only where every node of it gets a copy. Returns whether its elements were
+        /// replaced; numOfRowElements is the number of elements in its rows, and reason, when the rows were refused,
+        /// why.
+        /// </summary>
+        public static bool Insert(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
+                                  out int numOfRowElements, out string reason)
+        {
+            numOfRowElements = 0;
+            RowFace face;
+            if (!TryReadFace(surfaceId, boundaryLayer, out face, out reason)) return false;
+            int numOfNodes = face.NodeTags.Count;
+            int numOfFolded;
+            double gmshMinScaledJacobian = GmshQuadSurface.Judge(surfaceId, face.Xyz, face.Uv, face.Elements, null,
+                                                                 out numOfFolded);
+            // The nodes that get a copy, the way into the face from each and the length of the first step
+            Dictionary<int, double[]> nodeDirection = new Dictionary<int, double[]>();
+            Dictionary<int, double> nodeStep = new Dictionary<int, double>();
+            foreach (var l in face.RowLoops.ToArray())
+            {
+                List<int> loop = face.Loops[l];
+                for (int i = 0; i < loop.Count; i++)
+                {
+                    int node = loop[i];
+                    double angleDeg = GetFanAngleDeg(node, face);
+                    if (angleDeg < MinCornerAngleDeg || angleDeg > MaxCornerAngleDeg) continue;
+                    if (IsThin(node, l, face)) continue;
+                    double[] direction;
+                    double spread;
+                    double reach;
+                    if (!GetWayIn(face, l, i, out direction, out spread, out reach)) continue;
+                    double clearance = GetClearance(node, face);
+                    double step = Math.Min(StartThicknessShare * reach / spread, StartClearanceShare * clearance);
+                    if (!(step > 0)) continue;
+                    nodeDirection.Add(node, direction);
+                    nodeStep.Add(node, step);
+                }
+                if (triangles || loop.All(nodeDirection.ContainsKey)) continue;
+                foreach (var node in loop)
+                {
+                    nodeDirection.Remove(node);
+                    nodeStep.Remove(node);
+                }
+                face.RowLoops.Remove(l);
+            }
+            if (nodeDirection.Count == 0) return false;
+            // The copies follow the inner nodes
+            int[] copies = Enumerable.Repeat(-1, numOfNodes).ToArray();
+            List<int> copiedNodes = nodeDirection.Keys.OrderBy(node => node).ToList();
+            for (int k = 0; k < copiedNodes.Count; k++) copies[copiedNodes[k]] = numOfNodes + k;
+            List<int[]> newElements = new List<int[]>();
+            foreach (var element in face.Elements)
+                newElements.Add(element.Select(node => copies[node] >= 0 ? copies[node] : node).ToArray());
+            foreach (var l in face.RowLoops)
+            {
+                List<int> loop = face.Loops[l];
+                for (int i = 0; i < loop.Count; i++)
+                {
+                    int a = loop[i];
+                    int b = loop[(i + 1) % loop.Count];
+                    if (copies[a] >= 0 && copies[b] >= 0) newElements.Add(new int[] { a, b, copies[b], copies[a] });
+                    else if (copies[a] >= 0) newElements.Add(new int[] { a, b, copies[a] });
+                    else if (copies[b] >= 0) newElements.Add(new int[] { a, b, copies[b] });
+                    else continue;
+                    numOfRowElements++;
+                }
+            }
+            int[][] rowElements = newElements.ToArray();
+            int numOfAllNodes = numOfNodes + copiedNodes.Count;
+            double[][] rowXyz = new double[numOfAllNodes][];
+            double[][] rowUv = new double[numOfAllNodes][];
+            Array.Copy(face.Xyz, rowXyz, numOfNodes);
+            Array.Copy(face.Uv, rowUv, numOfNodes);
+            // The copies a step into the face, the steps halved while an element folds
+            double share = 1;
+            bool placed = false;
+            for (int attempt = 0; attempt < NumOfPlacementAttempts && !placed; attempt++, share *= 0.5)
+            {
+                Dictionary<int, double> steps = nodeStep.ToDictionary(entry => entry.Key, entry => share * entry.Value);
+                if (!PlaceCopies(surfaceId, copiedNodes, nodeDirection, steps, face.Xyz, numOfNodes, rowXyz, rowUv))
+                {
+                    reason = "the copies of its boundary nodes could not be placed on its surface";
+                    numOfRowElements = 0;
+                    return false;
+                }
+                GmshQuadSurface.Judge(surfaceId, rowXyz, rowUv, rowElements, null, out numOfFolded);
+                placed = numOfFolded == 0;
+            }
+            if (!placed)
+            {
+                reason = "its rows fold however thin they are laid";
+                numOfRowElements = 0;
+                return false;
+            }
+            int[] freeNodes = Enumerable.Range(face.NumOfFixedNodes, numOfAllNodes - face.NumOfFixedNodes).ToArray();
+            GmshQuadSurface.Smooth(surfaceId, rowXyz, rowUv, rowElements, freeNodes, null, NumOfSmoothingSweeps,
+                                   SubmapFaceDetector.MinScaledJacobian);
+            double minScaledJacobian = GmshQuadSurface.Judge(surfaceId, rowXyz, rowUv, rowElements, null,
+                                                             out numOfFolded);
+            double floor = Math.Min(gmshMinScaledJacobian, MinScaledJacobian);
+            if (numOfFolded > 0 || minScaledJacobian < floor)
+            {
+                reason = numOfFolded > 0 ? numOfFolded + " of the elements fold" :
+                         "the rows would have a corner of the scaled Jacobian " + Math.Round(minScaledJacobian, 3) +
+                         ", below " + Math.Round(floor, 3);
+                numOfRowElements = 0;
+                return false;
+            }
+            Write(face, rowElements, rowXyz, rowUv, quads);
+            return true;
+        }
+        /// <summary>
+        /// Squares the rows of the face of the gmsh surface to its boundary. A node of a loop that gets rows and lies in
+        /// two quads only has one edge into the face, along a row; the inner node at its other end is moved onto the
+        /// way into the face from the node, so that the row is as thick, across the segments beside the node, as it
+        /// is there, evened out along the loop and no thicker than those segments are long in the mean. The free mesh
+        /// inside is then smoothed again with those nodes held. The result is kept only when no element folds and its
+        /// worst corner is not below StraightenedShare of the worst one before and below the floor of Insert;
+        /// otherwise the face is left as it was. Returns whether its nodes were moved.
+        /// </summary>
+        public static bool Straighten(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads)
+        {
+            RowFace face;
+            string reason;
+            if (!TryReadFace(surfaceId, boundaryLayer, out face, out reason)) return false;
+            int numOfNodes = face.NodeTags.Count;
+            Dictionary<int, int> partners = new Dictionary<int, int>();
+            Dictionary<int, double[]> nodeDirection = new Dictionary<int, double[]>();
+            Dictionary<int, double> nodeSpread = new Dictionary<int, double>();
+            Dictionary<int, double> nodeThickness = new Dictionary<int, double>();
+            HashSet<int> taken = new HashSet<int>();
+            foreach (var l in face.RowLoops)
+            {
+                List<int> loop = face.Loops[l];
+                int count = loop.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    int node = loop[i];
+                    int partner;
+                    if (!TryGetRowPartner(face, node, loop[(i + count - 1) % count], loop[(i + 1) % count],
+                                          out partner) || !taken.Add(partner)) continue;
+                    double[] direction;
+                    double spread;
+                    double reach;
+                    if (!GetWayIn(face, l, i, out direction, out spread, out reach)) continue;
+                    double thickness = Dot(Subtract(face.Xyz[partner], face.Xyz[node]), direction) * spread;
+                    if (!(thickness > 0)) continue;
+                    partners.Add(node, partner);
+                    nodeDirection.Add(node, direction);
+                    nodeSpread.Add(node, spread);
+                    nodeThickness.Add(node, Math.Min(thickness, reach));
+                }
+            }
+            if (partners.Count == 0) return false;
+            Dictionary<int, double> thicknesses = new Dictionary<int, double>(nodeThickness);
+            for (int pass = 0; pass < NumOfEvenOutPasses; pass++)
+            {
+                Dictionary<int, double> evened = new Dictionary<int, double>(thicknesses);
+                foreach (var l in face.RowLoops)
+                {
+                    List<int> loop = face.Loops[l];
+                    int count = loop.Count;
+                    for (int i = 0; i < count; i++)
+                    {
+                        int node = loop[i];
+                        if (!thicknesses.ContainsKey(node)) continue;
+                        double sum = 2 * thicknesses[node];
+                        double weight = 2;
+                        foreach (var other in new int[] { loop[(i + count - 1) % count], loop[(i + 1) % count] })
+                        {
+                            double thickness;
+                            if (!thicknesses.TryGetValue(other, out thickness)) continue;
+                            sum += thickness;
+                            weight += 1;
+                        }
+                        evened[node] = sum / weight;
+                    }
+                }
+                thicknesses = evened;
+            }
+            // The partners on their ways in, the other inner nodes smoothed around them
+            int numOfFolded;
+            double before = GmshQuadSurface.Judge(surfaceId, face.Xyz, face.Uv, face.Elements, null, out numOfFolded);
+            double[][] xyz = face.Xyz.Select(point => (double[])point.Clone()).ToArray();
+            double[][] uv = face.Uv.Select(point => (double[])point.Clone()).ToArray();
+            List<int> rowNodes = partners.Keys.OrderBy(node => node).ToList();
+            Dictionary<int, double> steps = rowNodes.ToDictionary(node => node, node => thicknesses[node] /
+                                                                                       nodeSpread[node]);
+            double[][] placedXyz = new double[rowNodes.Count][];
+            double[][] placedUv = new double[rowNodes.Count][];
+            if (!PlaceCopies(surfaceId, rowNodes, nodeDirection, steps, face.Xyz, 0, placedXyz, placedUv)) return false;
+            double[][] placedNormals = GmshQuadMesher.GetNormals(surfaceId, placedUv);
+            double[][] normals = face.Normals.Select(normal => (double[])normal.Clone()).ToArray();
+            // A node is moved only when the worst corner of its elements stays above StraightenedMinScaledJacobian or
+            // does not fall
+            HashSet<int> held = new HashSet<int>();
+            for (int k = 0; k < rowNodes.Count; k++)
+            {
+                int partner = partners[rowNodes[k]];
+                double worstBefore = GetWorstCorner(partner, face, xyz, normals);
+                double[] keptXyz = xyz[partner];
+                double[] keptUv = uv[partner];
+                double[] keptNormal = normals[partner];
+                xyz[partner] = placedXyz[k];
+                uv[partner] = placedUv[k];
+                normals[partner] = placedNormals[k];
+                if (GetWorstCorner(partner, face, xyz, normals) >= Math.Min(worstBefore, StraightenedMinScaledJacobian))
+                {
+                    held.Add(partner);
+                    continue;
+                }
+                xyz[partner] = keptXyz;
+                uv[partner] = keptUv;
+                normals[partner] = keptNormal;
+            }
+            if (held.Count == 0) return false;
+            int[] freeNodes = Enumerable.Range(face.NumOfFixedNodes, numOfNodes - face.NumOfFixedNodes)
+                                        .Where(node => !held.Contains(node)).ToArray();
+            if (freeNodes.Length > 0)
+                GmshQuadSurface.Smooth(surfaceId, xyz, uv, face.Elements, freeNodes, null, NumOfSmoothingSweeps,
+                                       SubmapFaceDetector.MinScaledJacobian);
+            double after = GmshQuadSurface.Judge(surfaceId, xyz, uv, face.Elements, null, out numOfFolded);
+            double floor = Math.Max(Math.Min(before, MinScaledJacobian), StraightenedShare * before);
+            if (numOfFolded > 0 || after < floor) return false;
+            Write(face, face.Elements, xyz, uv, quads);
+            return true;
+        }
+        /// <summary>
+        /// Reads the mesh of the face from gmsh, cuts it open along the edges inside it and finds the loops of its
+        /// boundary and those that get rows: all of them, or all but the longest, the outer loop, for the holes. False,
+        /// with the reason when the face cannot take rows, when it has none to take.
+        /// </summary>
+        private static bool TryReadFace(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, out RowFace face,
+                                        out string reason)
+        {
+            face = null;
+            reason = null;
+            if (boundaryLayer == GmshBoundaryLayerEnum.None) return false;
+            // The elements gmsh meshed
+            int[] elementTypes;
+            IntPtr[][] elementTags;
+            IntPtr[][] elementNodeTags;
+            Gmsh.Model.Mesh.GetElements(out elementTypes, out elementTags, out elementNodeTags, 2, surfaceId);
+            List<IntPtr[]> gmshElements = new List<IntPtr[]>();
+            for (int t = 0; t < elementTypes.Length; t++)
+            {
+                int n = elementTypes[t] == (int)GmshElementType.LinearTriangle ? 3 :
+                        elementTypes[t] == (int)GmshElementType.LinearQuadrilateral ? 4 : 0;
+                if (n == 0)
+                {
+                    reason = "it has elements other than linear triangles and quads";
+                    return false;
+                }
+                for (int e = 0; e < elementTags[t].Length; e++)
+                {
+                    IntPtr[] nodes = new IntPtr[n];
+                    Array.Copy(elementNodeTags[t], e * n, nodes, 0, n);
+                    gmshElements.Add(nodes);
+                }
+            }
+            if (gmshElements.Count == 0) return false;
+            // The edges of the face; a seam is named twice around it
+            int[] edgeIds;
+            Gmsh.Model.GetAdjacencies(2, surfaceId, out _, out edgeIds);
+            List<int> uniqueEdgeIds = new List<int>();
+            List<int> seamEdgeIds = new List<int>();
+            foreach (var signedEdgeId in edgeIds)
+            {
+                int edgeId = Math.Abs(signedEdgeId);
+                if (!uniqueEdgeIds.Contains(edgeId)) uniqueEdgeIds.Add(edgeId);
+                else if (!seamEdgeIds.Contains(edgeId)) seamEdgeIds.Add(edgeId);
+                else
+                {
+                    reason = "Edge " + edgeId + " runs more than twice around it";
+                    return false;
+                }
+            }
+            double faceSize = GmshQuadMesher.GetFaceSize(surfaceId);
+            if (uniqueEdgeIds.Any(edgeId => GmshQuadMesher.IsDegenerateEdge(edgeId, faceSize)))
+            {
+                reason = "it has a degenerate edge";
+                return false;
+            }
+            HashSet<IntPtr> boundaryTags = new HashSet<IntPtr>();
+            HashSet<IntPtr> seamTags = new HashSet<IntPtr>();
+            IntPtr[] tags;
+            double[] coor;
+            foreach (var edgeId in uniqueEdgeIds)
+            {
+                Gmsh.Model.Mesh.GetNodes(out tags, out coor, 1, edgeId, true, false);
+                foreach (var tag in tags)
+                {
+                    boundaryTags.Add(tag);
+                    if (seamEdgeIds.Contains(edgeId)) seamTags.Add(tag);
+                }
+            }
+            Gmsh.Model.Mesh.GetNodes(out tags, out coor, 2, surfaceId, false, false);
+            HashSet<IntPtr> innerTags = new HashSet<IntPtr>(tags);
+            Gmsh.Model.Mesh.GetNodes(out tags, out coor, 2, surfaceId, true, false);
+            Dictionary<IntPtr, double[]> tagXyz = new Dictionary<IntPtr, double[]>();
+            for (int i = 0; i < tags.Length; i++)
+                tagXyz[tags[i]] = new double[] { coor[3 * i], coor[3 * i + 1], coor[3 * i + 2] };
+            // The nodes on an edge or a point inside the face stay where they are
+            HashSet<IntPtr> fixedTags = new HashSet<IntPtr>(boundaryTags);
+            foreach (var element in gmshElements)
+            {
+                foreach (var tag in element)
+                {
+                    if (!boundaryTags.Contains(tag) && !innerTags.Contains(tag)) fixedTags.Add(tag);
+                }
+            }
+            bool embedded = fixedTags.Count > boundaryTags.Count;
+            if (embedded && seamEdgeIds.Count > 0)
+            {
+                reason = "it carries an edge or a point inside it and is closed along a seam";
+                return false;
+            }
+            if (embedded)
+            {
+                Gmsh.Model.Mesh.GetNodes(out tags, out coor, -1, -1, false, false);
+                for (int i = 0; i < tags.Length; i++)
+                {
+                    if (fixedTags.Contains(tags[i]) && !tagXyz.ContainsKey(tags[i]))
+                        tagXyz[tags[i]] = new double[] { coor[3 * i], coor[3 * i + 1], coor[3 * i + 2] };
+                }
+            }
+            // The fixed nodes first and then the inner ones, each in the order the elements meet them
+            List<IntPtr> nodeTags = new List<IntPtr>();
+            Dictionary<IntPtr, int> tagIndex = new Dictionary<IntPtr, int>();
+            for (int pass = 0; pass < 2; pass++)
+            {
+                foreach (var element in gmshElements)
+                {
+                    foreach (var tag in element)
+                    {
+                        if (tagIndex.ContainsKey(tag) || fixedTags.Contains(tag) != (pass == 0)) continue;
+                        tagIndex.Add(tag, nodeTags.Count);
+                        nodeTags.Add(tag);
+                    }
+                }
+            }
+            int numOfFixedNodes = nodeTags.Count(fixedTags.Contains);
+            double[][] xyz = new double[nodeTags.Count][];
+            double[] flatXyz = new double[3 * nodeTags.Count];
+            for (int i = 0; i < nodeTags.Count; i++)
+            {
+                if (!tagXyz.TryGetValue(nodeTags[i], out xyz[i]))
+                {
+                    reason = "a node of its elements was not found";
+                    return false;
+                }
+                for (int d = 0; d < 3; d++) flatXyz[3 * i + d] = xyz[i][d];
+            }
+            int[][] elements = gmshElements.Select(element => element.Select(tag => tagIndex[tag]).ToArray()).ToArray();
+            double[] flatUv;
+            Gmsh.Model.GetParametrization(2, surfaceId, flatXyz, out flatUv);
+            if (flatUv == null || flatUv.Length != 2 * nodeTags.Count)
+            {
+                reason = "its nodes could not be placed on its surface";
+                return false;
+            }
+            double[][] uv = new double[nodeTags.Count][];
+            for (int i = 0; i < uv.Length; i++) uv[i] = new double[] { flatUv[2 * i], flatUv[2 * i + 1] };
+            if (embedded)
+            {
+                HashSet<long> embeddedEdges = GmshQuadMesher.GetEmbeddedEdges(uniqueEdgeIds, elements, tagIndex);
+                GmshQuadMesher.CutAlongEmbeddedEdges(embeddedEdges, ref numOfFixedNodes, nodeTags, ref xyz, ref uv,
+                                                     elements);
+            }
+            int numOfNodes = nodeTags.Count;
+            // The loops of the boundary, each segment in the order of its element, so that the face lies on the left
+            List<int[]> segments = GmshQuadMesher.GetBoundarySegments(elements);
+            Dictionary<int, int> nextNode = new Dictionary<int, int>();
+            foreach (var segment in segments)
+            {
+                if (nextNode.ContainsKey(segment[0]))
+                {
+                    reason = "its boundary meets itself at a node";
+                    return false;
+                }
+                nextNode.Add(segment[0], segment[1]);
+            }
+            List<List<int>> loops = new List<List<int>>();
+            HashSet<int> visited = new HashSet<int>();
+            foreach (var segment in segments)
+            {
+                if (visited.Contains(segment[0])) continue;
+                List<int> loop = new List<int>();
+                int node = segment[0];
+                while (visited.Add(node))
+                {
+                    loop.Add(node);
+                    if (!nextNode.TryGetValue(node, out node))
+                    {
+                        reason = "its boundary is not closed";
+                        return false;
+                    }
+                }
+                if (node != loop[0])
+                {
+                    reason = "its boundary is not closed";
+                    return false;
+                }
+                loops.Add(loop);
+            }
+            if (loops.Count == 0) return false;
+            double[] loopLengths = loops.Select(loop => Enumerable.Range(0, loop.Count)
+                                                                .Sum(i => GetDistance(xyz[loop[i]],
+                                                                                      xyz[loop[(i + 1) % loop.Count]])))
+                                        .ToArray();
+            int outerLoop = Array.IndexOf(loopLengths, loopLengths.Max());
+            List<int> rowLoops = Enumerable.Range(0, loops.Count)
+                                           .Where(l => boundaryLayer == GmshBoundaryLayerEnum.All || l != outerLoop)
+                                           .ToList();
+            if (rowLoops.Count == 0) return false;
+            //
+            face = new RowFace();
+            face.SurfaceId = surfaceId;
+            face.NodeTags = nodeTags;
+            face.NumOfFixedNodes = numOfFixedNodes;
+            face.Xyz = xyz;
+            face.Uv = uv;
+            face.Elements = elements;
+            face.Loops = loops;
+            face.RowLoops = rowLoops;
+            face.SeamTags = seamTags;
+            face.NodeLoop = new Dictionary<int, int>();
+            face.NodePosition = new Dictionary<int, int>();
+            for (int l = 0; l < loops.Count; l++)
+            {
+                for (int i = 0; i < loops[l].Count; i++)
+                {
+                    face.NodeLoop[loops[l][i]] = l;
+                    face.NodePosition[loops[l][i]] = i;
+                }
+            }
+            face.NodeElements = new List<int>[numOfNodes];
+            for (int e = 0; e < elements.Length; e++)
+            {
+                foreach (var node in elements[e])
+                {
+                    if (face.NodeElements[node] == null) face.NodeElements[node] = new List<int>();
+                    face.NodeElements[node].Add(e);
+                }
+            }
+            face.Orientation = GmshQuadMesher.GetSpaceOrientation(surfaceId, elements, xyz, uv);
+            face.Normals = GmshQuadMesher.GetNormals(surfaceId, uv);
+            return true;
+        }
+        /// <summary>
+        /// The way into the face from node i of loop l: the unit vector in the tangent plane halfway between those
+        /// square to the segments beside the node; the spread, the cosine of the angle between it and either of those,
+        /// by which a row as thick as the step along it times the spread lies across both segments; and the reach, the
+        /// mean length of the segments. False at a node on a seam, where the copy would leave the seam, and where the
+        /// way is not defined.
+        /// </summary>
+        private static bool GetWayIn(RowFace face, int l, int i, out double[] direction, out double spread,
+                                     out double reach)
+        {
+            List<int> loop = face.Loops[l];
+            int count = loop.Count;
+            int previous = loop[(i + count - 1) % count];
+            int node = loop[i];
+            int next = loop[(i + 1) % count];
+            direction = null;
+            spread = 0;
+            reach = 0;
+            if (face.SeamTags.Contains(face.NodeTags[node])) return false;
+            double[] normal = Scale(face.Normals[node], face.Orientation);
+            double[] inPrevious = Cross(normal, Subtract(face.Xyz[node], face.Xyz[previous]));
+            double[] inNext = Cross(normal, Subtract(face.Xyz[next], face.Xyz[node]));
+            if (!Normalize(inPrevious) || !Normalize(inNext)) return false;
+            direction = Add(inPrevious, inNext);
+            if (!Normalize(direction)) return false;
+            spread = Math.Max(0.5, Math.Min(Dot(direction, inPrevious), Dot(direction, inNext)));
+            reach = 0.5 * (GetDistance(face.Xyz[node], face.Xyz[previous]) + GetDistance(face.Xyz[node], face.Xyz[next]));
+            return reach > 0;
+        }
+        /// <summary>
+        /// The inner node at the other end of the one edge into the face of a node of a loop in two quads and no other
+        /// element: the node both quads share besides it.
+        /// </summary>
+        private static bool TryGetRowPartner(RowFace face, int node, int previous, int next, out int partner)
+        {
+            partner = -1;
+            List<int> nodeElements = face.NodeElements[node];
+            if (nodeElements == null || nodeElements.Count != 2) return false;
+            List<int>[] neighbours = new List<int>[2];
+            for (int k = 0; k < 2; k++)
+            {
+                int[] element = face.Elements[nodeElements[k]];
+                if (element.Length != 4) return false;
+                int c = Array.IndexOf(element, node);
+                neighbours[k] = new List<int> { element[(c + 1) % 4], element[(c + 3) % 4] };
+            }
+            int[] shared = neighbours[0].Intersect(neighbours[1]).Where(other => other != previous && other != next)
+                                        .ToArray();
+            if (shared.Length != 1 || shared[0] < face.NumOfFixedNodes) return false;
+            partner = shared[0];
+            return true;
+        }
+        /// <summary>
+        /// Replaces the elements of the face: the fixed nodes stay, the others are written as new nodes.
+        /// </summary>
+        private static void Write(RowFace face, int[][] elements, double[][] xyz, double[][] uv, bool quads)
+        {
+            IntPtr[] fixedNodeTags = face.NodeTags.Take(face.NumOfFixedNodes).ToArray();
+            double[][] innerUv = uv.Skip(face.NumOfFixedNodes).ToArray();
+            double[][] innerXyz = xyz.Skip(face.NumOfFixedNodes).ToArray();
+            GmshThreeBlockMesher.ReplaceSurfaceElements(face.SurfaceId, fixedNodeTags, elements, innerUv, innerXyz, false,
+                                                        quads);
+        }
+        /// <summary>
+        /// Places the copies of the nodes their steps into the face along their ways, on the surface, from index
+        /// firstIndex of the given arrays on.
+        /// </summary>
+        private static bool PlaceCopies(int surfaceId, List<int> copiedNodes, Dictionary<int, double[]> nodeDirection,
+                                        Dictionary<int, double> nodeStep, double[][] xyz, int firstIndex,
+                                        double[][] rowXyz, double[][] rowUv)
+        {
+            double[] points = new double[3 * copiedNodes.Count];
+            for (int k = 0; k < copiedNodes.Count; k++)
+            {
+                int node = copiedNodes[k];
+                for (int d = 0; d < 3; d++) points[3 * k + d] = xyz[node][d] + nodeStep[node] * nodeDirection[node][d];
+            }
+            double[] closest;
+            double[] parameters = null;
+            double verbosity = Gmsh.Option.GetNumber("General.Verbosity");
+            Gmsh.Option.SetNumber("General.Verbosity", 1);
+            try
+            {
+                Gmsh.Model.GetClosestPoint(2, surfaceId, points, out closest, out _);
+                if (closest != null && closest.Length == points.Length)
+                    Gmsh.Model.GetParametrization(2, surfaceId, closest, out parameters);
+            }
+            finally
+            {
+                Gmsh.Option.SetNumber("General.Verbosity", verbosity);
+            }
+            if (closest == null || closest.Length != points.Length || parameters == null ||
+                parameters.Length != 2 * copiedNodes.Count) return false;
+            for (int k = 0; k < copiedNodes.Count; k++)
+            {
+                rowXyz[firstIndex + k] = new double[] { closest[3 * k], closest[3 * k + 1], closest[3 * k + 2] };
+                rowUv[firstIndex + k] = new double[] { parameters[2 * k], parameters[2 * k + 1] };
+                if (rowXyz[firstIndex + k].Any(double.IsNaN) || rowUv[firstIndex + k].Any(double.IsNaN)) return false;
+            }
+            return true;
+        }
+        /// <summary>
+        /// The worst scaled Jacobian in space of the corners of the elements of a node.
+        /// </summary>
+        private static double GetWorstCorner(int node, RowFace face, double[][] xyz, double[][] normals)
+        {
+            double worst = 1;
+            foreach (var e in face.NodeElements[node])
+            {
+                int[] element = face.Elements[e];
+                for (int c = 0; c < element.Length; c++)
+                    worst = Math.Min(worst, GmshQuadMesher.GetSpaceScaledJacobian(element, c, xyz, normals,
+                                                                                  face.Orientation));
+            }
+            return worst;
+        }
+        /// <summary>
+        /// The angle the elements of a boundary node fill around it, in space: the sum of their corner angles there.
+        /// </summary>
+        private static double GetFanAngleDeg(int node, RowFace face)
+        {
+            double angle = 0;
+            foreach (var e in face.NodeElements[node])
+            {
+                int[] element = face.Elements[e];
+                int n = element.Length;
+                int c = Array.IndexOf(element, node);
+                double[] a = Subtract(face.Xyz[element[(c + 1) % n]], face.Xyz[node]);
+                double[] b = Subtract(face.Xyz[element[(c + n - 1) % n]], face.Xyz[node]);
+                double lengths = Math.Sqrt(Dot(a, a) * Dot(b, b));
+                if (!(lengths > 0)) continue;
+                angle += Math.Acos(Math.Max(-1, Math.Min(1, Dot(a, b) / lengths)));
+            }
+            return angle * 180 / Math.PI;
+        }
+        /// <summary>
+        /// Whether the face is one element thin at a node of a loop: an element of the node has a node on a loop that is
+        /// not one of the NumOfLoopNeighbours next nodes along its own loop on either side.
+        /// </summary>
+        private static bool IsThin(int node, int loop, RowFace face)
+        {
+            int count = face.Loops[loop].Count;
+            int position = face.NodePosition[node];
+            int otherLoop;
+            foreach (var e in face.NodeElements[node])
+            {
+                foreach (var other in face.Elements[e])
+                {
+                    if (other == node || !face.NodeLoop.TryGetValue(other, out otherLoop)) continue;
+                    if (otherLoop != loop) return true;
+                    int steps = Math.Abs(face.NodePosition[other] - position);
+                    if (Math.Min(steps, count - steps) > NumOfLoopNeighbours) return true;
+                }
+            }
+            return false;
+        }
+        /// <summary>
+        /// The distance from a node to the nearest side of its elements that does not end at it.
+        /// </summary>
+        private static double GetClearance(int node, RowFace face)
+        {
+            double clearance = double.MaxValue;
+            foreach (var e in face.NodeElements[node])
+            {
+                int[] element = face.Elements[e];
+                int n = element.Length;
+                for (int c = 0; c < n; c++)
+                {
+                    int a = element[c];
+                    int b = element[(c + 1) % n];
+                    if (a == node || b == node) continue;
+                    clearance = Math.Min(clearance, GetSegmentDistance(face.Xyz[node], face.Xyz[a], face.Xyz[b]));
+                }
+            }
+            return clearance;
+        }
+        private static double GetSegmentDistance(double[] p, double[] a, double[] b)
+        {
+            double[] ab = Subtract(b, a);
+            double[] ap = Subtract(p, a);
+            double length2 = Dot(ab, ab);
+            double t = length2 > 0 ? Math.Max(0, Math.Min(1, Dot(ap, ab) / length2)) : 0;
+            double[] closest = new double[] { a[0] + t * ab[0], a[1] + t * ab[1], a[2] + t * ab[2] };
+            return GetDistance(p, closest);
+        }
+        private static double GetDistance(double[] a, double[] b)
+        {
+            double[] ab = Subtract(b, a);
+            return Math.Sqrt(Dot(ab, ab));
+        }
+        private static double[] Subtract(double[] a, double[] b)
+        {
+            return new double[] { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
+        }
+        private static double[] Add(double[] a, double[] b)
+        {
+            return new double[] { a[0] + b[0], a[1] + b[1], a[2] + b[2] };
+        }
+        private static double[] Scale(double[] a, double factor)
+        {
+            return new double[] { factor * a[0], factor * a[1], factor * a[2] };
+        }
+        private static double Dot(double[] a, double[] b)
+        {
+            return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        }
+        private static double[] Cross(double[] a, double[] b)
+        {
+            return new double[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+        }
+        private static bool Normalize(double[] a)
+        {
+            double length = Math.Sqrt(Dot(a, a));
+            if (!(length > 1E-12)) return false;
+            for (int d = 0; d < 3; d++) a[d] /= length;
+            return true;
+        }
+    }
+}
