@@ -1135,7 +1135,12 @@ says why. A face meets its seam from both sides as it does an edge inside it; th
 join, a seam joining two boundary loops. On a surface that can have a pole - a cone, a sphere, a torus, a surface of
 revolution, a spline surface - a seam may end at a pole, where it cannot be told from an edge inside the face, so a
 face of such a surface with an edge inside it is meshed free; planes, cylinders and surfaces of extrusion have no
-pole. The grid gmsh lays itself for a polar three-sided face does not follow an edge inside. A face of
+pole. The grid gmsh lays itself for a polar three-sided face does not follow an edge inside. A face of one loop that
+none of these kinds takes - one with five right angles, or with corners of 135 degrees - is tried as a submapped face
+with turns found by search: every vertex that is not straight may be an end, lie on a side or be a corner of the
+lattice where that leaves its elements a corner of 0.5 at least, the turns must close the lattice, and the best grid
+is kept when it reaches 0.5. Such a face takes the numbers of elements the structured faces beside it carry and is
+meshed free when it cannot. A face of
 `shell_gmsh` closed along exactly one seam
 between exactly two closed rims - a full cylinder, a cone frustum, a pipe bend, a surface of revolution or extrusion of
 a closed profile, also cut obliquely or with its rims split into several edges - is meshed as a tube, a ring that does

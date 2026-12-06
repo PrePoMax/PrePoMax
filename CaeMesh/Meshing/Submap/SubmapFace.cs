@@ -51,6 +51,7 @@ namespace CaeMesh
         [PmxKey(6)] private SubmapFace[] _holes;
         [PmxKey(7)] private bool _isRound;
         [PmxKey(8)] private bool _hasUnequalRoundEdges;
+        [PmxKey(9)] private bool _hasSearchedTurns;
         private const double SeparationTolerance = 1E-3;
         /// <summary>
         /// The fewest elements around a round hole: a square of four elements on each side in the lattice, so that the
@@ -103,6 +104,12 @@ namespace CaeMesh
         /// Whether the loop is a round hole, whose logical loop SubmapHolePlacement starts.
         /// </summary>
         public bool IsRound { get { return _isRound; } }
+        /// <summary>
+        /// Whether the turns of the face were found by search (SubmapFaceDetector.DetectByTurnSearch) and not told by
+        /// the angles of its vertices. Such a face takes the numbers of elements the structured faces beside it carry,
+        /// is kept with a grid of SubmapFaceDetector.MinSearchedGridQuality, and its edges are not matched across.
+        /// </summary>
+        public bool HasSearchedTurns { get { return _hasSearchedTurns; } set { _hasSearchedTurns = value; } }
         /// <summary>
         /// Whether the loop is a round hole whose edges are of unequal length, each carrying its own number of elements.
         /// </summary>

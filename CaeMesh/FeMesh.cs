@@ -5136,6 +5136,9 @@ namespace CaeMesh
                 gmshData.TubeFaces = GetTubeFacesForGmsh(partNames);
                 gmshData.CapFaces = GetCapFacesForGmsh(partNames);
                 gmshData.LensFaces = GetLensFacesForGmsh(partNames, shellGmsh, null);
+                // A face none of them found a grid for may be submapped with turns its angles alone do not tell
+                gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
+                    GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData)).ToArray();
             }
             // So are the sources of a sweep
             SweepMesh sweepMesh = gmshData.GmshSetupItems?.OfType<SweepMesh>().FirstOrDefault();
@@ -5198,6 +5201,32 @@ namespace CaeMesh
             return transfiniteFaces.ToArray();
         }
         /// <summary>
+        /// The faces of the shells that none of the detectors found a grid for and that are submapped with turns found
+        /// by search (SubmapFaceDetector.DetectByTurnSearch), with gmsh topology ids.
+        /// </summary>
+        private SubmapFace[] GetSubmapFacesByTurnSearchForGmsh(string[] partNames, GmshData gmshData)
+        {
+            HashSet<int> foundFaceIds = new HashSet<int>();
+            if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
+            if (gmshData.SubmapFaces != null) foundFaceIds.UnionWith(gmshData.SubmapFaces.Select(f => f.FaceId));
+            if (gmshData.RingFaces != null) foundFaceIds.UnionWith(gmshData.RingFaces.Select(f => f.FaceId));
+            if (gmshData.TubeFaces != null) foundFaceIds.UnionWith(gmshData.TubeFaces.Select(f => f.FaceId));
+            if (gmshData.CapFaces != null) foundFaceIds.UnionWith(gmshData.CapFaces.Select(f => f.FaceId));
+            if (gmshData.LensFaces != null) foundFaceIds.UnionWith(gmshData.LensFaces.Select(f => f.FaceId));
+            List<SubmapFace> submapFaces = new List<SubmapFace>();
+            foreach (var partName in partNames)
+            {
+                BasePart part = _parts[partName];
+                if (part.PartType != PartType.Shell || part.Visualization == null) continue;
+                //
+                int[] faceIds = Enumerable.Range(0, part.Visualization.FaceCount)
+                                          .Where(i => !foundFaceIds.Contains(GmshTopologyId(i, part.PartId))).ToArray();
+                foreach (var face in SubmapFaceDetector.DetectByTurnSearch(this, part, faceIds))
+                    submapFaces.Add(GetSubmapLoopForGmsh(face, GmshTopologyId(face.FaceId, part.PartId), part.PartId, null));
+            }
+            return submapFaces.ToArray();
+        }
+        /// <summary>
         /// The submapped faces with gmsh topology ids, other than the structured faces already found: of the shells,
         /// or, where faceTopologyIds is given, those faces of any part.
         /// </summary>
@@ -5242,7 +5271,8 @@ namespace CaeMesh
             for (int k = 0; k < edgeIds.Length; k++) edgeIds[k] = GmshTopologyId(loop.EdgeIds[k], partId);
             return new SubmapFace(faceId, loop.VertexNodeIds.ToArray(), edgeIds, loop.EdgeDirections.ToArray(),
                                   loop.VertexAnglesDeg.ToArray(), loop.EdgeTurns == null ? null : loop.EdgeTurns.ToArray(),
-                                  holes, loop.IsRound, loop.HasUnequalRoundEdges);
+                                  holes, loop.IsRound, loop.HasUnequalRoundEdges)
+            { HasSearchedTurns = loop.HasSearchedTurns };
         }
         /// <summary>
         /// The ring faces with gmsh topology ids, other than the structured faces already found: of the shells, or, where
@@ -6028,6 +6058,9 @@ namespace CaeMesh
                 foreach (var face in tubeFaces.Result) transfinite[face.FaceId] = true;
                 foreach (var face in capFaces.Result) transfinite[face.FaceId] = true;
                 foreach (var face in lensFaces.Result) transfinite[face.FaceId] = true;
+                int[] faceIds = Enumerable.Range(0, transfinite.Length).Where(i => !transfinite[i]).ToArray();
+                foreach (var face in SubmapFaceDetector.DetectByTurnSearch(this, part, faceIds))
+                    transfinite[face.FaceId] = true;
             }
             return transfinite;
         }

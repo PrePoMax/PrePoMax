@@ -67,9 +67,9 @@ SOLIDS = SHELLS[:8]
 # and not in the plane of its parameters, which refused it (153 quads and 56 triangles of a free mesh before)
 # On the three-hole plate the radius-6 hole has 6.865 mm of clearance after sharing the gap with the radius-9
 # hole. Its eight chords need 6.888 mm for a ring. Omitting those eight quads leaves 160.
-EXPECTED_SIMPLE = {"disc": (76, 0), "half disc": (38, 0), "triangle": (56, 23), "house": (61, 10),
+EXPECTED_SIMPLE = {"disc": (76, 0), "half disc": (38, 0), "triangle": (56, 23), "house": (80, 0),
                    "eccentric annulus": (58, 14), "plate with diamond": (148, 0), "three holes": (160, 0),
-                   "heptagon": (97, 31), "thin L": (17, 0), "cylinder patch": (140, 0)}
+                   "heptagon": (143, 0), "thin L": (17, 0), "cylinder patch": (140, 0)}
 CYLINDER_RADIUS = 40.0
 
 

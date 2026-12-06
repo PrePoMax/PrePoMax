@@ -873,7 +873,13 @@ namespace CaeMesh
             List<GmshShellGridQuality> trialGrids = new List<GmshShellGridQuality>();
             bool switchToFaceRecombination = false;
             // The other loops of a submap with a round hole take part; the round loop is transparent to spacing.
-            SubmapFace[] spacingSubmaps = _submapFaces.Where(face => !_lensFallbackFaces.ContainsKey(face.FaceId))
+            // A face whose turns were found by search has corners on its sides and no straight lattice to match: the
+            // nodes of its edges move with the faces beside it, as those of a free face do
+            HashSet<int> searchedSubmapIds = new HashSet<int>(
+                _submapFaces.Where(face => face.HasSearchedTurns)
+                            .Select(face => face.FaceId));
+            SubmapFace[] spacingSubmaps = _submapFaces.Where(face => !_lensFallbackFaces.ContainsKey(face.FaceId) &&
+                                                                     !searchedSubmapIds.Contains(face.FaceId))
                                                      .ToArray();
             if (_shellSpacingFaces != null || spacingSubmaps.Length > 0)
             {
@@ -890,7 +896,7 @@ namespace CaeMesh
                     .Concat(_lensFaces.Select(face => face.FaceId)).Concat(_lensFallbackFaces.Keys)
                     .Concat(_poleFourSidedFaces.Select(face => face.FaceId))
                     .Concat(_threeBlockFaces.Where(face => face.NumberOfSides == 3).Select(face => face.FaceId))
-                    .Concat(_submapFaces.Select(face => face.FaceId))
+                    .Concat(_submapFaces.Select(face => face.FaceId).Where(id => !searchedSubmapIds.Contains(id)))
                     .Concat(_ringFaces.Select(face => face.FaceId))
                     .Concat(_tubeFaces.Select(face => face.FaceId)));
                 Func<int, double> getSurfaceArea = surfaceId =>
@@ -982,6 +988,17 @@ namespace CaeMesh
             foreach (var face in _submapFaces)
             {
                 bool keepOrthogonal = !_lensFallbackFaces.ContainsKey(face.FaceId);
+                // A face whose turns were found by search is kept with the grid the search asked for
+                double searchedMinScaledJacobian;
+                if (face.HasSearchedTurns &&
+                    GmshSubmapMesher.Evaluate(face, out searchedMinScaledJacobian, out reason) &&
+                    searchedMinScaledJacobian < SubmapFaceDetector.MinSearchedGridQuality)
+                {
+                    WriteSubmapFreeMessage(face.FaceId, "its grid, with the turns found for it, has a quad corner of the " +
+                                           "scaled Jacobian " + Math.Round(searchedMinScaledJacobian, 3) + ", below " +
+                                           SubmapFaceDetector.MinSearchedGridQuality);
+                    continue;
+                }
                 if (GmshSubmapMesher.Mesh(face, recombine, out reason, keepOrthogonal))
                     structuredSurfaceIds.Add(face.FaceId);
                 else if (_lensFallbackFaces.TryGetValue(face.FaceId, out lensFace) &&
@@ -6887,6 +6904,10 @@ namespace CaeMesh
             List<TransfiniteSidePair> unbalanced;
             List<TransfiniteSideTriple> unbalancedTriples;
             MirrorCountRows mirrorRows = null;
+            List<SubmapFace> searchedFaces = submapped.Where(face => face.HasSearchedTurns).ToList();
+            submapped = submapped.Except(searchedFaces).ToList();
+            Dictionary<int, int> heldCounts = null;
+            HashSet<int> userPinnedEdgeIds = null;
             while (true)
             {
                 pairs = new List<TransfiniteSidePair>();
@@ -6924,7 +6945,9 @@ namespace CaeMesh
                 foreach (var edgeId in naturalCounts.Keys)
                 {
                     if (!edgeIds.Contains(edgeId)) continue;
-                    if (pinnedEdgeIds.Contains(edgeId))
+                    int heldCount;
+                    if (heldCounts != null && heldCounts.TryGetValue(edgeId, out heldCount)) edgeIdCount[edgeId] = heldCount;
+                    else if (pinnedEdgeIds.Contains(edgeId))
                         edgeIdCount[edgeId] = Math.Max(1, _gmshData.EdgeIdNumElements[edgeId]);
                     else edgeIdCount[edgeId] = targetCounts[edgeId];
                 }
@@ -7000,6 +7023,17 @@ namespace CaeMesh
                 {
                     unbalanced = new List<TransfiniteSidePair>();
                     unbalancedTriples = new List<TransfiniteSideTriple>();
+                    // The faces whose turns were found by search join once the others are balanced, and take the
+                    // numbers the others carry: the edges of the structured faces keep them
+                    if (searchedFaces.Count > 0 && heldCounts == null)
+                    {
+                        heldCounts = edgeIdCount.Where(entry => loopStructuredEdgeIds.Contains(entry.Key))
+                                                .ToDictionary(entry => entry.Key, entry => entry.Value);
+                        userPinnedEdgeIds = pinnedEdgeIds;
+                        pinnedEdgeIds = new HashSet<int>(pinnedEdgeIds.Concat(heldCounts.Keys));
+                        submapped.AddRange(searchedFaces);
+                        continue;
+                    }
                     break;
                 }
                 // Even counts on every edge under a full-quad recombination, and on the edges that turn in their middle,
@@ -7231,12 +7265,40 @@ namespace CaeMesh
                 {
                     // A submapped face that is a lens face and whose grid the balanced counts refuse joins one more
                     // balance as a lens face, which the submapping's counts would otherwise be laid on
-                    if (refusedSubmapLensFacesRebalanced) break;
+                    if (refusedSubmapLensFacesRebalanced)
+                    {
+                        // The faces whose turns were found by search join once the others are balanced, and take the
+                        // numbers the others carry: the edges of the structured faces keep them
+                        if (searchedFaces.Count > 0 && heldCounts == null)
+                        {
+                            heldCounts = edgeIdCount.Where(entry => loopStructuredEdgeIds.Contains(entry.Key))
+                                                    .ToDictionary(entry => entry.Key, entry => entry.Value);
+                            userPinnedEdgeIds = pinnedEdgeIds;
+                            pinnedEdgeIds = new HashSet<int>(pinnedEdgeIds.Concat(heldCounts.Keys));
+                            submapped.AddRange(searchedFaces);
+                            continue;
+                        }
+                        break;
+                    }
                     refusedSubmapLensFacesRebalanced = true;
                     List<SubmapFace> refusedFaces =
                         submapped.Where(face => _lensFallbackFaces.ContainsKey(face.FaceId) &&
                                                 !IsSubmapGridKept(face, edgeIdCount, trialEdgeIds)).ToList();
-                    if (refusedFaces.Count == 0) break;
+                    if (refusedFaces.Count == 0)
+                    {
+                        // The faces whose turns were found by search join once the others are balanced, and take the
+                        // numbers the others carry: the edges of the structured faces keep them
+                        if (searchedFaces.Count > 0 && heldCounts == null)
+                        {
+                            heldCounts = edgeIdCount.Where(entry => loopStructuredEdgeIds.Contains(entry.Key))
+                                                    .ToDictionary(entry => entry.Key, entry => entry.Value);
+                            userPinnedEdgeIds = pinnedEdgeIds;
+                            pinnedEdgeIds = new HashSet<int>(pinnedEdgeIds.Concat(heldCounts.Keys));
+                            submapped.AddRange(searchedFaces);
+                            continue;
+                        }
+                        break;
+                    }
                     foreach (var face in refusedFaces)
                     {
                         lenses.Add(_lensFallbackFaces[face.FaceId]);
@@ -7281,6 +7343,7 @@ namespace CaeMesh
                 caps = caps.Where(face => !droppedCaps.ContainsKey(face)).ToList();
                 lenses = lenses.Where(face => !droppedLenses.ContainsKey(face)).ToList();
             }
+            if (userPinnedEdgeIds != null) pinnedEdgeIds = userPinnedEdgeIds;
             if (unbalanced.Count > 0 || unbalancedTriples.Count > 0)
                 throw new CaeException(GetUnbalancedSidesMessage(unbalanced, unbalancedTriples, edgeIdCount,
                                                                  pinnedEdgeIds, null, sizedEdgeIdCounts));
@@ -9106,7 +9169,8 @@ namespace CaeMesh
                 mapped = netgenEdgeIdGmshEdgeId.TryGetValue(loop.EdgeIds[i], out edgeIds[i]);
             if (!mapped) return null;
             return new SubmapFace(surfaceId, vertexIds, edgeIds, loop.EdgeDirections, loop.VertexAnglesDeg, loop.EdgeTurns,
-                                  holes, loop.IsRound, loop.HasUnequalRoundEdges);
+                                  holes, loop.IsRound, loop.HasUnequalRoundEdges)
+            { HasSearchedTurns = loop.HasSearchedTurns };
         }
         // A round hole whose edges a fragmentation split, of the pieces in the order the loop runs: every vertex of it
         // lies on the circle, at a straight angle, and pieces of unequal length each carry their own number of

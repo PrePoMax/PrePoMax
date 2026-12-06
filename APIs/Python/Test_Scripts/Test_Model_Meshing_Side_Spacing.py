@@ -203,7 +203,7 @@ def check_baseline(label, grid):
         "filleted L with 46 elements": "bb1250b20b8248381a4fec6d530cd1fce4a07386f91e9fe43ad5bda9e015decf",
         "hole plate": "9a70daade7aa049577d0d3137d71f2e4f2fc79c2a531b59c86b56386162033b0",
         "below threshold with fixed vertices": "6112b70cbf9f86544be1a2e3e3ec852c4a5f64c8844fd6afb359ea1e46fbc850",
-        "below threshold with a free neighbour": "93e59d09cfd2a4a72d050f8901bf9414d283bbfbba99ff2605582bb5bf5ac22d",
+        "below threshold with a free neighbour": "08c3ee691da03d5f54571e9871029493ca1c34774b4570d039565ea7e53bb35f",
         "all edges fixed": "f4db3849465e14aab4aa14e0e43a39e7a916f375e608f28caea3fd3bc9aeafe3",
     }
     check(grid.fingerprint() == fingerprints[label], label + " differs from its baseline mesh")
@@ -293,8 +293,10 @@ print("  trapezoid fingerprint " + grid.fingerprint())
 check(grid.node_counts == {4} and not output and lean < 0.1, "the trapezoid's side fractions differ")
 check_count(rows[0], 0, 30, 12)
 
-free_neighbour_baseline = {"Simple": "8696e7c5fb59a1bdbf0849948184ba923f0d38779fc4aa431f17fab0b4b2f4e5",
-                           "QuadDominant": "b07636b739dc6f8a4ab478be0ea52d8328af8fd4f6e059bf6356598f1eb3ade7"}
+# The neighbour, a face of five corners, is submapped with turns found by search since 2026-12-06 and no longer
+# meshed free; the nodes of its edges still move with the plate as those of a free face do
+free_neighbour_baseline = {"Simple": "e1ff79e9346e96d844f59919c8340c96a46b432be6dcc2aba0f4c2ec644171fe",
+                           "QuadDominant": "e1ff79e9346e96d844f59919c8340c96a46b432be6dcc2aba0f4c2ec644171fe"}
 for recombine in ("Simple", "QuadDominant"):
     grid, rows, lean, worst, output = case("free neighbour " + recombine, 1200, 12, recombine=recombine)
     plate = [element for element in grid.elements if max(grid.uv[node][1] for node in element) <= 40 + EPS]

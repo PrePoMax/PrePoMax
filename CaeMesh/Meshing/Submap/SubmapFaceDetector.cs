@@ -102,6 +102,13 @@ namespace CaeMesh
         private const int MaxDeficit = 4;
         private const int NumOfOutlineDivisions = 64;
         private const int NumOfOutlineRefinements = 3;
+        /// <summary>
+        /// The worst scaled Jacobian of the grid of a face whose turns are found by search (DetectByTurnSearch).
+        /// </summary>
+        public const double MinSearchedGridQuality = 0.5;
+        private const double StraightToleranceDeg = 20;
+        private const int MaxNumOfSearchedVertices = 12;
+        private const int MaxNumOfSearchedGrids = 16;
         private static readonly int[] DirectionI = new int[] { 1, 0, -1, 0 };
         private static readonly int[] DirectionJ = new int[] { 0, 1, 0, -1 };
 
@@ -158,6 +165,103 @@ namespace CaeMesh
             if (angleDeg >= 360 - transfiniteAngleDeg - tolerance && angleDeg <= 180 + transfiniteAngleDeg + tolerance)
                 return -1;
             return null;
+        }
+        /// <summary>
+        /// Of the given faces of the part, which no detector found a grid for, those of one boundary loop that are
+        /// submapped with turns found by search. Detect tells the turn of a vertex by its angle alone, so a face with
+        /// five right angles or with corners of 135 degrees has no lattice. Here every vertex that is not straight
+        /// within StraightToleranceDeg may be an end, with one element, lie on a side, with two, or be a corner, with
+        /// three: the elements at it share its angle, so none of them is better than the sine of the angle over their
+        /// number, and a turn that leaves less than MinSearchedGridQuality is not tried. Of the assignments whose
+        /// turns add up to four, those that leave the vertices the most are laid as grids (GetGridQuality), at most
+        /// MaxNumOfSearchedGrids of them, and the best is kept when it reaches MinSearchedGridQuality.
+        /// </summary>
+        public static SubmapFace[] DetectByTurnSearch(FeMesh mesh, BasePart part, IEnumerable<int> faceIds)
+        {
+            VisualizationData vis = part.Visualization;
+            if (vis == null || vis.FaceCount == 0 || vis.FaceEdgeIds == null || vis.CellIdsByFace == null)
+                return new SubmapFace[0];
+            //
+            Dictionary<int, int[]> edgeIdVertexIds = new Dictionary<int, int[]>();
+            List<SubmapFace> submapFaces = new List<SubmapFace>();
+            foreach (var faceId in faceIds)
+            {
+                SubmapFace submapFace = DetectFaceByTurnSearch(mesh, vis, faceId, edgeIdVertexIds);
+                if (submapFace != null) submapFaces.Add(submapFace);
+            }
+            return submapFaces.ToArray();
+        }
+        private static SubmapFace DetectFaceByTurnSearch(FeMesh mesh, VisualizationData vis, int faceId,
+                                                         Dictionary<int, int[]> edgeIdVertexIds)
+        {
+            if (vis.FaceEdgeIds[faceId] == null || faceId >= vis.CellIdsByFace.Length) return null;
+            int[] faceEdgeIds = TransfiniteFaceDetector.GetBoundaryEdgeIds(vis, faceId);
+            if (faceEdgeIds.Length < 3) return null;
+            int[] loopEdgeIds;
+            int[] loopVertexIds;
+            if (!TransfiniteFaceDetector.GetBoundaryLoop(vis, faceEdgeIds, edgeIdVertexIds, out loopEdgeIds,
+                                                         out loopVertexIds)) return null;
+            TurnLoop(mesh, vis, GetFirstVertexIndex(mesh, loopVertexIds), ref loopEdgeIds, ref loopVertexIds);
+            int n = loopEdgeIds.Length;
+            double[] anglesDeg = GetInteriorAnglesDeg(mesh, vis, faceId, loopVertexIds);
+            if (anglesDeg == null) return null;
+            // The turns every vertex may take and what each leaves its elements
+            List<int> searched = new List<int>();
+            for (int k = 0; k < n; k++)
+            {
+                if (Math.Abs(anglesDeg[k] - 180) > StraightToleranceDeg) searched.Add(k);
+            }
+            if (searched.Count < 4 || searched.Count > MaxNumOfSearchedVertices) return null;
+            List<int[]> assignments = new List<int[]>();
+            List<double> bounds = new List<double>();
+            int[] turns = new int[n];
+            AddTurnAssignments(anglesDeg, searched, 0, turns, 0, 1, assignments, bounds);
+            if (assignments.Count == 0) return null;
+            //
+            int[] order = Enumerable.Range(0, assignments.Count).OrderByDescending(i => bounds[i]).ToArray();
+            SubmapFace best = null;
+            double bestQuality = MinSearchedGridQuality - QualityTieTolerance;
+            for (int i = 0; i < order.Length && i < MaxNumOfSearchedGrids; i++)
+            {
+                if (!(bounds[order[i]] > bestQuality)) break;
+                double quality;
+                SubmapFace face = GetBestStartFace(mesh, vis, faceId, loopVertexIds, loopEdgeIds, anglesDeg,
+                                                   assignments[order[i]], null, false, out quality);
+                if (face == null || double.IsNaN(quality)) continue;
+                quality = Math.Min(quality, bounds[order[i]]);
+                if (!(quality > bestQuality)) continue;
+                bestQuality = quality;
+                best = face;
+            }
+            if (best != null) best.HasSearchedTurns = true;
+            return best;
+        }
+        /// <summary>
+        /// Adds every assignment of turns to the searched vertices from the given one on whose turns add up to four
+        /// and that leaves no vertex less than MinSearchedGridQuality, with the least it leaves.
+        /// </summary>
+        private static void AddTurnAssignments(double[] anglesDeg, List<int> searched, int index, int[] turns, int sum,
+                                               double bound, List<int[]> assignments, List<double> bounds)
+        {
+            if (index == searched.Count)
+            {
+                if (sum != 4) return;
+                assignments.Add((int[])turns.Clone());
+                bounds.Add(bound);
+                return;
+            }
+            int remaining = searched.Count - index;
+            if (sum + remaining < 4 || sum - remaining > 4) return;
+            int k = searched[index];
+            for (int turn = 1; turn >= -1; turn--)
+            {
+                double left = Math.Sin(anglesDeg[k] / (2 - turn) * Math.PI / 180);
+                if (anglesDeg[k] / (2 - turn) >= 180 || left < MinSearchedGridQuality) continue;
+                turns[k] = turn;
+                AddTurnAssignments(anglesDeg, searched, index + 1, turns, sum + turn, Math.Min(bound, left), assignments,
+                                   bounds);
+            }
+            turns[k] = 0;
         }
         private static SubmapFace DetectFace(FeMesh mesh, VisualizationData vis, int faceId, double transfiniteAngleDeg,
                                              Dictionary<int, int[]> edgeIdVertexIds, bool anyLoopStart)
