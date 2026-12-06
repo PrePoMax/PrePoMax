@@ -43,38 +43,40 @@ namespace CaeMesh
         /// </summary>
         public static ThreeBlockGrid Map(double[][][] sideUv, double[][][] sideXyz, Func<double[], double[]> evaluate)
         {
-            int[] s = new int[3];
-            for (int k = 0; k < 3; k++)
+            int numOfSides = sideUv.Length;
+            int[] s = new int[numOfSides];
+            for (int k = 0; k < numOfSides; k++)
             {
                 s[k] = sideUv[k].Length - 1;
                 if (sideXyz[k].Length != sideUv[k].Length)
                     throw new CaeException("Side " + k + " of the face has " + sideUv[k].Length + " parameters and " +
                                            sideXyz[k].Length + " coordinates of its nodes.");
             }
-            if (!TransfiniteSideTriple.AreCountsValid(s))
+            int[] innerCounts = TransfiniteSideTriple.GetInnerLineCounts(s);
+            if (innerCounts == null)
                 throw new CaeException("The sides of the face carry " + string.Join(", ", s) +
-                                       " elements, which three blocks of quads cannot fill.");
-            int[] innerCounts = new int[3];
-            for (int k = 0; k < 3; k++) innerCounts[k] = TransfiniteSideTriple.GetInnerLineCount(s, k);
-            int numOfBoundaryNodes = s[0] + s[1] + s[2];
-            int[] offsets = new int[] { 0, s[0], s[0] + s[1] };
-            Func<int, int, int> boundaryId = (k, i) => i == s[k] ? offsets[(k + 1) % 3] : offsets[k] + i;
+                                       " elements, which " + numOfSides + " blocks of quads cannot fill.");
+            int numOfBoundaryNodes = s.Sum();
+            int[] offsets = new int[numOfSides];
+            for (int k = 1; k < numOfSides; k++) offsets[k] = offsets[k - 1] + s[k - 1];
+            Func<int, int, int> boundaryId = (k, i) => i == s[k] ? offsets[(k + 1) % numOfSides] : offsets[k] + i;
             // The frame in which the parameters are close to isometric
             double[] w = GetMetricFrame(sideUv, sideXyz);
             List<double[]> y = new List<double[]>();
-            for (int k = 0; k < 3; k++)
+            for (int k = 0; k < numOfSides; k++)
             {
                 for (int i = 0; i < s[k]; i++) y.Add(ToFrame(w, sideUv[k][i]));
             }
             // The singular node, first at the mean of the split points; side k is split L(k - 1) from corner k
-            int[] splitIds = new int[3];
-            for (int k = 0; k < 3; k++) splitIds[k] = boundaryId(k, innerCounts[(k + 2) % 3]);
+            int[] splitIds = new int[numOfSides];
+            for (int k = 0; k < numOfSides; k++)
+                splitIds[k] = boundaryId(k, innerCounts[(k + numOfSides - 1) % numOfSides]);
             int centreId = y.Count;
-            y.Add(new double[] { (y[splitIds[0]][0] + y[splitIds[1]][0] + y[splitIds[2]][0]) / 3,
-                                 (y[splitIds[0]][1] + y[splitIds[1]][1] + y[splitIds[2]][1]) / 3 });
+            y.Add(new double[] { splitIds.Sum(id => y[id][0]) / numOfSides,
+                                 splitIds.Sum(id => y[id][1]) / numOfSides });
             // The inner lines from the split points to the singular node, first straight
-            int[][] lineIds = new int[3][];
-            for (int k = 0; k < 3; k++)
+            int[][] lineIds = new int[numOfSides][];
+            for (int k = 0; k < numOfSides; k++)
             {
                 int n = innerCounts[k];
                 lineIds[k] = new int[n + 1];
@@ -92,9 +94,9 @@ namespace CaeMesh
             // Block k at corner k: side k to its split point, inner line k to the singular node, inner line k - 1
             // from the split point of side k - 1, and side k - 1 back to the corner; first a transfinite interpolation
             List<int[]> quads = new List<int[]>();
-            for (int k = 0; k < 3; k++)
+            for (int k = 0; k < numOfSides; k++)
             {
-                int previous = (k + 2) % 3;
+                int previous = (k + numOfSides - 1) % numOfSides;
                 int a = innerCounts[previous];
                 int b = innerCounts[k];
                 int[,] ids = new int[a + 1, b + 1];

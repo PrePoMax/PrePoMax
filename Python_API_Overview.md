@@ -1139,8 +1139,21 @@ pole. The grid gmsh lays itself for a polar three-sided face does not follow an 
 none of these kinds takes - one with five right angles, or with corners of 135 degrees - is tried as a submapped face
 with turns found by search: every vertex that is not straight may be an end, lie on a side or be a corner of the
 lattice where that leaves its elements a corner of 0.5 at least, the turns must close the lattice, and the best grid
-is kept when it reaches 0.5. Such a face takes the numbers of elements the structured faces beside it carry and is
-meshed free when it cannot. A face of
+is kept when it reaches 0.5 and its elements are evenly sized: the sides of each direction of the lattice may be at
+most 1.5 times as long on one side as on the other, and its largest elements at most 2.5 times as long as its
+smallest. Such a face takes the numbers of elements the structured faces beside it carry and is meshed free when it
+cannot. With the submapping on, a face of five, six or seven corners is laid as that many blocks of quads around one
+inner node, as a three-sided face is laid as three, whatever the setting of the three-sided faces: side k carries the
+inner lines k - 1 and k + 1, so five or seven sides need an even total and six two even triples, and the sides are
+asked for the numbers that make the blocks even. A face whose sides leave an inner line no length is tried by the
+search instead. A plane face that none of these kinds takes - one with round holes, a concave arc or a notch - may be
+split by straight cuts into patches, each laid as a lattice, or around its one hole as an annulus: a face that is its
+own mirror image is cut along its mirror line first and both halves are split alike, a hole gets four spokes to the
+edges around it, a concave arc spokes along its normals, two holes a cut across the gap between them, and a reflex
+corner a cut along or across its edges. The cuts and the parts of the edges they split take their numbers of elements
+in the balance with the structured faces; a face whose patches the balance cannot keep, or whose mesh would fold or
+have a quad corner of a scaled Jacobian below 0.3, is meshed free ("Patches: Surface N is meshed free - reason"). A
+face of
 `shell_gmsh` closed along exactly one seam
 between exactly two closed rims - a full cylinder, a cone frustum, a pipe bend, a surface of revolution or extrusion of
 a closed profile, also cut obliquely or with its rims split into several edges - is meshed as a tube, a ring that does

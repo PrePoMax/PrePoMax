@@ -103,10 +103,34 @@ namespace CaeMesh
         private const int NumOfOutlineDivisions = 64;
         private const int NumOfOutlineRefinements = 3;
         /// <summary>
+        /// The most cells the lattice of a face with holes is refined to when its holes find no place.
+        /// </summary>
+        private const long MaxNumOfTrialCells = 1000;
+        /// <summary>
         /// The worst scaled Jacobian of the grid of a face whose turns are found by search (DetectByTurnSearch).
         /// </summary>
         public const double MinSearchedGridQuality = 0.5;
-        private const double StraightToleranceDeg = 20;
+        /// <summary>
+        /// The least scaled Jacobian of the trial grid of a searched lattice that runs along a face where the lattice
+        /// of its angles turns back inside a concave arc.
+        /// </summary>
+        public const double MinFanSearchedGridQuality = 0.4;
+        internal const double StraightToleranceDeg = 20;
+        /// <summary>
+        /// The largest ratio of the lengths of the sides of a direction of the lattice on its two sides for a face
+        /// whose turns are found by search: its elements are that much longer on one side than on the other.
+        /// </summary>
+        public const double MaxSearchedLengthRatio = 1.5;
+        /// <summary>
+        /// How much longer the largest elements of the grid of a face whose turns are found by search may be than its
+        /// smallest, the square root of the ratio of their areas: a grid whose rows converge into a sharp corner has
+        /// its smallest elements there.
+        /// </summary>
+        public const double MaxSearchedSizeRatio = 2;
+        /// <summary>
+        /// The mean scaled Jacobian of the quad corners of the grid of a face whose turns are found by search.
+        /// </summary>
+        public const double MinSearchedMeanQuality = 0.9;
         private const int MaxNumOfSearchedVertices = 12;
         private const int MaxNumOfSearchedGrids = 16;
         private static readonly int[] DirectionI = new int[] { 1, 0, -1, 0 };
@@ -123,9 +147,10 @@ namespace CaeMesh
         /// start or which way they run (TurnLoop), and a face of one loop whose grid is poor from its first vertex is
         /// judged from every vertex of its loop, the best kept; without it, as the sources of a sweep are detected,
         /// every loop runs from
-        /// where the edges of the face start it.
+        /// where the edges of the face start it. With isWanted only the faces it takes are judged.
         /// </summary>
-        public static SubmapFace[] Detect(FeMesh mesh, BasePart part, double transfiniteAngleDeg, bool anyLoopStart)
+        public static SubmapFace[] Detect(FeMesh mesh, BasePart part, double transfiniteAngleDeg, bool anyLoopStart,
+                                          Func<int, bool> isWanted = null)
         {
             VisualizationData vis = part.Visualization;
             if (vis == null || vis.FaceCount == 0 || vis.FaceEdgeIds == null || vis.CellIdsByFace == null)
@@ -138,6 +163,7 @@ namespace CaeMesh
             {
                 Parallel.For(0, detected.Length, i =>
                 {
+                    if (isWanted != null && !isWanted(i)) return;
                     detected[i] = DetectFace(mesh, vis, i, transfiniteAngleDeg, new Dictionary<int, int[]>(),
                                              anyLoopStart);
                 });
@@ -186,13 +212,14 @@ namespace CaeMesh
             List<SubmapFace> submapFaces = new List<SubmapFace>();
             foreach (var faceId in faceIds)
             {
-                SubmapFace submapFace = DetectFaceByTurnSearch(mesh, vis, faceId, edgeIdVertexIds);
+                SubmapFace submapFace = DetectFaceByTurnSearch(mesh, vis, faceId, edgeIdVertexIds,
+                                                               MinSearchedGridQuality);
                 if (submapFace != null) submapFaces.Add(submapFace);
             }
             return submapFaces.ToArray();
         }
         private static SubmapFace DetectFaceByTurnSearch(FeMesh mesh, VisualizationData vis, int faceId,
-                                                         Dictionary<int, int[]> edgeIdVertexIds)
+                                                         Dictionary<int, int[]> edgeIdVertexIds, double minQuality)
         {
             if (vis.FaceEdgeIds[faceId] == null || faceId >= vis.CellIdsByFace.Length) return null;
             int[] faceEdgeIds = TransfiniteFaceDetector.GetBoundaryEdgeIds(vis, faceId);
@@ -216,31 +243,64 @@ namespace CaeMesh
             List<double> bounds = new List<double>();
             int[] turns = new int[n];
             AddTurnAssignments(anglesDeg, searched, 0, turns, 0, 1, assignments, bounds);
+            // The elements are as long as the sides of a direction over their number, which is the same on both sides
+            // of the lattice: sides of one direction much longer on one side than on the other leave the elements
+            // there that much longer, which no smoothing of the inner nodes evens out
+            for (int i = assignments.Count - 1; i >= 0; i--)
+            {
+                double ratio = GetOppositeLengthRatio(vis, loopEdgeIds, GetDirections(assignments[i], null));
+                if (ratio > MaxSearchedLengthRatio)
+                {
+                    assignments.RemoveAt(i);
+                    bounds.RemoveAt(i);
+                }
+            }
             if (assignments.Count == 0) return null;
             //
             int[] order = Enumerable.Range(0, assignments.Count).OrderByDescending(i => bounds[i]).ToArray();
             SubmapFace best = null;
-            double bestQuality = MinSearchedGridQuality - QualityTieTolerance;
+            // The grid whose corners are best in the mean is kept: the worst corner of a face whose corners lie on the
+            // sides of its lattice is set by those corners, and a grid sheared throughout can have the same
+            double bestMeanQuality = MinSearchedMeanQuality - QualityTieTolerance;
             for (int i = 0; i < order.Length && i < MaxNumOfSearchedGrids; i++)
             {
-                if (!(bounds[order[i]] > bestQuality)) break;
-                double quality;
-                SubmapFace face = GetBestStartFace(mesh, vis, faceId, loopVertexIds, loopEdgeIds, anglesDeg,
-                                                   assignments[order[i]], null, false, out quality);
-                if (face == null || double.IsNaN(quality)) continue;
+                SubmapFace face = new SubmapFace(faceId, loopVertexIds, loopEdgeIds,
+                                                 GetDirections(assignments[order[i]], null), anglesDeg, null);
+                double sizeRatio;
+                double meanQuality;
+                double quality = GetGridQuality(mesh, vis, face, out sizeRatio, out meanQuality);
+                if (double.IsNaN(quality) || !(sizeRatio <= MaxSearchedSizeRatio * MaxSearchedSizeRatio)) continue;
                 quality = Math.Min(quality, bounds[order[i]]);
-                if (!(quality > bestQuality)) continue;
-                bestQuality = quality;
+                if (!(quality >= minQuality) || !(meanQuality > bestMeanQuality)) continue;
+                bestMeanQuality = meanQuality;
                 best = face;
             }
             if (best != null) best.HasSearchedTurns = true;
             return best;
         }
         /// <summary>
+        /// The larger of the ratios between the lengths of the sides of the loop that run one way and of those that
+        /// run back the other way, along each of the two directions of the lattice.
+        /// </summary>
+        private static double GetOppositeLengthRatio(VisualizationData vis, int[] loopEdgeIds, int[] directions)
+        {
+            double[] lengths = new double[4];
+            for (int k = 0; k < loopEdgeIds.Length; k++) lengths[directions[k]] += vis.EdgeLengths[loopEdgeIds[k]];
+            double ratio = 1;
+            for (int d = 0; d < 2; d++)
+            {
+                double a = lengths[d];
+                double b = lengths[d + 2];
+                if (!(a > 0) || !(b > 0)) return double.PositiveInfinity;
+                ratio = Math.Max(ratio, Math.Max(a / b, b / a));
+            }
+            return ratio;
+        }
+        /// <summary>
         /// Adds every assignment of turns to the searched vertices from the given one on whose turns add up to four
         /// and that leaves no vertex less than MinSearchedGridQuality, with the least it leaves.
         /// </summary>
-        private static void AddTurnAssignments(double[] anglesDeg, List<int> searched, int index, int[] turns, int sum,
+        internal static void AddTurnAssignments(double[] anglesDeg, List<int> searched, int index, int[] turns, int sum,
                                                double bound, List<int[]> assignments, List<double> bounds)
         {
             if (index == searched.Count)
@@ -263,8 +323,47 @@ namespace CaeMesh
             }
             turns[k] = 0;
         }
+        /// <summary>
+        /// The face as its angles tell its turns, and a face of one loop whose grid so is sheared or uneven, as judged
+        /// for the turns found by search, with the turns DetectFaceByTurnSearch finds for it instead, or none: a
+        /// chamfered corner of 135 degrees the angles make a corner of the lattice, whose rows then fan out over the
+        /// face, may lie better on a side.
+        /// </summary>
         private static SubmapFace DetectFace(FeMesh mesh, VisualizationData vis, int faceId, double transfiniteAngleDeg,
                                              Dictionary<int, int[]> edgeIdVertexIds, bool anyLoopStart)
+        {
+            SubmapFace face = DetectFaceByAngles(mesh, vis, faceId, transfiniteAngleDeg, edgeIdVertexIds, anyLoopStart);
+            if (face == null || face.HasHoles) return face;
+            // A lattice that turns back inside a concave arc fans its lines out from there across the face, as a fork
+            // does from its crotch; on a sweep source, whose counts its walls set, a lattice that takes that turn on a
+            // vertex runs along the face instead and is preferred, its trial grid allowed down to
+            // MinFanSearchedGridQuality, as the trial on the counts of the lengths judges it worse than the face is
+            // meshed. A shell face leaves such a face to the patches
+            if (!anyLoopStart && face.EdgeTurns != null && face.EdgeTurns.Any(turn => turn < 0))
+            {
+                SubmapFace alongFace = DetectFaceByTurnSearch(mesh, vis, faceId, edgeIdVertexIds,
+                                                              MinFanSearchedGridQuality);
+                if (alongFace != null) return alongFace;
+            }
+            if (IsGridEven(mesh, vis, face)) return face;
+            return DetectFaceByTurnSearch(mesh, vis, faceId, edgeIdVertexIds, MinSearchedGridQuality);
+        }
+        /// <summary>
+        /// Whether the trial grid of the face is as even as one with the turns found by search must be: its corners
+        /// of MinSearchedMeanQuality in the mean and its largest elements no more than MaxSearchedSizeRatio times as
+        /// long as its smallest. A face whose grid is not judged is.
+        /// </summary>
+        private static bool IsGridEven(FeMesh mesh, VisualizationData vis, SubmapFace face)
+        {
+            double sizeRatio;
+            double meanQuality;
+            double quality = GetGridQuality(mesh, vis, face, out sizeRatio, out meanQuality);
+            if (double.IsNaN(quality)) return true;
+            return meanQuality >= MinSearchedMeanQuality && sizeRatio <= MaxSearchedSizeRatio * MaxSearchedSizeRatio;
+        }
+        private static SubmapFace DetectFaceByAngles(FeMesh mesh, VisualizationData vis, int faceId,
+                                                     double transfiniteAngleDeg, Dictionary<int, int[]> edgeIdVertexIds,
+                                                     bool anyLoopStart)
         {
             if (vis.FaceEdgeIds[faceId] == null || faceId >= vis.CellIdsByFace.Length) return null;
             int[] faceEdgeIds = TransfiniteFaceDetector.GetBoundaryEdgeIds(vis, faceId);
@@ -1049,7 +1148,7 @@ namespace CaeMesh
         /// The direction of every edge, edge k turning from edge k - 1 by the turn of edge k - 1 in its middle and by
         /// the turn of vertex k, edge 0 running along +i.
         /// </summary>
-        private static int[] GetDirections(int[] vertexTurns, int[] edgeTurns)
+        internal static int[] GetDirections(int[] vertexTurns, int[] edgeTurns)
         {
             int n = vertexTurns.Length;
             int[] directions = new int[n];
@@ -1214,6 +1313,29 @@ namespace CaeMesh
         /// </summary>
         private static double GetGridQuality(FeMesh mesh, VisualizationData vis, SubmapFace face)
         {
+            double sizeRatio;
+            double meanQuality;
+            return GetGridQuality(mesh, vis, face, out sizeRatio, out meanQuality);
+        }
+        /// <summary>
+        /// GetGridQuality, the ratio of the largest to the smallest quad of the grid by their areas, the square of how
+        /// much longer the largest elements are, and the mean scaled Jacobian of all quad corners, which tells a grid
+        /// sheared throughout from one sheared only at its worst corner; infinity and zero when the grid is not laid.
+        /// </summary>
+        /// <summary>
+        /// The quality of the trial grid of a detected face of one loop, with its ratio of the largest to the smallest
+        /// quad by their areas and the mean scaled Jacobian of its corners (GetGridQuality).
+        /// </summary>
+        internal static double GetTrialGridQuality(FeMesh mesh, VisualizationData vis, SubmapFace face,
+                                                   out double sizeRatio, out double meanQuality)
+        {
+            return GetGridQuality(mesh, vis, face, out sizeRatio, out meanQuality);
+        }
+        private static double GetGridQuality(FeMesh mesh, VisualizationData vis, SubmapFace face, out double sizeRatio,
+                                             out double meanQuality)
+        {
+            sizeRatio = double.PositiveInfinity;
+            meanQuality = 0;
             List<List<double[]>> polylineList = new List<List<double[]>>();
             List<int> convexMiddleEdges = new List<int>();
             for (int k = 0; k < face.EdgeIds.Length; k++)
@@ -1294,9 +1416,7 @@ namespace CaeMesh
                 return -1;
             }
             if (grid.NumberOfFoldedQuads > 0) return -1;
-            if (convexMiddleEdges.Count == 0) return grid.MinScaledJacobian;
-            // The grid again in the plane, which the frame of the mapping only scales and shears a little, without the
-            // corners at the middles of the convex turn edges
+            // The grid again in the plane, which the frame of the mapping only scales and shears a little
             int numOfBoundaryNodes = grid.NumberOfBoundaryNodes;
             double[][] points = new double[numOfBoundaryNodes + grid.NumberOfInnerNodes][];
             for (int k = 0; k < n; k++)
@@ -1304,6 +1424,24 @@ namespace CaeMesh
                 for (int i = 0; i < counts[k]; i++) points[grid.GetBoundaryNodeId(k, i)] = edgeUv[k][i];
             }
             for (int i = 0; i < grid.NumberOfInnerNodes; i++) points[numOfBoundaryNodes + i] = grid.InnerUv[i];
+            double minArea = double.MaxValue;
+            double maxArea = 0;
+            foreach (var quad in grid.Quads)
+            {
+                double area = Math.Abs(ThreeBlockMapping.GetSignedArea(quad.Select(id => points[id]).ToArray(), 4));
+                minArea = Math.Min(minArea, area);
+                maxArea = Math.Max(maxArea, area);
+            }
+            if (minArea > 0) sizeRatio = maxArea / minArea;
+            double gridOrientation = ThreeBlockMapping.GetSignedArea(points, numOfBoundaryNodes) < 0 ? -1 : 1;
+            foreach (var quad in grid.Quads)
+            {
+                for (int c = 0; c < 4; c++)
+                    meanQuality += QuadSmoothing.GetScaledJacobian(points, quad, c, gridOrientation) /
+                                   (4 * grid.Quads.Length);
+            }
+            if (convexMiddleEdges.Count == 0) return grid.MinScaledJacobian;
+            // Without the corners at the middles of the convex turn edges
             HashSet<int> leftOutNodeIds = new HashSet<int>();
             foreach (var k in convexMiddleEdges) leftOutNodeIds.Add(grid.GetBoundaryNodeId(k, 0));
             double orientation = ThreeBlockMapping.GetSignedArea(points, numOfBoundaryNodes) < 0 ? -1 : 1;
@@ -1380,6 +1518,9 @@ namespace CaeMesh
             {
                 int[][] counts = GetProportionalCounts(directions, lengths, divisions);
                 if (counts == null) continue;
+                // A lattice finer than any mesh of the face places no hole that the mesh could, and its smoothing
+                // takes seconds
+                if (refinement > 0 && GetNumberOfLatticeCells(directions[0], counts[0]) > MaxNumOfTrialCells) break;
                 double[][][][] edgeXyz = new double[numOfLoops][][][];
                 double[][][][] edgeUv = new double[numOfLoops][][][];
                 double[][][] nodePoints = new double[numOfLoops][][];
@@ -1460,6 +1601,21 @@ namespace CaeMesh
                 return minScaledJacobian;
             }
             return -1;
+        }
+        /// <summary>
+        /// The number of cells of the lattice box around the outer loop: the elements along the edges that run along
+        /// +i times those along +j.
+        /// </summary>
+        private static long GetNumberOfLatticeCells(int[] directions, int[] counts)
+        {
+            long numOfColumns = 0;
+            long numOfRows = 0;
+            for (int k = 0; k < directions.Length; k++)
+            {
+                if (directions[k] == 0) numOfColumns += counts[k];
+                else if (directions[k] == 1) numOfRows += counts[k];
+            }
+            return numOfColumns * numOfRows;
         }
         /// <summary>
         /// The nodes of a round hole for the grid of GetGridQuality, edgeCount elements on each of its four logical edges:
@@ -1564,7 +1720,14 @@ namespace CaeMesh
         /// </summary>
         public static int[] GetProportionalCounts(int[] directions, double[] lengths)
         {
-            int divisions = NumOfOutlineDivisions;
+            return GetProportionalCounts(directions, lengths, NumOfOutlineDivisions);
+        }
+        /// <summary>
+        /// GetProportionalCounts starting from the given number of divisions of the perimeter.
+        /// </summary>
+        internal static int[] GetProportionalCounts(int[] directions, double[] lengths, int firstDivisions)
+        {
+            int divisions = firstDivisions;
             for (int refinement = 0; refinement <= NumOfOutlineRefinements; refinement++)
             {
                 int[][] counts = GetProportionalCounts(new int[][] { directions }, new double[][] { lengths }, divisions);

@@ -5139,6 +5139,8 @@ namespace CaeMesh
                 // A face none of them found a grid for may be submapped with turns its angles alone do not tell
                 gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
                     GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData)).ToArray();
+                // and a face of none of them may be split into patches each of which is submapped
+                gmshData.PatchFaces = GetPatchFacesForGmsh(partNames, gmshData);
             }
             // So are the sources of a sweep
             SweepMesh sweepMesh = gmshData.GmshSetupItems?.OfType<SweepMesh>().FirstOrDefault();
@@ -5184,9 +5186,12 @@ namespace CaeMesh
                 BasePart part = _parts[partName];
                 if (faceTopologyIds == null && part.PartType != PartType.Shell) continue;
                 //
+                // The shell mesher lays the faces of five and six sides as well, where it submaps
+                bool moreSided = faceTopologyIds == null && gmshSetupItem is ShellGmsh shellGmsh &&
+                                 shellGmsh.TransfiniteSubmapped;
                 foreach (var face in TransfiniteFaceDetector.Detect(this, part, gmshSetupItem.TransfiniteThreeSided,
                                                                     gmshSetupItem.TransfiniteFourSided,
-                                                                    gmshSetupItem.TransfiniteAngleDeg))
+                                                                    gmshSetupItem.TransfiniteAngleDeg, moreSided))
                 {
                     if (faceTopologyIds != null && !faceTopologyIds.Contains(GmshTopologyId(face.FaceId, part.PartId)))
                         continue;
@@ -5227,6 +5232,35 @@ namespace CaeMesh
             return submapFaces.ToArray();
         }
         /// <summary>
+        /// The faces of the shells that none of the detectors found a grid for and that are split into submapped patches
+        /// (PatchFaceDetector), with gmsh topology ids.
+        /// </summary>
+        private PatchFace[] GetPatchFacesForGmsh(string[] partNames, GmshData gmshData)
+        {
+            HashSet<int> foundFaceIds = new HashSet<int>();
+            if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
+            if (gmshData.SubmapFaces != null) foundFaceIds.UnionWith(gmshData.SubmapFaces.Select(f => f.FaceId));
+            if (gmshData.RingFaces != null) foundFaceIds.UnionWith(gmshData.RingFaces.Select(f => f.FaceId));
+            if (gmshData.TubeFaces != null) foundFaceIds.UnionWith(gmshData.TubeFaces.Select(f => f.FaceId));
+            if (gmshData.CapFaces != null) foundFaceIds.UnionWith(gmshData.CapFaces.Select(f => f.FaceId));
+            if (gmshData.LensFaces != null) foundFaceIds.UnionWith(gmshData.LensFaces.Select(f => f.FaceId));
+            List<PatchFace> patchFaces = new List<PatchFace>();
+            foreach (var partName in partNames)
+            {
+                BasePart part = _parts[partName];
+                if (part.PartType != PartType.Shell || part.Visualization == null) continue;
+                //
+                int[] faceIds = Enumerable.Range(0, part.Visualization.FaceCount)
+                                          .Where(i => !foundFaceIds.Contains(GmshTopologyId(i, part.PartId))).ToArray();
+                foreach (var face in PatchFaceDetector.Detect(this, part, faceIds))
+                {
+                    patchFaces.Add(face.WithIds(GmshTopologyId(face.FaceId, part.PartId),
+                                                edgeId => GmshTopologyId(edgeId, part.PartId)));
+                }
+            }
+            return patchFaces.ToArray();
+        }
+        /// <summary>
         /// The submapped faces with gmsh topology ids, other than the structured faces already found: of the shells,
         /// or, where faceTopologyIds is given, those faces of any part.
         /// </summary>
@@ -5244,8 +5278,11 @@ namespace CaeMesh
                 BasePart part = _parts[partName];
                 if (faceTopologyIds == null && part.PartType != PartType.Shell) continue;
                 //
+                // Only the wanted faces are judged: a face with holes may take seconds
+                Func<int, bool> isWanted = null;
+                if (faceTopologyIds != null) isWanted = i => faceTopologyIds.Contains(GmshTopologyId(i, part.PartId));
                 foreach (var face in SubmapFaceDetector.Detect(this, part, gmshSetupItem.TransfiniteAngleDeg,
-                                                               faceTopologyIds == null))
+                                                               faceTopologyIds == null, isWanted))
                 {
                     int faceId = GmshTopologyId(face.FaceId, part.PartId);
                     if (transfiniteFaceIds.Contains(faceId)) continue;
@@ -5292,7 +5329,9 @@ namespace CaeMesh
                 BasePart part = _parts[partName];
                 if (faceTopologyIds == null && part.PartType != PartType.Shell) continue;
                 //
-                foreach (var face in RingFaceDetector.Detect(this, part))
+                Func<int, bool> isWanted = null;
+                if (faceTopologyIds != null) isWanted = i => faceTopologyIds.Contains(GmshTopologyId(i, part.PartId));
+                foreach (var face in RingFaceDetector.Detect(this, part, isWanted))
                 {
                     int faceId = GmshTopologyId(face.FaceId, part.PartId);
                     if (transfiniteFaceIds.Contains(faceId)) continue;
@@ -6037,7 +6076,8 @@ namespace CaeMesh
                 lensFaces = Task.Run(() => LensFaceDetector.Detect(this, part, transfiniteAngleDeg));
             }
             bool[] transfinite = TransfiniteFaceDetector.GetTransfiniteFaceFlags(this, part, threeSided, fourSided,
-                                                                                 transfiniteAngleDeg);
+                                                                                 transfiniteAngleDeg,
+                                                                                 submapped && internalEdges);
             if (!internalEdges)
             {
                 for (int i = 0; i < transfinite.Length; i++)

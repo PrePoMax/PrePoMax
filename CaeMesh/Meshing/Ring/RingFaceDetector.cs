@@ -57,7 +57,7 @@ namespace CaeMesh
 
 
         // Methods                                                                                                                  
-        public static RingFace[] Detect(FeMesh mesh, BasePart part)
+        public static RingFace[] Detect(FeMesh mesh, BasePart part, Func<int, bool> isWanted = null)
         {
             VisualizationData vis = part.Visualization;
             if (vis == null || vis.FaceCount == 0 || vis.FaceEdgeIds == null || vis.CellIdsByFace == null)
@@ -70,6 +70,7 @@ namespace CaeMesh
             List<Func<RingFace>> candidates = new List<Func<RingFace>>();
             for (int i = 0; i < vis.FaceCount; i++)
             {
+                if (isWanted != null && !isWanted(i)) continue;
                 Func<RingFace> candidate = PrepareFace(mesh, vis, i, edgeIdVertexIds);
                 if (candidate != null) candidates.Add(candidate);
             }

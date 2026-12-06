@@ -573,15 +573,18 @@ namespace CaeMesh
                 }
                 else
                 {
-                    // a = q + r, b = r + p, c = p + q
-                    int[] blockColumns = Enumerable.Range(0, 3).Select(i => addColumn("b" + r + "_" + i, 1, Highs.Infinity, true, 0))
-                                                .ToArray();
-                    for (int i = 0; i < 3; i++)
+                    // Side i carries the inner lines i - 1 and i + 1: a = q + r, b = r + p, c = p + q for three sides
+                    int numOfSides = row.Sides.Length;
+                    int[] blockColumns = Enumerable.Range(0, numOfSides)
+                                                   .Select(i => addColumn("b" + r + "_" + i, 1, Highs.Infinity, true,
+                                                                          0))
+                                                   .ToArray();
+                    for (int i = 0; i < numOfSides; i++)
                     {
                         Dictionary<int, double> coefficients = new Dictionary<int, double>();
                         addSide(coefficients, row.Sides[i], 1);
-                        coefficients.Add(blockColumns[(i + 1) % 3], -1);
-                        coefficients.Add(blockColumns[(i + 2) % 3], -1);
+                        coefficients.Add(blockColumns[(i + 1) % numOfSides], -1);
+                        coefficients.Add(blockColumns[(i + numOfSides - 1) % numOfSides], -1);
                         rowCoefficients.Add(coefficients);
                     }
                 }

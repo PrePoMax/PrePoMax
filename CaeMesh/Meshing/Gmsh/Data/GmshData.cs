@@ -85,6 +85,8 @@ namespace CaeMesh
         // Projection: the nodes on each edge, projected before the nodes on the faces, and the projected coordinates
         [PmxKey(32)] public Dictionary<int, FeNode[]> EdgeIdNodes;
         [PmxKey(33)] public Dictionary<int, double[]> NodeIdProjectedCoor;
+        // Faces split into submapped patches
+        [PmxKey(34)] public PatchFace[] PatchFaces;
 
 
         // Constructors                                                                                                             

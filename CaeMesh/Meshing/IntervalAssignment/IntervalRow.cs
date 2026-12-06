@@ -64,8 +64,7 @@ namespace CaeMesh
             if (_kind == IntervalRowKindEnum.EvenSum) return sums[0] % _multiple == 0;
             if (_kind == IntervalRowKindEnum.AtLeastSum) return sums[0] >= _bound;
             if (_kind == IntervalRowKindEnum.AtLeastDifference) return sums[0] - sums[1] >= _bound;
-            int total = sums.Sum();
-            return total % 2 == 0 && sums.All(sum => 2 * sum < total);
+            return TransfiniteSideTriple.AreCountsValid(sums);
         }
         public string Describe(Func<int, int> getCount)
         {

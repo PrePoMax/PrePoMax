@@ -294,9 +294,13 @@ namespace CaeMesh
         {
             return Map(loopDirections, loopUv, loopXyz, holeOffsets, evaluate, false, false, null);
         }
+        /// <summary>
+        /// With maxNumOfSweeps above zero the condition energy of the grid is lowered by at most that many sweeps, as a
+        /// trial grid that only ranks a layout needs.
+        /// </summary>
         internal static SubmapGrid Map(int[][] loopDirections, double[][][][] loopUv, double[][][][] loopXyz,
                                        int[][] holeOffsets, Func<double[], double[]> evaluate, bool keepOrthogonal,
-                                       bool keepStraight, bool[] freeLoops)
+                                       bool keepStraight, bool[] freeLoops, int maxNumOfSweeps = 0)
         {
             int numOfLoops = loopDirections == null ? 0 : loopDirections.Length;
             if (numOfLoops == 0 || loopUv == null || loopXyz == null || loopUv.Length != numOfLoops ||
@@ -481,14 +485,21 @@ namespace CaeMesh
                 if (QuadSmoothing.CountFoldedElements(points, quadArray, orientation) > 0)
                     QuadSmoothing.Untangle(points, neighbours, quadArray, cornerStart, cornerQuads, cornerIndices,
                                            numOfBoundaryNodes, orientation);
-                QuadSmoothing.LowerConditionEnergy(points, neighbours, quadArray, cornerStart, cornerQuads,
-                                                   cornerIndices, numOfBoundaryNodes, orientation);
+                if (maxNumOfSweeps > 0)
+                    QuadSmoothing.LowerConditionEnergy(points, neighbours, quadArray, cornerStart, cornerQuads,
+                                                       cornerIndices, numOfBoundaryNodes, orientation, maxNumOfSweeps);
+                else QuadSmoothing.LowerConditionEnergy(points, neighbours, quadArray, cornerStart, cornerQuads,
+                                                        cornerIndices, numOfBoundaryNodes, orientation);
                 numOfFoldedQuads = QuadSmoothing.CountFoldedElements(points, quadArray, orientation);
                 if (numOfFoldedQuads > 0 && numOfStartFolds == 0)
                 {
                     QuadSmoothing.RelaxWithoutFolding(start, neighbours, quadArray, numOfBoundaryNodes, orientation);
-                    QuadSmoothing.LowerConditionEnergy(start, neighbours, quadArray, cornerStart, cornerQuads,
-                                                       cornerIndices, numOfBoundaryNodes, orientation);
+                    if (maxNumOfSweeps > 0)
+                        QuadSmoothing.LowerConditionEnergy(start, neighbours, quadArray, cornerStart, cornerQuads,
+                                                           cornerIndices, numOfBoundaryNodes, orientation,
+                                                           maxNumOfSweeps);
+                    else QuadSmoothing.LowerConditionEnergy(start, neighbours, quadArray, cornerStart, cornerQuads,
+                                                            cornerIndices, numOfBoundaryNodes, orientation);
                     points = start;
                     numOfFoldedQuads = QuadSmoothing.CountFoldedElements(points, quadArray, orientation);
                 }

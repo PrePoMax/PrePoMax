@@ -184,9 +184,9 @@ namespace CaeMesh
                 GetSideNodes(surfaceId, face.CornerNodeIds[k], face.CornerNodeIds[(k + 1) % numOfSides],
                              face.SideEdgeIds[k], out sideTags[k], out sideXyz[k]);
             int[] sideCounts = sideTags.Select(tags => tags.Count - 1).ToArray();
-            if (numOfSides == 3 && !TransfiniteSideTriple.AreCountsValid(sideCounts))
+            if (numOfSides != 4 && !TransfiniteSideTriple.AreCountsValid(sideCounts))
                 throw new CaeException("The sides of Surface " + surfaceId + " carry " + string.Join(", ", sideCounts) +
-                                       " elements, which three blocks of quads cannot fill.");
+                                       " elements, which " + numOfSides + " blocks of quads cannot fill.");
             sideUv = new double[numOfSides][][];
             for (int k = 0; k < numOfSides; k++) sideUv[k] = GetParametricCoordinates(surfaceId, sideXyz[k]);
             //

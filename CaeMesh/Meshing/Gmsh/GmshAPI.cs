@@ -44,6 +44,9 @@ namespace CaeMesh
         private List<SubmapFace> _submapFaces = new List<SubmapFace>();
         // The ring faces of a shell whose counts are balanced, meshed by RingMapping once gmsh has meshed the surfaces
         private List<RingFace> _ringFaces = new List<RingFace>();
+        private List<PatchFace> _patchFaces = new List<PatchFace>();
+        // The count variables of the faces split into patches that are no edges count down from here
+        private const int PatchVariableBase = -1000000000;
         // The tube faces of a shell whose counts are balanced, meshed by GmshTubeMesher once gmsh has meshed the surfaces,
         // and the number of elements of the seam of each
         private List<TubeFace> _tubeFaces = new List<TubeFace>();
@@ -896,7 +899,7 @@ namespace CaeMesh
                 HashSet<int> fixedSurfaceIds = new HashSet<int>(_capFaces.Select(face => face.FaceId)
                     .Concat(_lensFaces.Select(face => face.FaceId)).Concat(_lensFallbackFaces.Keys)
                     .Concat(_poleFourSidedFaces.Select(face => face.FaceId))
-                    .Concat(_threeBlockFaces.Where(face => face.NumberOfSides == 3).Select(face => face.FaceId))
+                    .Concat(_threeBlockFaces.Where(face => face.NumberOfSides != 4).Select(face => face.FaceId))
                     .Concat(_submapFaces.Select(face => face.FaceId).Where(id => !searchedSubmapIds.Contains(id)))
                     .Concat(_ringFaces.Select(face => face.FaceId))
                     .Concat(_tubeFaces.Select(face => face.FaceId)));
@@ -988,17 +991,19 @@ namespace CaeMesh
             string lensReason = null;
             foreach (var face in _submapFaces)
             {
-                bool keepOrthogonal = !_lensFallbackFaces.ContainsKey(face.FaceId);
-                // A face whose turns were found by search is kept with the grid the search asked for
-                double searchedMinScaledJacobian;
-                if (face.HasSearchedTurns &&
-                    GmshSubmapMesher.Evaluate(face, out searchedMinScaledJacobian, out reason) &&
-                    searchedMinScaledJacobian < SubmapFaceDetector.MinSearchedGridQuality)
+                // A face whose turns were found by search has corners on its sides, which straight lattice lines would
+                // shear the whole grid to meet
+                bool keepOrthogonal = !_lensFallbackFaces.ContainsKey(face.FaceId) && !face.HasSearchedTurns;
+                // A face whose turns were found by search is kept with a grid as good and as even as the search asked
+                // for, on the numbers of elements it is given
+                if (face.HasSearchedTurns)
                 {
-                    WriteSubmapFreeMessage(face.FaceId, "its grid, with the turns found for it, has a quad corner of the " +
-                                           "scaled Jacobian " + Math.Round(searchedMinScaledJacobian, 3) + ", below " +
-                                           SubmapFaceDetector.MinSearchedGridQuality);
-                    continue;
+                    string searchedReason = GetSearchedGridReason(face, keepOrthogonal);
+                    if (searchedReason != null)
+                    {
+                        WriteSubmapFreeMessage(face.FaceId, searchedReason);
+                        continue;
+                    }
                 }
                 if (GmshSubmapMesher.Mesh(face, recombine, out reason, keepOrthogonal))
                     structuredSurfaceIds.Add(face.FaceId);
@@ -1021,6 +1026,23 @@ namespace CaeMesh
                 if (GmshTubeMesher.Mesh(face, _tubeSeamNumOfElements[face.FaceId], recombine, out reason))
                     structuredSurfaceIds.Add(face.FaceId);
                 else WriteTubeFreeMessage(face.FaceId, reason);
+            }
+            // The faces split into patches, each left as gmsh meshed it when its patches fold or are poor
+            foreach (var face in _patchFaces)
+            {
+                if (structuredSurfaceIds.Contains(face.FaceId) || laidSurfaceIds.Contains(face.FaceId)) continue;
+                bool laid;
+                try
+                {
+                    laid = GmshPatchMesher.Mesh(face, recombine, out reason);
+                }
+                catch (CaeException ex)
+                {
+                    laid = false;
+                    reason = ex.Message;
+                }
+                if (laid) structuredSurfaceIds.Add(face.FaceId);
+                else WritePatchFreeMessage(face.FaceId, reason);
             }
             structuredSurfaceIds.UnionWith(laidSurfaceIds);
             Dictionary<int, string> trialQuadMessages = null;
@@ -6674,7 +6696,8 @@ namespace CaeMesh
                                               bool layPoleCornerFaces)
         {
             if (transfiniteFaces.Length == 0 && submapFaces.Length == 0 && ringFaces.Length == 0 && tubeFaces.Length == 0 &&
-                capFaces.Length == 0 && lensFaces.Length == 0 && !quadDominant) return;
+                capFaces.Length == 0 && lensFaces.Length == 0 && !quadDominant &&
+                (_gmshData.PatchFaces == null || _gmshData.PatchFaces.Length == 0)) return;
             // A lens face with a reentrant vertex is split at it only when it is a pole of the surface; a reentrant
             // corner elsewhere leaves the face to gmsh, as it is no lens face
             lensFaces = lensFaces.Where(face => face.ReentrantIndices.Length == 0 ||
@@ -6765,6 +6788,18 @@ namespace CaeMesh
                 else if (isBounded(face.FaceId, face.AllEdgeIds)) lenses.Add(face);
                 else WriteLensFreeMessage(face.FaceId, otherBoundaryReason);
             }
+            // The faces split into patches that no other kind takes, which join the balance last
+            HashSet<int> otherKindFaceIds = new HashSet<int>(faces.Select(face => face.FaceId)
+                                                                  .Concat(submapped.Select(face => face.FaceId))
+                                                                  .Concat(rings.Select(face => face.FaceId))
+                                                                  .Concat(tubes.Select(face => face.FaceId))
+                                                                  .Concat(caps.Select(face => face.FaceId))
+                                                                  .Concat(lenses.Select(face => face.FaceId))
+                                                                  .Concat(_lensFallbackFaces.Keys));
+            HashSet<int> modelSurfaceIds = new HashSet<int>(surfaceDimTags.Select(dimTag => dimTag.Item2));
+            List<PatchFace> patchFaces = (_gmshData.PatchFaces ?? new PatchFace[0])
+                .Where(face => modelSurfaceIds.Contains(face.FaceId) && !otherKindFaceIds.Contains(face.FaceId) &&
+                               !surfaceIdsWithInternalCurves.Contains(face.FaceId)).ToList();
             // The edges around every face that may be meshed free, a seam left out; an edge inside a face is not among
             // them, as the face meets it from both sides
             Dictionary<int, int[]> freeFaceLoopEdgeIds = new Dictionary<int, int[]>();
@@ -6781,7 +6816,7 @@ namespace CaeMesh
                 }
             }
             if (faces.Count == 0 && submapped.Count == 0 && rings.Count == 0 && tubes.Count == 0 && caps.Count == 0 &&
-                lenses.Count == 0 && freeFaceLoopEdgeIds.Count == 0) return;
+                lenses.Count == 0 && freeFaceLoopEdgeIds.Count == 0 && patchFaces.Count == 0) return;
             // The numbers of elements the mesh size asks for, which the pinned edges already carry
             GenerateCurveMeshForCounts();
             IntPtr[] nodeTags;
@@ -6792,11 +6827,15 @@ namespace CaeMesh
                                         .Concat(tubes.SelectMany(face => face.AllEdgeIds))
                                         .Concat(caps.SelectMany(face => face.AllEdgeIds))
                                         .Concat(lenses.SelectMany(face => face.AllEdgeIds))
-                                        .Concat(freeFaceLoopEdgeIds.Values.SelectMany(edgeIds => edgeIds)).Distinct())
+                                        .Concat(freeFaceLoopEdgeIds.Values.SelectMany(edgeIds => edgeIds))
+                                        .Concat(patchFaces.SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids)))
+                                        .Distinct())
             {
                 Gmsh.Model.Mesh.GetNodes(out nodeTags, out _, 1, edgeId, true, false);
                 naturalCounts[edgeId] = Math.Max(1, nodeTags.Length - 1);
             }
+            // The sides of a face of five sides or more are asked for the numbers its blocks need to be even
+            SetFanTargetCounts(faces, naturalCounts);
             // An edge inside a face laid as a grid is asked for the number the line of the grid carries along it
             Dictionary<int, int[]> faceIdBoundaryEdgeIds = new Dictionary<int, int[]>();
             foreach (var face in faces)
@@ -6868,6 +6907,34 @@ namespace CaeMesh
                 }
                 return length;
             };
+            // Every face split into patches carries count variables for the parts of its edges and its cuts, which
+            // the natural counts take their targets of
+            Dictionary<PatchFace, PatchCountLayout> patchLayouts = new Dictionary<PatchFace, PatchCountLayout>();
+            int nextPatchVariable = PatchVariableBase;
+            foreach (var face in patchFaces.ToArray())
+            {
+                int[] faceEdgeIds = face.LoopEdgeIds.SelectMany(ids => ids).ToArray();
+                double size = faceEdgeIds.Sum(id => getEdgeLength(id)) / faceEdgeIds.Sum(id => naturalCounts[id]);
+                PatchCountLayout layout;
+                try
+                {
+                    layout = new PatchCountLayout(face, e => faceEdgeIds[e], id => naturalCounts[id], face.CutLengths,
+                                                  size, nextPatchVariable);
+                }
+                catch (ArgumentException ex)
+                {
+                    WritePatchFreeMessage(face.FaceId, ex.Message);
+                    patchFaces.Remove(face);
+                    continue;
+                }
+                nextPatchVariable = layout.LastVirtualId - 1;
+                patchLayouts.Add(face, layout);
+                foreach (var entry in layout.Targets)
+                {
+                    naturalCounts[entry.Key] = entry.Value;
+                    if (!ReferenceEquals(freeCounts, naturalCounts)) freeCounts[entry.Key] = entry.Value;
+                }
+            }
             // A face both submapped and a lens face is meshed as the kind whose grid, laid on the face alone, is the
             // better one. The edges of the trials are meshed again, so whether a submapped lens face is thin is judged
             // on the mesh before them
@@ -6931,12 +6998,18 @@ namespace CaeMesh
                 edgeIds.UnionWith(caps.SelectMany(face => face.AllEdgeIds));
                 edgeIds.UnionWith(lenses.SelectMany(face => face.AllEdgeIds));
                 edgeIds.UnionWith(freeFaceLoopEdgeIds.Values.SelectMany(loopEdgeIds => loopEdgeIds));
+                // The faces split into patches are balanced together with the structured faces: their edges are mostly
+                // shared with them, and counts held for those would leave the rows of the patches no freedom
+                IEnumerable<int> patchVariables = patchFaces.SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids)
+                                                                                .Concat(patchLayouts[face].Targets.Keys));
+                edgeIds.UnionWith(patchVariables);
                 HashSet<int> loopStructuredEdgeIds = new HashSet<int>(transfiniteEdgeIds);
                 loopStructuredEdgeIds.UnionWith(submapped.SelectMany(face => face.AllEdgeIds));
                 loopStructuredEdgeIds.UnionWith(rings.SelectMany(face => face.AllEdgeIds));
                 loopStructuredEdgeIds.UnionWith(tubes.SelectMany(face => face.AllEdgeIds));
                 loopStructuredEdgeIds.UnionWith(caps.SelectMany(face => face.AllEdgeIds));
                 loopStructuredEdgeIds.UnionWith(lenses.SelectMany(face => face.AllEdgeIds));
+                loopStructuredEdgeIds.UnionWith(patchVariables);
                 Dictionary<int, int> targetCounts = new Dictionary<int, int>(naturalCounts);
                 foreach (var edgeId in naturalCounts.Keys)
                 {
@@ -6991,6 +7064,16 @@ namespace CaeMesh
                         allPairs.Add(pair);
                     }
                 }
+                Dictionary<TransfiniteSidePair, PatchFace> patchPairFaces = new Dictionary<TransfiniteSidePair, PatchFace>();
+                foreach (var face in patchFaces)
+                {
+                    foreach (var row in patchLayouts[face].Rows)
+                    {
+                        TransfiniteSidePair pair = new TransfiniteSidePair(face.FaceId, row[0], row[1]);
+                        patchPairFaces.Add(pair, face);
+                        allPairs.Add(pair);
+                    }
+                }
                 Dictionary<TransfiniteSidePair, TubeFace> tubePairFaces = new Dictionary<TransfiniteSidePair, TubeFace>();
                 foreach (var face in tubes)
                 {
@@ -7007,6 +7090,7 @@ namespace CaeMesh
                                                                        .Concat(tubes.Select(face => face.FaceId))
                                                                        .Concat(caps.Select(face => face.FaceId))
                                                                        .Concat(lenses.Select(face => face.FaceId)));
+                structuredFaceIds.UnionWith(patchFaces.Select(face => face.FaceId));
                 HashSet<int> freeFaceEdgeIds = new HashSet<int>();
                 Tuple<int, int>[] boundaryDimTags;
                 foreach (var surfaceDimTag in surfaceDimTags)
@@ -7081,7 +7165,8 @@ namespace CaeMesh
                 // A mirror plane of the part asks for the same count on a piece of an edge and on its image, and for
                 // the sums a mirrored grid needs where it cuts a structured face; the inner lines of a lens grid end
                 // at nodes
-                mirrorRows = GetMirrorCountRows(edgeIdCount.Keys, edgeId => targetCounts[edgeId],
+                mirrorRows = GetMirrorCountRows(edgeIdCount.Keys.Where(id => !IsPatchVariable(id)).ToList(),
+                                                edgeId => targetCounts[edgeId],
                                                 faces.Select(face => face.FaceId)
                                                      .Concat(submapped.Select(face => face.FaceId))
                                                      .Concat(rings.Select(face => face.FaceId)),
@@ -7219,10 +7304,21 @@ namespace CaeMesh
                                                 face.AllEdgeIds.First(edgeId => edgeIdCount[edgeId] % 2 != 0) +
                                                 " carries an odd number of elements");
                 }
+                // A face split into patches whose rows are left unequal
+                Dictionary<PatchFace, string> droppedPatches = new Dictionary<PatchFace, string>();
+                PatchFace unbalancedPatchFace;
+                foreach (var pair in unbalanced)
+                {
+                    if (patchPairFaces.TryGetValue(pair, out unbalancedPatchFace) &&
+                        !droppedPatches.ContainsKey(unbalancedPatchFace))
+                        droppedPatches.Add(unbalancedPatchFace, "the numbers of elements set on its edges leave the " +
+                                                                "sides of its patches unequal");
+                }
                 bool transfiniteUnbalanced = unbalancedTriples.Count > 0 ||
                                              unbalanced.Any(pair => !submapPairFaces.ContainsKey(pair) &&
                                                                     !ringPairFaces.ContainsKey(pair) &&
-                                                                    !tubePairFaces.ContainsKey(pair));
+                                                                    !tubePairFaces.ContainsKey(pair) &&
+                                                                    !patchPairFaces.ContainsKey(pair));
                 // Transfinite faces linked so that no counts balance them, whatever numbers are set, are meshed free
                 if (transfiniteUnbalanced)
                 {
@@ -7242,9 +7338,13 @@ namespace CaeMesh
                     }
                 }
                 if (dropped.Count == 0 && droppedRings.Count == 0 && droppedTubes.Count == 0 && droppedCaps.Count == 0 &&
-                    droppedLenses.Count == 0 && transfiniteUnbalanced &&
-                    (submapped.Count > 0 || rings.Count > 0 || tubes.Count > 0 || caps.Count > 0 || lenses.Count > 0))
+                    droppedLenses.Count == 0 && droppedPatches.Count == 0 && transfiniteUnbalanced &&
+                    (submapped.Count > 0 || rings.Count > 0 || tubes.Count > 0 || caps.Count > 0 || lenses.Count > 0 ||
+                     patchFaces.Count > 0))
                 {
+                    foreach (var face in patchFaces)
+                        droppedPatches.Add(face, "its numbers of elements cannot agree with those of the structured " +
+                                                 "faces beside it");
                     foreach (var face in submapped)
                         dropped.Add(face, "its numbers of elements cannot agree with those of the structured faces " +
                                           "beside it");
@@ -7262,7 +7362,7 @@ namespace CaeMesh
                                                 "faces beside it");
                 }
                 if (dropped.Count == 0 && droppedRings.Count == 0 && droppedTubes.Count == 0 && droppedCaps.Count == 0 &&
-                    droppedLenses.Count == 0)
+                    droppedLenses.Count == 0 && droppedPatches.Count == 0)
                 {
                     // A submapped face that is a lens face and whose grid the balanced counts refuse joins one more
                     // balance as a lens face, which the submapping's counts would otherwise be laid on
@@ -7338,6 +7438,8 @@ namespace CaeMesh
                 {
                     if (droppedLenses.TryGetValue(face, out reason)) WriteLensFreeMessage(face.FaceId, reason);
                 }
+                foreach (var entry in droppedPatches) WritePatchFreeMessage(entry.Key.FaceId, entry.Value);
+                patchFaces = patchFaces.Where(face => !droppedPatches.ContainsKey(face)).ToList();
                 submapped = submapped.Where(face => !dropped.ContainsKey(face)).ToList();
                 rings = rings.Where(face => !droppedRings.ContainsKey(face)).ToList();
                 tubes = tubes.Where(face => !droppedTubes.ContainsKey(face)).ToList();
@@ -7384,6 +7486,7 @@ namespace CaeMesh
                                                                     capNumOfElementsRound[face.FaceId];
             }
             _lensFaces.AddRange(lenses);
+            _patchFaces.AddRange(patchFaces);
             Gmsh.Model.Mesh.Clear();
             RestoreTrialEdges(trialEdgeIds);
             HashSet<int> structuredEdgeIds = new HashSet<int>(transfiniteEdgeIds);
@@ -7392,8 +7495,10 @@ namespace CaeMesh
             structuredEdgeIds.UnionWith(tubes.SelectMany(face => face.AllEdgeIds));
             structuredEdgeIds.UnionWith(caps.SelectMany(face => face.AllEdgeIds));
             structuredEdgeIds.UnionWith(lenses.SelectMany(face => face.AllEdgeIds));
+            structuredEdgeIds.UnionWith(_patchFaces.SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids)));
             foreach (var entry in edgeIdCount)
             {
+                if (IsPatchVariable(entry.Key)) continue;
                 if (!structuredEdgeIds.Contains(entry.Key) &&
                     (pinnedEdgeIds.Contains(entry.Key) || entry.Value == freeCounts[entry.Key])) continue;
                 Gmsh.Model.Mesh.SetTransfiniteCurve(entry.Key, entry.Value + 1);
@@ -7409,7 +7514,7 @@ namespace CaeMesh
                 if (IsPolar(face))
                     Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, "AlternateLeft",
                                                           face.GetPolarCornerNodeIds(GetPolarCornerIndex(face)));
-                else if (face.NumberOfSides == 3 || surfaceIdsWithInternalCurves.Contains(face.FaceId))
+                else if (face.NumberOfSides != 4 || surfaceIdsWithInternalCurves.Contains(face.FaceId))
                 {
                     _threeBlockFaces.Add(face);
                     if (face.NumberOfSides == 4 && _shellSpacingFaces == null) _shellSpacingFaces = faces;
@@ -7429,6 +7534,87 @@ namespace CaeMesh
                 }
                 _transfiniteSurfaceIds.Add(face.FaceId);
             }
+        }
+        /// <summary>
+        /// Asks the sides of the faces of five sides or more, laid as that many blocks of quads around one inner
+        /// node, for the numbers of elements that make the blocks even. The numbers the element size asks of the
+        /// sides follow their lengths, and the inner lines then carry what the sides leave them, one element on one
+        /// and many on the next where the sides differ. Here every inner line, from the point that splits its side
+        /// to the middle of the corners, is asked for the elements that the mean of its own length and of the two
+        /// parts of the sides beside it, which carry the same number, holds at the mean element length of the
+        /// boundary, and every side for the two lines beside it, spread over its edges by their lengths. An edge
+        /// whose number the user set keeps it.
+        /// </summary>
+        private void SetFanTargetCounts(IEnumerable<TransfiniteFace> faces, Dictionary<int, int> naturalCounts)
+        {
+            foreach (var face in faces)
+            {
+                int n = face.NumberOfSides;
+                if (n < 5) continue;
+                double[][] sideEdgeLengths = face.SideEdgeIds.Select(side => SweepWallTopology.GetEdgeLengths(side))
+                                                             .ToArray();
+                double[] sideLengths = sideEdgeLengths.Select(lengths => lengths.Sum()).ToArray();
+                double[] shares = TransfiniteSideTriple.GetInnerLineShares(sideLengths);
+                if (shares == null || shares.Any(share => !(share > 0))) continue;
+                double[][] corners = new double[n][];
+                double[] middle = new double[3];
+                for (int k = 0; k < n; k++)
+                {
+                    Gmsh.Model.GetValue(0, face.CornerNodeIds[k], new double[0], out corners[k]);
+                    for (int d = 0; d < 3; d++) middle[d] += corners[k][d] / n;
+                }
+                double elementLength = sideLengths.Sum() /
+                                       face.SideEdgeIds.Sum(side => side.Sum(edgeId => naturalCounts[edgeId]));
+                int[] lineCounts = new int[n];
+                for (int k = 0; k < n; k++)
+                {
+                    double fraction = shares[(k + n - 1) % n] / sideLengths[k];
+                    double[] next = corners[(k + 1) % n];
+                    double length = 0;
+                    for (int d = 0; d < 3; d++)
+                    {
+                        double split = corners[k][d] + fraction * (next[d] - corners[k][d]);
+                        length += (split - middle[d]) * (split - middle[d]);
+                    }
+                    // The line and the two parts of the sides that run beside it carry the same number
+                    lineCounts[k] = Math.Max(1, (int)Math.Round((Math.Sqrt(length) + 2 * shares[k]) / 3 /
+                                                                elementLength));
+                }
+                for (int k = 0; k < n; k++)
+                {
+                    int[] side = face.SideEdgeIds[k];
+                    if (side.Any(edgeId => IsFixedEdgeCount(edgeId))) continue;
+                    int[] counts = RingFaceDetector.GetProportionalCounts(sideEdgeLengths[k],
+                        Math.Max(side.Length, lineCounts[(k + n - 1) % n] + lineCounts[(k + 1) % n]));
+                    for (int i = 0; i < side.Length; i++) naturalCounts[side[i]] = counts[i];
+                }
+            }
+        }
+        /// <summary>
+        /// Why the grid of a face whose turns were found by search is not kept, null when it is: its worst corner, the
+        /// mean of its corners and the sizes of its elements, judged as the search judges its trial grids
+        /// (SubmapFaceDetector.DetectByTurnSearch), now on the numbers of elements the edges carry.
+        /// </summary>
+        private static string GetSearchedGridReason(SubmapFace face, bool keepOrthogonal)
+        {
+            double minScaledJacobian;
+            double meanCornerSine;
+            double areaRatio;
+            string reason;
+            if (!GmshSubmapMesher.Evaluate(face, out minScaledJacobian, out reason, keepOrthogonal, out _,
+                                           out meanCornerSine, out areaRatio)) return null;
+            string prefix = "its grid, with the turns found for it, ";
+            if (minScaledJacobian < SubmapFaceDetector.MinSearchedGridQuality)
+                return prefix + "has a quad corner of the scaled Jacobian " + Math.Round(minScaledJacobian, 3) +
+                       ", below " + SubmapFaceDetector.MinSearchedGridQuality;
+            if (meanCornerSine < SubmapFaceDetector.MinSearchedMeanQuality)
+                return prefix + "is sheared: the mean sine of its quad corners is " + Math.Round(meanCornerSine, 3) +
+                       ", below " + SubmapFaceDetector.MinSearchedMeanQuality;
+            double sizeRatio = Math.Sqrt(areaRatio);
+            if (sizeRatio > SubmapFaceDetector.MaxSearchedSizeRatio)
+                return prefix + "has elements " + Math.Round(sizeRatio, 2) + " times as long as others, more than " +
+                       SubmapFaceDetector.MaxSearchedSizeRatio;
+            return null;
         }
         /// <summary>
         /// Whether the edges are those gmsh has round the surface, a pole, which has no length, left out.
@@ -8141,6 +8327,14 @@ namespace CaeMesh
         private void WriteRingFreeMessage(int surfaceId, string reason)
         {
             _writeOutput?.Invoke(NameGmshEntities("Ring mapping: Surface " + surfaceId + " is meshed free - " + reason + "."));
+        }
+        private static bool IsPatchVariable(int id)
+        {
+            return id <= PatchVariableBase;
+        }
+        private void WritePatchFreeMessage(int surfaceId, string reason)
+        {
+            _writeOutput?.Invoke(NameGmshEntities("Patches: Surface " + surfaceId + " is meshed free - " + reason + "."));
         }
         private void WriteTubeFreeMessage(int surfaceId, string reason)
         {
@@ -8960,6 +9154,9 @@ namespace CaeMesh
                     WriteUnmappedFaceMessages("Lens mapping", faceIds, _gmshData.LensFaces.Select(face => face.FaceId),
                                               netgenFaceIdGmshFaceId, unmappedFaceIds);
             }
+            if (_gmshData.PatchFaces != null)
+                _gmshData.PatchFaces = RenumberPatchFaces(_gmshData.PatchFaces, netgenVertexIdGmshVertexId,
+                                                          netgenEdgeIdGmshEdgeId, netgenFaceIdGmshFaceId);
             // Defeature
             if (_gmshData.SurfaceIds != null)
             {
@@ -9314,6 +9511,24 @@ namespace CaeMesh
             return renumbered.ToArray();
         }
         // The ids by the map, null when the map does not have one of them
+        private static PatchFace[] RenumberPatchFaces(PatchFace[] patchFaces,
+                                                      Dictionary<int, int> netgenVertexIdGmshVertexId,
+                                                      Dictionary<int, int> netgenEdgeIdGmshEdgeId,
+                                                      Dictionary<int, int> netgenFaceIdGmshFaceId)
+        {
+            int surfaceId;
+            List<PatchFace> renumbered = new List<PatchFace>();
+            foreach (var face in patchFaces)
+            {
+                if (!netgenFaceIdGmshFaceId.TryGetValue(face.FaceId, out surfaceId)) continue;
+                int[][] edgeIds = face.LoopEdgeIds.Select(ids => RenumberIds(ids, netgenEdgeIdGmshEdgeId)).ToArray();
+                int[][] vertexIds = face.LoopVertexIds.Select(ids => RenumberIds(ids, netgenVertexIdGmshVertexId))
+                                                      .ToArray();
+                if (edgeIds.Any(ids => ids == null) || vertexIds.Any(ids => ids == null)) continue;
+                renumbered.Add(face.WithIds(surfaceId, edgeIds, vertexIds));
+            }
+            return renumbered.ToArray();
+        }
         private static int[] RenumberIds(int[] ids, Dictionary<int, int> idMap)
         {
             int[] renumbered = new int[ids.Length];
