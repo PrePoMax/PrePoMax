@@ -38,15 +38,17 @@ SHAPES = ["plate", "sphere zone", "wall", "ring segment"]
 FREE = {"transfinite_four_sided": False, "transfinite_submapped": False, "transfinite_three_sided": "No"}
 # By case: the elements, the triangles and the floor of the worst corner sine; filled from a run with RECORD set
 EXPECTED = {("plate", "None", "QuadDominant"): (431, 0, 0.60),
-            ("plate", "All", "QuadDominant"): (552, 0, 0.45),
+            ("plate", "All", "QuadDominant"): (537, 0, 0.57),
             ("plate", "Holes", "QuadDominant"): (456, 0, 0.55),
             ("plate", "All", "BlossomFullQuad"): (496, 0, 0.47),
             ("sphere zone", "None", "QuadDominant"): (814, 0, 0.72),
-            ("sphere zone", "All", "QuadDominant"): (929, 0, 0.62),
             ("wall", "None", "QuadDominant"): (364, 0, 0.68),
-            ("wall", "All", "QuadDominant"): (452, 0, 0.62),
+            ("wall", "All", "QuadDominant"): (444, 0, 0.65),
             ("ring segment", "None", "QuadDominant"): (80, 0, 0.67),
-            ("ring segment", "All", "QuadDominant"): (136, 0, 0.60)}
+            ("ring segment", "All", "QuadDominant"): None}
+# The faces whose rows would lower the worst corner below 90 % of that of the free mesh: the zone of the sphere (the rows
+# end at its seam) and the ring segment two elements thin
+REFUSED = ["sphere zone", "ring segment"]
 RECORD = os.environ.get("PMX_ROWS_RECORD") is not None
 MIN_RING_SHARE = 0.9
 
@@ -82,13 +84,16 @@ def mesh(part, layer, recombine, free):
     if layer is not None: arguments["boundary_layer"] = layer
     items.add_shell_gmsh("PyTest_Rows", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
                          algorithm_recombine=recombine, **arguments)
-    before = len(output_lines())
     try:
         report = pmx.model.mesh.generate(part.name)
     finally:
         items.remove(["PyTest_Rows", "PyTest_Rows_Size"])
     check(report[part.name] == "", "meshing " + part.name + " reported: " + report[part.name])
-    return [line.strip() for line in output_lines()[before:] if "Boundary rows:" in line]
+    # The output window keeps a limited number of lines: those after the last start of this meshing
+    lines = output_lines()
+    starts = [i for i, line in enumerate(lines) if line.rstrip().endswith("Create mesh: " + part.name)]
+    check(len(starts) > 0, "the output window does not show the meshing of " + part.name)
+    return [line.strip() for line in lines[starts[-1]:] if "Boundary rows:" in line]
 
 
 class FaceMesh(object):
@@ -200,7 +205,7 @@ def on_wall_arc(p):
     return abs(math.hypot(x, y) - 50.0) < 1E-3 and 25.0 - 1E-6 <= angle <= 65.0 + 1E-6 and abs(p[2] - 30.0) < 1E-3
 
 
-def run_case(parts, shape, layer, recombine, free, on_curve=None):
+def run_case(parts, shape, layer, recombine, free, on_curve=None, refusable=False):
     written = mesh(parts[shape], layer, recombine, free)
     face = FaceMesh(parts[shape].name)
     elements = len(face.elements)
@@ -209,7 +214,9 @@ def run_case(parts, shape, layer, recombine, free, on_curve=None):
     share = round(face.ring_share(None, on_curve), 3)
     print(shape, layer, recombine + ":", elements, "elements,", triangles, "triangles, worst corner sine", quality,
           "ring share", share, "messages", written)
-    check(not written, "the " + shape + " wrote: " + str(written))
+    refused = refusable and len(written) == 1 and "would lower its worst corner" in written[0]
+    check(not written or refused, "the " + shape + " wrote: " + str(written))
+    if refused: return face, None
     expected = EXPECTED.get((shape, layer or "None", recombine))
     if expected is not None:
         check(elements == expected[0], "the " + shape + " with " + str(layer) + " has " + str(elements) +
@@ -275,9 +282,14 @@ def main():
     check(face.triangles() == 0, "the full-quad plate has triangles")
     check(face.ring_share(on_plate_hole) > hole_none, "the hole of the full-quad plate has no row")
     # The curved faces and the thin one, meshed free, without rows and with them
+    # A face whose worst corner the rows would lower too far keeps its free mesh and says so
     for shape, on_curve in [("sphere zone", None), ("wall", on_wall_arc), ("ring segment", None)]:
-        _, share_none = run_case(parts, shape, None, "QuadDominant", True, on_curve)
-        _, share = run_case(parts, shape, "All", "QuadDominant", True, on_curve)
+        face_none, share_none = run_case(parts, shape, None, "QuadDominant", True, on_curve)
+        face, share = run_case(parts, shape, "All", "QuadDominant", True, on_curve, shape in REFUSED)
+        if shape in REFUSED:
+            check(share is None and len(face.elements) == len(face_none.elements),
+                  "the " + shape + " was expected to keep its free mesh")
+            continue
         check(share >= MIN_RING_SHARE and (share > share_none or share_none >= MIN_RING_SHARE),
               "the rows of the " + shape + " cover " + str(share) + " of its edges, " + str(share_none) +
               " without rows")

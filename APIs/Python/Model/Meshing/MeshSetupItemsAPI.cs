@@ -527,10 +527,12 @@ namespace APIs.Python.Model
                    "free and the output says why. transfinite_min_angle_deg is also used while transfinite_submapped is " +
                    "True. boundary_layer is 'None' (default), 'Holes' or 'All': the faces meshed free get one row of " +
                    "quads along every loop of their boundary but the outer one, with the edges inside them, or along " +
-                   "every edge, and the free mesh fills the rest; the structured faces have such rows already. A row is " +
-                   "left out beside a corner sharper than 50 degrees, at the free end of an edge inside the face and " +
-                   "where the face is one element thin, with a triangle at each end, and a face whose rows would fold " +
-                   "or worsen its worst corner keeps the free mesh and the output says why. " +
+                   "every edge, and the free mesh fills the rest; the structured faces have such rows already. The nodes " +
+                   "on the edges and their numbers stay. A corner below 120 degrees in one quad keeps one quad; the " +
+                   "row is left out at the free end of an edge inside the face, where a seam leaves a loop and where " +
+                   "the face is one element thin. Rows that fold or would lower the worst corner of the face below 90 " +
+                   "% of that of its free mesh are left out around the worst elements and laid again; a face that " +
+                   "still does keeps the free mesh and the output says why. " +
                    GmshValueRanges + " " + GmshUnusedValues,
                    Arguments = "name: str, selection: Selection, algorithm_2d: str = None, " +
                                "recombine_min_quality: float = None, " +

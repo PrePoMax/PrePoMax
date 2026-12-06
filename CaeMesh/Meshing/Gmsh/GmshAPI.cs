@@ -1096,9 +1096,7 @@ namespace CaeMesh
         }
         /// <summary>
         /// Lays a row of quads along the loops the setting asks for on every face that is not structured
-        /// (GmshBoundaryRows.Insert), joins the triangles at the ends of the rows into quads again under the quad-dominant
-        /// recombination (GmshQuadMesher) and squares the rows to the boundary (GmshBoundaryRows.Straighten). Writes why
-        /// the rows of a face were refused.
+        /// (GmshBoundaryRows.Lay), and writes why a face keeps its free mesh.
         /// </summary>
         private void InsertBoundaryRows(GmshBoundaryLayerEnum boundaryLayer, HashSet<int> structuredSurfaceIds,
                                         bool quads, bool triangles, bool quadDominant)
@@ -1109,10 +1107,9 @@ namespace CaeMesh
                                                     .Where(surfaceId => !structuredSurfaceIds.Contains(surfaceId)))
             {
                 string reason;
-                bool inserted = false;
                 try
                 {
-                    inserted = GmshBoundaryRows.Insert(surfaceId, boundaryLayer, quads, triangles, out _, out reason);
+                    GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, out reason);
                 }
                 catch (Exception ex) when (!(ex is OutOfMemoryException))
                 {
@@ -1121,14 +1118,6 @@ namespace CaeMesh
                 if (reason != null)
                     _writeOutput?.Invoke(NameGmshEntities("Boundary rows: Surface " + surfaceId + " gets no row - " +
                                                           reason + "."));
-                if (!inserted) continue;
-                // Either step leaves the face as it was when it fails
-                try
-                {
-                    if (quadDominant) GmshQuadMesher.Mesh(surfaceId, out _, out _);
-                    GmshBoundaryRows.Straighten(surfaceId, boundaryLayer, quads);
-                }
-                catch (Exception ex) when (!(ex is OutOfMemoryException)) { }
             }
         }
         private double? TrialFreeShellSurface(int surfaceId, bool quadDominant)

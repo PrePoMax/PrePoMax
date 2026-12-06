@@ -22,15 +22,15 @@ namespace CaeMesh
     [PmxType(2119)]
     public class ShellGmsh : GmshSetupItem
     {
-        // Variables
+        // Variables                                                                                                                
         [PmxKey(0)] private GmshBoundaryLayerEnum _boundaryLayer;                   // ISerializable
 
 
-        // Properties
+        // Properties                                                                                                               
         public GmshBoundaryLayerEnum BoundaryLayer { get { return _boundaryLayer; } set { _boundaryLayer = value; } }
 
 
-        // Constructors
+        // Constructors                                                                                                             
         public ShellGmsh(string name)
             : base(name)
         {
@@ -58,7 +58,7 @@ namespace CaeMesh
         }
 
 
-        // Methods
+        // Methods                                                                                                                  
         public override void Reset()
         {
             base.Reset();

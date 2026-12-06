@@ -26,14 +26,14 @@ namespace PrePoMax.Forms
         [PmxKey(0)] private ShellGmsh _shellGmsh;
 
 
-        // Properties
+        // Properties                                                                                                               
         [CategoryAttribute("Mesh settings")]
         [OrderedDisplayName(9, 20, "Boundary layer")]
         [DescriptionAttribute("One row of quads along the edges of the faces meshed free, so that the elements at an " +
                               "edge follow it; the structured faces have such rows already. Holes puts the row along " +
                               "every boundary loop of a face but the outer one and along the edges inside it; All " +
-                              "edges puts it along every edge. The row is left out beside a corner sharper than 50°, " +
-                              "at the free end of an edge inside a face and where a face is one element thin.")]
+                              "edges puts it along every edge. A face keeps its free mesh where the rows would lower " +
+                              "its worst corner below 90 % of the free mesh's.")]
         [Id(9, 3)]
         public GmshBoundaryLayerEnum BoundaryLayer
         {
@@ -42,7 +42,7 @@ namespace PrePoMax.Forms
         }
 
 
-        // Constructors
+        // Constructors                                                                                                             
         public ViewShellGmsh(ShellGmsh shellGmsh)
         {
             _shellGmsh = shellGmsh;
