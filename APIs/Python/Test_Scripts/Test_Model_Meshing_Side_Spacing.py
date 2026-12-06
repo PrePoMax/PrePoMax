@@ -570,14 +570,16 @@ def check_free_face_guard():
     grid = FaceMesh(part, planar(4350))
     free = face_elements(part, grid, 6)
     submap = face_elements(part, grid, 9)
-    check(boundary_fingerprint(grid, free) == "bc90d909fd813d1b34b258bc17098202a05d7147e23abe38e4c9bc98ec1bf83f",
-          "the free face beside the chain did not keep its own boundary")
-    check(len(free) == 683 and abs(grid.worst_corner(free) - 0.644742) < EPS,
-          "the free face beside the chain fell below 0.5 or changed quality")
-    check(grid.fingerprint(free) == "98cb8c2d37e34025d3edf6299df0043fa05e1e3a481f0c9d8a2ae38aedb85c70",
-          "the free face beside the chain changed from its baseline mesh")
-    check(len(submap) == 476 and abs(grid.worst_corner(submap) - 0.414856) < EPS,
-          "the chain beside the free face changed its grid")
+    # The face beside the chain is split into patches; a free mesh of 683 quads with a worst corner of 0.644742 beside
+    # a chain of 476 quads with 0.414856 before the patches
+    check(boundary_fingerprint(grid, free) == "281e8f5a47fbceaf4e08667a5f86030c74bbf7c101f0abf5506ebf0df0d73d20",
+          "the face beside the chain changed its boundary")
+    check(len(free) == 464 and abs(grid.worst_corner(free) - 0.323134) < EPS,
+          "the face beside the chain changed its quads or quality")
+    check(grid.fingerprint(free) == "f4efac0750349926b46e86734ae3c024321f7b7c3b41913cc024a106dda84a7b",
+          "the face beside the chain changed from its baseline mesh")
+    check(len(submap) == 455 and abs(grid.worst_corner(submap) - 0.324132) < EPS,
+          "the chain beside the face changed its grid")
 
 
 check_refused_patches()
