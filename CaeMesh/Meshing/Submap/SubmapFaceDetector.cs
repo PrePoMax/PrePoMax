@@ -243,18 +243,6 @@ namespace CaeMesh
             List<double> bounds = new List<double>();
             int[] turns = new int[n];
             AddTurnAssignments(anglesDeg, searched, 0, turns, 0, 1, assignments, bounds);
-            // The elements are as long as the sides of a direction over their number, which is the same on both sides
-            // of the lattice: sides of one direction much longer on one side than on the other leave the elements
-            // there that much longer, which no smoothing of the inner nodes evens out
-            for (int i = assignments.Count - 1; i >= 0; i--)
-            {
-                double ratio = GetOppositeLengthRatio(vis, loopEdgeIds, GetDirections(assignments[i], null));
-                if (ratio > MaxSearchedLengthRatio)
-                {
-                    assignments.RemoveAt(i);
-                    bounds.RemoveAt(i);
-                }
-            }
             if (assignments.Count == 0) return null;
             //
             int[] order = Enumerable.Range(0, assignments.Count).OrderByDescending(i => bounds[i]).ToArray();
@@ -264,8 +252,12 @@ namespace CaeMesh
             double bestMeanQuality = MinSearchedMeanQuality - QualityTieTolerance;
             for (int i = 0; i < order.Length && i < MaxNumOfSearchedGrids; i++)
             {
-                SubmapFace face = new SubmapFace(faceId, loopVertexIds, loopEdgeIds,
-                                                 GetDirections(assignments[order[i]], null), anglesDeg, null);
+                int[] directions = GetDirections(assignments[order[i]], null);
+                // The elements are as long as the sides of a direction over their number, which is the same on both
+                // sides of the lattice: sides of one direction much longer on one side than on the other leave the
+                // elements there that much longer, which no smoothing of the inner nodes evens out
+                if (GetOppositeLengthRatio(vis, loopEdgeIds, directions) > MaxSearchedLengthRatio) continue;
+                SubmapFace face = new SubmapFace(faceId, loopVertexIds, loopEdgeIds, directions, anglesDeg, null);
                 double sizeRatio;
                 double meanQuality;
                 double quality = GetGridQuality(mesh, vis, face, out sizeRatio, out meanQuality);

@@ -22,7 +22,10 @@
 #    its arm tops share the 48 elements left and it keeps 532 quads. With one arm top pinned to 3 as well, the other
 #    takes 45: the U still closes a valid lattice outline, but the mesher leaves it free and reports a folded grid.
 #    The flange stays structured with every set of pins. An L whose bottom side winds back over itself is rejected in
-#    detection because its provisional grid folds. The L with a low bump in its bottom side is submapped.
+#    detection because its provisional grid folds, and the L with a low bump in its bottom side finds no grid with its
+#    turns found by
+#    search as even as one must be; both are split into patches (Meshing/Patch) and meshed as quadrilaterals only,
+#    without a submapping message (the first free and the second submapped before the patches).
 #  - Second order elements mesh the L and the U structured; a full-quad recombination and the quasi-structured quad
 #    algorithm mesh them structured or free, but never fail.
 #  - submap_folded.brep: an L-shaped plate with a flange of 20 mm up along two of its outer edges, the three faces
@@ -677,20 +680,21 @@ def check_detection_rejection(parts):
           "detected: " + str(detected) + ", flags " + str(flags))
     mesh(rejected)
     face = FaceMesh(rejected.name, plane_xy)
-    check("triangle" in face.kinds() and len(submapping_messages(rejected.name)) == 0,
-          "the rejected L must be meshed free without a submapping message: " + str(face.kinds()))
-    print("bump winding back: not detected, meshed free", face.kinds())
-    face.plot("fallback_detection_bump", "L whose bottom side winds back: not detected, meshed free")
+    check(list(face.kinds().keys()) == ["quadrilateral"] and len(face.elements) == 180 and
+          len(submapping_messages(rejected.name)) == 0,
+          "the rejected L must be split into patches of 180 quads without a submapping message: " + str(face.kinds()))
+    print("bump winding back: not detected, split into patches", face.kinds())
+    face.plot("fallback_detection_bump", "L whose bottom side winds back: not detected, split into patches")
     #
     benign = parts["benign bump"]
     detected, flags = detected_faces(benign)
-    check(detected == [0] and flags == [True], "the L with a low bump must be detected: " + str(detected))
+    check(detected == [] and flags == [False], "the L with a low bump must not be detected: " + str(detected))
     mesh(benign)
     face = FaceMesh(benign.name, plane_xy)
     # Its bottom side climbs along the edges of the bump, so its boundary does not run along the axes
     steps, quality = check_submapped(face, "the L with a low bump", lattice=False)
-    print("low bump: submapped,", len(face.elements), "quads, worst scaled Jacobian", round(quality, 3))
-    face.plot("benign_bump", "L with a low bump: submapped, worst scaled Jacobian " + str(round(quality, 3)))
+    print("low bump: split into patches,", len(face.elements), "quads, worst scaled Jacobian", round(quality, 3))
+    face.plot("benign_bump", "L with a low bump: split into patches, worst scaled Jacobian " + str(round(quality, 3)))
 
 
 def check_settings(names):
