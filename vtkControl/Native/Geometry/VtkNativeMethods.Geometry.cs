@@ -136,6 +136,8 @@ namespace vtkControl.Native
         public static extern VtkNativeStatus vtkn_view_set_highlight_colors(IntPtr view, double[] primaryRgb,
                                                                             double[] secondaryRgb);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_set_selection_glow(IntPtr view, int enabled);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_clear_actors(IntPtr view);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_set_edges_visibility(IntPtr view, int edgesVisibility);

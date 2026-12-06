@@ -409,6 +409,10 @@ namespace vtkControl.Native
             double[] secondaryRgb = new double[] { secondary.R / 255d, secondary.G / 255d, secondary.B / 255d };
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_highlight_colors(Handle(), primaryRgb, secondaryRgb));
         }
+        public void SetSelectionGlow(bool enabled)
+        {
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_selection_glow(Handle(), enabled ? 1 : 0));
+        }
         //
         public void AddPartActor(string name, VtkNativePartStyle style, VtkNativeMeshData geometry,
                                  VtkNativeMeshData modelEdges, VtkNativeMeshData modelEdgesToDraw)

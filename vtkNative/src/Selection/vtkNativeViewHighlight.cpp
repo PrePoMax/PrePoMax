@@ -168,7 +168,7 @@ namespace vtkn
     {
         vtkActor* geometry = actor.GetGeometry();
         bool wholeOnly = actor.IsPartHighlight();
-        if (actor.IsSymbol()) return;
+        if (!SelectionGlowEnabled || actor.IsSymbol()) return;
         if (!wholeOnly && vtkTrivialProducer::SafeDownCast(geometry->GetMapper()->GetInputAlgorithm()) == nullptr) return;
         vtkPolyData* polyData = actor.GetPolyData();
         if (polyData == nullptr || polyData->GetNumberOfCells() == polyData->GetNumberOfVerts()) return;

@@ -12973,6 +12973,10 @@ namespace PrePoMax
         {
             InvokeIfRequired(_vtk.SetHighlightColor, primaryHighlightColor, secondaryHighlightColor);
         }
+        public void SetSelectionGlow(bool selectionGlow)
+        {
+            InvokeIfRequired(_vtk.SetSelectionGlow, selectionGlow);
+        }
         public void SetMouseHighlightColor(Color mouseHighlightColor)
         {
             InvokeIfRequired(_vtk.SetMouseHighlightColor, mouseHighlightColor);

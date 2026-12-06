@@ -502,6 +502,14 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_set_selection_glow(vtkn_view view, int32_t enabled)
+    {
+        return GuardVtk([&]() {
+            View::FromHandleOfGeometry(view)->SetSelectionGlow(enabled != 0);
+            return VTKN_OK;
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_view_clear_actors(vtkn_view view)
     {
         return GuardVtk([&]() {

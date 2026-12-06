@@ -354,6 +354,8 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_remove_overlay_actors(vtkn_view view, c
 /* The primary and secondary highlight colors, RGB in [0, 1] */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_highlight_colors(vtkn_view view, const double* primary_rgb,
                                                                const double* secondary_rgb);
+/* Whether a selected item that is small on the screen glows in its highlight color */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_set_selection_glow(vtkn_view view, int32_t enabled);
 VTKN_API vtkn_status VTKN_CALL vtkn_view_clear_actors(vtkn_view view);
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_edges_visibility(vtkn_view view, int32_t edges_visibility);
 /* Whether the parts of the base layer that have element edges draw their surface nodes as dots */

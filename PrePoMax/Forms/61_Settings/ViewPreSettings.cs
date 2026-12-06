@@ -73,6 +73,15 @@ namespace PrePoMax.Settings
             set { _preSettings.MouseHighlightColor = value; }
         }
         //
+        [CategoryAttribute("Selection")]
+        [OrderedDisplayName(5, 10, "Glow small selected items")]
+        [DescriptionAttribute("Draw a glow around the selected items that are small on the screen.")]
+        public bool GlowSmallSelectedItems
+        {
+            get { return _preSettings.GlowSmallSelectedItems; }
+            set { _preSettings.GlowSmallSelectedItems = value; }
+        }
+        //
         [CategoryAttribute("Symbols")]
         [OrderedDisplayName(0, 10, "Constraint color")]
         [DescriptionAttribute("Select the constraint symbol color.")]
@@ -172,6 +181,7 @@ namespace PrePoMax.Settings
             _preSettings = preSettings;
             _dctd = ProviderInstaller.Install(this);
             // Now lets display Yes/No instead of True/False
+            _dctd.RenameBooleanPropertyToYesNo(nameof(GlowSmallSelectedItems));
             _dctd.RenameBooleanPropertyToYesNo(nameof(DrawSymbolEdges));
         }
 

@@ -43,6 +43,7 @@ namespace PrePoMax
         [PmxKey(14)] private bool _colorBarDrawBorder;
         // The default colors a settings file was written with are brought up to date once when the defaults change
         [PmxKey(15)] [OptionalField] private int _defaultColorsRevision;
+        [PmxKey(16)] private bool _glowSmallSelectedItems;
 
 
         // Properties                                                                                                               
@@ -65,6 +66,11 @@ namespace PrePoMax
         {
             get { return _mouseHighlightColor; }
             set { _mouseHighlightColor = value; }
+        }
+        public bool GlowSmallSelectedItems
+        {
+            get { return _glowSmallSelectedItems; }
+            set { _glowSmallSelectedItems = value; }
         }
         public Color ConstraintSymbolColor
         {
@@ -171,6 +177,7 @@ namespace PrePoMax
             _primaryHighlightColor = Color.DodgerBlue;
             _secondaryHighlightColor = Color.Violet;
             _mouseHighlightColor = Color.Orange;
+            _glowSmallSelectedItems = true;
             _geometrySelectMode = GeometrySelectModeEnum.SelectLocation;
             _constraintSymbolColor = CaeModel.Constraint.DefaultColor;
             _initialConditionSymbolColor = CaeModel.InitialCondition.DefaultColor;

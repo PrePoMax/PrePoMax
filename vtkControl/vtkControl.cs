@@ -113,6 +113,7 @@ namespace vtkControl
         private int _currentAnimationFrameNumber;
         private Color _primaryHighlightColor;
         private Color _secondaryHighlightColor;
+        private bool _selectionGlow;
         private double _maxSymbolSize;
         private bool _drawSymbolEdges;
         //
@@ -404,6 +405,7 @@ namespace vtkControl
             _currentAnimationFrameNumber = -1;
             _primaryHighlightColor = Color.DodgerBlue;
             _secondaryHighlightColor = Color.Violet;
+            _selectionGlow = true;
             _drawSymbolEdges = true;
             //
             _animating = false;
@@ -2248,6 +2250,13 @@ namespace vtkControl
             //
             RunNative("SetHighlightColor",
                            () => _nativeMirror.SetHighlightColors(primaryHighlightColor, secondaryHighlightColor));
+            RenderScene();
+        }
+        public void SetSelectionGlow(bool selectionGlow)
+        {
+            _selectionGlow = selectionGlow;
+            //
+            RunNative("SetSelectionGlow", () => _nativeMirror.SetSelectionGlow(selectionGlow));
             RenderScene();
         }
         public void SetMouseHighlightColor(Color mouseHighlightColor)
@@ -4166,6 +4175,7 @@ namespace vtkControl
                                               _ambientOcclusionKernelSize);
             // The colors are set once at start, before a native view exists
             _nativeMirror.SetHighlightColors(_primaryHighlightColor, _secondaryHighlightColor);
+            _nativeMirror.SetSelectionGlow(_selectionGlow);
         }
         // The parts only mode of the checks: the native view shows its base layer only, and without the scalar bar
         // and the widgets, unless every actor of the geometry area is to be drawn

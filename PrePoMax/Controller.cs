@@ -21627,6 +21627,7 @@ namespace PrePoMax
             // Pre-processing settings
             PreSettings ps = _settings.Pre;
             _form.SetHighlightColor(ps.PrimaryHighlightColor, ps.SecondaryHighlightColor);
+            _form.SetSelectionGlow(ps.GlowSmallSelectedItems);
             _form.SetMouseHighlightColor(ps.MouseHighlightColor);
             _form.SetDrawSymbolEdges(ps.DrawSymbolEdges);
             //

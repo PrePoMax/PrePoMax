@@ -585,6 +585,14 @@ namespace vtkn
         CoorSysSelectionSymbols->SetOverrideColor(Highlight.Primary);
     }
 
+    void View::SetSelectionGlow(bool enabled)
+    {
+        if (SelectionGlowEnabled == enabled) return;
+        SelectionGlowEnabled = enabled;
+        ClearSelectionHalos();
+        for (const auto& actor : SelectedParts) AddSelectionHalo(*actor);
+    }
+
     // Port of the AddOriented* methods, AddSphereActor and AddSymbolEdges: the symbol source is glyphed onto the
     // points along their normals, scaled by the distance to the camera so that it keeps its size on the screen, and
     // formatted as a symbol; its silhouette edges are an actor of their own

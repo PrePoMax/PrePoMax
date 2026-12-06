@@ -127,6 +127,7 @@ namespace vtkn
         void Clear(vtkn_clear what);
         void RemoveOverlayActors(const std::set<std::string>& names);
         void SetHighlightColors(const double* primary, const double* secondary);
+        void SetSelectionGlow(bool enabled);
         void ApplyEdgesVisibilityAndBackfaceCulling();
         void UpdateScalarFormatting(const vtkn_color_spectrum& spectrum, bool keepScalarBarVisible,
                                     bool useAllFrames, double allFramesMin, double allFramesMax);
@@ -419,6 +420,7 @@ namespace vtkn
         static constexpr float SelectionGlowDiameter = 44;
         static constexpr float SecondarySelectionGlowDiameter = 76;
         void AddSelectionGlow(PartActor& actor);
+        bool SelectionGlowEnabled = true;
         std::unique_ptr<SmallFeatureGlow> SecondarySelectionGlow;
         std::unique_ptr<SmallFeatureGlow> SelectionGlow;
         vtkSmartPointer<vtkCallbackCommand> HaloRendererCommand;
