@@ -4085,6 +4085,7 @@ namespace UserControls
         {
             if (_updateBatchCount == 0)
             {
+                FreezePainting();
                 foreach (CodersLabTreeView tree in new CodersLabTreeView[] { cltvGeometry, cltvModel, cltvResults })
                 {
                     tree.SuspendLayout();
@@ -4116,6 +4117,7 @@ namespace UserControls
                     tree.EndUpdate();
                     tree.ResumeLayout();
                 }
+                ResumePainting();
             }
         }
         public void AddTreeNode(ViewType view, NamedClass item, string parentName,
