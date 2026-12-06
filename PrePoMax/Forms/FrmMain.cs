@@ -4573,11 +4573,15 @@ namespace PrePoMax
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")]
         private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
         private const int WM_SETREDRAW = 0x000B;
         private const uint RDW_INVALIDATE = 0x0001;
         private const uint RDW_ERASE = 0x0004;
         private const uint RDW_ALLCHILDREN = 0x0080;
+        private const uint RDW_UPDATENOW = 0x0100;
         private const uint RDW_FRAME = 0x0400;
+        private const int DWMWA_CLOAK = 13;
         // The window and every control in it stop painting until drawing is resumed, when all of them are
         // painted once
         private void SuspendWindowDrawing()
@@ -11268,11 +11272,22 @@ namespace PrePoMax
                 form.Text = text;
                 if (itemToEditName != null) form.Text += ": " + itemToEditName;
                 SetFormLocation((Form)form);
-                if (form.PrepareForm(stepName, itemToEditName))
+                bool prepared = false;
+                List<Form> cloakedForms = CloakHiddenForms((Form)form);
+                try
                 {
-                    ((Form)form).Show(this);
+                    prepared = form.PrepareForm(stepName, itemToEditName);
+                    if (prepared)
+                    {
+                        ((Form)form).Show(this);
+                        PaintVisibleForms(cloakedForms);
+                    }
                 }
-                else
+                finally
+                {
+                    UncloakForms(cloakedForms);
+                }
+                if (!prepared)
                 {
                     if (stepName != null)
                     {
@@ -11281,6 +11296,43 @@ namespace PrePoMax
                                                  + stepName + " is not supported.");
                     }
                 }
+            }
+        }
+        // Preparing and showing a dialog shows the selection form too and highlights its items more than once, so the
+        // two forms appeared before their controls were painted, which then appeared one by one. The hidden forms are
+        // cloaked by the desktop composition, which still lets them paint, and appear at once when painted
+        private List<Form> CloakHiddenForms(Form formToShow)
+        {
+            List<Form> cloakedForms = new List<Form>();
+            if (_allForms == null) return cloakedForms;
+            //
+            foreach (Form form in _allForms)
+            {
+                if (form.Visible || form.IsDisposed) continue;
+                if (!form.IsHandleCreated && form != formToShow && form != _frmSelectItemSet) continue;
+                //
+                int cloak = 1;
+                if (DwmSetWindowAttribute(form.Handle, DWMWA_CLOAK, ref cloak, sizeof(int)) == 0) cloakedForms.Add(form);
+            }
+            return cloakedForms;
+        }
+        private void PaintVisibleForms(List<Form> forms)
+        {
+            foreach (Form form in forms)
+            {
+                if (!form.Visible) continue;
+                //
+                RedrawWindow(form.Handle, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+            }
+        }
+        private void UncloakForms(List<Form> forms)
+        {
+            foreach (Form form in forms)
+            {
+                if (form.IsDisposed || !form.IsHandleCreated) continue;
+                //
+                int cloak = 0;
+                DwmSetWindowAttribute(form.Handle, DWMWA_CLOAK, ref cloak, sizeof(int));
             }
         }
         private void SetFormLocation(Form form)

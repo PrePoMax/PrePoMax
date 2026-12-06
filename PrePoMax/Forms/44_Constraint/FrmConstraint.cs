@@ -32,6 +32,7 @@ namespace PrePoMax.Forms
         private System.ComponentModel.IContainer components;
         private ToolStripMenuItem tsmiSwapMasterSlave;
         private string _prevSelectionFormProperty;
+        private bool _opening;
         private Controller _controller;
 
 
@@ -132,6 +133,16 @@ namespace PrePoMax.Forms
             if (Visible) ShowHideSelectionForm();   // accounts for minimizing/maximizing the main form
             //
             base.OnVisibleChanged(e);
+            // Opening the form selects the constraint type and the first property and shows the form, each of which
+            // highlighted the constraint and set the selection form. The highlight is done once, when the form is
+            // shown. The selection form is set while the form is hidden, so the selection it clears does not reach
+            // the region of the constraint, and once more when the form is shown
+            if (Visible && _opening)
+            {
+                _opening = false;
+                ShowHideSelectionForm();
+                HighlightConstraint();
+            }
         }
         protected override void OnListViewTypeSelectedIndexChanged()
         {
@@ -418,6 +429,7 @@ namespace PrePoMax.Forms
         {
             this.btnOkAddNew.Visible = constraintToEditName == null;
             //
+            _opening = !Visible;
             _propertyItemChanged = false;
             _constraintNames = null;
             _constraintToEditName = null;
@@ -867,7 +879,7 @@ namespace PrePoMax.Forms
         //
         private void HighlightConstraint()
         {
-            if (!this.Visible) return;
+            if (!this.Visible || _opening) return;
             //
             try
             {
@@ -1002,6 +1014,7 @@ namespace PrePoMax.Forms
         }
         private void ShowHideSelectionForm()
         {
+            if (_opening && Visible) return;
             if (propertyGrid.SelectedGridItem == null || propertyGrid.SelectedGridItem.PropertyDescriptor == null) return;
             string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
             //
@@ -1010,7 +1023,11 @@ namespace PrePoMax.Forms
             //
             if (Constraint != null)
             {
-                ItemSetDataEditor.SelectionForm.SetOnlyGeometrySelection(false, false);
+                // A rigid body takes only geometry: enabling the mesh selection of the selection form only to disable it
+                // again below repainted the form twice
+                bool onlyGeometrySelection = Constraint is RigidBody rigidBody &&
+                                             rigidBody.RegionType == RegionTypeEnum.Selection;
+                if (!onlyGeometrySelection) ItemSetDataEditor.SelectionForm.SetOnlyGeometrySelection(false, false);
                 //
                 if (Constraint is PointSpring && _viewConstraint.IsMasterRegionPickedInView())
                     ItemSetDataEditor.SelectionForm.ShowIfHidden(this.Owner);
