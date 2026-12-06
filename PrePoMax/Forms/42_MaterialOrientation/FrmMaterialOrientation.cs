@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Windows.Forms;
 using CaeGlobals;
 using CaeMesh;
 using CaeModel;
@@ -256,13 +257,15 @@ namespace PrePoMax.Forms
             if (!_closing) HighlightMaterialOrientation();
         }
         // IFormSymbolItemPick
-        public bool PickSymbolItem(NamedClass item)
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
         {
             if (MaterialOrientation == null || !(item is CoordinateSystem)) return false;
             if (!_viewMaterialOrientation.DynamicCustomTypeDescriptor
                 .GetProperty(nameof(_viewMaterialOrientation.CoordinateSystemName)).IsBrowsable) return false;
             //
-            _viewMaterialOrientation.CoordinateSystemName = item.Name;
+            _viewMaterialOrientation.CoordinateSystemName =
+                SymbolItemPick.GetCoordinateSystemNameAfterPick(_viewMaterialOrientation.CoordinateSystemName,
+                                                                item.Name, modifierKeys);
             //
             propertyGrid.Refresh();
             _propertyItemChanged = true;

@@ -338,13 +338,15 @@ namespace PrePoMax.Forms
             }
         }
         // IFormSymbolItemPick
-        public bool PickSymbolItem(NamedClass item)
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
         {
             if (_viewDistribution == null || !(item is CoordinateSystem)) return false;
             if (!_viewDistribution.DynamicCustomTypeDescriptor
                 .GetProperty(nameof(_viewDistribution.CoordinateSystemName)).IsBrowsable) return false;
             //
-            _viewDistribution.CoordinateSystemName = item.Name;
+            _viewDistribution.CoordinateSystemName =
+                SymbolItemPick.GetCoordinateSystemNameAfterPick(_viewDistribution.CoordinateSystemName,
+                                                                item.Name, modifierKeys);
             //
             propertyGrid.Refresh();
             _propertyItemChanged = true;

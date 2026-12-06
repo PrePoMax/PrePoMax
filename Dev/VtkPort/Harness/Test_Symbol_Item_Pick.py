@@ -3,7 +3,8 @@
 #
 #A click on a symbol of the view while an item dialog is open goes to the dialog: a click on a reference point sets
 #the reference point of a region that can lie on one, and a click on a coordinate system sets the coordinate
-#system of a dialog that shows one. The click decides the region type: on a reference point a region that is being
+#system of a dialog that shows one; a second click on it, or a Ctrl+click on it, sets the global system back and a
+#Shift+click only sets. The click decides the region type: on a reference point a region that is being
 #selected becomes a Reference point name region, and a click on the model turns it back into a selection. The
 #dialogs are opened as the menus open them, and the click is a real one (Win32 messages to the VTK window).
 #Checked for a reference point: a boundary condition, a load, an initial condition, a nodal history output, a
@@ -34,6 +35,8 @@ FORM = vtkport.FORM
 FLAGS = vtkport.FLAGS
 on_ui = vtkport.on_ui
 WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON = 0x0200, 0x0201, 0x0202, 0x0001
+MK_SHIFT, MK_CONTROL, VK_SHIFT, VK_CONTROL = 0x0004, 0x0008, 0x10, 0x11
+GLOBAL_SYSTEM = "Global"
 SIZE = (800, 600)
 STEP = "Step-1"
 POINT_A, POINT_B = "RP_A", "RP_B"
@@ -46,6 +49,8 @@ USER32.GetWindow.restype = wintypes.HWND
 USER32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
 USER32.SendMessageW.restype = ctypes.c_ssize_t
 USER32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
+USER32.GetKeyboardState.argtypes = [ctypes.c_void_p]
+USER32.SetKeyboardState.argtypes = [ctypes.c_void_p]
 
 
 def check(condition, text, detail=""):
@@ -120,17 +125,34 @@ def model_point():
     return on_ui(scan)
 
 
-def click(x, y):
+def set_key_down(virtual_key, down):
+    # Control.ModifierKeys reads the key state of the UI thread, which no mouse message sets
+    def run():
+        state = (ctypes.c_ubyte * 256)()
+        USER32.GetKeyboardState(state)
+        state[virtual_key] = 0x80 if down else 0
+        USER32.SetKeyboardState(state)
+    on_ui(run)
+
+
+def click(x, y, key=None):
     child, height = on_ui(lambda: [USER32.GetWindow(VTK.NativeHost.Handle.ToInt64(), 5),
                                    VTK.NativeHost.ClientSize.Height])
     wy = height - 1 - y
+    key_flag = {None: 0, VK_SHIFT: MK_SHIFT, VK_CONTROL: MK_CONTROL}[key]
 
     def send(message, wparam):
-        on_ui(lambda: USER32.SendMessageW(child, message, wparam, (wy << 16) | (x & 0xFFFF)))
+        on_ui(lambda: USER32.SendMessageW(child, message, wparam | key_flag, (wy << 16) | (x & 0xFFFF)))
     send(WM_MOUSEMOVE, 0)
     time.sleep(0.3)
-    send(WM_LBUTTONDOWN, MK_LBUTTON)
-    send(WM_LBUTTONUP, 0)
+    if key is not None:
+        set_key_down(key, True)
+    try:
+        send(WM_LBUTTONDOWN, MK_LBUTTON)
+        send(WM_LBUTTONUP, 0)
+    finally:
+        if key is not None:
+            set_key_down(key, False)
     on_ui(System.Windows.Forms.Application.DoEvents)
 
 
@@ -293,8 +315,23 @@ def check_coordinate_system(label, form_field, create_method, arguments, type_te
         if shown:
             changed = on_ui(lambda: vtkport.get_field(dialog, "_propertyItemChanged"))
             check(changed, label + ": the pick counts as a change of the item")
+            check_coordinate_system_reset(label, dialog, view_field, points)
     finally:
         close_dialog(dialog)
+
+
+def check_coordinate_system_reset(label, dialog, view_field, points):
+    steps = [(SYSTEM_A, None, GLOBAL_SYSTEM, "a second click on CS_A sets the global system"),
+             (SYSTEM_B, None, SYSTEM_B, "a click on CS_B sets it again"),
+             (SYSTEM_B, VK_SHIFT, SYSTEM_B, "a Shift+click on the picked CS_B keeps it"),
+             (SYSTEM_A, VK_CONTROL, SYSTEM_B, "a Ctrl+click on CS_A, which is not picked, keeps CS_B"),
+             (SYSTEM_B, VK_CONTROL, GLOBAL_SYSTEM, "a Ctrl+click on the picked CS_B sets the global system"),
+             (SYSTEM_A, VK_CONTROL, GLOBAL_SYSTEM, "a Ctrl+click with the global system picked changes nothing"),
+             (SYSTEM_A, VK_SHIFT, SYSTEM_A, "a Shift+click on CS_A sets it")]
+    for name, key, expected, text in steps:
+        click(*points[name], key=key)
+        picked = coordinate_system(dialog, view_field)
+        check(picked == expected, label + ": " + text, picked)
 
 
 def check_tree_pick_without_dialog(points):

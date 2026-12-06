@@ -521,7 +521,7 @@ namespace PrePoMax.Forms
             if (!_closing) HighlightBoundaryCondition();
         }
         // IFormSymbolItemPick
-        public bool PickSymbolItem(NamedClass item)
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
         {
             BoundaryCondition boundaryCondition = BoundaryCondition;
             if (boundaryCondition == null) return false;
@@ -529,7 +529,9 @@ namespace PrePoMax.Forms
             if (item is FeReferencePoint && _viewBc.SetRegionToPickedReferencePoint(item.Name)) ShowHideSelectionForm();
             else if (item is CoordinateSystem &&
                      _viewBc.DynamicCustomTypeDescriptor.GetProperty(nameof(_viewBc.CoordinateSystemName)).IsBrowsable)
-                _viewBc.CoordinateSystemName = item.Name;
+                _viewBc.CoordinateSystemName =
+                    SymbolItemPick.GetCoordinateSystemNameAfterPick(_viewBc.CoordinateSystemName,
+                                                                    item.Name, modifierKeys);
             else return false;
             //
             propertyGrid.Refresh();

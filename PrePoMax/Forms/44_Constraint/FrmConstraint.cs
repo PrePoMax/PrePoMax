@@ -1302,7 +1302,7 @@ namespace PrePoMax.Forms
             if (!_closing) HighlightConstraint();
         }
         // IFormSymbolItemPick
-        public bool PickSymbolItem(NamedClass item)
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
         {
             Constraint constraint = Constraint;
             if (constraint == null) return false;

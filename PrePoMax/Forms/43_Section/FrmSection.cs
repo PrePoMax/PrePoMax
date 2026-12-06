@@ -1136,7 +1136,7 @@ namespace PrePoMax.Forms
             if (!_closing) HighlightSection();
         }
         // IFormSymbolItemPick
-        public bool PickSymbolItem(NamedClass item)
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
         {
             Section section = Section;
             if (section == null) return false;

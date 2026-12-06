@@ -13513,7 +13513,7 @@ namespace PrePoMax
             NamedClass item = _controller.GetModelItemOfSymbolActor(symbolActorName, out string stepName);
             if (item == null) return false;
             //
-            if (_modelTree.DisableMouse) return e.Button == MouseButtons.Left && PickSymbolItemInVisibleForm(item);
+            if (_modelTree.DisableMouse) return e.Button == MouseButtons.Left && PickSymbolItemInVisibleForm(item, modifierKeys);
             //
             if (e.Clicks == 2) modifierKeys = Keys.None;
             int numOfSelectedTreeNodes = _modelTree.SelectModelItem(e, modifierKeys, item, stepName);
@@ -13525,14 +13525,14 @@ namespace PrePoMax
                 _modelTree.ShowContextMenu(_vtk, e.X, _vtk.Height - e.Y);
             return true;
         }
-        private bool PickSymbolItemInVisibleForm(NamedClass item)
+        private bool PickSymbolItemInVisibleForm(NamedClass item, Keys modifierKeys)
         {
             if (_allForms == null) return false;
             //
             foreach (Form form in _allForms)
             {
                 if (form.Visible && form is IFormSymbolItemPick symbolItemPickForm &&
-                    symbolItemPickForm.PickSymbolItem(item)) return true;
+                    symbolItemPickForm.PickSymbolItem(item, modifierKeys)) return true;
             }
             return false;
         }

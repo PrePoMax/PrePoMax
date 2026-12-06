@@ -509,7 +509,7 @@ namespace PrePoMax.Forms
             if (!_closing) HighlightInitialCondition();
         }
         // IFormSymbolItemPick
-        public bool PickSymbolItem(NamedClass item)
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
         {
             InitialCondition initialCondition = InitialCondition;
             if (initialCondition == null) return false;

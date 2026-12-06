@@ -12,12 +12,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 using CaeGlobals;
 
 namespace PrePoMax.Forms
 {
     interface IFormSymbolItemPick
     {
-        bool PickSymbolItem(NamedClass item);
+        bool PickSymbolItem(NamedClass item, Keys modifierKeys);
     }
 }

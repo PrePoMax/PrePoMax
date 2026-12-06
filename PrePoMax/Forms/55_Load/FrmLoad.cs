@@ -1415,7 +1415,7 @@ namespace PrePoMax.Forms
             if (Enabled && !_closing) HighlightLoad();
         }
         // IFormSymbolItemPick
-        public bool PickSymbolItem(NamedClass item)
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
         {
             Load load = FELoad;
             if (load == null) return false;
@@ -1424,7 +1424,9 @@ namespace PrePoMax.Forms
                 ShowHideSelectionForm();
             else if (item is CoordinateSystem && _viewLoad.DynamicCustomTypeDescriptor
                      .GetProperty(nameof(_viewLoad.CoordinateSystemName)).IsBrowsable)
-                _viewLoad.CoordinateSystemName = item.Name;
+                _viewLoad.CoordinateSystemName =
+                    SymbolItemPick.GetCoordinateSystemNameAfterPick(_viewLoad.CoordinateSystemName,
+                                                                    item.Name, modifierKeys);
             else return false;
             //
             propertyGrid.Refresh();

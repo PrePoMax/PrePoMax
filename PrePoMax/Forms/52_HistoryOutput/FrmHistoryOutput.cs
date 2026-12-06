@@ -408,7 +408,7 @@ namespace PrePoMax.Forms
         }
 
         // IFormSymbolItemPick
-        public bool PickSymbolItem(NamedClass item)
+        public bool PickSymbolItem(NamedClass item, Keys modifierKeys)
         {
             HistoryOutput historyOutput = HistoryOutput;
             if (historyOutput == null) return false;
