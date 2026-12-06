@@ -570,15 +570,16 @@ def check_free_face_guard():
     grid = FaceMesh(part, planar(4350))
     free = face_elements(part, grid, 6)
     submap = face_elements(part, grid, 9)
-    # The face beside the chain is split into patches; a free mesh of 683 quads with a worst corner of 0.644742 beside
-    # a chain of 476 quads with 0.414856 before the patches
+    # The face beside the chain is split into patches, their worst corners raised; a free mesh of 683 quads with a
+    # worst corner of 0.644742 beside a chain of 476 quads with 0.414856 before the patches, 0.323134 beside 0.324132
+    # with the patches before the worst corners of patches and plane submapped grids were raised
     check(boundary_fingerprint(grid, free) == "281e8f5a47fbceaf4e08667a5f86030c74bbf7c101f0abf5506ebf0df0d73d20",
           "the face beside the chain changed its boundary")
-    check(len(free) == 464 and abs(grid.worst_corner(free) - 0.323134) < EPS,
+    check(len(free) == 464 and abs(grid.worst_corner(free) - 0.707527) < EPS,
           "the face beside the chain changed its quads or quality")
-    check(grid.fingerprint(free) == "f4efac0750349926b46e86734ae3c024321f7b7c3b41913cc024a106dda84a7b",
+    check(grid.fingerprint(free) == "5e5e87e5bc6884d4852a26153e60ab6d4393771cc6a9bc9186925303a7ee6384",
           "the face beside the chain changed from its baseline mesh")
-    check(len(submap) == 455 and abs(grid.worst_corner(submap) - 0.324132) < EPS,
+    check(len(submap) == 455 and abs(grid.worst_corner(submap) - 0.645252) < EPS,
           "the chain beside the face changed its grid")
 
 
