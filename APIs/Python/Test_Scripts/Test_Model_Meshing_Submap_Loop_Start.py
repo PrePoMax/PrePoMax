@@ -10,8 +10,8 @@
 #
 #  - submap_loop_start.brep: six planar shapes in the plane y = 0, each made five times, one part each, its curves
 #    listed from vertex 0, 1 and 2 of its loop forward and from vertex 0 and 1 backward: shape s, variant v at
-#    x = 150 (5 s + v). The shapes: the half disc of r 20 with one corner rounded by r 5 (submapped and a lens face of
-#    one corner), an L of legs 40 and 15 wide with its inner corner rounded by r 5 (submapped), the rectangle 60 x 30
+#    x = 150 (5 s + v). The shapes: the half disc of r 20 with one corner rounded by r 5 (a lens face of one corner,
+#    not submapped, its submapped grid uneven), an L of legs 40 and 15 wide with its inner corner rounded by r 5 (submapped), the rectangle 60 x 30
 #    with its corners rounded by r 5 (submapped and a lens face of no corner), the L with its outer corner rounded by
 #    r 10 (submapped), the tombstone 20 x 60 (submapped and a lens face of two corners) and the rectangle
 #    50 x 30 with two adjacent corners chamfered by 8 (submapped, its two chamfers tied among six alternatives).
@@ -45,7 +45,7 @@ TRANSFINITE_ANGLE = 135.0
 SHAPES = ["half disc one fillet", "L inner fillet", "rounded rectangle", "L outer fillet", "tombstone",
           "chamfered rectangle"]
 NUMBER_OF_VARIANTS = 5
-SUBMAPPED = SHAPES
+SUBMAPPED = [shape for shape in SHAPES if shape != "half disc one fillet"]
 LENSES = {"half disc one fillet": 1, "rounded rectangle": 0, "tombstone": 2}
 TOLERANCE = 1E-6
 

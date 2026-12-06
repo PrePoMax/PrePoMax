@@ -901,7 +901,7 @@ namespace CaeMesh
                 HashSet<int> fixedSurfaceIds = new HashSet<int>(_capFaces.Select(face => face.FaceId)
                     .Concat(_lensFaces.Select(face => face.FaceId)).Concat(_lensFallbackFaces.Keys)
                     .Concat(_poleFourSidedFaces.Select(face => face.FaceId))
-                    .Concat(_threeBlockFaces.Where(face => face.NumberOfSides != 4).Select(face => face.FaceId))
+                    .Concat(_threeBlockFaces.Where(face => face.NumberOfSides == 3).Select(face => face.FaceId))
                     .Concat(_submapFaces.Select(face => face.FaceId).Where(id => !searchedSubmapIds.Contains(id)))
                     .Concat(_ringFaces.Select(face => face.FaceId))
                     .Concat(_tubeFaces.Select(face => face.FaceId)));
@@ -7432,12 +7432,29 @@ namespace CaeMesh
                             WriteTransfiniteFreeMessage(face.FaceId, face.NumberOfSides == 4 || IsPolar(face) ?
                                 "its opposite sides cannot be given the same number of elements together with those of " +
                                 "the structured faces linked to it, whatever the element sizes" :
-                                "its three sides cannot be given numbers of elements three blocks of quads fill together " +
+                                "its " + GetSideNumberWord(face.NumberOfSides) + " sides cannot be given numbers of " +
+                                "elements " + GetSideNumberWord(face.NumberOfSides) + " blocks of quads fill together " +
                                 "with those of the structured faces linked to it, whatever the element sizes");
                         }
                         faces = faces.Except(blockedFaces).ToList();
                         continue;
                     }
+                }
+                // A face of five sides or more is laid as blocks because the submapping is on, not because it was asked
+                // for, and is meshed free where the numbers of elements leave its blocks none, as a submapped face is
+                List<TransfiniteFace> unfilledFanFaces =
+                    faces.Where(face => face.NumberOfSides > 4 &&
+                                        unbalancedTriples.Any(triple => triple.FaceId == face.FaceId)).ToList();
+                if (unfilledFanFaces.Count > 0)
+                {
+                    foreach (var face in unfilledFanFaces)
+                    {
+                        WriteTransfiniteFreeMessage(face.FaceId, "its " + GetSideNumberWord(face.NumberOfSides) +
+                                                    " sides cannot be given numbers of elements " +
+                                                    GetSideNumberWord(face.NumberOfSides) + " blocks of quads fill");
+                    }
+                    faces = faces.Except(unfilledFanFaces).ToList();
+                    continue;
                 }
                 if (dropped.Count == 0 && droppedRings.Count == 0 && droppedTubes.Count == 0 && droppedCaps.Count == 0 &&
                     droppedLenses.Count == 0 && droppedPatches.Count == 0 && transfiniteUnbalanced &&
@@ -8429,6 +8446,10 @@ namespace CaeMesh
         private void WriteRingFreeMessage(int surfaceId, string reason)
         {
             _writeOutput?.Invoke(NameGmshEntities("Ring mapping: Surface " + surfaceId + " is meshed free - " + reason + "."));
+        }
+        private static string GetSideNumberWord(int numOfSides)
+        {
+            return numOfSides == 3 ? "three" : numOfSides.ToString();
         }
         private static bool IsPatchVariable(int id)
         {

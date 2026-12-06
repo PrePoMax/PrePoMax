@@ -50,6 +50,7 @@ def main():
     meshed = [mesh_part for mesh_part in pmx.model.parts if mesh_part.name == part.name]
     check(len(meshed) == 1 and meshed[0].element_count > 0, "the mesh part " + part.name + " has no elements")
     print("meshed:", meshed[0].node_count, "nodes", meshed[0].element_count, "elements")
+    print("TEST PASSED")
 
 
 main()
