@@ -627,7 +627,8 @@ namespace vtkn
     }
 
     // Port of the frame part of InitializeAnimation: the frame's points, with the normals of the surface at them,
-    // its values and extreme nodes
+    // its values and extreme nodes. The normals are computed as those of the drawn surface (CreateFromMesh), since
+    // the ambient occlusion samples around them and the last frame must shade as the plot it replaces
     void PartActor::AddAnimationFrame(const float* coordinates, int pointCount, const float* values, int valueCount,
                                       const vtkn_extreme_nodes* extremes, const float* modelEdgeCoordinates,
                                       int modelEdgePointCount)
@@ -656,13 +657,8 @@ namespace vtkn
             vtkNew<vtkPolyData> framePolyData;
             framePolyData->ShallowCopy(polyData);
             framePolyData->SetPoints(frame.Points);
-            vtkNew<vtkPolyDataNormals> normalGenerator;
-            normalGenerator->SetInputData(framePolyData);
-            normalGenerator->SplittingOff();
-            normalGenerator->ComputePointNormalsOn();
-            normalGenerator->ComputeCellNormalsOff();
-            normalGenerator->Update();
-            frame.PointNormals = normalGenerator->GetOutput()->GetPointData()->GetNormals();
+            framePolyData->GetPointData()->SetNormals(nullptr);
+            frame.PointNormals = ComputePointNormals(framePolyData);
             if (frame.PointNormals != nullptr) frame.PointNormals->SetName(PointNormalsName);
         }
         AnimationFrames.push_back(frame);
