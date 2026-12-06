@@ -302,8 +302,8 @@ namespace CaeMesh
         }
         /// <summary>
         /// Reads the mesh of the face from gmsh, cuts it open along the edges inside it and finds the loops of its
-        /// boundary and those that get rows: all of them, or all but the longest, the outer loop, for the holes. False,
-        /// with the reason when the face cannot take rows, when it has none to take.
+        /// boundary and those that get rows: all of them, or for the holes all but the outer loop, the longest one on
+        /// the edges of the face. False, with the reason when the face cannot take rows, when it has none to take.
         /// </summary>
         private static bool TryReadFace(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, out RowFace face,
                                         out string reason)
@@ -483,7 +483,14 @@ namespace CaeMesh
                                                                 .Sum(i => GetDistance(xyz[loop[i]],
                                                                                       xyz[loop[(i + 1) % loop.Count]])))
                                         .ToArray();
-            int outerLoop = Array.IndexOf(loopLengths, loopLengths.Max());
+            // The outer loop is the longest one on the edges of the face; the sides of an edge inside it may be longer
+            bool[] onEdges = loops.Select(loop => loop.Any(node => boundaryTags.Contains(nodeTags[node]))).ToArray();
+            int outerLoop = -1;
+            for (int l = 0; l < loops.Count; l++)
+            {
+                if ((onEdges[l] || !onEdges.Any(on => on)) &&
+                    (outerLoop < 0 || loopLengths[l] > loopLengths[outerLoop])) outerLoop = l;
+            }
             List<int> rowLoops = Enumerable.Range(0, loops.Count)
                                            .Where(l => boundaryLayer == GmshBoundaryLayerEnum.All || l != outerLoop)
                                            .ToList();
