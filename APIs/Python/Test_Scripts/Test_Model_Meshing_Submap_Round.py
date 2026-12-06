@@ -10,7 +10,8 @@
 #half and a quarter of its elements, so it carries a multiple of four. A round hole with room beside it - one and a
 #half lengths of its elements to the nearest other loop - is meshed with a ring of quads around it
 #(GmshSubmapMesher.MinRingRoom): every node of the hole is a node of two quads, and the corners of its square, inner
-#nodes of five quads, lie on the outer side of the ring.
+#nodes of five quads, lie on the outer side of the ring. So is a slot, a hole whose loop has no corner
+#(GmshSubmapMesher.IsSmoothLoop).
 #
 #  - submap_round.brep: plane faces side by side, one part each - a rectangle 60 x 40 with a centred round hole of
 #    r 10 as one closed edge, the same hole of two half circles whose vertices lie on the axis of the plate, of two half
@@ -99,17 +100,19 @@ ROUND_HOLES = {"round hole": [(30, 20, 10)], "two halves": [(30, 20, 10)], "turn
 # element size 5 (10 for the coarse border)
 EXPECTED = {"round hole": (1, 1, [], 96), "two halves": (1, 1, [], 96), "turned halves": (1, 1, [], 96),
             "four quarters": (1, 1, [], 96), "off-centre round": (1, 1, [], 96), "four bolt holes": (4, 4, [], 208),
-            "L with round hole": (1, 1, [], 72), "slot along": (1, 0, [-2, -2], 118),
-            "slot across": (1, 0, [-2, -2], 148),
+            "L with round hole": (1, 1, [], 72), "slot along": (1, 0, [-2, -2], 140),
+            "slot across": (1, 0, [-2, -2], 164),
             "round and rectangle": (2, 1, [], 164), "sheared round": (1, 1, [], 108), "coarse border": (1, 1, [], 32)}
 # The hexahedra of the swept solids at the element size 5; the plate with the slot on the counts of a sweep mirrored
-# across its three planes (588 before)
+# across its three planes (588 before), and 854 with a ring of quads around the slot (644 before)
 # The round holes with a ring of quads around them, by shape and by swept solid: every one but the hole of the L,
 # which lies 5 mm from the border with elements of 3.9 mm around it, and the one of the coarse border
 RINGED = {"round hole": 1, "two halves": 1, "turned halves": 1, "four quarters": 1, "off-centre round": 1,
           "four bolt holes": 4, "round and rectangle": 1, "sheared round": 1}
-SOURCE_RINGS = {"plate round": 1, "L bracket": 1, "plate four holes": 4, "round and square": 1}
-EXPECTED_HEXAHEDRA = {"plate round": 576, "L bracket": 612, "plate slot": 644, "plate four holes": 1152,
+SOURCE_RINGS = {"plate round": 1, "L bracket": 1, "plate four holes": 4, "round and square": 1, "plate slot": 1}
+# The slot holes with a ring of quads around them (118 and 148 quads without, and 112 under the full-quad recombination)
+SLOT_RINGS = {"slot along": 1, "slot across": 1}
+EXPECTED_HEXAHEDRA = {"plate round": 576, "L bracket": 612, "plate slot": 854, "plate four holes": 1152,
                       "round and square": 984}
 
 
@@ -458,7 +461,7 @@ def check_shells(parts):
         rings = number_of_rings(name, part, face)
         check(rings == RINGED.get(name, 0), "the " + name + " has a ring around " + str(rings) + " of its round " +
               "holes instead of " + str(RINGED.get(name, 0)))
-        quality = check_submapped(face, "the " + name, rings)
+        quality = check_submapped(face, "the " + name, rings + SLOT_RINGS.get(name, 0))
         check(len(messages) == 0, "the submapped " + name + " wrote: " + str(messages))
         marks, found = check_round_holes(name, part, face)
         print("   quads", len(face.elements), "worst scaled Jacobian", round(quality, 3), "round holes (nodes, corner "
@@ -594,7 +597,7 @@ def check_variants(parts):
         messages = submapping_messages(part.name)
         print(name + " with the full-quad recombination:", face.kinds(), messages)
         quality = check_submapped(face, "the " + name + " with the full-quad recombination",
-                                  number_of_rings(name, part, face))
+                                  number_of_rings(name, part, face) + SLOT_RINGS.get(name, 0))
         check(len(messages) == 0, "the full-quad " + name + " wrote: " + str(messages))
         check_round_holes(name, part, face)
         print("   submapped, worst scaled Jacobian", round(quality, 3))

@@ -513,8 +513,8 @@ namespace CaeMesh
         internal static double GetRingRoom(SubmapFace[] loops, int hole)
         {
             double room = double.MaxValue;
-            // Across a loop without corners its ring lies on both sides
-            if (IsSmoothLoop(loops[hole]))
+            // Across an outer loop without corners its ring lies on both sides; the ring of a hole lies outside it
+            if (hole == 0 && IsSmoothLoop(loops[hole]))
             {
                 int[] edgeIds = loops[hole].EdgeIds;
                 int n = edgeIds.Length;
