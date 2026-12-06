@@ -15,6 +15,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkUnsignedCharArray.h>
 
+#include <string>
 #include <vector>
 
 namespace vtkn
@@ -23,10 +24,13 @@ namespace vtkn
     {
     public:
         // The radius on the screen up to which an item glows in full and the one from which it does not glow, in
-        // pixels, and the opacity at the center of the spot
+        // pixels, the opacity of the spot, and the distance on the screen under which two spots are drawn as one
         static constexpr double FullGlowRadius = 6;
         static constexpr double NoGlowRadius = 12;
-        static constexpr double GlowOpacity = 0.85;
+        static constexpr double GlowOpacity = 0.35;
+        static constexpr double SameSpotDistance = 6;
+        // The width of the smoothed rim of a spot, in pixels
+        static constexpr double RimWidth = 1.5;
         // A highlight of more connected pieces than this glows only as a whole
         static constexpr int MaxPieceCount = 64;
 
@@ -86,6 +90,8 @@ namespace vtkn
         static double GetGlowStrength(double radius);
         bool GetScreenPlane(ScreenPlane& plane);
         bool HasLargeNeighbor(const double center[3], const std::vector<ShownItem>& shown, const ScreenPlane& plane);
+        static vtkSmartPointer<vtkActor> CreateSpotActor(vtkPolyData* spots, float diameter, const std::string& shape,
+                                                         const std::string& depthSteps);
         void AddSpot(const Item& item, const double center[3], double strength);
         double GetRadiusOnScreen(const double center[3], double radius);
 
@@ -99,6 +105,7 @@ namespace vtkn
         vtkSmartPointer<vtkUnsignedCharArray> SpotColors;
         vtkSmartPointer<vtkPolyData> Spots;
         vtkSmartPointer<vtkActor> Actor;
+        vtkSmartPointer<vtkActor> RimActor;
         std::vector<Item> Items;
     };
 }

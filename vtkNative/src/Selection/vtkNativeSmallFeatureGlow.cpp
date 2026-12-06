@@ -1,7 +1,7 @@
 // PrePoMax - Copyright (C) 2016-2026 Matej Borovinsek
 //
 // The glow of the small selected items (vtkNativeSmallFeatureGlow.h): one point per glowing item, drawn as a
-// point sprite whose shader fades its color out from the center to the rim.
+// point sprite whose shader cuts it to a disc of one transparency.
 #include "vtkNativeSmallFeatureGlow.h"
 
 #include <vtkCamera.h>
@@ -21,6 +21,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <string>
+#include <utility>
 
 namespace vtkn
 {
@@ -66,49 +69,65 @@ namespace vtkn
         Spots = vtkSmartPointer<vtkPolyData>::New();
         Spots->SetPoints(SpotPoints);
         Spots->GetPointData()->SetScalars(SpotColors);
+        // A spot is a disc of one transparency with a smoothed rim, drawn as two point sprites: the disc and the
+        // rim. Both are blended, but drawn with the opaque geometry so that they write their depth, at the far end
+        // of the depth range so that the halos of the layer cover them. Each disc is behind the discs before it and
+        // the rims are behind all discs, so where spots overlap one disc is drawn, their transparencies do not add
+        // up and no rim shows inside a disc
+        std::string rimStart = std::to_string(1.0 - RimWidth / SpotRadius);
+        std::string opacity = std::to_string(GlowOpacity);
+        Actor = CreateSpotActor(Spots, diameter,
+            "  if (glowDistance > " + rimStart + ") { discard; }\n"
+            "  gl_FragData[0].a *= " + opacity + ";\n", "65536");
+        RimActor = CreateSpotActor(Spots, diameter,
+            "  if (glowDistance <= " + rimStart + " || glowDistance > 1.0) { discard; }\n"
+            "  gl_FragData[0].a *= " + opacity + " * (1.0 - smoothstep(" + rimStart + ", 1.0, glowDistance));\n",
+            "32768");
+        RendererCommand = vtkSmartPointer<vtkCallbackCommand>::New();
+        RendererCommand->SetClientData(this);
+        RendererCommand->SetCallback(OnRendererStart);
+        RendererObserverTag = Renderer->AddObserver(vtkCommand::StartEvent, RendererCommand);
+        Renderer->AddActor(Actor);
+        Renderer->AddActor(RimActor);
+    }
+
+    vtkSmartPointer<vtkActor> SmallFeatureGlow::CreateSpotActor(vtkPolyData* spots, float diameter,
+                                                                const std::string& shape,
+                                                                const std::string& depthSteps)
+    {
         vtkNew<vtkPolyDataMapper> mapper;
-        mapper->SetInputData(Spots);
+        mapper->SetInputData(spots);
         mapper->ScalarVisibilityOn();
         mapper->SetScalarModeToUsePointData();
         mapper->SetColorModeToDirectScalars();
-        Actor = vtkSmartPointer<vtkActor>::New();
-        Actor->SetMapper(mapper);
-        Actor->PickableOff();
-        Actor->UseBoundsOff();
-        vtkProperty* property = Actor->GetProperty();
+        vtkSmartPointer<vtkActor> actor = vtkSmartPointer<vtkActor>::New();
+        actor->SetMapper(mapper);
+        actor->PickableOff();
+        actor->UseBoundsOff();
+        actor->ForceOpaqueOn();
+        actor->VisibilityOff();
+        vtkProperty* property = actor->GetProperty();
         property->SetLighting(false);
         property->SetAmbient(1);
         property->SetDiffuse(0);
         property->SetSpecular(0);
         property->SetPointSize(diameter);
-        // An opacity below one draws the spots blended, after the opaque halos of the layer
-        property->SetOpacity(GlowOpacity);
-        // The color is full in the core of the point sprite and fades out from there to its rim. The spots are drawn
-        // at the far end of the depth range, so that none of them cuts into another and the halos of the layer cover
-        // them
-        vtkOpenGLShaderProperty* shaderProperty = vtkOpenGLShaderProperty::SafeDownCast(Actor->GetShaderProperty());
-        if (shaderProperty != nullptr)
-        {
-            shaderProperty->AddFragmentShaderReplacement("//VTK::Light::Impl", true,
-                "//VTK::Light::Impl\n"
-                "  float glowDistance = length(2.0 * gl_PointCoord - vec2(1.0));\n"
-                "  if (glowDistance > 1.0) { discard; }\n"
-                "  gl_FragData[0].a *= 1.0 - smoothstep(0.25, 1.0, glowDistance);\n", false);
-            shaderProperty->AddFragmentShaderReplacement("//VTK::Depth::Impl", true,
-                                                         "//VTK::Depth::Impl\n  gl_FragDepth = 1.0;\n", false);
-        }
-        RendererCommand = vtkSmartPointer<vtkCallbackCommand>::New();
-        RendererCommand->SetClientData(this);
-        RendererCommand->SetCallback(OnRendererStart);
-        RendererObserverTag = Renderer->AddObserver(vtkCommand::StartEvent, RendererCommand);
-        Actor->VisibilityOff();
-        Renderer->AddActor(Actor);
+        vtkOpenGLShaderProperty* shaderProperty = vtkOpenGLShaderProperty::SafeDownCast(actor->GetShaderProperty());
+        if (shaderProperty == nullptr) return actor;
+        shaderProperty->AddFragmentShaderReplacement("//VTK::Light::Impl", true,
+            "//VTK::Light::Impl\n"
+            "  float glowDistance = length(2.0 * gl_PointCoord - vec2(1.0));\n" + shape, false);
+        shaderProperty->AddFragmentShaderReplacement("//VTK::Depth::Impl", true,
+            "//VTK::Depth::Impl\n"
+            "  gl_FragDepth = 1.0 - 1.2e-7 * float(" + depthSteps + " - min(gl_PrimitiveID, 32767));\n", false);
+        return actor;
     }
 
     SmallFeatureGlow::~SmallFeatureGlow()
     {
         Renderer->RemoveObserver(RendererObserverTag);
         Renderer->RemoveActor(Actor);
+        Renderer->RemoveActor(RimActor);
     }
 
     // The pieces of the data are its cells joined by the points they share
@@ -246,6 +265,7 @@ namespace vtkn
         Items.clear();
         ItemsVersion++;
         Actor->VisibilityOff();
+        RimActor->VisibilityOff();
     }
 
     void SmallFeatureGlow::OnRendererStart(vtkObject*, unsigned long, void* clientData, void*)
@@ -305,14 +325,51 @@ namespace vtkn
                     AddSpot(Items[i], center, shownItem.PieceStrengths[j]);
             }
         }
+        // The strongest spots are drawn first. Of the spots that fall on one place of the screen, as those of the
+        // faces and of the edges of one item do, only the first one is drawn: the smoothed rim of a spot that is a
+        // little off would show inside the other one
         vtkIdType count = SpotPoints->GetNumberOfPoints();
+        std::vector<vtkIdType> order(count);
+        for (vtkIdType i = 0; i < count; i++) order[i] = i;
+        std::stable_sort(order.begin(), order.end(), [this](vtkIdType first, vtkIdType second) {
+            return SpotColors->GetValue(4 * first + 3) > SpotColors->GetValue(4 * second + 3);
+        });
+        std::map<std::pair<int, int>, std::vector<std::pair<double, double>>> drawn;
         vtkNew<vtkCellArray> vertices;
-        for (vtkIdType i = 0; i < count; i++) vertices->InsertNextCell(1, &i);
+        for (vtkIdType i = 0; i < count; i++)
+        {
+            double point[3];
+            SpotPoints->GetPoint(order[i], point);
+            Renderer->SetWorldPoint(point[0], point[1], point[2], 1);
+            Renderer->WorldToDisplay();
+            double display[3];
+            Renderer->GetDisplayPoint(display);
+            int column = static_cast<int>(std::floor(display[0] / SameSpotDistance));
+            int row = static_cast<int>(std::floor(display[1] / SameSpotDistance));
+            bool isDrawn = false;
+            for (int j = -1; j <= 1 && !isDrawn; j++)
+            {
+                for (int k = -1; k <= 1 && !isDrawn; k++)
+                {
+                    auto cell = drawn.find({ column + j, row + k });
+                    if (cell == drawn.end()) continue;
+                    for (const std::pair<double, double>& other : cell->second)
+                    {
+                        if (std::hypot(other.first - display[0], other.second - display[1]) < SameSpotDistance)
+                            isDrawn = true;
+                    }
+                }
+            }
+            if (isDrawn) continue;
+            drawn[{ column, row }].push_back({ display[0], display[1] });
+            vertices->InsertNextCell(1, &order[i]);
+        }
         Spots->SetVerts(vertices);
         SpotPoints->Modified();
         SpotColors->Modified();
         Spots->Modified();
         Actor->SetVisibility(count > 0 ? 1 : 0);
+        RimActor->SetVisibility(Actor->GetVisibility());
     }
 
     // What the spots follow from: the items, the camera, the size of the window, and the actors of the items with

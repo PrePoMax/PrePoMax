@@ -417,10 +417,10 @@ namespace vtkn
         void ClearSelectionHalos();
         static void OnHaloRendererStart(vtkObject* caller, unsigned long eventId, void* clientData, void* callData);
         std::vector<SelectionHaloEntry> SelectionHalos;
-        // The glow of the small selected items. The one of the secondary highlight color is wider and drawn under
-        // the one of the primary color, so that it shows around it where both are selected in one place
-        static constexpr float SelectionGlowDiameter = 44;
-        static constexpr float SecondarySelectionGlowDiameter = 76;
+        // The glow of the small selected items. The one of the secondary highlight color is drawn under the one of
+        // the primary color
+        static constexpr float SelectionGlowDiameter = 40;
+        static constexpr float SecondarySelectionGlowDiameter = 40;
         void AddSelectionGlow(PartActor& actor);
         bool SelectionGlowEnabled = true;
         std::unique_ptr<SmallFeatureGlow> SecondarySelectionGlow;
