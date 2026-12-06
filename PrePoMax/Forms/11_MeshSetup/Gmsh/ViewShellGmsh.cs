@@ -33,7 +33,7 @@ namespace PrePoMax.Forms
                               "edge follow it; the structured faces have such rows already. Holes puts the row along " +
                               "every boundary loop of a face but the outer one and along the edges inside it; All " +
                               "edges puts it along every edge. A face keeps its free mesh where the rows would lower " +
-                              "its worst corner below 90 % of the free mesh's.")]
+                              "its worst corner below 0.45 and 80 % of the free mesh's.")]
         [Id(9, 3)]
         public GmshBoundaryLayerEnum BoundaryLayer
         {

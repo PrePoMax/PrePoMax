@@ -13,11 +13,13 @@
 #      a plate 100 x 60 with a V notch of 40 degrees, a round hole of the radius 8 and a straight edge inside it,
 #      a zone of a sphere between the elevations 10 and 60 degrees (two round loops and a seam),
 #      a quarter of a cylinder wall with an arc inside it, and
-#      a ring segment between the radii 40 and 50, a face two elements thin.
-#    The sphere, the wall and the ring segment are meshed free (no transfinite, submapped or three-sided faces).
+#      a ring segment between the radii 40 and 50, a face two elements thin, and
+#      an L with a corner turning 270 degrees into the face.
+#    The sphere, the wall, the ring segment and the L are meshed free (no transfinite, submapped or three-sided faces).
 #    With 'All' at least 90 % of the nodes on the edges sit in a row (in two quads, four on an edge inside, their
 #    edge into the face within 25 degrees of square to it), more than without rows unless the free mesh has that
-#    already (the sphere zone); the rows end in quads again under the quad-dominant recombination. 'Holes' lays the
+#    already (the sphere zone); the rows end in quads again under the quad-dominant recombination, the corners of
+#    the faces stay in one quad and the 270 degree corner of the L lies in three. 'Holes' lays the
 #    rows of the plate along the hole and the inner edge only. 'BlossomFullQuad' lays only the loops with no node
 #    left out and keeps quads only. No face writes that its rows were refused, the elements, the triangles and the
 #    worst corner sine are as recorded, and the item keeps and shows the setting.
@@ -34,7 +36,7 @@ from System.Windows.Forms import Application
 
 MAX_SIZE = 4.0
 SPACING = 150.0
-SHAPES = ["plate", "sphere zone", "wall", "ring segment"]
+SHAPES = ["plate", "sphere zone", "wall", "ring segment", "L"]
 FREE = {"transfinite_four_sided": False, "transfinite_submapped": False, "transfinite_three_sided": "No"}
 # By case: the elements, the triangles and the floor of the worst corner sine; filled from a run with RECORD set
 EXPECTED = {("plate", "None", "QuadDominant"): (431, 0, 0.60),
@@ -45,10 +47,9 @@ EXPECTED = {("plate", "None", "QuadDominant"): (431, 0, 0.60),
             ("wall", "None", "QuadDominant"): (364, 0, 0.68),
             ("wall", "All", "QuadDominant"): (444, 0, 0.65),
             ("ring segment", "None", "QuadDominant"): (80, 0, 0.67),
-            ("ring segment", "All", "QuadDominant"): None}
-# The faces whose rows would lower the worst corner below 90 % of that of the free mesh: the zone of the sphere (the rows
-# end at its seam) and the ring segment two elements thin
-REFUSED = ["sphere zone", "ring segment"]
+            ("ring segment", "All", "QuadDominant"): (136, 0, 0.60)}
+# The faces whose rows would lower the worst corner below max(0.45, 80 %) of that of the free mesh
+REFUSED = []
 RECORD = os.environ.get("PMX_ROWS_RECORD") is not None
 MIN_RING_SHARE = 0.9
 
@@ -293,6 +294,16 @@ def main():
         check(share >= MIN_RING_SHARE and (share > share_none or share_none >= MIN_RING_SHARE),
               "the rows of the " + shape + " cover " + str(share) + " of its edges, " + str(share_none) +
               " without rows")
+    # The L: its corner turning 270 degrees into the face fans out into three quads, one of them joining the copies
+    # on either side of it to an inner node
+    _, share_none = run_case(parts, "L", None, "QuadDominant", True)
+    face, share = run_case(parts, "L", "All", "QuadDominant", True)
+    check(share >= MIN_RING_SHARE and share > share_none, "the rows of the L cover " + str(share) + " of its edges, " +
+          str(share_none) + " without rows")
+    corner = [node for node, p in face.xyz.items() if abs(p[0] - 4 * SPACING - 30) < 1E-6 and abs(p[1] - 30) < 1E-6]
+    around = [element for element in face.elements if corner and corner[0] in element]
+    check(len(corner) == 1 and len(around) == 3 and all(len(element) == 4 for element in around),
+          "the corner of the L lies in " + str([len(element) for element in around]) + " elements, not three quads")
     print("TEST PASSED")
 
 

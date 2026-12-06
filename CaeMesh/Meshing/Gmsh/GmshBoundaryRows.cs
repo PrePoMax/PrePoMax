@@ -17,20 +17,22 @@ using GmshCommon;
 namespace CaeMesh
 {
     /// <summary>
-    /// Lays one row of quads along the boundary loops of a face gmsh meshed free, so that every element touching an edge
-    /// of the face is a quad with a side on it. The nodes on the edges of the face and their numbers stay as they are;
-    /// only inner nodes are added. The mesh gmsh made is pillowed (Insert): every node of a loop gets a copy a short
-    /// step into the face, which the elements of the node take over, and every segment of the loop is joined to the
-    /// copies of its nodes by a quad. A corner turning less than CornerMergeMaxAngleDeg in one quad keeps one quad: the
-    /// nodes beside it share one copy. The inner nodes and the copies are then smoothed on the surface
-    /// (GmshQuadSurface.Smooth), which grows the row to the size of the elements beside it and shrinks the free mesh
-    /// inside it. The edges inside the face are cut open first (GmshQuadMesher.CutAlongEmbeddedEdges), so that each of
-    /// their sides is a loop of its own. A node gets no copy, and the row is left out beside it, where the face turns
-    /// sharper than MinCornerAngleDeg or wider than MaxCornerAngleDeg (the free end of an edge inside the face), where a
-    /// seam leaves the loop, and where the face is one element thin: an element of the node reaches a node of the
-    /// boundary that is not one of its next ones along its loop. A segment with one node left out gets a triangle, one
-    /// with both none. Straighten then squares the rows of the final mesh to the boundary, and Lay keeps them only where
-    /// the worst corner of the face stays within LaidWorstCornerShare of that of the free mesh.
+    /// Lays one row of quads along the boundary loops of a face gmsh meshed free, so that every element touching an
+    /// edge of the face is a quad with a side on it. The nodes on the edges of the face and their numbers stay as they
+    /// are; only inner nodes are added. The mesh gmsh made is pillowed (Insert): every node of a loop gets a copy a
+    /// short step into the face, which the elements of the node take over, and every segment of the loop is joined to
+    /// the copies of its nodes by a quad. A corner turning less than CornerMergeMaxAngleDeg in one quad keeps one quad:
+    /// the nodes beside it share one copy; a corner turning more than FanMinAngleDeg into the face fans out into three
+    /// quads. The inner nodes and the copies are then smoothed on the surface (GmshQuadSurface.Smooth), which grows the
+    /// row to the size of the elements beside it and shrinks the free mesh inside it. The edges inside the face are cut
+    /// open first (GmshQuadMesher.CutAlongEmbeddedEdges), so that each of their sides is a loop of its own. A node gets
+    /// no copy, and the row is left out beside it, where the face turns sharper than MinCornerAngleDeg or wider than
+    /// MaxCornerAngleDeg (the free end of an edge inside the face), where a seam leaves the loop, and where the face is
+    /// one element thin: an element of the node reaches a node of the boundary that is not one of its next ones along
+    /// its loop. A segment with one node left out gets a triangle, one with both none. Straighten then squares the rows
+    /// of the final mesh to the boundary, and Lay keeps them only where the worst corner of the face stays above
+    /// LaidMinScaledJacobian and LaidWorstCornerShare of that of the free mesh, or above that of the free mesh when it
+    /// is lower.
     /// </summary>
     public static class GmshBoundaryRows
     {
@@ -47,8 +49,10 @@ namespace CaeMesh
         private const double StraightenedShare = 0.9;
         private const double StraightenedMinScaledJacobian = 0.6;
         private const int NumOfLayRounds = 3;
-        public const double CornerMergeMaxAngleDeg = 120;
-        private const double LaidWorstCornerShare = 0.9;
+        public const double CornerMergeMaxAngleDeg = 135;
+        public const double FanMinAngleDeg = 225;
+        public const double LaidMinScaledJacobian = 0.45;
+        private const double LaidWorstCornerShare = 0.8;
         private const int NumOfLeftOutRings = 2;
 
 
@@ -76,15 +80,32 @@ namespace CaeMesh
         }
 
 
+        /// <summary>
+        /// A corner of a loop that turns into the face and fans out: the elements around it on either side of its edge
+        /// into the face to the far node, and the ways into the face square to the segments before and after it, along
+        /// which its two copies go.
+        /// </summary>
+        private class RowFan
+        {
+            public List<int> FirstElements;
+            public List<int> SecondElements;
+            public int Far;
+            public double[] FirstWay;
+            public double[] SecondWay;
+            public int FirstCopy;
+            public int SecondCopy;
+        }
+
+
         // Methods                                                                                                                  
         /// <summary>
         /// Lays the rows the setting asks for on the face of the gmsh surface (Insert), joins the triangles at their
-        /// ends into quads again under the quad-dominant recombination (GmshQuadMesher) and squares them to the boundary
-        /// (Straighten). The face keeps the rows only when nothing folds and its worst corner does not fall below
-        /// LaidWorstCornerShare of the worst one of the free mesh; otherwise the free mesh is put back, the nodes of the
-        /// loops within NumOfLeftOutRings rings of elements of each element whose worst corner is lower get no copy,
-        /// and the rows are laid again, at most NumOfLayRounds times. Returns whether the face has rows; reason, when it has none
-        /// for that, why.
+        /// ends into quads again under the quad-dominant recombination (GmshQuadMesher) and squares them to the
+        /// boundary (Straighten). The face keeps the rows only when nothing folds and its worst corner does not fall
+        /// below LaidMinScaledJacobian and LaidWorstCornerShare of the worst one of the free mesh, or below that one
+        /// when it is lower; otherwise the free mesh is put back, the nodes of the loops within NumOfLeftOutRings rings
+        /// of elements of each element whose worst corner is lower get no copy, and the rows are laid again, at most
+        /// NumOfLayRounds times. Returns whether the face has rows; reason, when it has none for that, why.
         /// </summary>
         public static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
                                bool quadDominant, out string reason)
@@ -95,7 +116,8 @@ namespace CaeMesh
             double originalWorst = GmshQuadSurface.Judge(surfaceId, original.Xyz, original.Uv, original.Elements, null,
                                                          out numOfFolded);
             HashSet<IntPtr> leftOutTags = new HashSet<IntPtr>();
-            double floor = LaidWorstCornerShare * originalWorst;
+            double floor = Math.Min(originalWorst,
+                                    Math.Max(LaidMinScaledJacobian, LaidWorstCornerShare * originalWorst));
             double worst = originalWorst;
             bool mergeCorners = true;
             int round = 0;
@@ -185,6 +207,7 @@ namespace CaeMesh
             Dictionary<int, double> nodeStep = new Dictionary<int, double>();
             Dictionary<int, int[]> corners = new Dictionary<int, int[]>();
             HashSet<int> mergedNodes = new HashSet<int>();
+            Dictionary<int, RowFan> fans = new Dictionary<int, RowFan>();
             foreach (var l in face.RowLoops.ToArray())
             {
                 List<int> loop = face.Loops[l];
@@ -226,11 +249,27 @@ namespace CaeMesh
                     nodeDirection.Remove(node);
                     nodeStep.Remove(node);
                 }
-                if (triangles || loop.All(node => nodeDirection.ContainsKey(node) || corners.ContainsKey(node))) continue;
+                // A corner turning more than FanMinAngleDeg into the face fans out: the elements around it on either
+                // side of its edge into the face nearest the way in take a copy square to the segment on their side,
+                // and a quad joins the corner, those copies and the far node of that edge
+                for (int i = 0; i < loop.Count; i++)
+                {
+                    int node = loop[i];
+                    int previous = loop[(i + loop.Count - 1) % loop.Count];
+                    int next = loop[(i + 1) % loop.Count];
+                    RowFan fan;
+                    if (!nodeDirection.ContainsKey(node) || mergedNodes.Contains(node) ||
+                        GetFanAngleDeg(node, face) < FanMinAngleDeg ||
+                        !TryGetFan(face, l, i, previous, next, nodeDirection[node], out fan)) continue;
+                    fans.Add(node, fan);
+                }
+                if (triangles || loop.All(node => nodeDirection.ContainsKey(node) || corners.ContainsKey(node)))
+                    continue;
                 foreach (var node in loop)
                 {
                     nodeDirection.Remove(node);
                     nodeStep.Remove(node);
+                    fans.Remove(node);
                     int[] corner;
                     if (!corners.TryGetValue(node, out corner)) continue;
                     mergedNodes.Remove(corner[0]);
@@ -242,8 +281,9 @@ namespace CaeMesh
             if (nodeDirection.Count == 0) return false;
             // The copies follow the inner nodes, the copies shared at the corners follow them
             int[] copies = Enumerable.Repeat(-1, numOfNodes).ToArray();
-            List<int> copiedNodes = nodeDirection.Keys.Where(node => !mergedNodes.Contains(node)).OrderBy(node => node)
-                                                 .ToList();
+            List<int> copiedNodes = nodeDirection.Keys.Where(node => !mergedNodes.Contains(node) &&
+                                                                     !fans.ContainsKey(node))
+                                                 .OrderBy(node => node).ToList();
             for (int k = 0; k < copiedNodes.Count; k++) copies[copiedNodes[k]] = numOfNodes + k;
             List<int> cornerNodes = corners.Keys.OrderBy(node => node).ToList();
             for (int k = 0; k < cornerNodes.Count; k++)
@@ -251,12 +291,25 @@ namespace CaeMesh
                 int[] corner = corners[cornerNodes[k]];
                 copies[corner[0]] = copies[corner[1]] = numOfNodes + copiedNodes.Count + k;
             }
+            List<int> fanNodes = fans.Keys.OrderBy(node => node).ToList();
+            Dictionary<int, int> elementFanCopy = new Dictionary<int, int>();
+            for (int k = 0; k < fanNodes.Count; k++)
+            {
+                RowFan fan = fans[fanNodes[k]];
+                fan.FirstCopy = numOfNodes + copiedNodes.Count + cornerNodes.Count + 2 * k;
+                fan.SecondCopy = fan.FirstCopy + 1;
+                foreach (var e in fan.FirstElements) elementFanCopy[e] = fan.FirstCopy;
+                foreach (var e in fan.SecondElements) elementFanCopy[e] = fan.SecondCopy;
+            }
             HashSet<int> cornerElements = new HashSet<int>(corners.Values.Select(corner => corner[2]));
             List<int[]> newElements = new List<int[]>();
             for (int e = 0; e < face.Elements.Length; e++)
             {
                 if (cornerElements.Contains(e)) continue;
-                newElements.Add(face.Elements[e].Select(node => copies[node] >= 0 ? copies[node] : node).ToArray());
+                int fanCopy;
+                newElements.Add(face.Elements[e].Select(node => fans.ContainsKey(node) &&
+                                                                elementFanCopy.TryGetValue(e, out fanCopy) ? fanCopy :
+                                                                copies[node] >= 0 ? copies[node] : node).ToArray());
             }
             foreach (var l in face.RowLoops)
             {
@@ -266,23 +319,32 @@ namespace CaeMesh
                     int a = loop[i];
                     int b = loop[(i + 1) % loop.Count];
                     int[] corner;
+                    RowFan fan;
                     if (corners.ContainsKey(a)) continue;
-                    if (corners.TryGetValue(b, out corner)) newElements.Add(new int[] { a, b, corner[1], copies[a] });
-                    else if (copies[a] >= 0 && copies[b] >= 0)
-                        newElements.Add(new int[] { a, b, copies[b], copies[a] });
-                    else if (copies[a] >= 0) newElements.Add(new int[] { a, b, copies[a] });
-                    else if (copies[b] >= 0) newElements.Add(new int[] { a, b, copies[b] });
+                    int copyA = fans.TryGetValue(a, out fan) ? fan.SecondCopy : copies[a];
+                    int copyB = fans.TryGetValue(b, out fan) ? fan.FirstCopy : copies[b];
+                    if (corners.TryGetValue(b, out corner)) newElements.Add(new int[] { a, b, corner[1], copyA });
+                    else if (copyA >= 0 && copyB >= 0) newElements.Add(new int[] { a, b, copyB, copyA });
+                    else if (copyA >= 0) newElements.Add(new int[] { a, b, copyA });
+                    else if (copyB >= 0) newElements.Add(new int[] { a, b, copyB });
                     else continue;
                     numOfRowElements++;
                 }
             }
+            foreach (var node in fanNodes)
+            {
+                RowFan fan = fans[node];
+                newElements.Add(new int[] { node, fan.SecondCopy, fan.Far, fan.FirstCopy });
+                numOfRowElements++;
+            }
             int[][] rowElements = newElements.ToArray();
-            int numOfAllNodes = numOfNodes + copiedNodes.Count + cornerNodes.Count;
+            int numOfAllNodes = numOfNodes + copiedNodes.Count + cornerNodes.Count + 2 * fanNodes.Count;
             double[][] rowXyz = new double[numOfAllNodes][];
             double[][] rowUv = new double[numOfAllNodes][];
             Array.Copy(face.Xyz, rowXyz, numOfNodes);
             Array.Copy(face.Uv, rowUv, numOfNodes);
-            // The shared copy of a corner halfway between the middle of the nodes beside it and the far node of its quad
+            // The shared copy of a corner halfway between the middle of the nodes beside it and the far node of its
+            // quad
             Dictionary<int, double[]> cornerDirection = new Dictionary<int, double[]>();
             Dictionary<int, double> cornerStep = new Dictionary<int, double>();
             foreach (var node in cornerNodes)
@@ -312,7 +374,19 @@ namespace CaeMesh
             for (int attempt = 0; attempt < NumOfPlacementAttempts && !placed; attempt++, share *= 0.5)
             {
                 Dictionary<int, double> steps = copiedNodes.ToDictionary(node => node, node => share * nodeStep[node]);
-                if (!PlaceCopies(surfaceId, copiedNodes, nodeDirection, steps, face.Xyz, numOfNodes, rowXyz, rowUv))
+                bool fansPlaced = true;
+                foreach (var node in fanNodes)
+                {
+                    RowFan fan = fans[node];
+                    List<int> one = new List<int> { node };
+                    Dictionary<int, double> step = new Dictionary<int, double> { { node, share * nodeStep[node] } };
+                    fansPlaced &= PlaceCopies(surfaceId, one, new Dictionary<int, double[]> { { node, fan.FirstWay } },
+                                              step, face.Xyz, fan.FirstCopy, rowXyz, rowUv) &&
+                                  PlaceCopies(surfaceId, one, new Dictionary<int, double[]> { { node, fan.SecondWay } },
+                                              step, face.Xyz, fan.SecondCopy, rowXyz, rowUv);
+                }
+                if (!fansPlaced ||
+                    !PlaceCopies(surfaceId, copiedNodes, nodeDirection, steps, face.Xyz, numOfNodes, rowXyz, rowUv))
                 {
                     reason = "the copies of its boundary nodes could not be placed on its surface";
                     numOfRowElements = 0;
@@ -346,13 +420,13 @@ namespace CaeMesh
             return true;
         }
         /// <summary>
-        /// Squares the rows of the face of the gmsh surface to its boundary. A node of a loop that gets rows and lies in
-        /// two quads only has one edge into the face, along a row; the inner node at its other end is moved onto the
-        /// way into the face from the node, so that the row is as thick, across the segments beside the node, as it
-        /// is there, evened out along the loop and no thicker than those segments are long in the mean. The free mesh
+        /// Squares the rows of the face of the gmsh surface to its boundary. A node of a loop that gets rows and lies
+        /// in two quads only has one edge into the face, along a row; the inner node at its other end is moved onto the
+        /// way into the face from the node, so that the row is as thick, across the segments beside the node, as it is
+        /// there, evened out along the loop and no thicker than those segments are long in the mean. The free mesh
         /// inside is then smoothed again with those nodes held. The result is kept only when no element folds and its
-        /// worst corner is not below StraightenedShare of the worst one before and below the floor of Insert;
-        /// otherwise the face is left as it was. Returns whether its nodes were moved.
+        /// worst corner is not below StraightenedShare of the worst one before and below the floor of Insert; otherwise
+        /// the face is left as it was. Returns whether its nodes were moved.
         /// </summary>
         private static bool Straighten(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads)
         {
@@ -731,8 +805,74 @@ namespace CaeMesh
             direction = Add(inPrevious, inNext);
             if (!Normalize(direction)) return false;
             spread = Math.Max(0.5, Math.Min(Dot(direction, inPrevious), Dot(direction, inNext)));
-            reach = 0.5 * (GetDistance(face.Xyz[node], face.Xyz[previous]) + GetDistance(face.Xyz[node], face.Xyz[next]));
+            reach = 0.5 * (GetDistance(face.Xyz[node], face.Xyz[previous]) +
+                           GetDistance(face.Xyz[node], face.Xyz[next]));
             return reach > 0;
+        }
+        /// <summary>
+        /// The fan of node i of loop l: its elements in turn from the segment before it to the one after it, split at
+        /// the edge into the face whose far node lies nearest the way in, all of them quads or triangles. False where
+        /// the node has a single element or an edge into the face cannot be found.
+        /// </summary>
+        private static bool TryGetFan(RowFace face, int l, int i, int previous, int next, double[] wayIn,
+                                      out RowFan fan)
+        {
+            fan = null;
+            int node = face.Loops[l][i];
+            List<int> nodeElements = face.NodeElements[node];
+            if (nodeElements == null || nodeElements.Count < 2) return false;
+            // In turn from the element of the segment before the node
+            List<int> order = new List<int>();
+            List<int> fars = new List<int>();
+            int current = nodeElements.FirstOrDefault(e => face.Elements[e].Contains(previous));
+            if (!face.Elements[current].Contains(previous)) return false;
+            int from = previous;
+            while (true)
+            {
+                order.Add(current);
+                int[] element = face.Elements[current];
+                int c = Array.IndexOf(element, node);
+                int before = element[(c + element.Length - 1) % element.Length];
+                int after = element[(c + 1) % element.Length];
+                int other = before == from ? after : after == from ? before : -1;
+                if (other < 0) return false;
+                if (other == next) break;
+                int following = nodeElements.FirstOrDefault(e => e != current && !order.Contains(e) &&
+                                                                 face.Elements[e].Contains(other));
+                if (!nodeElements.Contains(following) || following == current || order.Contains(following) ||
+                    !face.Elements[following].Contains(other))
+                    return false;
+                fars.Add(other);
+                from = other;
+                current = following;
+            }
+            if (order.Count != nodeElements.Count || fars.Count == 0) return false;
+            // The edge nearest the way in
+            int split = -1;
+            double best = double.MinValue;
+            for (int k = 0; k < fars.Count; k++)
+            {
+                double[] way = Subtract(face.Xyz[fars[k]], face.Xyz[node]);
+                if (!Normalize(way)) continue;
+                double alignment = Dot(way, wayIn);
+                if (alignment > best)
+                {
+                    best = alignment;
+                    split = k;
+                }
+            }
+            if (split < 0 || fars[split] < face.NumOfFixedNodes) return false;
+            double[] normal = Scale(face.Normals[node], face.Orientation);
+            double[] firstWay = Cross(normal, Subtract(face.Xyz[node], face.Xyz[previous]));
+            double[] secondWay = Cross(normal, Subtract(face.Xyz[next], face.Xyz[node]));
+            if (!Normalize(firstWay) || !Normalize(secondWay)) return false;
+            fan = new RowFan();
+            fan.FirstElements = order.Take(split + 1).ToList();
+            fan.SecondElements = order.Skip(split + 1).ToList();
+            fan.Far = fars[split];
+            fan.FirstWay = firstWay;
+            fan.SecondWay = secondWay;
+            return true;
         }
         /// <summary>
         /// The one element of a corner node of a loop when it is a quad that holds the nodes before and after it on the
@@ -779,8 +919,8 @@ namespace CaeMesh
             IntPtr[] fixedNodeTags = face.NodeTags.Take(face.NumOfFixedNodes).ToArray();
             double[][] innerUv = uv.Skip(face.NumOfFixedNodes).ToArray();
             double[][] innerXyz = xyz.Skip(face.NumOfFixedNodes).ToArray();
-            GmshThreeBlockMesher.ReplaceSurfaceElements(face.SurfaceId, fixedNodeTags, elements, innerUv, innerXyz, false,
-                                                        quads);
+            GmshThreeBlockMesher.ReplaceSurfaceElements(face.SurfaceId, fixedNodeTags, elements, innerUv, innerXyz,
+                                                        false, quads);
         }
         /// <summary>
         /// Places the copies of the nodes their steps into the face along their ways, on the surface, from index
@@ -855,8 +995,8 @@ namespace CaeMesh
             return angle * 180 / Math.PI;
         }
         /// <summary>
-        /// Whether the face is one element thin at a node of a loop: an element of the node has a node on a loop that is
-        /// not one of the NumOfLoopNeighbours next nodes along its own loop on either side.
+        /// Whether the face is one element thin at a node of a loop: an element of the node has a node on a loop that
+        /// is not one of the NumOfLoopNeighbours next nodes along its own loop on either side.
         /// </summary>
         private static bool IsThin(int node, int loop, RowFace face)
         {

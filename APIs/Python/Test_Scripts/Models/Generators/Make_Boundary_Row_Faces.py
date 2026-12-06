@@ -11,6 +11,7 @@
 #   2  a quarter of a cylinder wall of the radius 50 and the height 60 about z, with an arc inside it at the height 30
 #      from 25 to 65 degrees
 #   3  a ring segment between the radii 40 and 50 turning through 120 degrees, a face two elements thin
+#   4  an L of 60 x 60 with a square of 30 cut from one corner: a corner turning 270 degrees into the face
 import math
 import os
 import sys
@@ -81,6 +82,9 @@ q = [polar(3, r, a, 0) for r, a in [(50, 30), (50, 150), (40, 150), (40, 30)]]
 centre = point(3, (0, 0))
 surface([[OCC.AddCircleArc(q[0], centre, q[1], True), OCC.AddLine(q[1], q[2]),
           OCC.AddCircleArc(q[2], centre, q[3], True), OCC.AddLine(q[3], q[0])]])
+# The L
+p = [point(4, q) for q in [(0, 0), (60, 0), (60, 30), (30, 30), (30, 60), (0, 60)]]
+surface([[OCC.AddLine(p[i], p[(i + 1) % len(p)]) for i in range(len(p))]])
 OCC.Synchronize()
 Gmsh.Write(os.path.join(OUT, "boundary_row_faces.brep"))
 Gmsh.FinalizeAll()
