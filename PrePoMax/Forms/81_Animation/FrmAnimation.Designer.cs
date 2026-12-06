@@ -39,6 +39,7 @@ namespace PrePoMax.Forms
         {
             this.components = new System.ComponentModel.Container();
             this.groupBox1 = new System.Windows.Forms.GroupBox();
+            this.cbInterpolateFrames = new System.Windows.Forms.CheckBox();
             this.lNumberOfTimeFrames = new System.Windows.Forms.Label();
             this.numNumberOfTimeFrames = new System.Windows.Forms.NumericUpDown();
             this.cbUniformTime = new System.Windows.Forms.CheckBox();
@@ -104,6 +105,7 @@ namespace PrePoMax.Forms
             // 
             this.groupBox1.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
+            this.groupBox1.Controls.Add(this.cbInterpolateFrames);
             this.groupBox1.Controls.Add(this.lNumberOfTimeFrames);
             this.groupBox1.Controls.Add(this.numNumberOfTimeFrames);
             this.groupBox1.Controls.Add(this.cbUniformTime);
@@ -118,13 +120,26 @@ namespace PrePoMax.Forms
             this.groupBox1.Controls.Add(this.rbScaleFactor);
             this.groupBox1.Location = new System.Drawing.Point(12, 133);
             this.groupBox1.Name = "groupBox1";
-            this.groupBox1.Size = new System.Drawing.Size(281, 126);
+            this.groupBox1.Size = new System.Drawing.Size(281, 151);
             this.groupBox1.TabIndex = 0;
             this.groupBox1.TabStop = false;
             this.groupBox1.Text = "Animation Type";
-            //
+            // 
+            // cbInterpolateFrames
+            // 
+            this.cbInterpolateFrames.AutoSize = true;
+            this.cbInterpolateFrames.Checked = true;
+            this.cbInterpolateFrames.CheckState = System.Windows.Forms.CheckState.Checked;
+            this.cbInterpolateFrames.Location = new System.Drawing.Point(42, 123);
+            this.cbInterpolateFrames.Name = "cbInterpolateFrames";
+            this.cbInterpolateFrames.Size = new System.Drawing.Size(191, 19);
+            this.cbInterpolateFrames.TabIndex = 13;
+            this.cbInterpolateFrames.Text = "Interpolate between increments";
+            this.cbInterpolateFrames.UseVisualStyleBackColor = true;
+            this.cbInterpolateFrames.CheckedChanged += new System.EventHandler(this.cbInterpolateFrames_CheckedChanged);
+            // 
             // lNumberOfTimeFrames
-            //
+            // 
             this.lNumberOfTimeFrames.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.lNumberOfTimeFrames.AutoSize = true;
             this.lNumberOfTimeFrames.Location = new System.Drawing.Point(119, 99);
@@ -132,9 +147,9 @@ namespace PrePoMax.Forms
             this.lNumberOfTimeFrames.Size = new System.Drawing.Size(104, 15);
             this.lNumberOfTimeFrames.TabIndex = 12;
             this.lNumberOfTimeFrames.Text = "Number of frames";
-            //
+            // 
             // numNumberOfTimeFrames
-            //
+            // 
             this.numNumberOfTimeFrames.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.numNumberOfTimeFrames.Location = new System.Drawing.Point(228, 97);
             this.numNumberOfTimeFrames.Maximum = new decimal(new int[] {
@@ -157,9 +172,9 @@ namespace PrePoMax.Forms
             0,
             0});
             this.numNumberOfTimeFrames.ValueChanged += new System.EventHandler(this.numNumberOfTimeFrames_ValueChanged);
-            //
+            // 
             // cbUniformTime
-            //
+            // 
             this.cbUniformTime.AutoSize = true;
             this.cbUniformTime.Location = new System.Drawing.Point(24, 98);
             this.cbUniformTime.Name = "cbUniformTime";
@@ -168,7 +183,7 @@ namespace PrePoMax.Forms
             this.cbUniformTime.Text = "Uniform time";
             this.cbUniformTime.UseVisualStyleBackColor = true;
             this.cbUniformTime.CheckedChanged += new System.EventHandler(this.cbUniformTime_CheckedChanged);
-            //
+            // 
             // lNumberOfAngles
             // 
             this.lNumberOfAngles.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
@@ -415,7 +430,7 @@ namespace PrePoMax.Forms
             this.groupBox2.Controls.Add(this.label1);
             this.groupBox2.Controls.Add(this.rbSwing);
             this.groupBox2.Controls.Add(this.rbLoop);
-            this.groupBox2.Location = new System.Drawing.Point(11, 265);
+            this.groupBox2.Location = new System.Drawing.Point(11, 290);
             this.groupBox2.Name = "groupBox2";
             this.groupBox2.Size = new System.Drawing.Size(281, 51);
             this.groupBox2.TabIndex = 16;
@@ -525,7 +540,7 @@ namespace PrePoMax.Forms
             | System.Windows.Forms.AnchorStyles.Right)));
             this.gbColorSpectrumLimits.Controls.Add(this.rbLimitsCurrentFrame);
             this.gbColorSpectrumLimits.Controls.Add(this.rbLimitsAllFrames);
-            this.gbColorSpectrumLimits.Location = new System.Drawing.Point(12, 322);
+            this.gbColorSpectrumLimits.Location = new System.Drawing.Point(12, 347);
             this.gbColorSpectrumLimits.Name = "gbColorSpectrumLimits";
             this.gbColorSpectrumLimits.Size = new System.Drawing.Size(281, 51);
             this.gbColorSpectrumLimits.TabIndex = 19;
@@ -648,7 +663,7 @@ namespace PrePoMax.Forms
             this.groupBox6.Controls.Add(this.btnClose);
             this.groupBox6.Controls.Add(this.cbSaveAsImages);
             this.groupBox6.Controls.Add(this.cbEncoderOptions);
-            this.groupBox6.Location = new System.Drawing.Point(11, 433);
+            this.groupBox6.Location = new System.Drawing.Point(11, 458);
             this.groupBox6.Name = "groupBox6";
             this.groupBox6.Size = new System.Drawing.Size(281, 73);
             this.groupBox6.TabIndex = 21;
@@ -692,7 +707,7 @@ namespace PrePoMax.Forms
             // groupBox4
             // 
             this.groupBox4.Controls.Add(this.cbGraphicsRam);
-            this.groupBox4.Location = new System.Drawing.Point(11, 379);
+            this.groupBox4.Location = new System.Drawing.Point(11, 404);
             this.groupBox4.Name = "groupBox4";
             this.groupBox4.Size = new System.Drawing.Size(281, 48);
             this.groupBox4.TabIndex = 22;
@@ -715,7 +730,7 @@ namespace PrePoMax.Forms
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.CancelButton = this.btnClose;
-            this.ClientSize = new System.Drawing.Size(304, 511);
+            this.ClientSize = new System.Drawing.Size(304, 536);
             this.Controls.Add(this.groupBox4);
             this.Controls.Add(this.groupBox6);
             this.Controls.Add(this.groupBox5);
@@ -805,5 +820,6 @@ namespace PrePoMax.Forms
         private System.Windows.Forms.CheckBox cbUniformTime;
         private System.Windows.Forms.Label lNumberOfTimeFrames;
         private System.Windows.Forms.NumericUpDown numNumberOfTimeFrames;
+        private System.Windows.Forms.CheckBox cbInterpolateFrames;
     }
 }

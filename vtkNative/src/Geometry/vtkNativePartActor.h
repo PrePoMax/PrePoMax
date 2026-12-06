@@ -118,6 +118,8 @@ namespace vtkn
                                int modelEdgePointCount);
         bool IsAnimated() const { return !AnimationFrames.empty(); }
         void SetAnimationFrame(int frameNumber);
+        // A frame between two frames, weighted toward the next one
+        void SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight);
         // SetExplodedViewActorPosition
         void SetPosition(const double position[3]);
         // The points of a symbol, which SetPoints moves instead of the glyphs it draws
@@ -205,6 +207,8 @@ namespace vtkn
             vtkn_extreme_nodes Extremes = {};
         };
         std::vector<AnimationFrame> AnimationFrames;
+        AnimationFrame BlendedAnimationFrame;
+        void ApplyAnimationFrame(const AnimationFrame& frame);
         bool GeometryHiddenBySectionView = false;
         bool ElementEdgesDrawnByParts = false;
         bool NodesVisible = false;

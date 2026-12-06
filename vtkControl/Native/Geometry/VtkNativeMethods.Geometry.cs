@@ -16,7 +16,7 @@ namespace vtkControl.Native
     internal static partial class VtkNativeMethods
     {
         // Variables
-        public const int GeometryApiVersion = 12;
+        public const int GeometryApiVersion = 13;
 
 
         // Methods
@@ -123,6 +123,9 @@ namespace vtkControl.Native
                                                                            int modelEdgePointCount);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_set_animation_frame(IntPtr view, int frameNumber);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_set_blended_animation_frame(IntPtr view, int frameNumber,
+                                                                                   int nextFrameNumber, double weight);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_get_bounds(IntPtr view, double[] bounds6, out int hasBounds);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

@@ -143,6 +143,7 @@ namespace vtkn
         void ShowTransformedActors(bool show);
         void SetExplodedViewOffsets(const std::map<std::string, std::array<double, 3>>& offsets);
         void SetAnimationFrame(int frameNumber);
+        void SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight);
         void RenderToPng(const std::string& fileName, bool transparentBackground, int magnification);
         void CreateSectionView(const vtkn_section_view& sectionView);
         void RemoveSectionView();

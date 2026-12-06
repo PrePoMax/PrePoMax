@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 /* Raised whenever this area changes incompatibly */
-#define VTKN_GEOMETRY_API_VERSION 12
+#define VTKN_GEOMETRY_API_VERSION 13
 
 /* Mirrors vtkRendererLayer of vtkControl: the base layer, the selection layer drawn over it, the overlay layer */
 typedef enum vtkn_layer
@@ -342,6 +342,10 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_add_animation_frame(vtkn_view view, con
                                                               int32_t model_edge_point_count);
 /* The frame every animated actor shows */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_animation_frame(vtkn_view view, int32_t frame_number);
+/* The frame between two frames of every animated actor, its points, normals and values blended linearly with the
+   weight (0 to 1) of the next frame */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_set_blended_animation_frame(vtkn_view view, int32_t frame_number,
+                                                                      int32_t next_frame_number, double weight);
 /* The bounds of the visible props of the base, selection and overlay layers (GetBoundingBox); has_bounds is 0
    when nothing is visible */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_get_bounds(vtkn_view view, double* bounds6, int32_t* has_bounds);

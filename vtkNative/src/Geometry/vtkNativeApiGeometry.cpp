@@ -458,6 +458,15 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_set_blended_animation_frame(vtkn_view view, int32_t frame_number,
+                                                                 int32_t next_frame_number, double weight)
+    {
+        return GuardVtk([&]() {
+            View::FromHandleOfGeometry(view)->SetAnimationFrame(frame_number, next_frame_number, weight);
+            return VTKN_OK;
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_view_get_bounds(vtkn_view view, double* bounds6, int32_t* has_bounds)
     {
         return GuardVtk([&]() {

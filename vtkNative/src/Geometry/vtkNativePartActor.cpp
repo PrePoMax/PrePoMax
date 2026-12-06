@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <utility>
@@ -547,6 +548,82 @@ namespace vtkn
             points->SetData(data);
             return points;
         }
+
+        // The values of two arrays of the same shape weighted toward the second; written into the reused array when
+        // it has that shape
+        vtkSmartPointer<vtkFloatArray> BlendArrays(vtkDataArray* first, vtkDataArray* second, double weight,
+                                                   vtkFloatArray* reused)
+        {
+            if (first == nullptr || second == nullptr) return nullptr;
+            int components = first->GetNumberOfComponents();
+            vtkIdType tuples = first->GetNumberOfTuples();
+            if (second->GetNumberOfComponents() != components || second->GetNumberOfTuples() != tuples) return nullptr;
+            vtkSmartPointer<vtkFloatArray> blended = reused;
+            if (blended == nullptr || blended->GetNumberOfComponents() != components ||
+                blended->GetNumberOfTuples() != tuples)
+            {
+                blended = vtkSmartPointer<vtkFloatArray>::New();
+                blended->SetNumberOfComponents(components);
+                blended->SetNumberOfTuples(tuples);
+            }
+            float* target = blended->GetPointer(0);
+            vtkIdType count = tuples * components;
+            vtkFloatArray* firstFloats = vtkFloatArray::SafeDownCast(first);
+            vtkFloatArray* secondFloats = vtkFloatArray::SafeDownCast(second);
+            if (firstFloats != nullptr && secondFloats != nullptr)
+            {
+                const float* firstValues = firstFloats->GetPointer(0);
+                const float* secondValues = secondFloats->GetPointer(0);
+                float firstWeight = static_cast<float>(1 - weight);
+                float secondWeight = static_cast<float>(weight);
+                for (vtkIdType i = 0; i < count; i++)
+                    target[i] = firstWeight * firstValues[i] + secondWeight * secondValues[i];
+            }
+            else
+            {
+                for (vtkIdType i = 0; i < count; i++)
+                {
+                    vtkIdType tuple = i / components;
+                    int component = static_cast<int>(i % components);
+                    target[i] = static_cast<float>((1 - weight) * first->GetComponent(tuple, component) +
+                                                   weight * second->GetComponent(tuple, component));
+                }
+            }
+            blended->Modified();
+            return blended;
+        }
+
+        vtkSmartPointer<vtkPoints> BlendPoints(vtkPoints* first, vtkPoints* second, double weight, vtkPoints* reused)
+        {
+            if (first == nullptr || second == nullptr) return nullptr;
+            vtkFloatArray* reusedData = reused != nullptr ? vtkFloatArray::SafeDownCast(reused->GetData()) : nullptr;
+            vtkSmartPointer<vtkFloatArray> data = BlendArrays(first->GetData(), second->GetData(), weight, reusedData);
+            if (data == nullptr) return nullptr;
+            if (reused != nullptr && data.GetPointer() == reusedData)
+            {
+                reused->Modified();
+                return reused;
+            }
+            vtkSmartPointer<vtkPoints> points = vtkSmartPointer<vtkPoints>::New();
+            points->SetData(data);
+            return points;
+        }
+
+        void NormalizeVectors(vtkFloatArray* vectors)
+        {
+            if (vectors == nullptr || vectors->GetNumberOfComponents() != 3) return;
+            float* values = vectors->GetPointer(0);
+            vtkIdType count = vectors->GetNumberOfTuples();
+            for (vtkIdType i = 0; i < count; i++)
+            {
+                float* vector = values + 3 * i;
+                float length = std::sqrt(vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]);
+                if (length <= 0) continue;
+                vector[0] /= length;
+                vector[1] /= length;
+                vector[2] /= length;
+            }
+        }
     }
 
     // Port of the frame part of InitializeAnimation: the frame's points, with the normals of the surface at them,
@@ -597,7 +674,51 @@ namespace vtkn
     {
         if (frameNumber < 0 || frameNumber >= static_cast<int>(AnimationFrames.size()))
             throw Error(VTKN_ERROR_INVALID_ARGUMENT, "The animation frame cannot be set.");
-        const AnimationFrame& frame = AnimationFrames[frameNumber];
+        ApplyAnimationFrame(AnimationFrames[frameNumber]);
+    }
+
+    // The points, normals and values of the frame between two frames are blended linearly into buffers kept for the
+    // next blended frame; the extreme nodes are the nearer frame's with the blended extreme values
+    void PartActor::SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight)
+    {
+        if (weight <= 0 || nextFrameNumber == frameNumber)
+        {
+            SetAnimationFrame(frameNumber);
+            return;
+        }
+        int frameCount = static_cast<int>(AnimationFrames.size());
+        if (frameNumber < 0 || frameNumber >= frameCount || nextFrameNumber < 0 || nextFrameNumber >= frameCount)
+            throw Error(VTKN_ERROR_INVALID_ARGUMENT, "The animation frame cannot be set.");
+        if (weight >= 1)
+        {
+            SetAnimationFrame(nextFrameNumber);
+            return;
+        }
+        const AnimationFrame& first = AnimationFrames[frameNumber];
+        const AnimationFrame& second = AnimationFrames[nextFrameNumber];
+        AnimationFrame& blended = BlendedAnimationFrame;
+        blended.Points = BlendPoints(first.Points, second.Points, weight, blended.Points);
+        blended.ModelEdgesPoints = BlendPoints(first.ModelEdgesPoints, second.ModelEdgesPoints, weight,
+                                               blended.ModelEdgesPoints);
+        vtkSmartPointer<vtkFloatArray> normals =
+            BlendArrays(first.PointNormals, second.PointNormals, weight, vtkFloatArray::SafeDownCast(blended.PointNormals));
+        NormalizeVectors(normals);
+        if (normals != nullptr) normals->SetName(PointNormalsName);
+        blended.PointNormals = normals;
+        blended.Values = BlendArrays(first.Values, second.Values, weight, blended.Values);
+        if (blended.Values != nullptr) blended.Values->SetName("scalars");
+        blended.HasExtremes = first.HasExtremes && second.HasExtremes;
+        if (blended.HasExtremes)
+        {
+            blended.Extremes = weight < 0.5 ? first.Extremes : second.Extremes;
+            blended.Extremes.min_value = (1 - weight) * first.Extremes.min_value + weight * second.Extremes.min_value;
+            blended.Extremes.max_value = (1 - weight) * first.Extremes.max_value + weight * second.Extremes.max_value;
+        }
+        ApplyAnimationFrame(blended);
+    }
+
+    void PartActor::ApplyAnimationFrame(const AnimationFrame& frame)
+    {
         // VTK 9 computes the bounds of a data set again only when its points changed after the last computation;
         // the points of a frame are older, so they are marked modified when they are shown
         if (frame.Points != nullptr) frame.Points->Modified();

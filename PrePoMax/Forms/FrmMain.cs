@@ -13228,19 +13228,20 @@ namespace PrePoMax
             InvokeIfRequired(_vtk.SetAnimationFrameData, time, stepId, stepIncrementId, modeNumber, nodalDiameter, scale,
                              allFramesScalarRange, animationType);
         }
-        public void SetAnimationFrame(int frameNum, bool scalarRangeFromAllFrames)
+        public void SetAnimationFrame(double framePosition, bool scalarRangeFromAllFrames)
         {
             CommitViewportEdit();
-            InvokeIfRequired(_vtk.SetAnimationFrame, frameNum, scalarRangeFromAllFrames);
+            InvokeIfRequired(_vtk.SetAnimationFrame, framePosition, scalarRangeFromAllFrames);
         }
-        public void SaveAnimationAsAVI(string fileName, int[] frames, int fps, bool scalarRangeFromAllFrames,
+        public void SaveAnimationAsAVI(string fileName, double[] framePositions, int fps, bool scalarRangeFromAllFrames,
                                        bool encoderOptions)
         {
-            InvokeIfRequired(_vtk.SaveAnimationAsAVI, fileName, frames, fps, scalarRangeFromAllFrames, encoderOptions);
+            InvokeIfRequired(_vtk.SaveAnimationAsAVI, fileName, framePositions, fps, scalarRangeFromAllFrames,
+                             encoderOptions);
         }
-        public void SaveAnimationAsImages(string fileName, int[] frames, bool scalarRangeFromAllFrames)
+        public void SaveAnimationAsImages(string fileName, double[] framePositions, bool scalarRangeFromAllFrames)
         {
-            InvokeIfRequired(_vtk.SaveAnimationAsImages, fileName, frames, scalarRangeFromAllFrames);
+            InvokeIfRequired(_vtk.SaveAnimationAsImages, fileName, framePositions, scalarRangeFromAllFrames);
         }
         // Widgets
         public void AddArrowWidget(string name, string text, string numberFormat, double[] anchorPoint,

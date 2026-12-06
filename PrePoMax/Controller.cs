@@ -29052,12 +29052,16 @@ namespace PrePoMax
                                                                          _currentFieldData.StepId,
                                                                          _currentFieldData.StepIncrementId);
         }
-        private void UpdateAnimationReferencePoints(int frameNumber)
+        private void UpdateAnimationReferencePoints(double framePosition)
         {
             FeResults result = _allResults.CurrentResult;
+            int frameNumber = (int)Math.Floor(framePosition);
             if (_currentView != ViewGeometryModelResults.Results || result == null || result.Mesh == null ||
                 _animationLocatorFieldData == null || frameNumber < 0 || frameNumber >= _animationLocatorFieldData.Length)
                 return;
+            float weight = (float)(framePosition - frameNumber);
+            int nextFrameNumber = weight > 0 && frameNumber + 1 < _animationLocatorFieldData.Length
+                ? frameNumber + 1 : frameNumber;
             //
             List<FeReferencePoint> referencePoints = new List<FeReferencePoint>();
             foreach (var entry in result.Mesh.ReferencePoints)
@@ -29068,6 +29072,37 @@ namespace PrePoMax
             }
             if (referencePoints.Count == 0) return;
             //
+            try
+            {
+                double[][] coors = GetAnimationReferencePointCoors(result, referencePoints, frameNumber);
+                if (nextFrameNumber != frameNumber)
+                {
+                    double[][] nextCoors = GetAnimationReferencePointCoors(result, referencePoints, nextFrameNumber);
+                    for (int i = 0; i < coors.Length; i++)
+                    {
+                        double[] blendedCoor = new double[coors[i].Length];
+                        for (int j = 0; j < blendedCoor.Length; j++)
+                            blendedCoor[j] = (1 - weight) * coors[i][j] + weight * nextCoors[i][j];
+                        coors[i] = blendedCoor;
+                    }
+                }
+                for (int i = 0; i < referencePoints.Count; i++)
+                {
+                    double[] coor = coors[i];
+                    double[][] nodeCoor = new double[][] { coor };
+                    string prefixName = GetSymbolPrefixName(null, "REFERENCE_POINT", referencePoints[i].Name);
+                    string nodesName = Globals.NameSeparator + "nodes";
+                    _form.UpdateOverlayPointsActor(prefixName + Globals.NameSeparator + "Border" + nodesName, nodeCoor);
+                    _form.UpdateOverlayPointsActor(prefixName + nodesName, nodeCoor);
+                    _form.UpdateOverlayCaptionActorPosition("RP" + Globals.NameSeparator + referencePoints[i].Name +
+                                                            "_name", coor);
+                }
+            }
+            catch { } // do not show the exception to the user
+        }
+        private double[][] GetAnimationReferencePointCoors(FeResults result, List<FeReferencePoint> referencePoints,
+                                                           int frameNumber)
+        {
             FieldData fieldData = _animationLocatorFieldData[frameNumber];
             float scale = _animationLocatorScale;
             if (_animationLocatorRatios != null) scale *= _animationLocatorRatios[frameNumber];
@@ -29080,20 +29115,12 @@ namespace PrePoMax
                     result.SetComplexResultTypeAndAngle(ComplexResultTypeEnum.RealAtAngle,
                                                         _animationLocatorAngles[frameNumber], fieldData);
                 //
-                foreach (FeReferencePoint referencePoint in referencePoints)
-                {
-                    double[] coor = result.GetDeformedReferencePointCoor(referencePoint, scale, fieldData.StepId,
-                                                                         fieldData.StepIncrementId);
-                    double[][] nodeCoor = new double[][] { coor };
-                    string prefixName = GetSymbolPrefixName(null, "REFERENCE_POINT", referencePoint.Name);
-                    string nodesName = Globals.NameSeparator + "nodes";
-                    _form.UpdateOverlayPointsActor(prefixName + Globals.NameSeparator + "Border" + nodesName, nodeCoor);
-                    _form.UpdateOverlayPointsActor(prefixName + nodesName, nodeCoor);
-                    _form.UpdateOverlayCaptionActorPosition("RP" + Globals.NameSeparator + referencePoint.Name + "_name",
-                                                            coor);
-                }
+                double[][] coors = new double[referencePoints.Count][];
+                for (int i = 0; i < referencePoints.Count; i++)
+                    coors[i] = result.GetDeformedReferencePointCoor(referencePoints[i], scale, fieldData.StepId,
+                                                                    fieldData.StepIncrementId);
+                return coors;
             }
-            catch { } // do not show the exception to the user
             finally
             {
                 if (_animationLocatorAngles != null)
@@ -35579,9 +35606,9 @@ namespace PrePoMax
             return frameData.ToArray();
         }
         // Animation
-        public void AnimationFrameChanged(int frameNumber, bool initializeAnnotationAnchors)
+        public void AnimationFrameChanged(double framePosition, bool initializeAnnotationAnchors)
         {
-            UpdateAnimationReferencePoints(frameNumber);
+            UpdateAnimationReferencePoints(framePosition);
             //
             _updatingAnimationAnnotations = true;
             _initializingAnimationAnnotationAnchors = initializeAnnotationAnchors;

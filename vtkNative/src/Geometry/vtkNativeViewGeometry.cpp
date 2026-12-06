@@ -714,6 +714,13 @@ namespace vtkn
         AdjustCameraDistanceAndClipping();
     }
 
+    void View::SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight)
+    {
+        for (PartActor* actor : GetBaseActors())
+            if (actor->IsAnimated()) actor->SetAnimationFrame(frameNumber, nextFrameNumber, weight);
+        AdjustCameraDistanceAndClipping();
+    }
+
     // Port of UpdateScalarFormatting without its widgets: the extreme nodes of the visible actors with color
     // contours give the range, the lookup table of the spectrum over it colors them, unknown values white
     void View::UpdateScalarFormatting(const vtkn_color_spectrum& spectrum, bool keepScalarBarVisible,

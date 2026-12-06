@@ -264,6 +264,11 @@ namespace vtkControl.Native
         {
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_animation_frame(Handle(), frameNumber));
         }
+        public void SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight)
+        {
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_blended_animation_frame(Handle(), frameNumber,
+                                                                                         nextFrameNumber, weight));
+        }
         //
         public double[] GetBounds()
         {

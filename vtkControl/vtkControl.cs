@@ -111,6 +111,8 @@ namespace vtkControl
         private Dictionary<string, double> _measurementArrowSymbolSizes;
         private vtkMaxAnimationFrameData _animationFrameData;
         private int _currentAnimationFrameNumber;
+        private int _currentAnimationNextFrameNumber;
+        private float _currentAnimationFrameWeight;
         private Color _primaryHighlightColor;
         private Color _secondaryHighlightColor;
         private bool _selectionGlow;
@@ -320,7 +322,7 @@ namespace vtkControl
         // Callbacks                                                                                                                
         public Func<string, string> Controller_GetAnnotationText;
         public Func<string, string> Controller_GetSectionViewHatchGroup;
-        public Action<int, bool> Controller_AnimationFrameChanged;
+        public Action<double, bool> Controller_AnimationFrameChanged;
         public Func<string, int, NodesExchangeData> Controller_GetAnimationLocatorNodes;
         public Func<string, int, PartExchangeData> Controller_GetVolumeGridData;
         public Func<string, int, int[], NodesExchangeData> Controller_GetAnimationNodes;
@@ -403,6 +405,8 @@ namespace vtkControl
             _measurementArrowSymbolSizes = new Dictionary<string, double>();
             _animationFrameData = null;
             _currentAnimationFrameNumber = -1;
+            _currentAnimationNextFrameNumber = -1;
+            _currentAnimationFrameWeight = 0;
             _primaryHighlightColor = Color.DodgerBlue;
             _secondaryHighlightColor = Color.Violet;
             _selectionGlow = true;
@@ -1414,9 +1418,17 @@ namespace vtkControl
         private PartExchangeData GetVolumeGridData(string sourceName)
         {
             if (Controller_GetVolumeGridData == null) return null;
-            // An animated part is built for the displayed frame
-            int frameNumber = _animationActors.ContainsKey(sourceName) ? _currentAnimationFrameNumber : -1;
-            return Controller_GetVolumeGridData(sourceName, frameNumber);
+            if (!_animationActors.ContainsKey(sourceName)) return Controller_GetVolumeGridData(sourceName, -1);
+            // An animated part is built for the displayed frame, which may lie between two frames
+            PartExchangeData data = Controller_GetVolumeGridData(sourceName, _currentAnimationFrameNumber);
+            if (data == null || data.Nodes == null || _currentAnimationFrameWeight <= 0) return data;
+            PartExchangeData nextData = Controller_GetVolumeGridData(sourceName, _currentAnimationNextFrameNumber);
+            if (nextData == null || nextData.Nodes == null) return data;
+            //
+            PartExchangeData blendedData = new PartExchangeData();
+            blendedData.Cells = data.Cells;
+            blendedData.Nodes = vtkMaxActorAnimationData.Blend(data.Nodes, nextData.Nodes, _currentAnimationFrameWeight);
+            return blendedData;
         }
         private void AddActorGeometry(vtkMaxActor actor, vtkRendererLayer layer)
         {
@@ -2770,6 +2782,8 @@ namespace vtkControl
             AddActorGeometry(actor, data.Layer);
             _animationActors.Add(actor.Name, actor);
             _currentAnimationFrameNumber = 0;
+            _currentAnimationNextFrameNumber = 0;
+            _currentAnimationFrameWeight = 0;
             int[] animationNodeIds = registerNodeIds
                 ? data.PartNodeIds ?? data.Geometry.Nodes.Ids
                 : null;
@@ -2921,7 +2935,8 @@ namespace vtkControl
         {
             minNode = null;
             maxNode = null;
-            if (_currentAnimationFrameNumber != 0 || _animationActors.Count == 0) return false;
+            if (_currentAnimationFrameNumber != 0 || _currentAnimationFrameWeight > 0 || _animationActors.Count == 0)
+                return false;
             //
             int frameCount = int.MaxValue;
             foreach (vtkMaxActor actor in _animationActors.Values)
@@ -3098,20 +3113,49 @@ namespace vtkControl
             return transformations;
         }
         //
-        public void SetAnimationFrame(int frameNumber, bool scalarRangeFromAllFrames)
+        // The frame position is the frame number with the weight of the next frame as its fraction
+        private void GetAnimationFrames(double framePosition, out int frameNumber, out int nextFrameNumber,
+                                        out float weight)
         {
+            int frameCount = _animationFrameData?.Time?.Length ?? 0;
+            frameNumber = (int)Math.Floor(framePosition);
+            weight = (float)(framePosition - frameNumber);
+            if (weight < 1E-6f) weight = 0;
+            else if (weight > 1 - 1E-6f)
+            {
+                frameNumber++;
+                weight = 0;
+            }
+            if (frameNumber < 0)
+            {
+                frameNumber = 0;
+                weight = 0;
+            }
+            else if (frameCount > 0 && frameNumber >= frameCount - 1)
+            {
+                frameNumber = Math.Min(frameNumber, frameCount - 1);
+                weight = 0;
+            }
+            nextFrameNumber = weight > 0 ? frameNumber + 1 : frameNumber;
+        }
+        public void SetAnimationFrame(double framePosition, bool scalarRangeFromAllFrames)
+        {
+            GetAnimationFrames(framePosition, out int frameNumber, out int nextFrameNumber, out float weight);
             _animationFrameData.UseAllFrameData = scalarRangeFromAllFrames;
             //
             if (_statusBlockWidget != null && _animationFrameData != null)
             {
-                _statusBlockWidget.StepNumber = _animationFrameData.StepId[frameNumber];
-                if (_animationFrameData.ModeNumber != null && _animationFrameData.ModeNumber[frameNumber] >= 0)
-                    _statusBlockWidget.IncrementNumber = _animationFrameData.ModeNumber[frameNumber];
+                int nearerFrameNumber = weight < 0.5f ? frameNumber : nextFrameNumber;
+                _statusBlockWidget.StepNumber = _animationFrameData.StepId[nearerFrameNumber];
+                if (_animationFrameData.ModeNumber != null && _animationFrameData.ModeNumber[nearerFrameNumber] >= 0)
+                    _statusBlockWidget.IncrementNumber = _animationFrameData.ModeNumber[nearerFrameNumber];
                 else
-                    _statusBlockWidget.IncrementNumber = _animationFrameData.StepIncrementId[frameNumber];
-                _statusBlockWidget.NodalDiameter = _animationFrameData.NodalDiameter?[frameNumber] ?? -1;
-                _statusBlockWidget.AnalysisTime = _animationFrameData.Time[frameNumber];
-                _statusBlockWidget.AnimationScaleFactor = _animationFrameData.ScaleFactor[frameNumber];
+                    _statusBlockWidget.IncrementNumber = _animationFrameData.StepIncrementId[nearerFrameNumber];
+                _statusBlockWidget.NodalDiameter = _animationFrameData.NodalDiameter?[nearerFrameNumber] ?? -1;
+                _statusBlockWidget.AnalysisTime = (1 - weight) * _animationFrameData.Time[frameNumber] +
+                                                  weight * _animationFrameData.Time[nextFrameNumber];
+                _statusBlockWidget.AnimationScaleFactor = (1 - weight) * _animationFrameData.ScaleFactor[frameNumber] +
+                                                          weight * _animationFrameData.ScaleFactor[nextFrameNumber];
                 _statusBlockWidget.AnimationType = _animationFrameData.AnimationType;
             }
             //
@@ -3127,9 +3171,12 @@ namespace vtkControl
             bool applyTransforms = _transforms.Count > 0;
             if (applyTransforms) RemoveTransformedActors();
             //
-            foreach (vtkMaxActor actor in _animationActors.Values) actor.SetAnimationFrame(frameNumber);
-            RunNative("SetAnimationFrame", () => _nativeMirror.SetAnimationFrame(frameNumber));
+            foreach (vtkMaxActor actor in _animationActors.Values)
+                actor.SetAnimationFrame(frameNumber, nextFrameNumber, weight);
+            RunNative("SetAnimationFrame", () => _nativeMirror.SetAnimationFrame(frameNumber, nextFrameNumber, weight));
             _currentAnimationFrameNumber = frameNumber;
+            _currentAnimationNextFrameNumber = nextFrameNumber;
+            _currentAnimationFrameWeight = weight;
             //
             if (applyTransforms) ApplyTransforms();
             //
@@ -3141,7 +3188,7 @@ namespace vtkControl
             UpdateScalarFormatting();
             //
             bool initializeArrowAnchors = _animationArrowAnchorRequests.Count > 0;
-            Controller_AnimationFrameChanged?.Invoke(frameNumber, initializeArrowAnchors);
+            Controller_AnimationFrameChanged?.Invoke(frameNumber + weight, initializeArrowAnchors);
             UpdateAnimatedArrowWidgetAnchors();
             //
             UpdateFollowerView();
@@ -3156,7 +3203,8 @@ namespace vtkControl
             return false;
         }
         //
-        public void SaveAnimationAsAVI(string fileName, int[] frames, int fps, bool scalarRangeFromAllFrames, bool encoderOptions)
+        public void SaveAnimationAsAVI(string fileName, double[] framePositions, int fps, bool scalarRangeFromAllFrames,
+                                       bool encoderOptions)
         {
             if (System.IO.File.Exists(fileName))
             {
@@ -3168,11 +3216,11 @@ namespace vtkControl
             }
             //
             if (_nativeMirror == null) return;
-            SaveNativeAnimationAsAVI(fileName, frames, fps, scalarRangeFromAllFrames, encoderOptions);
+            SaveNativeAnimationAsAVI(fileName, framePositions, fps, scalarRangeFromAllFrames, encoderOptions);
         }
-        public void SaveAnimationAsImages(string fileName, int[] frames, bool scalarRangeFromAllFrames)
+        public void SaveAnimationAsImages(string fileName, double[] framePositions, bool scalarRangeFromAllFrames)
         {
-            int count = frames.Length;
+            int count = framePositions.Length;
             if (count == 0) return;
 
             // create file names
@@ -3198,7 +3246,7 @@ namespace vtkControl
             if (_nativeMirror == null) return;
             for (int i = 0; i < count; i++)
             {
-                SetAnimationFrame(frames[i], scalarRangeFromAllFrames);
+                SetAnimationFrame(framePositions[i], scalarRangeFromAllFrames);
                 _nativeMirror.WritePng(fileNames[i], 1);
             }
         }
@@ -3232,6 +3280,8 @@ namespace vtkControl
             _animationActors.Clear();
             _animationNodeActors.Clear();
             _currentAnimationFrameNumber = -1;
+            _currentAnimationNextFrameNumber = -1;
+            _currentAnimationFrameWeight = 0;
             _animationArrowAnchors.Clear();
             _animationArrowAnchorRequests.Clear();
             _animationFrameData = new vtkMaxAnimationFrameData();
