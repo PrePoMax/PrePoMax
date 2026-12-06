@@ -22,15 +22,39 @@ namespace CaeMesh
     /// the outer cycle of an annulus to its hole. The nodes of a cut are laid once, straight between its ends, and
     /// shared by the patches beside it; every lattice is laid by SubmapMapping, every annulus by straight radial lines
     /// between its two cycles, turned to meet where they are nearest; the joined mesh is smoothed with the nodes of the
-    /// edges held, and replaces what gmsh meshed unless it folds or has a corner below MinScaledJacobian.
+    /// edges held, its corners below RaisedScaledJacobian raised by moving the inner nodes, and replaces what gmsh meshed unless it folds or has a corner below MinScaledJacobian.
     /// </summary>
     public static class GmshPatchMesher
     {
         // Variables
         public const double MinScaledJacobian = 0.3;
         private const int NumOfAnnulusSmoothings = 30;
+        private const int NumOfCornerSweeps = 8;
+        private const double RaisedScaledJacobian = 0.7;
         private const int IntervalTimeoutSeconds = 5;
+        /// <summary>
+        /// The worst corner of the laid patches below which the ends of the cuts beside it are moved.
+        /// </summary>
+        private const double MovedCutEndQuality = 0.6;
+        private const double MinMovedCutEndGain = 0.02;
+        private const double WorstCornerTolerance = 0.01;
+        private const int MaxNumOfMovedCutEnds = 2;
+        private const long MaxMovedCutEndMilliseconds = 2000;
+        private const int TrialTimeoutSeconds = 1;
+        private const double MirrorNodeTolerance = 0.01;
 
+
+        /// <summary>
+        /// The patches laid on one set of numbers of elements, and how good their mesh is.
+        /// </summary>
+        private sealed class LaidMesh
+        {
+            public double[][] Points;
+            public int[][] Quads;
+            public int[][] SplitNodes;
+            public int NumOfFolded;
+            public double MinScaledJacobian;
+        }
 
         // Methods
         public static bool Mesh(PatchFace face, bool quads, out string reason)
@@ -131,8 +155,67 @@ namespace CaeMesh
                 reason = ex.Message;
                 return false;
             }
-            IntervalProblem problem = new IntervalProblem(id => id > 0 ? getEdgeCount(id) : layout.Targets[id]);
-            for (int e = 0; e < numOfEdges; e++) problem.FixEdge(e + 1, edgeTags[e].Count - 1);
+            Func<int, int> getCount = edge => edgeTags[edge].Count - 1;
+            IntervalSolution solution = SolveCounts(layout, numOfEdges, getCount, null, IntervalTimeoutSeconds);
+            if (!solution.HasCounts || solution.ViolatedRows.Count > 0)
+            {
+                reason = "no numbers of elements of its cuts fit the numbers of its edges (" + solution.StatusName + ")";
+                return false;
+            }
+            LaidMesh laid = Lay(face, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, points,
+                                numOfBoundaryNodes, size, out reason);
+            if (laid == null) return false;
+            if (laid.NumOfFolded == 0 && laid.MinScaledJacobian < MovedCutEndQuality)
+            {
+                double[][][][] planeLoops = new double[face.LoopEdgeIds.Length][][][];
+                first = 0;
+                for (int l = 0; l < face.LoopEdgeIds.Length; l++)
+                {
+                    int n = face.LoopEdgeIds[l].Length;
+                    planeLoops[l] = Enumerable.Range(first, n).Select(e => edgeXyz[e].Select(face.ToPlane).ToArray())
+                                              .ToArray();
+                    first += n;
+                }
+                laid = MoveCutEnds(face, layout, laid, edgeNodes, getCount, points, numOfBoundaryNodes, size,
+                                   planeLoops);
+            }
+            if (laid.NumOfFolded > 0)
+            {
+                reason = laid.NumOfFolded + " of the " + laid.Quads.Length + " quads of its patches fold";
+                return false;
+            }
+            if (!(laid.MinScaledJacobian >= MinScaledJacobian))
+            {
+                reason = "its patches have a quad corner of the scaled Jacobian " +
+                         laid.MinScaledJacobian.ToString("0.###") + ", below " + MinScaledJacobian;
+                return false;
+            }
+            double[][] pointArray = laid.Points;
+            int[][] quadArray = laid.Quads;
+            int numOfNodes = pointArray.Length;
+            // The inner nodes in space and on the surface
+            List<double[]> innerXyz = new List<double[]>();
+            for (int n = numOfBoundaryNodes; n < numOfNodes; n++) innerXyz.Add(face.FromPlane(pointArray[n]));
+            double[][] innerUv = innerXyz.Count == 0 ? new double[0][] :
+                                 GmshThreeBlockMesher.GetParametricCoordinates(surfaceId, innerXyz);
+            List<double[]> outerXyz = Enumerable.Range(0, numOfOuterNodes)
+                                                .Select(n => face.FromPlane(pointArray[n])).ToList();
+            double[][] outerUv = GmshThreeBlockMesher.GetParametricCoordinates(surfaceId, outerXyz);
+            GmshThreeBlockMesher.ReplaceSurfaceMesh(surfaceId, boundaryTags.ToArray(), outerUv, quadArray, innerUv,
+                                                    innerXyz.ToArray(), quads);
+            return true;
+        }
+        /// <summary>
+        /// The numbers of elements of the parts of the edges and of the cuts, the edges held, and the parts of an edge
+        /// before each given split of it adding up to the given number.
+        /// </summary>
+        private static IntervalSolution SolveCounts(PatchCountLayout layout, int numOfEdges, Func<int, int> getCount,
+                                                    Dictionary<Tuple<int, int>, int> splitPrefixes,
+                                                    int timeoutSeconds)
+        {
+            Dictionary<int, int> targets = new Dictionary<int, int>(layout.Targets);
+            IntervalProblem problem = new IntervalProblem(id => id > 0 ? getCount(id - 1) : targets[id]);
+            for (int e = 0; e < numOfEdges; e++) problem.FixEdge(e + 1, getCount(e));
             foreach (var id in layout.Targets.Keys)
             {
                 problem.AddEdge(id);
@@ -140,16 +223,37 @@ namespace CaeMesh
             }
             for (int r = 0; r < layout.Rows.Count; r++)
                 problem.AddEqualSums("Row " + r, IntervalRowTierEnum.Hard, layout.Rows[r][0], layout.Rows[r][1]);
-            IntervalSolution solution = problem.Solve(false, IntervalTimeoutSeconds);
-            if (!solution.HasCounts || solution.ViolatedRows.Count > 0)
+            if (splitPrefixes != null)
             {
-                reason = "no numbers of elements of its cuts fit the numbers of its edges (" + solution.StatusName + ")";
-                return false;
+                int prefixId = layout.LastVirtualId;
+                foreach (var entry in splitPrefixes)
+                {
+                    prefixId--;
+                    targets[prefixId] = entry.Value;
+                    problem.AddEdge(prefixId);
+                    problem.FixEdge(prefixId, entry.Value);
+                    int[] before = layout.SegmentIds[entry.Key.Item1].Take(entry.Key.Item2).ToArray();
+                    problem.AddEqualSums("Split " + entry.Key.Item1 + "." + entry.Key.Item2, IntervalRowTierEnum.Hard,
+                                         before, new int[] { prefixId });
+                }
             }
+            return problem.Solve(false, timeoutSeconds);
+        }
+        /// <summary>
+        /// Lays the patches on the given numbers of elements: the nodes along the cuts, every lattice and annulus, and
+        /// the joined mesh smoothed with the boundary nodes held and its worst corners raised. Null, with the reason,
+        /// when a part of the layout does not fit.
+        /// </summary>
+        private static LaidMesh Lay(PatchFace face, PatchCountLayout layout, Dictionary<int, int> counts,
+                                    int[][] edgeNodes, Func<int, int> getCount, List<double[]> boundaryPoints,
+                                    int numOfBoundaryNodes, double size, out string reason)
+        {
+            reason = null;
+            int numOfEdges = edgeNodes.Length;
             double[][] splits = layout.Splits;
             int[][] segmentIds = layout.SegmentIds;
             int[] cutIds = layout.CutIds;
-            Dictionary<int, int> counts = solution.EdgeIdNumOfElements;
+            List<double[]> points = boundaryPoints.Select(point => (double[])point.Clone()).ToList();
             // The nodes where the cuts end, and the nodes along the cuts
             int[][] splitNodes = new int[numOfEdges][];
             for (int e = 0; e < numOfEdges; e++)
@@ -161,10 +265,10 @@ namespace CaeMesh
                     splitNodes[e][j] = index;
                     if (j < segmentIds[e].Length) index += counts[segmentIds[e][j]];
                 }
-                if (index != edgeTags[e].Count - 1)
+                if (index != getCount(e))
                 {
                     reason = "the parts of an edge do not add up to it";
-                    return false;
+                    return null;
                 }
             }
             Func<int, int, double, int> getNode = (vertex, edge, share) =>
@@ -173,6 +277,7 @@ namespace CaeMesh
                 int j = layout.GetSplitIndex(edge, share);
                 return j < 0 ? -1 : edgeNodes[edge][splitNodes[edge][j]];
             };
+            int numOfCuts = face.NumberOfCuts;
             int[][] cutNodes = new int[numOfCuts][];
             for (int c = 0; c < numOfCuts; c++)
             {
@@ -181,7 +286,7 @@ namespace CaeMesh
                 if (a < 0 || b < 0)
                 {
                     reason = "a cut does not end at a node of the edges";
-                    return false;
+                    return null;
                 }
                 int count = counts[cutIds[c]];
                 cutNodes[c] = new int[count + 1];
@@ -199,6 +304,7 @@ namespace CaeMesh
             List<int[]> elements = new List<int[]>();
             for (int p = 0; p < face.NumberOfPatches; p++)
             {
+                int firstElement = elements.Count;
                 int m = face.PieceKinds[p].Length;
                 int[][] pieceNodes = new int[m][];
                 for (int i = 0; i < m; i++)
@@ -216,14 +322,19 @@ namespace CaeMesh
                 }
                 bool laid = face.Annuli[p] ? LayAnnulus(face, p, pieceNodes, points, size, elements, out reason) :
                                              LayLattice(face, p, pieceNodes, layout.SideIds[p], layout.SideDirections[p],
-                                                        counts,
-                                                        points, elements, out reason);
-                if (!laid) return false;
+                                                        counts, points, elements, out reason);
+                if (!laid) return null;
+                // Every patch turned as the outer loop turns, as a whole, so that a quad of it that folds stays folded
+                double area = 0;
+                for (int i = firstElement; i < elements.Count; i++)
+                    area += GetSignedArea(elements[i].Select(n => points[n]).ToArray());
+                if (area < 0)
+                {
+                    for (int i = firstElement; i < elements.Count; i++) elements[i] = elements[i].Reverse().ToArray();
+                }
             }
-            // Every element turned as the outer loop turns, the joined mesh smoothed with the boundary nodes held
-            int[][] quadArray = elements.Select(element =>
-                GetSignedArea(element.Select(n => points[n]).ToArray()) < 0 ? element.Reverse().ToArray() : element)
-                                        .ToArray();
+            // The joined mesh smoothed with the boundary nodes held
+            int[][] quadArray = elements.ToArray();
             double[][] pointArray = points.ToArray();
             int numOfNodes = pointArray.Length;
             int[][] neighbours = ThreeBlockMapping.GetNeighbours(numOfNodes, quadArray.ToList());
@@ -237,30 +348,110 @@ namespace CaeMesh
                                        numOfBoundaryNodes, 1);
             QuadSmoothing.LowerConditionEnergy(pointArray, neighbours, quadArray, cornerStart, cornerQuads,
                                                cornerIndices, numOfBoundaryNodes, 1);
-            int numOfFolded = QuadSmoothing.CountFoldedElements(pointArray, quadArray, 1);
-            if (numOfFolded > 0)
+            int[] innerNodes = Enumerable.Range(numOfBoundaryNodes, numOfNodes - numOfBoundaryNodes).ToArray();
+            if (innerNodes.Length > 0)
+                QuadSmoothing.SmoothRegion(pointArray, quadArray, innerNodes, 1, NumOfCornerSweeps, RaisedScaledJacobian);
+            LaidMesh mesh = new LaidMesh();
+            mesh.Points = pointArray;
+            mesh.Quads = quadArray;
+            mesh.SplitNodes = splitNodes;
+            mesh.NumOfFolded = QuadSmoothing.CountFoldedElements(pointArray, quadArray, 1);
+            mesh.MinScaledJacobian = QuadSmoothing.GetMinScaledJacobian(pointArray, quadArray, 1);
+            return mesh;
+        }
+        /// <summary>
+        /// Moves the ends of the cuts beside the worst corners of the laid mesh by one node along their edges, each way,
+        /// and keeps the mesh whose worst corner rises the most, by at least MinMovedCutEndGain over the laid one. On a
+        /// face with a mirror line an end moves together with its mirror image, and an end without one is not moved.
+        /// The trials stop after MaxMovedCutEndMilliseconds.
+        /// </summary>
+        private static LaidMesh MoveCutEnds(PatchFace face, PatchCountLayout layout, LaidMesh laid, int[][] edgeNodes,
+                                            Func<int, int> getCount, List<double[]> boundaryPoints,
+                                            int numOfBoundaryNodes, double size, double[][][][] planeLoops)
+        {
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            // The nodes of the worst quads and of the quads around them
+            HashSet<int> worstNodes = new HashSet<int>();
+            foreach (var quad in laid.Quads)
             {
-                reason = numOfFolded + " of the " + quadArray.Length + " quads of its patches fold";
-                return false;
+                double quality = Enumerable.Range(0, quad.Length)
+                                           .Min(c => QuadSmoothing.GetElementScaledJacobian(laid.Points, quad, c, 1));
+                if (quality < laid.MinScaledJacobian + WorstCornerTolerance) worstNodes.UnionWith(quad);
             }
-            double minScaledJacobian = QuadSmoothing.GetMinScaledJacobian(pointArray, quadArray, 1);
-            if (!(minScaledJacobian >= MinScaledJacobian))
+            HashSet<int> nearNodes = new HashSet<int>(worstNodes);
+            foreach (var quad in laid.Quads)
             {
-                reason = "its patches have a quad corner of the scaled Jacobian " + minScaledJacobian.ToString("0.###") +
-                         ", below " + MinScaledJacobian;
-                return false;
+                if (quad.Any(worstNodes.Contains)) nearNodes.UnionWith(quad);
             }
-            // The inner nodes in space and on the surface
-            List<double[]> innerXyz = new List<double[]>();
-            for (int n = numOfBoundaryNodes; n < numOfNodes; n++) innerXyz.Add(face.FromPlane(pointArray[n]));
-            double[][] innerUv = innerXyz.Count == 0 ? new double[0][] :
-                                 GmshThreeBlockMesher.GetParametricCoordinates(surfaceId, innerXyz);
-            List<double[]> outerXyz = Enumerable.Range(0, numOfOuterNodes)
-                                                .Select(n => face.FromPlane(pointArray[n])).ToList();
-            double[][] outerUv = GmshThreeBlockMesher.GetParametricCoordinates(surfaceId, outerXyz);
-            GmshThreeBlockMesher.ReplaceSurfaceMesh(surfaceId, boundaryTags.ToArray(), outerUv, quadArray, innerUv,
-                                                    innerXyz.ToArray(), quads);
-            return true;
+            // The splits of the edges where the cuts end
+            List<Tuple<int, int>> ends = new List<Tuple<int, int>>();
+            for (int c = 0; c < face.NumberOfCuts; c++)
+            {
+                if (face.CutStartVertices[c] < 0)
+                    ends.Add(new Tuple<int, int>(face.CutStartEdges[c],
+                                                 layout.GetSplitIndex(face.CutStartEdges[c], face.CutStartShares[c])));
+                if (face.CutEndVertices[c] < 0)
+                    ends.Add(new Tuple<int, int>(face.CutEndEdges[c],
+                                                 layout.GetSplitIndex(face.CutEndEdges[c], face.CutEndShares[c])));
+            }
+            ends = ends.Where(end => end.Item2 > 0 && end.Item2 < laid.SplitNodes[end.Item1].Length - 1).Distinct()
+                       .ToList();
+            Func<Tuple<int, int>, int, double[]> getPoint = (end, step) =>
+                laid.Points[edgeNodes[end.Item1][laid.SplitNodes[end.Item1][end.Item2] + step]];
+            Func<Tuple<int, int>, int> getEndNode = end => edgeNodes[end.Item1][laid.SplitNodes[end.Item1][end.Item2]];
+            // The moves: an end alone, or an end and its mirror image, the image moving the way that keeps it one
+            List<double[][]> lines = PatchSymmetry.FindLines(planeLoops);
+            double tolerance = MirrorNodeTolerance * size;
+            List<Dictionary<Tuple<int, int>, int>> trials = new List<Dictionary<Tuple<int, int>, int>>();
+            HashSet<Tuple<int, int>> used = new HashSet<Tuple<int, int>>();
+            foreach (var end in ends.Where(end => nearNodes.Contains(getEndNode(end)))
+                                    .OrderBy(end => worstNodes.Contains(getEndNode(end)) ? 0 : 1))
+            {
+                if (used.Contains(end) || trials.Count >= 2 * MaxNumOfMovedCutEnds) continue;
+                Tuple<int, int> image = null;
+                if (lines.Count > 0)
+                {
+                    double[] reflected = PatchSymmetry.Reflect(lines[0], getPoint(end, 0));
+                    image = ends.FirstOrDefault(other => GetDistance(getPoint(other, 0), reflected) < tolerance);
+                    if (image == null || image.Equals(end)) continue;
+                }
+                foreach (var step in new int[] { -1, 1 })
+                {
+                    Dictionary<Tuple<int, int>, int> trial = new Dictionary<Tuple<int, int>, int> { { end, step } };
+                    if (image != null)
+                    {
+                        double[] reflected = PatchSymmetry.Reflect(lines[0], getPoint(end, step));
+                        int imageStep = GetDistance(getPoint(image, 1), reflected) <
+                                        GetDistance(getPoint(image, -1), reflected) ? 1 : -1;
+                        trial[image] = imageStep;
+                    }
+                    trials.Add(trial);
+                }
+                used.Add(end);
+                if (image != null) used.Add(image);
+            }
+            LaidMesh best = laid;
+            string reason;
+            foreach (var trial in trials)
+            {
+                if (watch.ElapsedMilliseconds > MaxMovedCutEndMilliseconds) break;
+                // A split stays between its neighbours on its edge
+                if (trial.Any(entry => laid.SplitNodes[entry.Key.Item1][entry.Key.Item2] + entry.Value <=
+                                       laid.SplitNodes[entry.Key.Item1][entry.Key.Item2 - 1] ||
+                                       laid.SplitNodes[entry.Key.Item1][entry.Key.Item2] + entry.Value >=
+                                       laid.SplitNodes[entry.Key.Item1][entry.Key.Item2 + 1])) continue;
+                Dictionary<Tuple<int, int>, int> prefixes = trial.ToDictionary(entry => entry.Key,
+                    entry => laid.SplitNodes[entry.Key.Item1][entry.Key.Item2] + entry.Value);
+                IntervalSolution solution = SolveCounts(layout, edgeNodes.Length, getCount, prefixes,
+                                                        TrialTimeoutSeconds);
+                if (!solution.HasCounts || solution.ViolatedRows.Count > 0) continue;
+                LaidMesh candidate = Lay(face, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, boundaryPoints,
+                                         numOfBoundaryNodes, size, out reason);
+                if (candidate == null || candidate.NumOfFolded > 0) continue;
+                if (candidate.MinScaledJacobian >= laid.MinScaledJacobian + MinMovedCutEndGain &&
+                    candidate.MinScaledJacobian > best.MinScaledJacobian) best = candidate;
+            }
+            return best;
         }
         /// <summary>
         /// Lays the lattice of the patch by SubmapMapping on the nodes of its logical sides, each piece split into its

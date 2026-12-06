@@ -29,7 +29,7 @@ MAX_SIZE = 3.0
 SPACING = 150.0
 SHAPES = ["rod", "notched square"]
 # By shape: the elements and the floor of the worst corner sine; filled from a run of the script with RECORD set
-EXPECTED = {"rod": (242, 0.46),
+EXPECTED = {"rod": (242, 0.70),
             "notched square": (1084, 0.76)}
 RECORD = os.environ.get("PMX_PATCH_RECORD") is not None
 
