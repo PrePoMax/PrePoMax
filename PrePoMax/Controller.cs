@@ -785,10 +785,7 @@ namespace PrePoMax
             // Tuple<NamedClass, string>   ...   Tuple<invalidItem, stepName>
             List<Tuple<NamedClass, string>> items = new List<Tuple<NamedClass, string>>();
             string[] invalidModelItems = _model.CheckValidity(items);
-            foreach (var entry in items)
-            {
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, entry.Item1.Name, entry.Item1, entry.Item2, false);
-            }
+            UpdateValidityTreeNodes(ViewGeometryModelResults.Model, items);
             //
             return invalidModelItems;
         }
@@ -799,12 +796,23 @@ namespace PrePoMax
             // Tuple<NamedClass, string>   ...   Tuple<invalidItem, stepName>
             List<Tuple<NamedClass, string>> items = new List<Tuple<NamedClass, string>>();
             string[] invalidResultItems = _allResults.CurrentResult.CheckValidity(items);
-            foreach (var entry in items)
-            {
-                _form.UpdateTreeNode(ViewGeometryModelResults.Results, entry.Item1.Name, entry.Item1, entry.Item2, false);
-            }
+            UpdateValidityTreeNodes(ViewGeometryModelResults.Results, items);
             //
             return invalidResultItems;
+        }
+        private void UpdateValidityTreeNodes(ViewGeometryModelResults view, List<Tuple<NamedClass, string>> items)
+        {
+            bool severalItems = items.Count > 1;
+            if (severalItems) _form.BeginTreeUpdateBatch();
+            try
+            {
+                foreach (var entry in items)
+                    _form.UpdateTreeNode(view, entry.Item1.Name, entry.Item1, entry.Item2, false);
+            }
+            finally
+            {
+                if (severalItems) _form.EndTreeUpdateBatch();
+            }
         }
 
         #endregion #################################################################################################################
@@ -3156,39 +3164,42 @@ namespace PrePoMax
         /// </summary>
         public string[] ExtractSubPartsToParts(string[] subPartNames)
         {
-            subPartNames = subPartNames.Distinct().ToArray();
-            CheckExtractSubPartsToParts(subPartNames);
-            //
-            List<string> solidSubPartNames = new List<string>();
-            List<GeometryPart> shellParts = new List<GeometryPart>();
-            List<List<string>> shellSubPartNames = new List<List<string>>();
-            foreach (string name in subPartNames)
+            return UpdateTreeInOneStep(() =>
             {
-                if (_model.Geometry.Parts.ContainsKey(name)) solidSubPartNames.Add(name);
-                else
+                subPartNames = subPartNames.Distinct().ToArray();
+                CheckExtractSubPartsToParts(subPartNames);
+                //
+                List<string> solidSubPartNames = new List<string>();
+                List<GeometryPart> shellParts = new List<GeometryPart>();
+                List<List<string>> shellSubPartNames = new List<List<string>>();
+                foreach (string name in subPartNames)
                 {
-                    GeometryPart shellPart = GetShellPartOfSubPart(name);
-                    int index = shellParts.IndexOf(shellPart);
-                    if (index < 0)
+                    if (_model.Geometry.Parts.ContainsKey(name)) solidSubPartNames.Add(name);
+                    else
                     {
-                        shellParts.Add(shellPart);
-                        shellSubPartNames.Add(new List<string>());
-                        index = shellParts.Count - 1;
+                        GeometryPart shellPart = GetShellPartOfSubPart(name);
+                        int index = shellParts.IndexOf(shellPart);
+                        if (index < 0)
+                        {
+                            shellParts.Add(shellPart);
+                            shellSubPartNames.Add(new List<string>());
+                            index = shellParts.Count - 1;
+                        }
+                        shellSubPartNames[index].Add(name);
                     }
-                    shellSubPartNames[index].Add(name);
                 }
-            }
-            //
-            List<string> extractedPartNames = new List<string>();
-            if (solidSubPartNames.Count > 0)
-            {
-                extractedPartNames.AddRange(ExtractCompoundSubParts(solidSubPartNames.ToArray()));
-            }
-            for (int i = 0; i < shellParts.Count; i++)
-                extractedPartNames.AddRange(ExtractShellSubParts(shellParts[i], shellSubPartNames[i].ToArray()));
-            //
-            _lastExtractedPartNames = extractedPartNames.ToArray();
-            return _lastExtractedPartNames;
+                //
+                List<string> extractedPartNames = new List<string>();
+                if (solidSubPartNames.Count > 0)
+                {
+                    extractedPartNames.AddRange(ExtractCompoundSubParts(solidSubPartNames.ToArray()));
+                }
+                for (int i = 0; i < shellParts.Count; i++)
+                    extractedPartNames.AddRange(ExtractShellSubParts(shellParts[i], shellSubPartNames[i].ToArray()));
+                //
+                _lastExtractedPartNames = extractedPartNames.ToArray();
+                return _lastExtractedPartNames;
+            });
         }
         private string[] ExtractCompoundSubParts(string[] subPartNames)
         {
@@ -3630,73 +3641,79 @@ namespace PrePoMax
                                           bool convertToSecondOrder, Dictionary<(int, int), FeNode> midNodes,
                                           bool preview)
         {
-            if (!File.Exists(fileName))
-                throw new CaeException("The file: '" + fileName + "' does not exist." + Environment.NewLine +
-                                       "The reason is a failed mesh generation procedure for part: " + part.Name);
-            //
-            if (preview)
+            UpdateTreeInOneStep(() =>
             {
-                int id2;
-                (int, int) key;
-                FeElement element;
-                HashSet<(int, int)> edgeKeys = new HashSet<(int, int)>();
-                List<double[][]> lines = new List<double[][]>();
-                double[][] line;
+                if (!File.Exists(fileName))
+                    throw new CaeException("The file: '" + fileName + "' does not exist." + Environment.NewLine +
+                                           "The reason is a failed mesh generation procedure for part: " + part.Name);
                 //
-                FeMesh mmgMesh = FileInOut.Input.MmgFileReader.Read(fileName, FileInOut.Input.ElementsToImport.Shell,
-                                                                    MeshRepresentation.Mesh);
-                //
-                foreach (var entry in mmgMesh.Elements)
+                if (preview)
                 {
-                    element = entry.Value;
-                    if (entry.Value is LinearTriangleElement lte)
+                    int id2;
+                    (int, int) key;
+                    FeElement element;
+                    HashSet<(int, int)> edgeKeys = new HashSet<(int, int)>();
+                    List<double[][]> lines = new List<double[][]>();
+                    double[][] line;
+                    //
+                    FeMesh mmgMesh = FileInOut.Input.MmgFileReader.Read(fileName, FileInOut.Input.ElementsToImport.Shell,
+                                                                        MeshRepresentation.Mesh);
+                    //
+                    foreach (var entry in mmgMesh.Elements)
                     {
-                        for (int i = 0; i < 3; i++)
+                        element = entry.Value;
+                        if (entry.Value is LinearTriangleElement lte)
                         {
-                            id2 = (i + 1) % 3;
-                            key = Tools.GetSortedValueKey(element.NodeIds[i], element.NodeIds[id2]);
-                            if (!edgeKeys.Contains(key))
+                            for (int i = 0; i < 3; i++)
                             {
-                                line = new double[2][];
-                                line[0] = mmgMesh.Nodes[element.NodeIds[i]].Coor;
-                                line[1] = mmgMesh.Nodes[element.NodeIds[id2]].Coor;
-                                lines.Add(line);
-                                edgeKeys.Add(key);
+                                id2 = (i + 1) % 3;
+                                key = Tools.GetSortedValueKey(element.NodeIds[i], element.NodeIds[id2]);
+                                if (!edgeKeys.Contains(key))
+                                {
+                                    line = new double[2][];
+                                    line[0] = mmgMesh.Nodes[element.NodeIds[i]].Coor;
+                                    line[1] = mmgMesh.Nodes[element.NodeIds[id2]].Coor;
+                                    lines.Add(line);
+                                    edgeKeys.Add(key);
+                                }
                             }
                         }
+                        else throw new NotSupportedException();
                     }
-                    else throw new NotSupportedException();
+                    //
+                    HighlightConnectedEdges(lines.ToArray());
                 }
-                //
-                HighlightConnectedEdges(lines.ToArray());
-            }
-            else
-            {
-                _model.ImportGeneratedRemeshFromMeshFile(fileName, elementIds, part, convertToSecondOrder, midNodes);
-                //
-                UpdateAfterPartsChanged(); // must be here before any drawing
-                // Regenerate and change the DisplayedMesh to Model before updating sets
-                _form.Clear3D();
-                _currentView = ViewGeometryModelResults.Model;
-                _form.SetCurrentView(_currentView);
-                // Regenerate tree
-                _form.RegenerateTree();
-                // Redraw to be able to update sets based on selection
-                FeModelUpdate(UpdateType.DrawModel);
-                // At the end update the sets
-                // Update sets - must be called with rendering off - SetStateWorking
-                UpdateGeometryBasedItems(false, true);
-                // Update the sets and symbols
-                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
-            }
+                else
+                {
+                    _model.ImportGeneratedRemeshFromMeshFile(fileName, elementIds, part, convertToSecondOrder, midNodes);
+                    //
+                    UpdateAfterPartsChanged(); // must be here before any drawing
+                    // Regenerate and change the DisplayedMesh to Model before updating sets
+                    _form.Clear3D();
+                    _currentView = ViewGeometryModelResults.Model;
+                    _form.SetCurrentView(_currentView);
+                    // Regenerate tree
+                    _form.RegenerateTree();
+                    // Redraw to be able to update sets based on selection
+                    FeModelUpdate(UpdateType.DrawModel);
+                    // At the end update the sets
+                    // Update sets - must be called with rendering off - SetStateWorking
+                    UpdateGeometryBasedItems(false, true);
+                    // Update the sets and symbols
+                    FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                }
+            });
         }
         private void UpdateGeometryBasedItems(bool feModelUpdate, bool applyValid)
         {
-            UpdateAllNodeSetsBasedOnCreationData(feModelUpdate, applyValid);
-            UpdateAllElementSetsBasedOnCreationData(feModelUpdate, applyValid);
-            UpdateAllSurfacesBasedOnCreationData(feModelUpdate, applyValid);
-            UpdateAllModelReferencePointsBasedOnCreationData(feModelUpdate, applyValid);
-            UpdateAllModelCoordinateSystemsBasedOnCreationData(feModelUpdate, applyValid);
+            UpdateTreeInOneStep(() =>
+            {
+                UpdateAllNodeSetsBasedOnCreationData(feModelUpdate, applyValid);
+                UpdateAllElementSetsBasedOnCreationData(feModelUpdate, applyValid);
+                UpdateAllSurfacesBasedOnCreationData(feModelUpdate, applyValid);
+                UpdateAllModelReferencePointsBasedOnCreationData(feModelUpdate, applyValid);
+                UpdateAllModelCoordinateSystemsBasedOnCreationData(feModelUpdate, applyValid);
+            });
         }
         //
         public void ClearErrors()
@@ -5561,89 +5578,92 @@ namespace PrePoMax
         private void ReplaceGeometryPartProperties(string oldPartName, PartProperties newPartProperties,
                                                    bool regenerateTree, bool takesNameOfRemovedPart = false)
         {
-            bool nameChanged = oldPartName != newPartProperties.Name;
-            GeometryPart geomPart = GetGeometryPart(oldPartName);
-            if (nameChanged)
+            UpdateTreeInOneStep(() =>
             {
-                HashSet<string> reservedNames = _model.GetReservedPartNames();
-                // A cell may carry the name of its sub part, which is the only reservation of that name
-                string cellSubPartName = GetSplitSubPartNameOfCell(oldPartName);
-                if (cellSubPartName != null) reservedNames.Remove(cellSubPartName);
-                // The name of a removed part is still held by its mesh part and by the model group of its compound,
-                // which the part taking its place takes over
-                if (takesNameOfRemovedPart && !_model.Geometry.Parts.ContainsKey(newPartProperties.Name))
-                    reservedNames.Remove(newPartProperties.Name);
-                CheckName(oldPartName, newPartProperties.Name, reservedNames, "part");
-            }
-            // Replace geometry part
-            geomPart.SetProperties(newPartProperties);
-            _model.Geometry.Parts.Replace(oldPartName, geomPart.Name, geomPart);
-            // Rename compound sub-part names array
-            if (oldPartName != newPartProperties.Name)
-            {
-                foreach (var entry in _model.Geometry.Parts)
+                bool nameChanged = oldPartName != newPartProperties.Name;
+                GeometryPart geomPart = GetGeometryPart(oldPartName);
+                if (nameChanged)
                 {
-                    if (entry.Value is CompoundGeometryPart cgp)
+                    HashSet<string> reservedNames = _model.GetReservedPartNames();
+                    // A cell may carry the name of its sub part, which is the only reservation of that name
+                    string cellSubPartName = GetSplitSubPartNameOfCell(oldPartName);
+                    if (cellSubPartName != null) reservedNames.Remove(cellSubPartName);
+                    // The name of a removed part is still held by its mesh part and by the model group of its compound,
+                    // which the part taking its place takes over
+                    if (takesNameOfRemovedPart && !_model.Geometry.Parts.ContainsKey(newPartProperties.Name))
+                        reservedNames.Remove(newPartProperties.Name);
+                    CheckName(oldPartName, newPartProperties.Name, reservedNames, "part");
+                }
+                // Replace geometry part
+                geomPart.SetProperties(newPartProperties);
+                _model.Geometry.Parts.Replace(oldPartName, geomPart.Name, geomPart);
+                // Rename compound sub-part names array
+                if (oldPartName != newPartProperties.Name)
+                {
+                    foreach (var entry in _model.Geometry.Parts)
                     {
-                        for (int i = 0; i < cgp.SubPartNames.Length; i++)
+                        if (entry.Value is CompoundGeometryPart cgp)
                         {
-                            if (cgp.SubPartNames[i] == oldPartName)
+                            for (int i = 0; i < cgp.SubPartNames.Length; i++)
                             {
-                                cgp.SubPartNames[i] = newPartProperties.Name;
-                                // The only cell of a sub part is the sub part, so its name is the sub part's
-                                if (cgp.HasCellSubParts && cgp.CellSubPartNames[i] == oldPartName &&
-                                    cgp.GetCellNames(oldPartName).Length == 1)
-                                    cgp.CellSubPartNames[i] = newPartProperties.Name;
-                                break;
-                            }
-                        }
-                        if (cgp.CreatedFromPartNames != null)
-                        {
-                            for (int i = 0; i < cgp.CreatedFromPartNames.Length; i++)
-                            {
-                                if (cgp.CreatedFromPartNames[i] == oldPartName)
+                                if (cgp.SubPartNames[i] == oldPartName)
                                 {
-                                    cgp.CreatedFromPartNames[i] = newPartProperties.Name;
+                                    cgp.SubPartNames[i] = newPartProperties.Name;
+                                    // The only cell of a sub part is the sub part, so its name is the sub part's
+                                    if (cgp.HasCellSubParts && cgp.CellSubPartNames[i] == oldPartName &&
+                                        cgp.GetCellNames(oldPartName).Length == 1)
+                                        cgp.CellSubPartNames[i] = newPartProperties.Name;
                                     break;
+                                }
+                            }
+                            if (cgp.CreatedFromPartNames != null)
+                            {
+                                for (int i = 0; i < cgp.CreatedFromPartNames.Length; i++)
+                                {
+                                    if (cgp.CreatedFromPartNames[i] == oldPartName)
+                                    {
+                                        cgp.CreatedFromPartNames[i] = newPartProperties.Name;
+                                        break;
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            // Update
-            if (nameChanged) _effectiveMeshTypes = null;
-            if (!(geomPart is CompoundGeometryPart))
-                _form.UpdateActor(oldPartName, geomPart.Name, GetDrawnGeometryPartColor(geomPart));
-            _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, oldPartName, geomPart, null);
-            // Annotations
-            _annotations.DrawAnnotations();
-            // Color legend
-            AnnotateWithColorLegend();
-            // Update the mesh part in pair with the geometry part properties
-            if (_model.Mesh != null && _model.Mesh.Parts.ContainsKey(oldPartName))
-            {
-                string newPartName = geomPart.Name;
-                MeshPart meshPart = GetModelPart(oldPartName);
-                // Color
-                meshPart.Color = geomPart.Color;
-                // Rename
-                if (oldPartName != geomPart.Name)
+                // Update
+                if (nameChanged) _effectiveMeshTypes = null;
+                if (!(geomPart is CompoundGeometryPart))
+                    _form.UpdateActor(oldPartName, geomPart.Name, GetDrawnGeometryPartColor(geomPart));
+                _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, oldPartName, geomPart, null);
+                // Annotations
+                _annotations.DrawAnnotations();
+                // Color legend
+                AnnotateWithColorLegend();
+                // Update the mesh part in pair with the geometry part properties
+                if (_model.Mesh != null && _model.Mesh.Parts.ContainsKey(oldPartName))
                 {
-                    meshPart.Name = newPartName;
-                    _model.Mesh.Parts.Replace(oldPartName, meshPart.Name, meshPart);
-                    // Update
-                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldPartName, meshPart, null);
+                    string newPartName = geomPart.Name;
+                    MeshPart meshPart = GetModelPart(oldPartName);
+                    // Color
+                    meshPart.Color = geomPart.Color;
+                    // Rename
+                    if (oldPartName != geomPart.Name)
+                    {
+                        meshPart.Name = newPartName;
+                        _model.Mesh.Parts.Replace(oldPartName, meshPart.Name, meshPart);
+                        // Update
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldPartName, meshPart, null);
+                    }
                 }
-            }
-            // Rename the finite element group paired with a meshed compound geometry part.
-            bool compoundPartGroupRenamed =
-                nameChanged && geomPart is GeometryPart linkedPart && linkedPart.HasLinkedGroup &&
-                RenameModelPartGroup(linkedPart.LinkedGroupId, geomPart.Name);
-            //
-            UpdateAfterPartsChanged();
-            if (nameChanged && _showItemIds.HasFlag(ShowItemIdsEnum.PartNames)) RedrawItemIds();
-            if (compoundPartGroupRenamed && regenerateTree) _form?.RegenerateTree(false);
+                // Rename the finite element group paired with a meshed compound geometry part.
+                bool compoundPartGroupRenamed =
+                    nameChanged && geomPart is GeometryPart linkedPart && linkedPart.HasLinkedGroup &&
+                    RenameModelPartGroup(linkedPart.LinkedGroupId, geomPart.Name);
+                //
+                UpdateAfterPartsChanged();
+                if (nameChanged && _showItemIds.HasFlag(ShowItemIdsEnum.PartNames)) RedrawItemIds();
+                if (compoundPartGroupRenamed && regenerateTree) _form?.RegenerateTree(false);
+            });
         }
         public void RenameGeometryPart(string oldPartName, string newPartName)
         {
@@ -6329,125 +6349,128 @@ namespace PrePoMax
         private void TransformGeometryParts(string[] partNames, GeometryTransform transform,
                                             Action<string[]> transformStlParts)
         {
-            string transformName = transform.Type.ToString().ToLower();
-            if (IsExplodedViewActive())
-                throw new CaeException("The " + transformName + " transform can only be done when the exploded view " +
-                                       "is turned off.");
-            Guid? targetGroupId =
-                GetLastOrderedDictionaryItemParentGroupId(_model.Geometry.Parts, partNames);
-            HashSet<string> oldPartNames = CaptureOrderedDictionaryItemNamesForGroupPlacement(
-                _model.Geometry.Parts, targetGroupId);
-            bool copy = transform.NumberOfCopies > 0;
-            Dictionary<string, Selection> meshSetupItemSelections = null;
-            if (!copy) meshSetupItemSelections = GetMeshSetupItemSelections();
-            // Split parts to groups
-            GeometryPart geometryPart;
-            List<string> cadPartNames = new List<string>();
-            List<string> compoundPartNames = new List<string>();
-            List<string> stlPartNames = new List<string>();
-            foreach (var partName in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                geometryPart = (GeometryPart)_model.Geometry.Parts[partName];
-                if (geometryPart.IsCADPart)
-                {
-                    if (geometryPart is CompoundGeometryPart cgp) compoundPartNames.Add(partName);
-                    else if (IsPartCompoundSubPart(partName))
-                        throw new CaeException("The " + transformName + " transform cannot be done for the compound " +
-                                               "sub-part '" + partName + "'.");
-                    else cadPartNames.Add(partName);
-                }
-                else stlPartNames.Add(partName);
-            }
-            //
-            int count = 0;
-            string[] brepFileNames;
-            string[] importedPartNames;
-            CompoundGeometryPart compoundPart;
-            CompoundGeometryPart newCompoundPart;
-            // The parts reach the tree and the scene together at the end, so that the transform is one tree and one
-            // redraw instead of several of each per part
-            bool rendering = _form.RenderingOn;
-            bool screenUpdating = _form.ScreenUpdating;
-            _form.RenderingOn = false;
-            _form.ScreenUpdating = false;
-            try
-            {
-                // Transform CAD parts
-                foreach (var partName in cadPartNames)
+                string transformName = transform.Type.ToString().ToLower();
+                if (IsExplodedViewActive())
+                    throw new CaeException("The " + transformName + " transform can only be done when the exploded view " +
+                                           "is turned off.");
+                Guid? targetGroupId =
+                    GetLastOrderedDictionaryItemParentGroupId(_model.Geometry.Parts, partNames);
+                HashSet<string> oldPartNames = CaptureOrderedDictionaryItemNamesForGroupPlacement(
+                    _model.Geometry.Parts, targetGroupId);
+                bool copy = transform.NumberOfCopies > 0;
+                Dictionary<string, Selection> meshSetupItemSelections = null;
+                if (!copy) meshSetupItemSelections = GetMeshSetupItemSelections();
+                // Split parts to groups
+                GeometryPart geometryPart;
+                List<string> cadPartNames = new List<string>();
+                List<string> compoundPartNames = new List<string>();
+                List<string> stlPartNames = new List<string>();
+                foreach (var partName in partNames)
                 {
                     geometryPart = (GeometryPart)_model.Geometry.Parts[partName];
-                    //
-                    brepFileNames = _netgenRunner.Transform(geometryPart, transform);
-                    //
-                    if (brepFileNames != null)
+                    if (geometryPart.IsCADPart)
                     {
-                        if (copy)
+                        if (geometryPart is CompoundGeometryPart cgp) compoundPartNames.Add(partName);
+                        else if (IsPartCompoundSubPart(partName))
+                            throw new CaeException("The " + transformName + " transform cannot be done for the compound " +
+                                                   "sub-part '" + partName + "'.");
+                        else cadPartNames.Add(partName);
+                    }
+                    else stlPartNames.Add(partName);
+                }
+                //
+                int count = 0;
+                string[] brepFileNames;
+                string[] importedPartNames;
+                CompoundGeometryPart compoundPart;
+                CompoundGeometryPart newCompoundPart;
+                // The parts reach the tree and the scene together at the end, so that the transform is one tree and one
+                // redraw instead of several of each per part
+                bool rendering = _form.RenderingOn;
+                bool screenUpdating = _form.ScreenUpdating;
+                _form.RenderingOn = false;
+                _form.ScreenUpdating = false;
+                try
+                {
+                    // Transform CAD parts
+                    foreach (var partName in cadPartNames)
+                    {
+                        geometryPart = (GeometryPart)_model.Geometry.Parts[partName];
+                        //
+                        brepFileNames = _netgenRunner.Transform(geometryPart, transform);
+                        //
+                        if (brepFileNames != null)
+                        {
+                            if (copy)
+                            {
+                                foreach (var brepFileName in brepFileNames)
+                                {
+                                    importedPartNames = ImportBrepPartFile(brepFileName);
+                                    count++;
+                                }
+                            }
+                            else ReplacePartGeometryFromFile(geometryPart, brepFileNames[0], true); // calls UpdateAfterPartsChanged
+                        }
+                        else ClearAllSelection();
+                    }
+                    // Transform Compound parts
+                    string newCompoundPartName;
+                    foreach (var partName in compoundPartNames)
+                    {
+                        compoundPart = (CompoundGeometryPart)_model.Geometry.Parts[partName];
+                        //
+                        brepFileNames = _netgenRunner.Transform(compoundPart, transform);
+                        //
+                        if (brepFileNames != null)
                         {
                             foreach (var brepFileName in brepFileNames)
                             {
-                                importedPartNames = ImportBrepPartFile(brepFileName);
-                                count++;
+                                ImportBrepCompoundPart(brepFileName, compoundPart.SubPartNames, targetGroupId,
+                                                       out newCompoundPartName, out importedPartNames);
+                                newCompoundPart = (CompoundGeometryPart)_model.Geometry.Parts[newCompoundPartName];
+                                //
+                                if (copy)
+                                {
+                                    SetCopiedSplitSubParts(compoundPart, newCompoundPart);
+                                    count++;
+                                }
+                                else
+                                {
+                                    newCompoundPart.CellSubPartNames = compoundPart.CellSubPartNames?.ToArray();
+                                    newCompoundPart.SplitSubPartOrder = compoundPart.SplitSubPartOrder?.ToArray();
+                                    SwapCompoundParts(partName, newCompoundPartName, true);
+                                }
                             }
                         }
-                        else ReplacePartGeometryFromFile(geometryPart, brepFileNames[0], true); // calls UpdateAfterPartsChanged
+                        else ClearAllSelection();
                     }
-                    else ClearAllSelection();
-                }
-                // Transform Compound parts
-                string newCompoundPartName;
-                foreach (var partName in compoundPartNames)
-                {
-                    compoundPart = (CompoundGeometryPart)_model.Geometry.Parts[partName];
-                    //
-                    brepFileNames = _netgenRunner.Transform(compoundPart, transform);
-                    //
-                    if (brepFileNames != null)
+                    // Transform stl parts
+                    if (stlPartNames.Count > 0)
                     {
-                        foreach (var brepFileName in brepFileNames)
-                        {
-                            ImportBrepCompoundPart(brepFileName, compoundPart.SubPartNames, targetGroupId,
-                                                   out newCompoundPartName, out importedPartNames);
-                            newCompoundPart = (CompoundGeometryPart)_model.Geometry.Parts[newCompoundPartName];
-                            //
-                            if (copy)
-                            {
-                                SetCopiedSplitSubParts(compoundPart, newCompoundPart);
-                                count++;
-                            }
-                            else
-                            {
-                                newCompoundPart.CellSubPartNames = compoundPart.CellSubPartNames?.ToArray();
-                                newCompoundPart.SplitSubPartOrder = compoundPart.SplitSubPartOrder?.ToArray();
-                                SwapCompoundParts(partName, newCompoundPartName, true);
-                            }
-                        }
+                        transformStlParts(stlPartNames.ToArray());
+                        if (copy) count++;
                     }
-                    else ClearAllSelection();
+                    //
+                    if (count > 0)
+                        MoveAddedOrderedDictionaryItemsToGroup(_model.Geometry.Parts, oldPartNames, targetGroupId);
                 }
-                // Transform stl parts
-                if (stlPartNames.Count > 0)
+                finally
                 {
-                    transformStlParts(stlPartNames.ToArray());
-                    if (copy) count++;
+                    _form.ScreenUpdating = screenUpdating;
+                    if (screenUpdating) _form.RegenerateTree();
+                    _form.RenderingOn = rendering;
                 }
                 //
-                if (count > 0)
-                    MoveAddedOrderedDictionaryItemsToGroup(_model.Geometry.Parts, oldPartNames, targetGroupId);
-            }
-            finally
-            {
-                _form.ScreenUpdating = screenUpdating;
-                if (screenUpdating) _form.RegenerateTree();
-                _form.RenderingOn = rendering;
-            }
-            //
-            UpdateAfterPartsChanged(); // must be here before any drawing
-            //
-            DrawGeometry(false);
-            //
-            if (!copy) FollowGeometryTransform(partNames, transform.GetAffineTransform(), meshSetupItemSelections);
-            //
-            CheckAndUpdateModelValidity();
+                UpdateAfterPartsChanged(); // must be here before any drawing
+                //
+                DrawGeometry(false);
+                //
+                if (!copy) FollowGeometryTransform(partNames, transform.GetAffineTransform(), meshSetupItemSelections);
+                //
+                CheckAndUpdateModelValidity();
+            });
         }
         private Dictionary<string, Selection> GetMeshSetupItemSelections()
         {
@@ -7127,15 +7150,18 @@ namespace PrePoMax
         }
         public void HideGeometryParts(string[] partNames)
         {
-            string[] namedPartNames = partNames;
-            partNames = SetShellSubPartsVisibility(partNames, false, out string[] shellSubPartNames);
-            HideGeometryPartsWithoutShellSubParts(partNames);
-            if (shellSubPartNames != null)
+            UpdateTreeInOneStep(() =>
             {
-                if (_currentView == ViewGeometryModelResults.Geometry && shellSubPartNames.Length > 0)
-                    _form.HideActors(shellSubPartNames, false);
-                UpdateShellSubPartTreeNodes(namedPartNames);
-            }
+                string[] namedPartNames = partNames;
+                partNames = SetShellSubPartsVisibility(partNames, false, out string[] shellSubPartNames);
+                HideGeometryPartsWithoutShellSubParts(partNames);
+                if (shellSubPartNames != null)
+                {
+                    if (_currentView == ViewGeometryModelResults.Geometry && shellSubPartNames.Length > 0)
+                        _form.HideActors(shellSubPartNames, false);
+                    UpdateShellSubPartTreeNodes(namedPartNames);
+                }
+            });
         }
         private void HideGeometryPartsWithoutShellSubParts(string[] partNames)
         {
@@ -7186,15 +7212,18 @@ namespace PrePoMax
         }
         public void ShowGeometryParts(string[] partNames)
         {
-            string[] namedPartNames = partNames;
-            partNames = SetShellSubPartsVisibility(partNames, true, out string[] shellSubPartNames);
-            ShowGeometryPartsWithoutShellSubParts(partNames);
-            if (shellSubPartNames != null)
+            UpdateTreeInOneStep(() =>
             {
-                if (_currentView == ViewGeometryModelResults.Geometry && shellSubPartNames.Length > 0)
-                    _form.ShowActors(shellSubPartNames, false);
-                UpdateShellSubPartTreeNodes(namedPartNames);
-            }
+                string[] namedPartNames = partNames;
+                partNames = SetShellSubPartsVisibility(partNames, true, out string[] shellSubPartNames);
+                ShowGeometryPartsWithoutShellSubParts(partNames);
+                if (shellSubPartNames != null)
+                {
+                    if (_currentView == ViewGeometryModelResults.Geometry && shellSubPartNames.Length > 0)
+                        _form.ShowActors(shellSubPartNames, false);
+                    UpdateShellSubPartTreeNodes(namedPartNames);
+                }
+            });
         }
         private void ShowGeometryPartsWithoutShellSubParts(string[] partNames)
         {
@@ -7245,8 +7274,11 @@ namespace PrePoMax
         }
         public void SetColorForGeometryParts(string[] partNames, Color color)
         {
-            partNames = SetShellSubPartsColor(partNames, shellSubPart => Color.FromArgb(shellSubPart.Color.A, color));
-            SetColorForGeometryPartsWithoutShellSubParts(partNames, color);
+            UpdateTreeInOneStep(() =>
+            {
+                partNames = SetShellSubPartsColor(partNames, shellSubPart => Color.FromArgb(shellSubPart.Color.A, color));
+                SetColorForGeometryPartsWithoutShellSubParts(partNames, color);
+            });
         }
         /// <summary>
         /// Colors the named shell sub parts and answers the other names, which are the names of geometry parts.
@@ -7318,119 +7350,128 @@ namespace PrePoMax
         }
         public void ResetColorForGeometryParts(string[] partNames)
         {
-            Color[] colorTable = CaeMesh.Globals.ColorTable;
-            partNames = SetShellSubPartsColor(partNames, shellSubPart =>
-                                              colorTable[(shellSubPart.PartId - 1) % colorTable.Length]);
-            BasePart part;
-            HashSet<string> partNamesToSet = new HashSet<string>(partNames);
-            // Find all sub parts to set except the compound parts
-            foreach (var name in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                part = _model.Geometry.Parts[name];
-                if (part is CompoundGeometryPart cgp)
+                Color[] colorTable = CaeMesh.Globals.ColorTable;
+                partNames = SetShellSubPartsColor(partNames, shellSubPart =>
+                                                  colorTable[(shellSubPart.PartId - 1) % colorTable.Length]);
+                BasePart part;
+                HashSet<string> partNamesToSet = new HashSet<string>(partNames);
+                // Find all sub parts to set except the compound parts
+                foreach (var name in partNames)
                 {
-                    partNamesToSet.Remove(cgp.Name);
-                    partNamesToSet.UnionWith(cgp.SubPartNames);
+                    part = _model.Geometry.Parts[name];
+                    if (part is CompoundGeometryPart cgp)
+                    {
+                        partNamesToSet.Remove(cgp.Name);
+                        partNamesToSet.UnionWith(cgp.SubPartNames);
+                    }
                 }
-            }
-            //
-            foreach (var name in partNamesToSet)
-            {
-                part = _model.Geometry.Parts[name];
-                SetGeometryPartColorFromColorTable(part);
-                _form.UpdateActor(name, name, GetDrawnGeometryPartColor(part));
-                _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, name, part, null, false);
-            }
-            //
-            UpdateCompoundTransparency();
+                //
+                foreach (var name in partNamesToSet)
+                {
+                    part = _model.Geometry.Parts[name];
+                    SetGeometryPartColorFromColorTable(part);
+                    _form.UpdateActor(name, name, GetDrawnGeometryPartColor(part));
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, name, part, null, false);
+                }
+                //
+                UpdateCompoundTransparency();
+            });
         }
         public void SetTransparencyForGeometryParts(string[] partNames, byte alpha)
         {
-            // The sub parts of a shell part hold its transparency, each its own
-            partNames = SetShellSubPartsColor(partNames, shellSubPart => Color.FromArgb(alpha, shellSubPart.Color));
-            BasePart part;
-            HashSet<string> partNamesToSet = new HashSet<string>(partNames);
-            // Find all sub parts to set except the compound parts
-            foreach (var name in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                part = _model.Geometry.Parts[name];
-                if (part is CompoundGeometryPart cgp)
+                // The sub parts of a shell part hold its transparency, each its own
+                partNames = SetShellSubPartsColor(partNames, shellSubPart => Color.FromArgb(alpha, shellSubPart.Color));
+                BasePart part;
+                HashSet<string> partNamesToSet = new HashSet<string>(partNames);
+                // Find all sub parts to set except the compound parts
+                foreach (var name in partNames)
                 {
-                    partNamesToSet.Remove(cgp.Name);
-                    partNamesToSet.UnionWith(cgp.SubPartNames);
+                    part = _model.Geometry.Parts[name];
+                    if (part is CompoundGeometryPart cgp)
+                    {
+                        partNamesToSet.Remove(cgp.Name);
+                        partNamesToSet.UnionWith(cgp.SubPartNames);
+                    }
                 }
-            }
-            //
-            foreach (var name in partNamesToSet)
-            {
-                part = _model.Geometry.Parts[name];
-                part.Color = Color.FromArgb(IsShellPartWithSubParts(part) ? (byte)255 : alpha, part.Color);
-                _form.UpdateActor(name, name, GetDrawnGeometryPartColor(part));
-                _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, name, part, null, false);
-            }
-            //
-            UpdateCompoundTransparency();
+                //
+                foreach (var name in partNamesToSet)
+                {
+                    part = _model.Geometry.Parts[name];
+                    part.Color = Color.FromArgb(IsShellPartWithSubParts(part) ? (byte)255 : alpha, part.Color);
+                    _form.UpdateActor(name, name, GetDrawnGeometryPartColor(part));
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, name, part, null, false);
+                }
+                //
+                UpdateCompoundTransparency();
+            });
         }
         public void RemoveGeometryParts(string[] partNames, bool keepGeometrySelections, bool checkValidity = true,
                                         bool drawGeometry = true)
         {
-            partNames = RemoveShellSubParts(partNames);
-            if (partNames.Length == 0) return;
-            //
-            BasePart part;
-            HashSet<string> partNamesToRemove = new HashSet<string>();
-            HashSet<string> compoundPartNamesToRemove = new HashSet<string>();
-            // Find all sub parts to remove
-            foreach (var name in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                part = _model.Geometry.Parts[name];
-                if (part is CompoundGeometryPart cgp)
+                partNames = RemoveShellSubParts(partNames);
+                if (partNames.Length == 0) return;
+                //
+                BasePart part;
+                HashSet<string> partNamesToRemove = new HashSet<string>();
+                HashSet<string> compoundPartNamesToRemove = new HashSet<string>();
+                // Find all sub parts to remove
+                foreach (var name in partNames)
                 {
-                    compoundPartNamesToRemove.Add(part.Name);
-                    partNamesToRemove.UnionWith(cgp.SubPartNames);
+                    part = _model.Geometry.Parts[name];
+                    if (part is CompoundGeometryPart cgp)
+                    {
+                        compoundPartNamesToRemove.Add(part.Name);
+                        partNamesToRemove.UnionWith(cgp.SubPartNames);
+                    }
+                    else partNamesToRemove.Add(part.Name);
                 }
-                else partNamesToRemove.Add(part.Name);
-            }
-            // A sub part named on its own is one solid of the brep of its compound, so that brep has to
-            // lose the solid as well, and the compound may stop being one
-            List<CompoundGeometryPart> changedSplitCompounds = new List<CompoundGeometryPart>();
-            bool compoundChanged = RemoveCompoundSubParts(partNamesToRemove, compoundPartNamesToRemove,
-                                                          changedSplitCompounds);
-            // The cell left alone by a split compound that goes takes the name of its sub part while the
-            // compound still says whose cell it is
-            foreach (var splitCompound in changedSplitCompounds)
-            {
-                if (compoundPartNamesToRemove.Contains(splitCompound.Name)) RenameSplitCells(splitCompound);
-            }
-            // Use a list fo remove the compound parts as last
-            List<string> orderedPartsToRemove = new List<string>(partNamesToRemove);
-            orderedPartsToRemove.AddRange(compoundPartNamesToRemove);
-            //
-            ViewGeometryModelResults view = ViewGeometryModelResults.Geometry;
-            // Remove annotations
-            _annotations.RemoveCurrentArrowAnnotationsByParts(partNamesToRemove.ToArray(), view);
-            //
-            string[] removedParts;
-            _model.Geometry.RemoveParts(orderedPartsToRemove.ToArray(), out removedParts, keepGeometrySelections);
-            //
-            foreach (var name in removedParts) _form.RemoveTreeNode<GeometryPart>(view, name, null);
-            // A sub part that outlived its compound was a node under it and has to be shown on its own,
-            // which is a change of the shape of the tree rather than of one node
-            if (compoundChanged) _form.RegenerateTree();
-            //
-            if (checkValidity) CheckAndUpdateModelValidity(true);
-            //
-            if (drawGeometry) DrawGeometry(false);
-            // The cells that are left are numbered again once the deleted ones have given up their names,
-            // in the model and in the scene
-            bool cellsRenamed = false;
-            foreach (var splitCompound in changedSplitCompounds)
-            {
-                if (!_model.Geometry.Parts.ContainsKey(splitCompound.Name)) continue;
-                RenameSplitCells(splitCompound);
-                cellsRenamed = true;
-            }
-            if (cellsRenamed) _form.RegenerateTree();
+                // A sub part named on its own is one solid of the brep of its compound, so that brep has to
+                // lose the solid as well, and the compound may stop being one
+                List<CompoundGeometryPart> changedSplitCompounds = new List<CompoundGeometryPart>();
+                bool compoundChanged = RemoveCompoundSubParts(partNamesToRemove, compoundPartNamesToRemove,
+                                                              changedSplitCompounds);
+                // The cell left alone by a split compound that goes takes the name of its sub part while the
+                // compound still says whose cell it is
+                foreach (var splitCompound in changedSplitCompounds)
+                {
+                    if (compoundPartNamesToRemove.Contains(splitCompound.Name)) RenameSplitCells(splitCompound);
+                }
+                // Use a list fo remove the compound parts as last
+                List<string> orderedPartsToRemove = new List<string>(partNamesToRemove);
+                orderedPartsToRemove.AddRange(compoundPartNamesToRemove);
+                //
+                ViewGeometryModelResults view = ViewGeometryModelResults.Geometry;
+                // Remove annotations
+                _annotations.RemoveCurrentArrowAnnotationsByParts(partNamesToRemove.ToArray(), view);
+                //
+                string[] removedParts;
+                _model.Geometry.RemoveParts(orderedPartsToRemove.ToArray(), out removedParts, keepGeometrySelections);
+                //
+                foreach (var name in removedParts) _form.RemoveTreeNode<GeometryPart>(view, name, null);
+                // A sub part that outlived its compound was a node under it and has to be shown on its own,
+                // which is a change of the shape of the tree rather than of one node
+                if (compoundChanged) _form.RegenerateTree();
+                //
+                if (checkValidity) CheckAndUpdateModelValidity(true);
+                //
+                if (drawGeometry) DrawGeometry(false);
+                // The cells that are left are numbered again once the deleted ones have given up their names,
+                // in the model and in the scene
+                bool cellsRenamed = false;
+                foreach (var splitCompound in changedSplitCompounds)
+                {
+                    if (!_model.Geometry.Parts.ContainsKey(splitCompound.Name)) continue;
+                    RenameSplitCells(splitCompound);
+                    cellsRenamed = true;
+                }
+                if (cellsRenamed) _form.RegenerateTree();
+            });
         }
         /// <summary>
         /// Deletes the named sub parts of shell parts, which is deleting their faces from the geometry of the shell
@@ -7621,50 +7662,53 @@ namespace PrePoMax
         }
         public void SwapGeometryPartGeometries(string partName1, string partName2)
         {
-            GeometryPart part1;
-            GeometryPart part2;
-            string tmpName = _model.Geometry.Parts.GetNextNumberedKey("tmpName");
-            SwapGeometryPartsDictionaryPositions(partName1, partName2, out part1, out part2);
-            // Swap Ids
-            int partId = part1.PartId;
-            _model.Geometry.ChangePartId(partName1, part2.PartId);
-            _model.Geometry.ChangePartId(partName2, partId);
-            // Swap colors
-            (part2.Color, part1.Color) = (part1.Color, part2.Color);
-            // Swap visibilities
-            (part2.Visible, part1.Visible) = (part1.Visible, part2.Visible);
-            // Swap element types
-            List<Enum> element1Types = part1.GetElementTypeEnums();
-            List<Enum> element2Types = part2.GetElementTypeEnums();
-            part1.AddElementTypeEnums(element2Types);
-            part2.AddElementTypeEnums(element1Types);
-            // Swap names
-            part1.Name = partName2;
-            part2.Name = partName1;
-            _model.Geometry.Parts.Replace(partName1, tmpName, part1);
-            _model.Geometry.Parts.Replace(partName2, part2.Name, part2);
-            _model.Geometry.Parts.Replace(tmpName, part1.Name, part1);
-            // Update colors
-            _form.UpdateActor(part1.Name, tmpName, Color.Gray);
-            _form.UpdateActor(part2.Name, part1.Name, part1.Color);
-            _form.UpdateActor(tmpName, part2.Name, part2.Color);
-            // Update visibilities
-            if (part1.Visible) _form.ShowActors(new string[] { part1.Name }, false);
-            else _form.HideActors(new string[] { part1.Name }, false);
-            if (part2.Visible) _form.ShowActors(new string[] { part2.Name }, false);
-            else _form.HideActors(new string[] { part2.Name }, false);
-            // Update geometry tree
-            BasePart part = new BasePart(tmpName, -1, null, null, null);
-            _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, partName1, part, null, false);
-            _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, partName2, part2, null, false);
-            _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, tmpName, part1, null, false);
-            //
-            UpdateMeshSetupItems(false);
-            //
-            CheckAndUpdateModelValidity();
-            //
-            UpdateTreeSelection();
-            if (_currentView == ViewGeometryModelResults.Geometry) RedrawItemIds();
+            UpdateTreeInOneStep(() =>
+            {
+                GeometryPart part1;
+                GeometryPart part2;
+                string tmpName = _model.Geometry.Parts.GetNextNumberedKey("tmpName");
+                SwapGeometryPartsDictionaryPositions(partName1, partName2, out part1, out part2);
+                // Swap Ids
+                int partId = part1.PartId;
+                _model.Geometry.ChangePartId(partName1, part2.PartId);
+                _model.Geometry.ChangePartId(partName2, partId);
+                // Swap colors
+                (part2.Color, part1.Color) = (part1.Color, part2.Color);
+                // Swap visibilities
+                (part2.Visible, part1.Visible) = (part1.Visible, part2.Visible);
+                // Swap element types
+                List<Enum> element1Types = part1.GetElementTypeEnums();
+                List<Enum> element2Types = part2.GetElementTypeEnums();
+                part1.AddElementTypeEnums(element2Types);
+                part2.AddElementTypeEnums(element1Types);
+                // Swap names
+                part1.Name = partName2;
+                part2.Name = partName1;
+                _model.Geometry.Parts.Replace(partName1, tmpName, part1);
+                _model.Geometry.Parts.Replace(partName2, part2.Name, part2);
+                _model.Geometry.Parts.Replace(tmpName, part1.Name, part1);
+                // Update colors
+                _form.UpdateActor(part1.Name, tmpName, Color.Gray);
+                _form.UpdateActor(part2.Name, part1.Name, part1.Color);
+                _form.UpdateActor(tmpName, part2.Name, part2.Color);
+                // Update visibilities
+                if (part1.Visible) _form.ShowActors(new string[] { part1.Name }, false);
+                else _form.HideActors(new string[] { part1.Name }, false);
+                if (part2.Visible) _form.ShowActors(new string[] { part2.Name }, false);
+                else _form.HideActors(new string[] { part2.Name }, false);
+                // Update geometry tree
+                BasePart part = new BasePart(tmpName, -1, null, null, null);
+                _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, partName1, part, null, false);
+                _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, partName2, part2, null, false);
+                _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, tmpName, part1, null, false);
+                //
+                UpdateMeshSetupItems(false);
+                //
+                CheckAndUpdateModelValidity();
+                //
+                UpdateTreeSelection();
+                if (_currentView == ViewGeometryModelResults.Geometry) RedrawItemIds();
+            });
         }
         public void RegenerateCompoundParts(string[] compoundPartNames)
         {
@@ -7705,81 +7749,84 @@ namespace PrePoMax
         }
         private void SwapCompoundParts(string oldCompoundPartName, string newCompoundPartName, bool removeOldCompoundPart)
         {
-            Guid? targetGroupId =
-                GetLastOrderedDictionaryItemParentGroupId(_model.Geometry.Parts,
-                                                           new string[] { oldCompoundPartName });
-            PartProperties properties;
-            CompoundGeometryPart compoundPart;
-            CompoundGeometryPart importedCompoundPart;
-            GeometryPart[] subParts;
-            GeometryPart[] importedSubParts;
-            // Copy sub parts
-            compoundPart = (CompoundGeometryPart)_model.Geometry.Parts[oldCompoundPartName];
-            subParts = GetSubParts(oldCompoundPartName);
-            // Get new parts
-            importedCompoundPart = (CompoundGeometryPart)_model.Geometry.Parts[newCompoundPartName];
-            importedSubParts = GetSubParts(newCompoundPartName);
-            // The compound keeps the sub parts it has, which the user may have grouped or renamed since. One made
-            // before the cells of a split part were gathered keeps those the regeneration gathered them under
-            bool keepImportedSplitSubParts = importedCompoundPart.HasCellSubParts && !compoundPart.HasCellSubParts;
-            CompoundGeometryPart splitSubPartsSource = keepImportedSplitSubParts ? importedCompoundPart : compoundPart;
-            string[] cellSubPartNames = splitSubPartsSource.CellSubPartNames?.ToArray();
-            int[] cellSubPartIds = splitSubPartsSource.CellSubPartIds?.ToArray();
-            string[] splitSubPartOrder = splitSubPartsSource.SplitSubPartOrder?.ToArray();
-            // The cells take the names of the cells they replace before the sub parts are set, since the only cell of
-            // a sub part carries its name, which the sub part would otherwise already hold
-            importedCompoundPart.CellSubPartNames = null;
-            importedCompoundPart.CellSubPartIds = null;
-            importedCompoundPart.SplitSubPartOrder = null;
-            if (subParts.Length != importedSubParts.Length)
-                throw new CaeException("The regenerated compound part has a different number of sub-parts " +
-                                       "than before the regeneration.");
-            // Swap parts in the tree
-            SwapGeometryPartsDictionaryPositions(oldCompoundPartName, newCompoundPartName, out _, out _);
-            // Delete old compound part
-            if (removeOldCompoundPart) RemoveGeometryParts(new string[] { oldCompoundPartName }, true);
-            // Compound                                             
-            // Update visibility
-            importedCompoundPart.Visible = compoundPart.Visible;
-            if (importedCompoundPart.Visible) _form.ShowActors(new string[] { newCompoundPartName }, false);
-            else _form.HideActors(new string[] { newCompoundPartName }, false);
-            // Update part id
-            _model.Geometry.ChangePartId(newCompoundPartName, compoundPart.PartId);
-            // Keep the model group of the meshed compound
-            importedCompoundPart.LinkedGroupId = compoundPart.LinkedGroupId;
-            // Update properties
-            properties = importedCompoundPart.GetProperties();
-            properties.Name = oldCompoundPartName;
-            properties.Color = compoundPart.Color;
-            ReplaceGeometryPartProperties(newCompoundPartName, properties, true, removeOldCompoundPart);
-            // Sub parts                                            
-            for (int i = 0; i < importedSubParts.Length; i++)
+            UpdateTreeInOneStep(() =>
             {
+                Guid? targetGroupId =
+                    GetLastOrderedDictionaryItemParentGroupId(_model.Geometry.Parts,
+                                                               new string[] { oldCompoundPartName });
+                PartProperties properties;
+                CompoundGeometryPart compoundPart;
+                CompoundGeometryPart importedCompoundPart;
+                GeometryPart[] subParts;
+                GeometryPart[] importedSubParts;
+                // Copy sub parts
+                compoundPart = (CompoundGeometryPart)_model.Geometry.Parts[oldCompoundPartName];
+                subParts = GetSubParts(oldCompoundPartName);
+                // Get new parts
+                importedCompoundPart = (CompoundGeometryPart)_model.Geometry.Parts[newCompoundPartName];
+                importedSubParts = GetSubParts(newCompoundPartName);
+                // The compound keeps the sub parts it has, which the user may have grouped or renamed since. One made
+                // before the cells of a split part were gathered keeps those the regeneration gathered them under
+                bool keepImportedSplitSubParts = importedCompoundPart.HasCellSubParts && !compoundPart.HasCellSubParts;
+                CompoundGeometryPart splitSubPartsSource = keepImportedSplitSubParts ? importedCompoundPart : compoundPart;
+                string[] cellSubPartNames = splitSubPartsSource.CellSubPartNames?.ToArray();
+                int[] cellSubPartIds = splitSubPartsSource.CellSubPartIds?.ToArray();
+                string[] splitSubPartOrder = splitSubPartsSource.SplitSubPartOrder?.ToArray();
+                // The cells take the names of the cells they replace before the sub parts are set, since the only cell of
+                // a sub part carries its name, which the sub part would otherwise already hold
+                importedCompoundPart.CellSubPartNames = null;
+                importedCompoundPart.CellSubPartIds = null;
+                importedCompoundPart.SplitSubPartOrder = null;
+                if (subParts.Length != importedSubParts.Length)
+                    throw new CaeException("The regenerated compound part has a different number of sub-parts " +
+                                           "than before the regeneration.");
+                // Swap parts in the tree
+                SwapGeometryPartsDictionaryPositions(oldCompoundPartName, newCompoundPartName, out _, out _);
+                // Delete old compound part
+                if (removeOldCompoundPart) RemoveGeometryParts(new string[] { oldCompoundPartName }, true);
+                // Compound                                             
                 // Update visibility
-                importedSubParts[i].Visible = subParts[i].Visible;
-                if (importedSubParts[i].Visible) _form.ShowActors(new string[] { importedSubParts[i].Name }, false);
-                else _form.HideActors(new string[] { importedSubParts[i].Name }, false);
+                importedCompoundPart.Visible = compoundPart.Visible;
+                if (importedCompoundPart.Visible) _form.ShowActors(new string[] { newCompoundPartName }, false);
+                else _form.HideActors(new string[] { newCompoundPartName }, false);
                 // Update part id
-                _model.Geometry.ChangePartId(importedSubParts[i].Name, subParts[i].PartId);
+                _model.Geometry.ChangePartId(newCompoundPartName, compoundPart.PartId);
+                // Keep the model group of the meshed compound
+                importedCompoundPart.LinkedGroupId = compoundPart.LinkedGroupId;
                 // Update properties
-                properties = importedSubParts[i].GetProperties();
-                properties.Name = subParts[i].Name;
-                properties.Color = subParts[i].Color;
-                ReplaceGeometryPartProperties(importedSubParts[i].Name, properties, true, removeOldCompoundPart);
-            }
-            importedCompoundPart.CellSubPartNames = cellSubPartNames;
-            importedCompoundPart.CellSubPartIds = cellSubPartIds;
-            importedCompoundPart.SplitSubPartOrder = splitSubPartOrder;
-            if (keepImportedSplitSubParts) RenameSplitCells(importedCompoundPart);
-            // Keep regenerated hidden subpart layout items with their compound parent.
-            MoveOrderedDictionaryItemsToGroup(_model.Geometry.Parts, importedCompoundPart.SubPartNames,
-                                              targetGroupId);
-            //
-            UpdateMeshSetupItems(false);
-            // The sub parts were drawn with all of them visible and were hidden again afterwards
-            RefreshCompoundSharedModelEdges(importedCompoundPart.Name);
-            //
-            CheckAndUpdateModelValidity();
+                properties = importedCompoundPart.GetProperties();
+                properties.Name = oldCompoundPartName;
+                properties.Color = compoundPart.Color;
+                ReplaceGeometryPartProperties(newCompoundPartName, properties, true, removeOldCompoundPart);
+                // Sub parts                                            
+                for (int i = 0; i < importedSubParts.Length; i++)
+                {
+                    // Update visibility
+                    importedSubParts[i].Visible = subParts[i].Visible;
+                    if (importedSubParts[i].Visible) _form.ShowActors(new string[] { importedSubParts[i].Name }, false);
+                    else _form.HideActors(new string[] { importedSubParts[i].Name }, false);
+                    // Update part id
+                    _model.Geometry.ChangePartId(importedSubParts[i].Name, subParts[i].PartId);
+                    // Update properties
+                    properties = importedSubParts[i].GetProperties();
+                    properties.Name = subParts[i].Name;
+                    properties.Color = subParts[i].Color;
+                    ReplaceGeometryPartProperties(importedSubParts[i].Name, properties, true, removeOldCompoundPart);
+                }
+                importedCompoundPart.CellSubPartNames = cellSubPartNames;
+                importedCompoundPart.CellSubPartIds = cellSubPartIds;
+                importedCompoundPart.SplitSubPartOrder = splitSubPartOrder;
+                if (keepImportedSplitSubParts) RenameSplitCells(importedCompoundPart);
+                // Keep regenerated hidden subpart layout items with their compound parent.
+                MoveOrderedDictionaryItemsToGroup(_model.Geometry.Parts, importedCompoundPart.SubPartNames,
+                                                  targetGroupId);
+                //
+                UpdateMeshSetupItems(false);
+                // The sub parts were drawn with all of them visible and were hidden again afterwards
+                RefreshCompoundSharedModelEdges(importedCompoundPart.Name);
+                //
+                CheckAndUpdateModelValidity();
+            });
         }
         //
         private void UpdateCompoundTransparency()
@@ -8568,56 +8615,59 @@ namespace PrePoMax
         }
         private bool ReplacePartGeometryFromFile(GeometryPart part, string fileName, bool keepGeometrySelections)
         {
-            int count = 0;
-            string[] importedFileNames = null;
-            string extension = Path.GetExtension(fileName);
-            //
-            while (importedFileNames == null && count < 5)  // Check for timeout
+            return UpdateTreeInOneStep(() =>
             {
-                if (extension == ".brep") importedFileNames = ImportBrepPartFile(fileName, false);
-                else if (extension == ".stl") importedFileNames = _model.ImportGeometryFromStlFile(fileName);
-                else throw new NotSupportedException();
-                count++;
-            }
-            if (importedFileNames == null)
-            {
-                throw new CaeException("Importing geometry file during the replace of the geometry part failed.");
-            }
-            else if (importedFileNames.Length == 1)
-            {
-                //_form.ScreenUpdating = false;
-                // The imported part is not shown before it has taken the place of the old one
-                GeometryPart newPart = (GeometryPart)_model.Geometry.Parts[importedFileNames[0]];
-                newPart.Visible = false;
-                // Add the imported part to the model tree
-                UpdateAfterImport(extension);
-                // Copy old part properties to the new part
-                newPart.Visible = !part.HasShellSubParts || part.Visible;
-                newPart.Name = part.Name;
-                newPart.Color = part.Color;
-                newPart.AddElementTypeEnums(part.GetElementTypeEnums());
-                CopyShellSubPartsToRebuiltPart(part, newPart);
-                // Switch old and new part in the dictionary
-                _model.Geometry.Parts.Replace(part.Name, newPart.Name, newPart);
-                part.Name = importedFileNames[0];
-                _model.Geometry.Parts.Replace(importedFileNames[0], part.Name, part);
-                // Remove old part - the geometry is drawn below, once the new part has taken the id of the old one
-                RemoveGeometryParts(new string[] { part.Name }, keepGeometrySelections, false, false);
-                _model.Geometry.ChangePartId(newPart.Name, part.PartId);
+                int count = 0;
+                string[] importedFileNames = null;
+                string extension = Path.GetExtension(fileName);
                 //
-                UpdateAfterImport(extension);
-                // A click is resolved on the drawn geometry, so the items follow the drawing of the new part
-                UpdateMeshSetupItems(false);
-                //
-                CheckAndUpdateModelValidity();
-                //_form.ScreenUpdating = true;
-            }
-            else
-            {
-                UpdateAfterImport(extension);
-                ClearAllSelection();
-            }
-            return true;
+                while (importedFileNames == null && count < 5)  // Check for timeout
+                {
+                    if (extension == ".brep") importedFileNames = ImportBrepPartFile(fileName, false);
+                    else if (extension == ".stl") importedFileNames = _model.ImportGeometryFromStlFile(fileName);
+                    else throw new NotSupportedException();
+                    count++;
+                }
+                if (importedFileNames == null)
+                {
+                    throw new CaeException("Importing geometry file during the replace of the geometry part failed.");
+                }
+                else if (importedFileNames.Length == 1)
+                {
+                    //_form.ScreenUpdating = false;
+                    // The imported part is not shown before it has taken the place of the old one
+                    GeometryPart newPart = (GeometryPart)_model.Geometry.Parts[importedFileNames[0]];
+                    newPart.Visible = false;
+                    // Add the imported part to the model tree
+                    UpdateAfterImport(extension);
+                    // Copy old part properties to the new part
+                    newPart.Visible = !part.HasShellSubParts || part.Visible;
+                    newPart.Name = part.Name;
+                    newPart.Color = part.Color;
+                    newPart.AddElementTypeEnums(part.GetElementTypeEnums());
+                    CopyShellSubPartsToRebuiltPart(part, newPart);
+                    // Switch old and new part in the dictionary
+                    _model.Geometry.Parts.Replace(part.Name, newPart.Name, newPart);
+                    part.Name = importedFileNames[0];
+                    _model.Geometry.Parts.Replace(importedFileNames[0], part.Name, part);
+                    // Remove old part - the geometry is drawn below, once the new part has taken the id of the old one
+                    RemoveGeometryParts(new string[] { part.Name }, keepGeometrySelections, false, false);
+                    _model.Geometry.ChangePartId(newPart.Name, part.PartId);
+                    //
+                    UpdateAfterImport(extension);
+                    // A click is resolved on the drawn geometry, so the items follow the drawing of the new part
+                    UpdateMeshSetupItems(false);
+                    //
+                    CheckAndUpdateModelValidity();
+                    //_form.ScreenUpdating = true;
+                }
+                else
+                {
+                    UpdateAfterImport(extension);
+                    ClearAllSelection();
+                }
+                return true;
+            });
         }
         public void SplitAFaceUsingTwoPoints(GeometrySelection surfaceSelection, GeometrySelection verticesSelection)
         {
@@ -12605,20 +12655,23 @@ namespace PrePoMax
         //******************************************************************************************
         public void FindEdgesByAngleForGeometryParts(string[] partNames, double edgeAngle)
         {
-            GeometryPart geometryPart;
-            foreach (var partName in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                geometryPart = (GeometryPart)_model.Geometry.Parts[partName];
-                _model.Geometry.ExtractShellPartVisualization(geometryPart, geometryPart.IsCADPart, edgeAngle);
-                // Update
-                _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, geometryPart.Name, geometryPart, null);
-            }
-            //
-            UpdateAfterPartsChanged();
-            //
-            CheckAndUpdateModelValidity();
-            // Draw
-            DrawGeometry(false);
+                GeometryPart geometryPart;
+                foreach (var partName in partNames)
+                {
+                    geometryPart = (GeometryPart)_model.Geometry.Parts[partName];
+                    _model.Geometry.ExtractShellPartVisualization(geometryPart, geometryPart.IsCADPart, edgeAngle);
+                    // Update
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, geometryPart.Name, geometryPart, null);
+                }
+                //
+                UpdateAfterPartsChanged();
+                //
+                CheckAndUpdateModelValidity();
+                // Draw
+                DrawGeometry(false);
+            });
         }
         public void FlipStlPartSurfacesNormal(string[] partNames)
         {
@@ -13586,126 +13639,129 @@ namespace PrePoMax
         }
         private void CommitGeneratedMeshes(List<GeneratedMeshData> generatedMeshes, MeshBatchPerformance performance)
         {
-            generatedMeshes = SortGeneratedMeshesByGeometryOrder(generatedMeshes);
-            Dictionary<string, bool>[] treeState = _form.GetStableTreeExpandCollapseState();
-            OrderedDictionaryItemLayout<string> oldMeshPartLayout = null;
-            HashSet<string> oldMeshPartNames = new HashSet<string>();
-            HashSet<Guid> oldMeshPartGroupIds = new HashSet<Guid>();
-            if (_model.Mesh != null)
+            UpdateTreeInOneStep(() =>
             {
-                oldMeshPartNames = new HashSet<string>(_model.Mesh.Parts.Keys, _model.Mesh.Parts.Comparer);
-                oldMeshPartLayout = _model.Mesh.Parts.GetItemLayoutSnapshot();
-                AddOrderedDictionaryGroupIds(oldMeshPartLayout.Nodes, oldMeshPartGroupIds);
-            }
-            //
-            HashSet<string> meshPartNamesToRemove = new HashSet<string>();
-            foreach (GeneratedMeshData generatedMesh in generatedMeshes)
-                meshPartNamesToRemove.UnionWith(generatedMesh.RelatedPartNames);
-            //
-            Stopwatch phaseWatch = Stopwatch.StartNew();
-            if (_model.Mesh != null)
-            {
-                ViewGeometryModelResults view = ViewGeometryModelResults.Model;
-                string[] names = meshPartNamesToRemove.ToArray();
-                _annotations.RemoveCurrentArrowAnnotationsByParts(names, view);
-                ReturnSelectionsToRemeshedParts(names);
-                _model.Mesh.RemoveParts(names, out _, true);
-                // The node and element sets of an earlier QuadWild debug visualization
-                foreach (GeneratedMeshData generatedMesh in generatedMeshes)
+                generatedMeshes = SortGeneratedMeshesByGeometryOrder(generatedMeshes);
+                Dictionary<string, bool>[] treeState = _form.GetStableTreeExpandCollapseState();
+                OrderedDictionaryItemLayout<string> oldMeshPartLayout = null;
+                HashSet<string> oldMeshPartNames = new HashSet<string>();
+                HashSet<Guid> oldMeshPartGroupIds = new HashSet<Guid>();
+                if (_model.Mesh != null)
                 {
-                    if (generatedMesh.QuadWildInputFileInfo == null) continue;
-                    string partName = generatedMesh.GeometryPart.Name;
-                    foreach (string name in _model.Mesh.NodeSets.Keys.Where(name =>
-                             QuadWildDebugVisualization.IsDebugItemName(name, partName)).ToArray())
-                        _model.Mesh.NodeSets.Remove(name);
-                    foreach (string name in _model.Mesh.ElementSets.Keys.Where(name =>
-                             QuadWildDebugVisualization.IsDebugItemName(name, partName)).ToArray())
-                        _model.Mesh.ElementSets.Remove(name);
+                    oldMeshPartNames = new HashSet<string>(_model.Mesh.Parts.Keys, _model.Mesh.Parts.Comparer);
+                    oldMeshPartLayout = _model.Mesh.Parts.GetItemLayoutSnapshot();
+                    AddOrderedDictionaryGroupIds(oldMeshPartLayout.Nodes, oldMeshPartGroupIds);
                 }
-            }
-            phaseWatch.Stop();
-            performance.Removal = phaseWatch.Elapsed.TotalSeconds;
-            //
-            bool renumbered = false;
-            int numOfMeshedParts = 0;
-            List<string> invertedPartNames = new List<string>();
-            phaseWatch.Restart();
-            foreach (GeneratedMeshData generatedMesh in generatedMeshes)
-            {
-                _model.TransferMissingGeometryDataToMesh(generatedMesh.GeometryPart, generatedMesh.Mesh);
-                _model.ImportGeneratedMesh(generatedMesh.Mesh, false);
                 //
-                foreach (string partName in generatedMesh.RelatedPartNames)
+                HashSet<string> meshPartNamesToRemove = new HashSet<string>();
+                foreach (GeneratedMeshData generatedMesh in generatedMeshes)
+                    meshPartNamesToRemove.UnionWith(generatedMesh.RelatedPartNames);
+                //
+                Stopwatch phaseWatch = Stopwatch.StartNew();
+                if (_model.Mesh != null)
                 {
-                    if (_model.Mesh.Parts.TryGetValue(partName, out BasePart meshPart))
+                    ViewGeometryModelResults view = ViewGeometryModelResults.Model;
+                    string[] names = meshPartNamesToRemove.ToArray();
+                    _annotations.RemoveCurrentArrowAnnotationsByParts(names, view);
+                    ReturnSelectionsToRemeshedParts(names);
+                    _model.Mesh.RemoveParts(names, out _, true);
+                    // The node and element sets of an earlier QuadWild debug visualization
+                    foreach (GeneratedMeshData generatedMesh in generatedMeshes)
                     {
-                        numOfMeshedParts++;
-                        _form.WriteDataToOutput(partName + ": " + meshPart.NodeLabels.Length + " nodes, " +
-                                                meshPart.Labels.Length + " elements");
-                        int numOfInvertedElements = InvertedElements.GetElementIds(_model.Mesh, meshPart).Length;
-                        if (numOfInvertedElements > 0)
-                        {
-                            _form.WriteDataToOutput(MessageInvertedElements.GetMessage(partName, numOfInvertedElements));
-                            invertedPartNames.Add(partName);
-                        }
-                        //
-                        GeometryPart geometryPart = GetGeometryPartOfMeshPart(partName);
-                        if (geometryPart != null)
-                        {
-                            _model.Mesh.ChangePartId(partName, GetPartIdOfMeshPart(partName, geometryPart));
-                            renumbered = true;
-                            ShellSubPart shellSubPart = geometryPart.GetShellSubPart(partName);
-                            if (shellSubPart != null) meshPart.Color = shellSubPart.Color;
-                            else if (geometryPart.Name != partName) meshPart.Color = geometryPart.Color;
-                        }
-                        //
-                        if (oldMeshPartNames.Contains(partName) && meshPart is MeshPart modelPart &&
-                            geometryPart != null)
-                            modelPart.SetElementTypeEnums(geometryPart.GetElementTypeEnums());
-                        //
-                        if (generatedMesh.SmoothShaded) meshPart.SmoothShaded = true;
+                        if (generatedMesh.QuadWildInputFileInfo == null) continue;
+                        string partName = generatedMesh.GeometryPart.Name;
+                        foreach (string name in _model.Mesh.NodeSets.Keys.Where(name =>
+                                 QuadWildDebugVisualization.IsDebugItemName(name, partName)).ToArray())
+                            _model.Mesh.NodeSets.Remove(name);
+                        foreach (string name in _model.Mesh.ElementSets.Keys.Where(name =>
+                                 QuadWildDebugVisualization.IsDebugItemName(name, partName)).ToArray())
+                            _model.Mesh.ElementSets.Remove(name);
                     }
                 }
-                generatedMesh.GeometryPart.MeshPartNamesToReplace = null;
-            }
-            phaseWatch.Stop();
-            performance.Import = phaseWatch.Elapsed.TotalSeconds;
-            //
-            if (numOfMeshedParts > 1)
-                _form.WriteDataToOutput("Model mesh: " + _model.Mesh.Nodes.Count + " nodes, " +
-                                        _model.Mesh.Elements.Count + " elements");
-            //
-            phaseWatch.Restart();
-            _model.Mesh.UpdateNodeIdElementIds();
-            phaseWatch.Stop();
-            performance.Adjacency = phaseWatch.Elapsed.TotalSeconds;
-            //
-            if (oldMeshPartLayout != null) _model.Mesh.Parts.RestoreItemLayout(oldMeshPartLayout);
-            CreateNewMeshPartGroups(generatedMeshes, oldMeshPartNames);
-            PlaceNewMeshPartsByGeometryOrder(oldMeshPartNames, oldMeshPartGroupIds);
-            _model.UpdateMeshPartsElementTypes(false);
-            //
-            phaseWatch.Restart();
-            UpdateAfterPartsChanged();
-            phaseWatch.Stop();
-            performance.Finalization += phaseWatch.Elapsed.TotalSeconds;
-            //
-            phaseWatch.Restart();
-            _form.Clear3D();
-            _currentView = ViewGeometryModelResults.Model;
-            _form.SetCurrentView(_currentView);
-            FeModelUpdate(UpdateType.DrawModel);
-            phaseWatch.Stop();
-            performance.Drawing = phaseWatch.Elapsed.TotalSeconds;
-            //
-            phaseWatch.Restart();
-            if (renumbered) UpdateGeometryBasedItems(false, true);
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
-            _form.RegenerateTree(true);
-            _form.SetStableTreeExpandCollapseState(treeState);
-            _lastInvertedElementPartNames = invertedPartNames.ToArray();
-            phaseWatch.Stop();
-            performance.Finalization += phaseWatch.Elapsed.TotalSeconds;
+                phaseWatch.Stop();
+                performance.Removal = phaseWatch.Elapsed.TotalSeconds;
+                //
+                bool renumbered = false;
+                int numOfMeshedParts = 0;
+                List<string> invertedPartNames = new List<string>();
+                phaseWatch.Restart();
+                foreach (GeneratedMeshData generatedMesh in generatedMeshes)
+                {
+                    _model.TransferMissingGeometryDataToMesh(generatedMesh.GeometryPart, generatedMesh.Mesh);
+                    _model.ImportGeneratedMesh(generatedMesh.Mesh, false);
+                    //
+                    foreach (string partName in generatedMesh.RelatedPartNames)
+                    {
+                        if (_model.Mesh.Parts.TryGetValue(partName, out BasePart meshPart))
+                        {
+                            numOfMeshedParts++;
+                            _form.WriteDataToOutput(partName + ": " + meshPart.NodeLabels.Length + " nodes, " +
+                                                    meshPart.Labels.Length + " elements");
+                            int numOfInvertedElements = InvertedElements.GetElementIds(_model.Mesh, meshPart).Length;
+                            if (numOfInvertedElements > 0)
+                            {
+                                _form.WriteDataToOutput(MessageInvertedElements.GetMessage(partName, numOfInvertedElements));
+                                invertedPartNames.Add(partName);
+                            }
+                            //
+                            GeometryPart geometryPart = GetGeometryPartOfMeshPart(partName);
+                            if (geometryPart != null)
+                            {
+                                _model.Mesh.ChangePartId(partName, GetPartIdOfMeshPart(partName, geometryPart));
+                                renumbered = true;
+                                ShellSubPart shellSubPart = geometryPart.GetShellSubPart(partName);
+                                if (shellSubPart != null) meshPart.Color = shellSubPart.Color;
+                                else if (geometryPart.Name != partName) meshPart.Color = geometryPart.Color;
+                            }
+                            //
+                            if (oldMeshPartNames.Contains(partName) && meshPart is MeshPart modelPart &&
+                                geometryPart != null)
+                                modelPart.SetElementTypeEnums(geometryPart.GetElementTypeEnums());
+                            //
+                            if (generatedMesh.SmoothShaded) meshPart.SmoothShaded = true;
+                        }
+                    }
+                    generatedMesh.GeometryPart.MeshPartNamesToReplace = null;
+                }
+                phaseWatch.Stop();
+                performance.Import = phaseWatch.Elapsed.TotalSeconds;
+                //
+                if (numOfMeshedParts > 1)
+                    _form.WriteDataToOutput("Model mesh: " + _model.Mesh.Nodes.Count + " nodes, " +
+                                            _model.Mesh.Elements.Count + " elements");
+                //
+                phaseWatch.Restart();
+                _model.Mesh.UpdateNodeIdElementIds();
+                phaseWatch.Stop();
+                performance.Adjacency = phaseWatch.Elapsed.TotalSeconds;
+                //
+                if (oldMeshPartLayout != null) _model.Mesh.Parts.RestoreItemLayout(oldMeshPartLayout);
+                CreateNewMeshPartGroups(generatedMeshes, oldMeshPartNames);
+                PlaceNewMeshPartsByGeometryOrder(oldMeshPartNames, oldMeshPartGroupIds);
+                _model.UpdateMeshPartsElementTypes(false);
+                //
+                phaseWatch.Restart();
+                UpdateAfterPartsChanged();
+                phaseWatch.Stop();
+                performance.Finalization += phaseWatch.Elapsed.TotalSeconds;
+                //
+                phaseWatch.Restart();
+                _form.Clear3D();
+                _currentView = ViewGeometryModelResults.Model;
+                _form.SetCurrentView(_currentView);
+                FeModelUpdate(UpdateType.DrawModel);
+                phaseWatch.Stop();
+                performance.Drawing = phaseWatch.Elapsed.TotalSeconds;
+                //
+                phaseWatch.Restart();
+                if (renumbered) UpdateGeometryBasedItems(false, true);
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                _form.RegenerateTree(true);
+                _form.SetStableTreeExpandCollapseState(treeState);
+                _lastInvertedElementPartNames = invertedPartNames.ToArray();
+                phaseWatch.Stop();
+                performance.Finalization += phaseWatch.Elapsed.TotalSeconds;
+            });
         }
         private List<GeneratedMeshData> SortGeneratedMeshesByGeometryOrder(List<GeneratedMeshData> generatedMeshes)
         {
@@ -14757,31 +14813,37 @@ namespace PrePoMax
         }
         public void RemoveMeshSetupItems(string[] meshSetupItemNames)
         {
-            foreach (var name in meshSetupItemNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Geometry.MeshSetupItems.Remove(name);
-                _form.RemoveTreeNode<MeshSetupItem>(ViewGeometryModelResults.Geometry, name, null);
-            }
-            //
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
-            UpdateMeshTypeColors();
-            //
-            ClearAllSelection();
+                foreach (var name in meshSetupItemNames)
+                {
+                    _model.Geometry.MeshSetupItems.Remove(name);
+                    _form.RemoveTreeNode<MeshSetupItem>(ViewGeometryModelResults.Geometry, name, null);
+                }
+                //
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                UpdateMeshTypeColors();
+                //
+                ClearAllSelection();
+            });
         }
         //
         private void UpdateMeshSetupItems(bool updateSelection = true)
         {
             if (_model != null && _model.Geometry != null)
             {
-                // Use array not to throw collection modified exception
-                foreach (var meshSetupItem in _model.Geometry.MeshSetupItems.Values.ToArray())
+                UpdateTreeInOneStep(() =>
                 {
-                    if (meshSetupItem.CreationData.IsGeometryBased())
+                    // Use array not to throw collection modified exception
+                    foreach (var meshSetupItem in _model.Geometry.MeshSetupItems.Values.ToArray())
                     {
-                        meshSetupItem.Valid = true;
-                        ReplaceMeshSetupItem(meshSetupItem.Name, meshSetupItem, updateSelection);
+                        if (meshSetupItem.CreationData.IsGeometryBased())
+                        {
+                            meshSetupItem.Valid = true;
+                            ReplaceMeshSetupItem(meshSetupItem.Name, meshSetupItem, updateSelection);
+                        }
                     }
-                }
+                });
             }
         }
         //
@@ -15146,61 +15208,67 @@ namespace PrePoMax
         //******************************************************************************************
         public void FindEdgesByAngleForModelParts(string[] partNames, double edgeAngle)
         {
-            MeshPart meshPart;
-            foreach (var partName in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                meshPart = (MeshPart)_model.Mesh.Parts[partName];
-                _model.Mesh.ExtractPartVisualization(meshPart, false, edgeAngle);
+                MeshPart meshPart;
+                foreach (var partName in partNames)
+                {
+                    meshPart = (MeshPart)_model.Mesh.Parts[partName];
+                    _model.Mesh.ExtractPartVisualization(meshPart, false, edgeAngle);
+                    // Update
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, meshPart.Name, meshPart, null);
+                }
+                //
+                UpdateAfterPartsChanged(); // must be here before any drawing
                 // Update
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, meshPart.Name, meshPart, null);
-            }
-            //
-            UpdateAfterPartsChanged(); // must be here before any drawing
-            // Update
-            FeModelUpdate(UpdateType.DrawModel);
-            //
-            UpdateGeometryBasedItems(false, true);
-            //
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                FeModelUpdate(UpdateType.DrawModel);
+                //
+                UpdateGeometryBasedItems(false, true);
+                //
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         public void CreateBoundaryLayer(GeometrySelection geometrySelection, double thickness)
         {
-            if (geometrySelection.CreationData != null)
+            UpdateTreeInOneStep(() =>
             {
-                // In order for the Regenerate history to work perform the selection
-                _selection = geometrySelection.CreationData.DeepCopy(true, false);
-                geometrySelection.GeometryIds = GetSelectionIds();
-                _selection.Clear();
-            }
-            // A command stored before v2.6.3 carries the resolved ids only and replays from them
-            int[] geometryIds = geometrySelection.GeometryIds;
-            //
-            try
-            {
-                _form.SetStateWorking("Creating...");
+                if (geometrySelection.CreationData != null)
+                {
+                    // In order for the Regenerate history to work perform the selection
+                    _selection = geometrySelection.CreationData.DeepCopy(true, false);
+                    geometrySelection.GeometryIds = GetSelectionIds();
+                    _selection.Clear();
+                }
+                // A command stored before v2.6.3 carries the resolved ids only and replays from them
+                int[] geometryIds = geometrySelection.GeometryIds;
                 //
-                string[] errors = null;
-                if (_model != null)
-                    errors = _model.Mesh.CreatePrismaticBoundaryLayer(geometryIds, thickness, false, out FeNode[] inPressedNodes);
-                //
-                UpdateAfterPartsChanged(); // must be here before any drawing
-                // Redraw the geometry for update of the selection based sets
-                FeModelUpdate(UpdateType.DrawModel);
-                // Update sets - must be called with rendering off - SetStateWorking
-                UpdateGeometryBasedItems(false, true);
-                // Update the sets and symbols
-                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
-                //
-                if (errors.Length > 0) throw new CaeException(errors[0]);
-            }
-            catch (Exception ex)
-            {
-                throw new CaeException(ex.Message);
-            }
-            finally
-            {
-                _form.SetStateReady("Creating...");
-            }
+                try
+                {
+                    _form.SetStateWorking("Creating...");
+                    //
+                    string[] errors = null;
+                    if (_model != null)
+                        errors = _model.Mesh.CreatePrismaticBoundaryLayer(geometryIds, thickness, false, out FeNode[] inPressedNodes);
+                    //
+                    UpdateAfterPartsChanged(); // must be here before any drawing
+                    // Redraw the geometry for update of the selection based sets
+                    FeModelUpdate(UpdateType.DrawModel);
+                    // Update sets - must be called with rendering off - SetStateWorking
+                    UpdateGeometryBasedItems(false, true);
+                    // Update the sets and symbols
+                    FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                    //
+                    if (errors.Length > 0) throw new CaeException(errors[0]);
+                }
+                catch (Exception ex)
+                {
+                    throw new CaeException(ex.Message);
+                }
+                finally
+                {
+                    _form.SetStateReady("Creating...");
+                }
+            });
         }
         public async Task PreviewBoundaryLayerAsync(int[] geometryIds, double thickness)
         {
@@ -15336,58 +15404,61 @@ namespace PrePoMax
         }
         public bool ThickenShellMesh(string[] partNames, double thickness, int numberOfLayers, double offset, bool keepModelEdges)
         {
-            try
+            return UpdateTreeInOneStep(() =>
             {
-                _form.SetStateWorking("Creating...");
-                //
-                AreSelectedPartsShells(partNames);
-                //
-                string[] errors = null;
-                //
-                SuppressExplodedView(partNames);
-                //
-                Dictionary<int, Vec3D> nodeIdNormal;
-                if (_model.Geometry.GetAllCADPartNames().Intersect(partNames).Count() == partNames.Length)
+                try
                 {
-                    nodeIdNormal = _model.Geometry.GetNodeNormals(partNames, _model.Mesh, keepModelEdges,
+                    _form.SetStateWorking("Creating...");
+                    //
+                    AreSelectedPartsShells(partNames);
+                    //
+                    string[] errors = null;
+                    //
+                    SuppressExplodedView(partNames);
+                    //
+                    Dictionary<int, Vec3D> nodeIdNormal;
+                    if (_model.Geometry.GetAllCADPartNames().Intersect(partNames).Count() == partNames.Length)
+                    {
+                        nodeIdNormal = _model.Geometry.GetNodeNormals(partNames, _model.Mesh, keepModelEdges,
+                                                                      _gmshRunner.GeNormalsFromGeometryAtMeshNodes);
+                    }
+                    else
+                    {
+                        nodeIdNormal = _model.Mesh.GetNodeNormals(partNames, _model.Mesh, keepModelEdges,
                                                                   _gmshRunner.GeNormalsFromGeometryAtMeshNodes);
+                    }
+                    //
+                    if (_model != null)
+                        errors = _model.Mesh.ThickenShellMesh(partNames, nodeIdNormal, thickness, numberOfLayers, offset,
+                                                              false, out _);
+                    ResumeExplodedViews(false);
+                    // Update element type icon
+                    foreach (var partName in partNames)
+                    {
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Model, partName, _model.Mesh.Parts[partName], null, false);
+                    }
+                    //
+                    UpdateAfterPartsChanged(); // must be here before any drawing
+                    // Redraw the geometry for update of the selection based sets
+                    FeModelUpdate(UpdateType.DrawModel);
+                    // Update sets - must be called with rendering off - SetStateWorking
+                    UpdateGeometryBasedItems(false, true);
+                    // Update the sets and symbols
+                    FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                    //
+                    if (errors.Length > 0) throw new CaeException(errors[0]);
+                    //
+                    return true;
                 }
-                else
+                catch (Exception ex)
                 {
-                    nodeIdNormal = _model.Mesh.GetNodeNormals(partNames, _model.Mesh, keepModelEdges,
-                                                              _gmshRunner.GeNormalsFromGeometryAtMeshNodes);
+                    throw new CaeException(ex.Message);
                 }
-                //
-                if (_model != null)
-                    errors = _model.Mesh.ThickenShellMesh(partNames, nodeIdNormal, thickness, numberOfLayers, offset,
-                                                          false, out _);
-                ResumeExplodedViews(false);
-                // Update element type icon
-                foreach (var partName in partNames)
+                finally
                 {
-                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, partName, _model.Mesh.Parts[partName], null, false);
+                    _form.SetStateReady("Creating...");
                 }
-                //
-                UpdateAfterPartsChanged(); // must be here before any drawing
-                // Redraw the geometry for update of the selection based sets
-                FeModelUpdate(UpdateType.DrawModel);
-                // Update sets - must be called with rendering off - SetStateWorking
-                UpdateGeometryBasedItems(false, true);
-                // Update the sets and symbols
-                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
-                //
-                if (errors.Length > 0) throw new CaeException(errors[0]);
-                //
-                return true;
-            }
-            catch (Exception ex)
-            {
-                throw new CaeException(ex.Message);
-            }
-            finally
-            {
-                _form.SetStateReady("Creating...");
-            }
+            });
         }
         public string GetChangeElementOrderError(string[] partNames)
         {
@@ -15479,69 +15550,72 @@ namespace PrePoMax
         }
         public void ChangeElementOrder(string[] partNames, bool secondOrder, bool projectToGeometry)
         {
-            try
+            UpdateTreeInOneStep(() =>
             {
-                _form.SetStateWorking("Converting...");
-                //
-                SuppressExplodedView(partNames);
-                //
-                List<string> notProjectedPartNames = new List<string>();
-                Func<string, Dictionary<int, FeNode[]>, Dictionary<int, FeNode[]>, Dictionary<int, double[]>>
-                    projectMidNodesToGeometry = null;
-                if (secondOrder && projectToGeometry)
+                try
                 {
-                    projectMidNodesToGeometry = (partName, edgeIdNodes, faceIdNodes) =>
+                    _form.SetStateWorking("Converting...");
+                    //
+                    SuppressExplodedView(partNames);
+                    //
+                    List<string> notProjectedPartNames = new List<string>();
+                    Func<string, Dictionary<int, FeNode[]>, Dictionary<int, FeNode[]>, Dictionary<int, double[]>>
+                        projectMidNodesToGeometry = null;
+                    if (secondOrder && projectToGeometry)
                     {
-                        GeometryPart shellPart;
-                        int[] geometryFaceIds;
-                        int[] geometryEdgeIds;
-                        if (GetShellSubPartTopologyIds(partName, out shellPart, out geometryFaceIds, out geometryEdgeIds))
-                            return _gmshRunner.ProjectNodesToGeometry(shellPart,
-                                                                      GetNodesByGeometryIds(edgeIdNodes, geometryEdgeIds),
-                                                                      GetNodesByGeometryIds(faceIdNodes, geometryFaceIds));
-                        if (CanProjectMidNodesToGeometry(partName))
-                            return _gmshRunner.ProjectNodesToGeometry((GeometryPart)_model.Geometry.Parts[partName],
-                                                                      edgeIdNodes, faceIdNodes);
-                        notProjectedPartNames.Add(partName);
-                        return null;
-                    };
-                }
-                int numberOfProjectedNodes = _model.Mesh.ChangeElementOrder(partNames, secondOrder,
-                                                                            projectMidNodesToGeometry);
-                //
-                ResumeExplodedViews(false);
-                //
-                if (projectMidNodesToGeometry != null)
-                {
-                    _form.WriteDataToOutput(numberOfProjectedNodes + " midside node/s projected to the geometry.");
-                    foreach (var partName in notProjectedPartNames)
-                    {
-                        _form.WriteDataToOutput("The midside nodes of the part " + partName + " stay on the straight " +
-                                                "element edges since the part has no CAD geometry.");
+                        projectMidNodesToGeometry = (partName, edgeIdNodes, faceIdNodes) =>
+                        {
+                            GeometryPart shellPart;
+                            int[] geometryFaceIds;
+                            int[] geometryEdgeIds;
+                            if (GetShellSubPartTopologyIds(partName, out shellPart, out geometryFaceIds, out geometryEdgeIds))
+                                return _gmshRunner.ProjectNodesToGeometry(shellPart,
+                                                                          GetNodesByGeometryIds(edgeIdNodes, geometryEdgeIds),
+                                                                          GetNodesByGeometryIds(faceIdNodes, geometryFaceIds));
+                            if (CanProjectMidNodesToGeometry(partName))
+                                return _gmshRunner.ProjectNodesToGeometry((GeometryPart)_model.Geometry.Parts[partName],
+                                                                          edgeIdNodes, faceIdNodes);
+                            notProjectedPartNames.Add(partName);
+                            return null;
+                        };
                     }
+                    int numberOfProjectedNodes = _model.Mesh.ChangeElementOrder(partNames, secondOrder,
+                                                                                projectMidNodesToGeometry);
+                    //
+                    ResumeExplodedViews(false);
+                    //
+                    if (projectMidNodesToGeometry != null)
+                    {
+                        _form.WriteDataToOutput(numberOfProjectedNodes + " midside node/s projected to the geometry.");
+                        foreach (var partName in notProjectedPartNames)
+                        {
+                            _form.WriteDataToOutput("The midside nodes of the part " + partName + " stay on the straight " +
+                                                    "element edges since the part has no CAD geometry.");
+                        }
+                    }
+                    // Update element type icon
+                    foreach (var partName in partNames)
+                    {
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Model, partName, _model.Mesh.Parts[partName], null, false);
+                    }
+                    //
+                    UpdateAfterPartsChanged(); // must be here before any drawing
+                    // Redraw the geometry for update of the selection based sets
+                    FeModelUpdate(UpdateType.DrawModel);
+                    // Update sets - must be called with rendering off - SetStateWorking
+                    UpdateGeometryBasedItems(false, true);
+                    // Update the sets and symbols
+                    FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
                 }
-                // Update element type icon
-                foreach (var partName in partNames)
+                catch (Exception ex)
                 {
-                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, partName, _model.Mesh.Parts[partName], null, false);
+                    throw new CaeException(ex.Message);
                 }
-                //
-                UpdateAfterPartsChanged(); // must be here before any drawing
-                // Redraw the geometry for update of the selection based sets
-                FeModelUpdate(UpdateType.DrawModel);
-                // Update sets - must be called with rendering off - SetStateWorking
-                UpdateGeometryBasedItems(false, true);
-                // Update the sets and symbols
-                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
-            }
-            catch (Exception ex)
-            {
-                throw new CaeException(ex.Message);
-            }
-            finally
-            {
-                _form.SetStateReady("Converting...");
-            }
+                finally
+                {
+                    _form.SetStateReady("Converting...");
+                }
+            });
         }
         private bool AreSelectedPartsShells(string[] partNames)
         {
@@ -15732,39 +15806,42 @@ namespace PrePoMax
         }
         public void MergeCoincidentNodes(MergeCoincidentNodes mergeCoincidentNodes)
         {
-            try
+            UpdateTreeInOneStep(() =>
             {
-                _form.SetStateWorking(Globals.MergingText);
-                //
-                string name = _model.Mesh.NodeSets.GetNextNumberedKey(CaeMesh.Globals.InternalSelectionName + "_" +
-                                                                      CaeMesh.Globals.MergedCoincidentNodes);
-                FeNodeSet nodeSet = new FeNodeSet(name, null);
-                nodeSet.CreationData = mergeCoincidentNodes.CreationData;
-                nodeSet.Internal = true;
-                AddNodeSet(nodeSet);
-                //
-                bool isExplodedViewActive = IsExplodedViewActive();
-                if (isExplodedViewActive) TurnExplodedViewOnOff(false);
-                SuppressExplodedView();
-                //
-                _model.Mesh.MergeCoincidentNodes(name, mergeCoincidentNodes);
-                //
-                RemoveNodeSets(new string[] { name }, false);
-                //
-                UpdateAfterPartsChanged(); // must be here before any drawing
-                // Redraw the geometry for update of the selection based sets
-                FeModelUpdate(UpdateType.DrawModel);
-                // Update sets - must be called with rendering off - SetStateWorking
-                UpdateGeometryBasedItems(false, true);
-                //
-                if (isExplodedViewActive) TurnExplodedViewOnOff(false);
-                //
-                FeModelUpdate(UpdateType.DrawModel | UpdateType.Check | UpdateType.RedrawSymbols);
-            }
-            finally
-            {
-                _form.SetStateReady(Globals.MergingText);
-            }
+                try
+                {
+                    _form.SetStateWorking(Globals.MergingText);
+                    //
+                    string name = _model.Mesh.NodeSets.GetNextNumberedKey(CaeMesh.Globals.InternalSelectionName + "_" +
+                                                                          CaeMesh.Globals.MergedCoincidentNodes);
+                    FeNodeSet nodeSet = new FeNodeSet(name, null);
+                    nodeSet.CreationData = mergeCoincidentNodes.CreationData;
+                    nodeSet.Internal = true;
+                    AddNodeSet(nodeSet);
+                    //
+                    bool isExplodedViewActive = IsExplodedViewActive();
+                    if (isExplodedViewActive) TurnExplodedViewOnOff(false);
+                    SuppressExplodedView();
+                    //
+                    _model.Mesh.MergeCoincidentNodes(name, mergeCoincidentNodes);
+                    //
+                    RemoveNodeSets(new string[] { name }, false);
+                    //
+                    UpdateAfterPartsChanged(); // must be here before any drawing
+                    // Redraw the geometry for update of the selection based sets
+                    FeModelUpdate(UpdateType.DrawModel);
+                    // Update sets - must be called with rendering off - SetStateWorking
+                    UpdateGeometryBasedItems(false, true);
+                    //
+                    if (isExplodedViewActive) TurnExplodedViewOnOff(false);
+                    //
+                    FeModelUpdate(UpdateType.DrawModel | UpdateType.Check | UpdateType.RedrawSymbols);
+                }
+                finally
+                {
+                    _form.SetStateReady(Globals.MergingText);
+                }
+            });
         }
         public void PreviewMergeCoincidentNodes(MergeCoincidentNodes mergeCoincidentNodes)
         {
@@ -16197,158 +16274,176 @@ namespace PrePoMax
         }
         public void HideModelParts(string[] partNames)
         {
-            BeforeHideShow();
-            //
-            BasePart part;
-            foreach (var name in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                if (_model.Mesh.Parts.TryGetValue(name, out part))
+                BeforeHideShow();
+                //
+                BasePart part;
+                foreach (var name in partNames)
                 {
-                    part.Visible = false;
-                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, part, null, false);
+                    if (_model.Mesh.Parts.TryGetValue(name, out part))
+                    {
+                        part.Visible = false;
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, part, null, false);
+                    }
                 }
-            }
-            _form.HideActors(partNames, false);
-            //
-            AnnotateWithColorLegend();
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
-            // Annotations
-            _annotations.DrawAnnotations();
-            if (_currentView == ViewGeometryModelResults.Model) RedrawItemIds();
+                _form.HideActors(partNames, false);
+                //
+                AnnotateWithColorLegend();
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+                // Annotations
+                _annotations.DrawAnnotations();
+                if (_currentView == ViewGeometryModelResults.Model) RedrawItemIds();
+            });
         }
         public void ShowModelParts(string[] partNames)
         {
-            BeforeHideShow();
-            //
-            BasePart part;
-            List<string> partsVisible = new List<string>();
-            foreach (var name in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                if (_model.Mesh.Parts.TryGetValue(name, out part))
+                BeforeHideShow();
+                //
+                BasePart part;
+                List<string> partsVisible = new List<string>();
+                foreach (var name in partNames)
                 {
-                    part.Visible = true;
-                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, part, null, false);
-                    if (part.Active && part.Visible) partsVisible.Add(part.Name);
+                    if (_model.Mesh.Parts.TryGetValue(name, out part))
+                    {
+                        part.Visible = true;
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, part, null, false);
+                        if (part.Active && part.Visible) partsVisible.Add(part.Name);
+                    }
                 }
-            }
-            _form.ShowActors(partsVisible.ToArray(), false);
-            //
-            AnnotateWithColorLegend();
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
-            // Annotations
-            _annotations.DrawAnnotations();
-            if (_currentView == ViewGeometryModelResults.Model) RedrawItemIds();
+                _form.ShowActors(partsVisible.ToArray(), false);
+                //
+                AnnotateWithColorLegend();
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+                // Annotations
+                _annotations.DrawAnnotations();
+                if (_currentView == ViewGeometryModelResults.Model) RedrawItemIds();
+            });
         }
         public void SetColorForModelParts(string[] partNames, Color color)
         {
-            BasePart part;
-            foreach (var name in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                part = _model.Mesh.Parts[name];
-                part.Color = color;
-                _form.UpdateActor(name, name, part.Color);
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, part, null, false);
-            }
+                BasePart part;
+                foreach (var name in partNames)
+                {
+                    part = _model.Mesh.Parts[name];
+                    part.Color = color;
+                    _form.UpdateActor(name, name, part.Color);
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, part, null, false);
+                }
+            });
         }
         public void ResetColorForModelParts(string[] partNames)
         {
-            BasePart part;
-            foreach (var name in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                part = _model.Mesh.Parts[name];
-                _model.Mesh.SetPartColorFromColorTable(part);
-                _form.UpdateActor(name, name, part.Color);
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, part, null, false);
-            }
+                BasePart part;
+                foreach (var name in partNames)
+                {
+                    part = _model.Mesh.Parts[name];
+                    _model.Mesh.SetPartColorFromColorTable(part);
+                    _form.UpdateActor(name, name, part.Color);
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, part, null, false);
+                }
+            });
         }
         public void SetTransparencyForModelParts(string[] partNames, byte alpha)
         {
-            BasePart part;
-            foreach (var name in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                part = _model.Mesh.Parts[name];
-                part.Color = Color.FromArgb(alpha, part.Color);
-                _form.UpdateActor(name, name, part.Color);
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, part, null, false);
-            }
+                BasePart part;
+                foreach (var name in partNames)
+                {
+                    part = _model.Mesh.Parts[name];
+                    part.Color = Color.FromArgb(alpha, part.Color);
+                    _form.UpdateActor(name, name, part.Color);
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, part, null, false);
+                }
+            });
         }
         public void ReplaceModelPartProperties(string oldPartName, PartProperties newPartProperties)
         {
-            bool nameChanged = oldPartName != newPartProperties.Name;
-            if (nameChanged)
-                CheckName(oldPartName, newPartProperties.Name, _model.GetReservedPartNames(), "part");
-            // Replace mesh part
-            MeshPart meshPart = GetModelPart(oldPartName);
-            meshPart.SetProperties(newPartProperties);
-            _model.Mesh.Parts.Replace(oldPartName, meshPart.Name, meshPart);
-            // Update
-            _form.UpdateActor(oldPartName, meshPart.Name, meshPart.Color);
-            _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldPartName, meshPart, null);
-            //
-            if (_model.Geometry != null && _model.Geometry.Parts.ContainsKey(oldPartName))
+            UpdateTreeInOneStep(() =>
             {
-                // Save element type enum
-                GeometryPart geomPart = GetGeometryPart(oldPartName);
-                geomPart.AddElementTypeEnums(meshPart.GetElementTypeEnums());
-                // Recolor the geometry part in pair
-                geomPart.Color = meshPart.Color;
-                // Rename the geometry part in pair
-                if (oldPartName != newPartProperties.Name)
+                bool nameChanged = oldPartName != newPartProperties.Name;
+                if (nameChanged)
+                    CheckName(oldPartName, newPartProperties.Name, _model.GetReservedPartNames(), "part");
+                // Replace mesh part
+                MeshPart meshPart = GetModelPart(oldPartName);
+                meshPart.SetProperties(newPartProperties);
+                _model.Mesh.Parts.Replace(oldPartName, meshPart.Name, meshPart);
+                // Update
+                _form.UpdateActor(oldPartName, meshPart.Name, meshPart.Color);
+                _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldPartName, meshPart, null);
+                //
+                if (_model.Geometry != null && _model.Geometry.Parts.ContainsKey(oldPartName))
                 {
-                    string newPartName = meshPart.Name;
-                    geomPart.Name = newPartName;
-                    _model.Geometry.Parts.Replace(oldPartName, geomPart.Name, geomPart);
-                    // Rename compound sub-part names array
-                    foreach (var entry in _model.Geometry.Parts)
+                    // Save element type enum
+                    GeometryPart geomPart = GetGeometryPart(oldPartName);
+                    geomPart.AddElementTypeEnums(meshPart.GetElementTypeEnums());
+                    // Recolor the geometry part in pair
+                    geomPart.Color = meshPart.Color;
+                    // Rename the geometry part in pair
+                    if (oldPartName != newPartProperties.Name)
                     {
-                        if (entry.Value is CompoundGeometryPart cgp)
+                        string newPartName = meshPart.Name;
+                        geomPart.Name = newPartName;
+                        _model.Geometry.Parts.Replace(oldPartName, geomPart.Name, geomPart);
+                        // Rename compound sub-part names array
+                        foreach (var entry in _model.Geometry.Parts)
                         {
-                            for (int i = 0; i < cgp.SubPartNames.Length; i++)
+                            if (entry.Value is CompoundGeometryPart cgp)
                             {
-                                if (cgp.SubPartNames[i] == oldPartName)
+                                for (int i = 0; i < cgp.SubPartNames.Length; i++)
                                 {
-                                    cgp.SubPartNames[i] = newPartProperties.Name;
-                                    break;
-                                }
-                            }
-                            if (cgp.CreatedFromPartNames != null)
-                            {
-                                for (int i = 0; i < cgp.CreatedFromPartNames.Length; i++)
-                                {
-                                    if (cgp.CreatedFromPartNames[i] == oldPartName)
+                                    if (cgp.SubPartNames[i] == oldPartName)
                                     {
-                                        cgp.CreatedFromPartNames[i] = newPartProperties.Name;
+                                        cgp.SubPartNames[i] = newPartProperties.Name;
                                         break;
+                                    }
+                                }
+                                if (cgp.CreatedFromPartNames != null)
+                                {
+                                    for (int i = 0; i < cgp.CreatedFromPartNames.Length; i++)
+                                    {
+                                        if (cgp.CreatedFromPartNames[i] == oldPartName)
+                                        {
+                                            cgp.CreatedFromPartNames[i] = newPartProperties.Name;
+                                            break;
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    // Update
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, oldPartName, geomPart, null);
                 }
-                // Update
-                _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, oldPartName, geomPart, null);
-            }
-            else if (_model.Geometry != null && GetSplitCompoundOfSubPart(oldPartName) is CompoundGeometryPart
-                     splitCompoundPart)
-            {
-                // The mesh part of a sub part of a split compound is paired with its cells
-                foreach (string cellName in splitCompoundPart.GetCellNames(oldPartName))
+                else if (_model.Geometry != null && GetSplitCompoundOfSubPart(oldPartName) is CompoundGeometryPart
+                         splitCompoundPart)
                 {
-                    GeometryPart cell = GetGeometryPart(cellName);
-                    cell.AddElementTypeEnums(meshPart.GetElementTypeEnums());
-                    cell.Color = meshPart.Color;
-                    _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, cellName, cell, null);
+                    // The mesh part of a sub part of a split compound is paired with its cells
+                    foreach (string cellName in splitCompoundPart.GetCellNames(oldPartName))
+                    {
+                        GeometryPart cell = GetGeometryPart(cellName);
+                        cell.AddElementTypeEnums(meshPart.GetElementTypeEnums());
+                        cell.Color = meshPart.Color;
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Geometry, cellName, cell, null);
+                    }
+                    if (nameChanged) SetSplitSubPartName(splitCompoundPart, oldPartName, meshPart.Name);
+                    _form.RegenerateTree();
                 }
-                if (nameChanged) SetSplitSubPartName(splitCompoundPart, oldPartName, meshPart.Name);
-                _form.RegenerateTree();
-            }
-            //
-            AnnotateWithColorLegend();
-            //
-            FeModelUpdate(UpdateType.Check);
-            if (nameChanged && _showItemIds.HasFlag(ShowItemIdsEnum.PartNames)) RedrawItemIds();
+                //
+                AnnotateWithColorLegend();
+                //
+                FeModelUpdate(UpdateType.Check);
+                if (nameChanged && _showItemIds.HasFlag(ShowItemIdsEnum.PartNames)) RedrawItemIds();
+            });
         }
         public void RenameModelPart(string oldPartName, string newPartName)
         {
@@ -16359,115 +16454,127 @@ namespace PrePoMax
         // Transform
         public void TranslateModelParts(string[] partNames, double[] translateVector, int numberOfCopies)
         {
-            Guid? targetGroupId =
-                GetLastOrderedDictionaryItemParentGroupId(_model.Mesh.Parts, partNames);
-            SuppressExplodedView();
-            //
-            if (numberOfCopies == -1)
-                TransformSelectionsContainingParts(partNames, AffineTransform.Translation(translateVector));
-            //
-            string[] translatedPartNames = _model.Mesh.TranslateParts(partNames, translateVector, numberOfCopies,
-                                                                      _model.GetReservedPartNames(),
-                                                                      _model.GetReservedPartIds());
-            //
-            if (translatedPartNames != null)
+            UpdateTreeInOneStep(() =>
             {
-                MoveOrderedDictionaryItemsToGroup(_model.Mesh.Parts, translatedPartNames, targetGroupId);
-                foreach (var partName in translatedPartNames)
+                Guid? targetGroupId =
+                    GetLastOrderedDictionaryItemParentGroupId(_model.Mesh.Parts, partNames);
+                SuppressExplodedView();
+                //
+                if (numberOfCopies == -1)
+                    TransformSelectionsContainingParts(partNames, AffineTransform.Translation(translateVector));
+                //
+                string[] translatedPartNames = _model.Mesh.TranslateParts(partNames, translateVector, numberOfCopies,
+                                                                          _model.GetReservedPartNames(),
+                                                                          _model.GetReservedPartIds());
+                //
+                if (translatedPartNames != null)
                 {
-                    _form.AddTreeNode(ViewGeometryModelResults.Model, _model.Mesh.Parts[partName], null);
+                    MoveOrderedDictionaryItemsToGroup(_model.Mesh.Parts, translatedPartNames, targetGroupId);
+                    foreach (var partName in translatedPartNames)
+                    {
+                        _form.AddTreeNode(ViewGeometryModelResults.Model, _model.Mesh.Parts[partName], null);
+                    }
                 }
-            }
-            //
-            UpdateAfterPartsChanged(); // must be here before any drawing
-            //
-            if (IsExplodedViewActive()) UpdateExplodedView(false);
-            //
-            FeModelUpdate(UpdateType.DrawModel | UpdateType.RedrawSymbols);
+                //
+                UpdateAfterPartsChanged(); // must be here before any drawing
+                //
+                if (IsExplodedViewActive()) UpdateExplodedView(false);
+                //
+                FeModelUpdate(UpdateType.DrawModel | UpdateType.RedrawSymbols);
+            });
         }
         
         public void RotateModelParts(string[] partNames, double[] rotateCenter, double[] rotateAxis, double rotateAngle,
                                      int numberOfCopies)
         {
-            Guid? targetGroupId =
-                GetLastOrderedDictionaryItemParentGroupId(_model.Mesh.Parts, partNames);
-            SuppressExplodedView();
-            //
-            if (numberOfCopies == -1)
-                TransformSelectionsContainingParts(partNames, AffineTransform.Rotation(rotateCenter, rotateAxis,
-                                                                                       rotateAngle));
-            //
-            string[] rotatedPartNames = _model.Mesh.RotateParts(partNames, rotateCenter, rotateAxis, rotateAngle, numberOfCopies,
-                                                                _model.GetReservedPartNames(), _model.GetReservedPartIds());
-            if (rotatedPartNames != null)
+            UpdateTreeInOneStep(() =>
             {
-                MoveOrderedDictionaryItemsToGroup(_model.Mesh.Parts, rotatedPartNames, targetGroupId);
-                foreach (var partName in rotatedPartNames)
+                Guid? targetGroupId =
+                    GetLastOrderedDictionaryItemParentGroupId(_model.Mesh.Parts, partNames);
+                SuppressExplodedView();
+                //
+                if (numberOfCopies == -1)
+                    TransformSelectionsContainingParts(partNames, AffineTransform.Rotation(rotateCenter, rotateAxis,
+                                                                                           rotateAngle));
+                //
+                string[] rotatedPartNames = _model.Mesh.RotateParts(partNames, rotateCenter, rotateAxis, rotateAngle, numberOfCopies,
+                                                                    _model.GetReservedPartNames(), _model.GetReservedPartIds());
+                if (rotatedPartNames != null)
                 {
-                    _form.AddTreeNode(ViewGeometryModelResults.Model, _model.Mesh.Parts[partName], null);
+                    MoveOrderedDictionaryItemsToGroup(_model.Mesh.Parts, rotatedPartNames, targetGroupId);
+                    foreach (var partName in rotatedPartNames)
+                    {
+                        _form.AddTreeNode(ViewGeometryModelResults.Model, _model.Mesh.Parts[partName], null);
+                    }
                 }
-            }
-            //
-            UpdateAfterPartsChanged(); // must be here before any drawing
-            //
-            if (IsExplodedViewActive()) UpdateExplodedView(false);
-            //
-            FeModelUpdate(UpdateType.DrawModel | UpdateType.RedrawSymbols);
+                //
+                UpdateAfterPartsChanged(); // must be here before any drawing
+                //
+                if (IsExplodedViewActive()) UpdateExplodedView(false);
+                //
+                FeModelUpdate(UpdateType.DrawModel | UpdateType.RedrawSymbols);
+            });
         }
         public void MirrorModelParts(string[] partNames, double[] mirrorPoint, double[] mirrorDirection, bool copy)
         {
-            Guid? targetGroupId =
-                GetLastOrderedDictionaryItemParentGroupId(_model.Mesh.Parts, partNames);
-            SuppressExplodedView();
-            //
-            if (!copy) TransformSelectionsContainingParts(partNames, AffineTransform.Mirror(mirrorPoint, mirrorDirection));
-            //
-            string[] mirroredPartNames = _model.Mesh.MirrorParts(partNames, mirrorPoint, mirrorDirection, copy,
-                                                                 _model.GetReservedPartNames(),
-                                                                 _model.GetReservedPartIds());
-            if (copy)
+            UpdateTreeInOneStep(() =>
             {
-                MoveOrderedDictionaryItemsToGroup(_model.Mesh.Parts, mirroredPartNames, targetGroupId);
-                foreach (var partName in mirroredPartNames)
+                Guid? targetGroupId =
+                    GetLastOrderedDictionaryItemParentGroupId(_model.Mesh.Parts, partNames);
+                SuppressExplodedView();
+                //
+                if (!copy) TransformSelectionsContainingParts(partNames, AffineTransform.Mirror(mirrorPoint, mirrorDirection));
+                //
+                string[] mirroredPartNames = _model.Mesh.MirrorParts(partNames, mirrorPoint, mirrorDirection, copy,
+                                                                     _model.GetReservedPartNames(),
+                                                                     _model.GetReservedPartIds());
+                if (copy)
                 {
-                    _form.AddTreeNode(ViewGeometryModelResults.Model, _model.Mesh.Parts[partName], null);
+                    MoveOrderedDictionaryItemsToGroup(_model.Mesh.Parts, mirroredPartNames, targetGroupId);
+                    foreach (var partName in mirroredPartNames)
+                    {
+                        _form.AddTreeNode(ViewGeometryModelResults.Model, _model.Mesh.Parts[partName], null);
+                    }
                 }
-            }
-            //
-            UpdateAfterPartsChanged(); // must be here before any drawing
-            //
-            if (IsExplodedViewActive()) UpdateExplodedView(false);
-            //
-            UpdateGeometryBasedItems(false, false);
-            //
-            FeModelUpdate(UpdateType.DrawModel | UpdateType.RedrawSymbols);
+                //
+                UpdateAfterPartsChanged(); // must be here before any drawing
+                //
+                if (IsExplodedViewActive()) UpdateExplodedView(false);
+                //
+                UpdateGeometryBasedItems(false, false);
+                //
+                FeModelUpdate(UpdateType.DrawModel | UpdateType.RedrawSymbols);
+            });
         }
         public void ScaleModelParts(string[] partNames, double[] scaleCenter, double[] scaleFactors, bool copy)
         {
-            Guid? targetGroupId =
-                GetLastOrderedDictionaryItemParentGroupId(_model.Mesh.Parts, partNames);
-            bool explodedViewActive = IsExplodedViewActive();
-            if (explodedViewActive) TurnExplodedViewOnOff(false);
-            //
-            if (!copy) TransformSelectionsContainingParts(partNames, AffineTransform.Scaling(scaleCenter, scaleFactors));
-            //
-            string[] scaledPartNames = _model.Mesh.ScaleParts(partNames, scaleCenter, scaleFactors, copy,
-                                                              _model.GetReservedPartNames(),
-                                                              _model.GetReservedPartIds());
-            if (copy)
+            UpdateTreeInOneStep(() =>
             {
-                MoveOrderedDictionaryItemsToGroup(_model.Mesh.Parts, scaledPartNames, targetGroupId);
-                foreach (var partName in scaledPartNames)
+                Guid? targetGroupId =
+                    GetLastOrderedDictionaryItemParentGroupId(_model.Mesh.Parts, partNames);
+                bool explodedViewActive = IsExplodedViewActive();
+                if (explodedViewActive) TurnExplodedViewOnOff(false);
+                //
+                if (!copy) TransformSelectionsContainingParts(partNames, AffineTransform.Scaling(scaleCenter, scaleFactors));
+                //
+                string[] scaledPartNames = _model.Mesh.ScaleParts(partNames, scaleCenter, scaleFactors, copy,
+                                                                  _model.GetReservedPartNames(),
+                                                                  _model.GetReservedPartIds());
+                if (copy)
                 {
-                    _form.AddTreeNode(ViewGeometryModelResults.Model, _model.Mesh.Parts[partName], null);
+                    MoveOrderedDictionaryItemsToGroup(_model.Mesh.Parts, scaledPartNames, targetGroupId);
+                    foreach (var partName in scaledPartNames)
+                    {
+                        _form.AddTreeNode(ViewGeometryModelResults.Model, _model.Mesh.Parts[partName], null);
+                    }
                 }
-            }
-            //
-            UpdateAfterPartsChanged(); // must be here before any drawing
-            //
-            if (explodedViewActive) TurnExplodedViewOnOff(false);
-            //
-            FeModelUpdate(UpdateType.DrawModel | UpdateType.RedrawSymbols);
+                //
+                UpdateAfterPartsChanged(); // must be here before any drawing
+                //
+                if (explodedViewActive) TurnExplodedViewOnOff(false);
+                //
+                FeModelUpdate(UpdateType.DrawModel | UpdateType.RedrawSymbols);
+            });
         }
         //
         public bool AreModelPartsMergeable(string[] partNames)
@@ -16476,38 +16583,41 @@ namespace PrePoMax
         }
         public void MergeModelParts(string[] partNames)
         {
-            Guid? targetGroupId =
-                GetLastOrderedDictionaryItemParentGroupId(_model.Mesh.Parts, partNames);
-            MeshPart newMeshPart;
-            string[] mergedPartNames;
-            //
-            ExplodedViewParameters parameters = _explodedViews.GetCurrentExplodedViewParameters().DeepClone();
-            RemoveExplodedView(false);
-            // Remove annotations
-            _annotations.RemoveCurrentArrowAnnotationsByParts(partNames, ViewGeometryModelResults.Model);
-            //
-            _model.Mesh.MergeMeshParts(partNames, out newMeshPart, out mergedPartNames);
-            ApplyExplodedView(parameters, null, false);
-            //
-            if (newMeshPart != null && mergedPartNames != null)
+            UpdateTreeInOneStep(() =>
             {
-                MoveOrderedDictionaryItemsToGroup(_model.Mesh.Parts,
-                                                  new string[] { newMeshPart.Name }, targetGroupId);
-                foreach (var partName in mergedPartNames)
+                Guid? targetGroupId =
+                    GetLastOrderedDictionaryItemParentGroupId(_model.Mesh.Parts, partNames);
+                MeshPart newMeshPart;
+                string[] mergedPartNames;
+                //
+                ExplodedViewParameters parameters = _explodedViews.GetCurrentExplodedViewParameters().DeepClone();
+                RemoveExplodedView(false);
+                // Remove annotations
+                _annotations.RemoveCurrentArrowAnnotationsByParts(partNames, ViewGeometryModelResults.Model);
+                //
+                _model.Mesh.MergeMeshParts(partNames, out newMeshPart, out mergedPartNames);
+                ApplyExplodedView(parameters, null, false);
+                //
+                if (newMeshPart != null && mergedPartNames != null)
                 {
-                    _form.RemoveTreeNode<MeshPart>(ViewGeometryModelResults.Model, partName, null);
+                    MoveOrderedDictionaryItemsToGroup(_model.Mesh.Parts,
+                                                      new string[] { newMeshPart.Name }, targetGroupId);
+                    foreach (var partName in mergedPartNames)
+                    {
+                        _form.RemoveTreeNode<MeshPart>(ViewGeometryModelResults.Model, partName, null);
+                    }
+                    //
+                    _form.AddTreeNode(ViewGeometryModelResults.Model, newMeshPart, null);
+                    //
+                    UpdateGeometryBasedItems(false, true);
+                    //
+                    UpdateAfterPartsChanged(); // must be here before any drawing
+                    //
+                    AnnotateWithColorLegend();
+                    //
+                    FeModelUpdate(UpdateType.Check | UpdateType.DrawModel | UpdateType.RedrawSymbols);
                 }
-                //
-                _form.AddTreeNode(ViewGeometryModelResults.Model, newMeshPart, null);
-                //
-                UpdateGeometryBasedItems(false, true);
-                //
-                UpdateAfterPartsChanged(); // must be here before any drawing
-                //
-                AnnotateWithColorLegend();
-                //
-                FeModelUpdate(UpdateType.Check | UpdateType.DrawModel | UpdateType.RedrawSymbols);
-            }
+            });
         }
         public void ActivateDeactivateModelPart(string partName, bool active)
         {
@@ -16539,31 +16649,34 @@ namespace PrePoMax
         }
         public int[] RemoveModelParts(string[] partNames, bool invalidate, bool removeForRemeshing)
         {
-            int[] removedPartIds = null;
-            if (_model.Mesh != null)
+            return UpdateTreeInOneStep(() =>
             {
-                ViewGeometryModelResults view = ViewGeometryModelResults.Model;
-                // Remove annotations
-                _annotations.RemoveCurrentArrowAnnotationsByParts(partNames, view);
+                int[] removedPartIds = null;
+                if (_model.Mesh != null)
+                {
+                    ViewGeometryModelResults view = ViewGeometryModelResults.Model;
+                    // Remove annotations
+                    _annotations.RemoveCurrentArrowAnnotationsByParts(partNames, view);
+                    //
+                    string[] removedParts;
+                    removedPartIds = _model.Mesh.RemoveParts(partNames, out removedParts, removeForRemeshing);
+                    //
+                    if (!removeForRemeshing) UpdateGeometryBasedItems(false, true);
+                    //
+                    foreach (var name in removedParts) _form.RemoveTreeNode<MeshPart>(view, name, null);
+                }
                 //
-                string[] removedParts;
-                removedPartIds = _model.Mesh.RemoveParts(partNames, out removedParts, removeForRemeshing);
+                UpdateType ut = UpdateType.Check;
+                if (invalidate)
+                {
+                    ut |= UpdateType.DrawModel | UpdateType.RedrawSymbols;
+                    //
+                    AnnotateWithColorLegend();
+                }
+                FeModelUpdate(ut);
                 //
-                if (!removeForRemeshing) UpdateGeometryBasedItems(false, true);
-                //
-                foreach (var name in removedParts) _form.RemoveTreeNode<MeshPart>(view, name, null);
-            }
-            //
-            UpdateType ut = UpdateType.Check;
-            if (invalidate)
-            {
-                ut |= UpdateType.DrawModel | UpdateType.RedrawSymbols;
-                //
-                AnnotateWithColorLegend();
-            }
-            FeModelUpdate(ut);
-            //
-            return removedPartIds;
+                return removedPartIds;
+            });
         }
         //
         // A pick follows the mesh part it was made on, and the part records where it was moved to from its geometry part,
@@ -16722,19 +16835,22 @@ namespace PrePoMax
         }
         public void ReplaceNodeSet(string oldNodeSetName, FeNodeSet nodeSet, bool feModelUpdate)
         {
-            // In order for the Regenerate history to work perform the selection
-            ReselectNodeSet(nodeSet);
-            //
-            _model.Mesh.UpdateNodeSetCenterOfGravity(nodeSet);
-            //
-            _model.Mesh.NodeSets.Replace(oldNodeSetName, nodeSet.Name, nodeSet);
-            //
-            _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldNodeSetName, nodeSet, null, feModelUpdate);
-            //
-            UpdateSurfacesBasedOnNodeSet(nodeSet.Name);
-            UpdateModelReferencePointsBasedOnNodeSet(nodeSet.Name);
-            //
-            if (feModelUpdate) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            UpdateTreeInOneStep(() =>
+            {
+                // In order for the Regenerate history to work perform the selection
+                ReselectNodeSet(nodeSet);
+                //
+                _model.Mesh.UpdateNodeSetCenterOfGravity(nodeSet);
+                //
+                _model.Mesh.NodeSets.Replace(oldNodeSetName, nodeSet.Name, nodeSet);
+                //
+                _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldNodeSetName, nodeSet, null, feModelUpdate);
+                //
+                UpdateSurfacesBasedOnNodeSet(nodeSet.Name);
+                UpdateModelReferencePointsBasedOnNodeSet(nodeSet.Name);
+                //
+                if (feModelUpdate) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         public void RenameNodeSet(string oldNodeSetName, string newNodeSetName)
         { 
@@ -16765,18 +16881,21 @@ namespace PrePoMax
         }
         public void RemoveNodeSets(string[] nodeSetNames, bool update = true)
         {
-            FeNodeSet nodeSet;
-            foreach (var name in nodeSetNames)
+            UpdateTreeInOneStep(() =>
             {
-                if (_model.Mesh.NodeSets.TryRemove(name, out nodeSet))
+                FeNodeSet nodeSet;
+                foreach (var name in nodeSetNames)
                 {
-                    if (!nodeSet.Internal) _form.RemoveTreeNode<FeNodeSet>(ViewGeometryModelResults.Model, name, null);
-                    UpdateSurfacesBasedOnNodeSet(name);
-                    UpdateModelReferencePointsBasedOnNodeSet(name);
+                    if (_model.Mesh.NodeSets.TryRemove(name, out nodeSet))
+                    {
+                        if (!nodeSet.Internal) _form.RemoveTreeNode<FeNodeSet>(ViewGeometryModelResults.Model, name, null);
+                        UpdateSurfacesBasedOnNodeSet(name);
+                        UpdateModelReferencePointsBasedOnNodeSet(name);
+                    }
                 }
-            }
-            //
-            if (update) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                //
+                if (update) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         public void GetNodesCenterOfGravity(FeNodeSet nodeSet)
         {
@@ -16960,52 +17079,58 @@ namespace PrePoMax
         }
         public void ConvertElementSetsToMeshParts(string[] elementSetNames)
         {
-            BasePart[] modifiedParts;
-            BasePart[] newParts;
-            //
-            ExplodedViewParameters parameters = _explodedViews.GetCurrentExplodedViewParameters().DeepClone();
-            RemoveExplodedView(false);  // cannot suppress exploded view since new parts are created
-            _model.Mesh.CreatePartsFromElementSets(elementSetNames, out modifiedParts, out newParts);
-            ApplyExplodedView(parameters, null, false);
-            // Remove annotations
-            _annotations.RemoveCurrentArrowAnnotationsByParts(modifiedParts, ViewGeometryModelResults.Model);
-            //
-            foreach (var part in modifiedParts)
+            UpdateTreeInOneStep(() =>
             {
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, part.Name, part, null);
-            }
-            // Add new parts
-            foreach (var part in newParts)
-            {
-                _form.AddTreeNode(ViewGeometryModelResults.Model, part, null);
-            }
-            // Remove element sets
-            foreach (var elementSetName in elementSetNames)
-            {
-                _form.RemoveTreeNode<FeElementSet>(ViewGeometryModelResults.Model, elementSetName, null);
-            }
-            //
-            UpdateGeometryBasedItems(false, true);
-            //
-            UpdateAfterPartsChanged(); // must be here before any drawing
-            //
-            AnnotateWithColorLegend();
-            //
-            FeModelUpdate(UpdateType.Check | UpdateType.DrawModel | UpdateType.RedrawSymbols);
+                BasePart[] modifiedParts;
+                BasePart[] newParts;
+                //
+                ExplodedViewParameters parameters = _explodedViews.GetCurrentExplodedViewParameters().DeepClone();
+                RemoveExplodedView(false);  // cannot suppress exploded view since new parts are created
+                _model.Mesh.CreatePartsFromElementSets(elementSetNames, out modifiedParts, out newParts);
+                ApplyExplodedView(parameters, null, false);
+                // Remove annotations
+                _annotations.RemoveCurrentArrowAnnotationsByParts(modifiedParts, ViewGeometryModelResults.Model);
+                //
+                foreach (var part in modifiedParts)
+                {
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, part.Name, part, null);
+                }
+                // Add new parts
+                foreach (var part in newParts)
+                {
+                    _form.AddTreeNode(ViewGeometryModelResults.Model, part, null);
+                }
+                // Remove element sets
+                foreach (var elementSetName in elementSetNames)
+                {
+                    _form.RemoveTreeNode<FeElementSet>(ViewGeometryModelResults.Model, elementSetName, null);
+                }
+                //
+                UpdateGeometryBasedItems(false, true);
+                //
+                UpdateAfterPartsChanged(); // must be here before any drawing
+                //
+                AnnotateWithColorLegend();
+                //
+                FeModelUpdate(UpdateType.Check | UpdateType.DrawModel | UpdateType.RedrawSymbols);
+            });
         }
         public void RemoveElementSets(string[] elementSetNames, bool update = true)
         {
-            FeElementSet elementSet;
-            //
-            foreach (var name in elementSetNames)
+            UpdateTreeInOneStep(() =>
             {
-                if (_model.Mesh.ElementSets.TryRemove(name, out elementSet) && !elementSet.Internal)
+                FeElementSet elementSet;
+                //
+                foreach (var name in elementSetNames)
                 {
-                    _form.RemoveTreeNode<FeElementSet>(ViewGeometryModelResults.Model, name, null);
+                    if (_model.Mesh.ElementSets.TryRemove(name, out elementSet) && !elementSet.Internal)
+                    {
+                        _form.RemoveTreeNode<FeElementSet>(ViewGeometryModelResults.Model, name, null);
+                    }
                 }
-            }
-            //
-            if (update) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                //
+                if (update) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         // Update
         private void ReselectElementSet(FeElementSet elementSet)
@@ -17208,16 +17333,19 @@ namespace PrePoMax
         }
         public void RemoveSurfaces(string[] surfaceNames, bool update = true)
         {
-            FeSurface[] removedSurfaces = RemoveSurfaceAndElementFacesFromModel(surfaceNames);
-            //
-            foreach (var surface in removedSurfaces)
+            UpdateTreeInOneStep(() =>
             {
-                if (!surface.Internal) _form.RemoveTreeNode<FeSurface>(ViewGeometryModelResults.Model, surface.Name, null);
+                FeSurface[] removedSurfaces = RemoveSurfaceAndElementFacesFromModel(surfaceNames);
                 //
-                UpdateModelReferencePointsBasedOnSurface(surface.Name);
-            }
-            //
-            if (update) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var surface in removedSurfaces)
+                {
+                    if (!surface.Internal) _form.RemoveTreeNode<FeSurface>(ViewGeometryModelResults.Model, surface.Name, null);
+                    //
+                    UpdateModelReferencePointsBasedOnSurface(surface.Name);
+                }
+                //
+                if (update) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         private void AddSurfaceAndElementFaces(FeSurface surface)
         {
@@ -17373,27 +17501,33 @@ namespace PrePoMax
         }
         public void HideModelReferencePoints(string[] referencePointNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in referencePointNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Mesh.ReferencePoints[name].Visible = false;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Mesh.ReferencePoints[name], null, false);
-            }
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in referencePointNames)
+                {
+                    _model.Mesh.ReferencePoints[name].Visible = false;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Mesh.ReferencePoints[name], null, false);
+                }
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ShowModelReferencePoints(string[] referencePointNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in referencePointNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Mesh.ReferencePoints[name].Visible = true;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Mesh.ReferencePoints[name], null, false);
-            }
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in referencePointNames)
+                {
+                    _model.Mesh.ReferencePoints[name].Visible = true;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Mesh.ReferencePoints[name], null, false);
+                }
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ReplaceModelReferencePoint(string oldReferencePointName, FeReferencePoint newReferencePoint,
                                                bool feModelUpdate)
@@ -17446,12 +17580,15 @@ namespace PrePoMax
         }
         public void RemoveModelReferencePoints(string[] referencePointNames)
         {
-            foreach (var name in referencePointNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Mesh.ReferencePoints.Remove(name);
-                _form.RemoveTreeNode<FeReferencePoint>(ViewGeometryModelResults.Model, name, null);
-            }
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var name in referencePointNames)
+                {
+                    _model.Mesh.ReferencePoints.Remove(name);
+                    _form.RemoveTreeNode<FeReferencePoint>(ViewGeometryModelResults.Model, name, null);
+                }
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         // Update
         private UpdateType FreeModelReferencePointNodeIds(FeReferencePoint referencePoint)
@@ -17584,27 +17721,33 @@ namespace PrePoMax
         }
         public void HideModelCoordinateSystems(string[] coordinateSystemNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in coordinateSystemNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Mesh.CoordinateSystems[name].Visible = false;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Mesh.CoordinateSystems[name], null, false);
-            }
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in coordinateSystemNames)
+                {
+                    _model.Mesh.CoordinateSystems[name].Visible = false;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Mesh.CoordinateSystems[name], null, false);
+                }
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ShowModelCoordinateSystems(string[] coordinateSystemNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in coordinateSystemNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Mesh.CoordinateSystems[name].Visible = true;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Mesh.CoordinateSystems[name], null, false);
-            }
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in coordinateSystemNames)
+                {
+                    _model.Mesh.CoordinateSystems[name].Visible = true;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Mesh.CoordinateSystems[name], null, false);
+                }
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ReplaceModelCoordinateSystem(string oldCoordinateSystemName, CoordinateSystem newCoordinateSystem,
                                                  bool feModelUpdate)
@@ -17646,12 +17789,15 @@ namespace PrePoMax
         }
         public void RemoveModelCoordinateSystems(string[] coordinateSystemNames)
         {
-            foreach (var name in coordinateSystemNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Mesh.CoordinateSystems.Remove(name);
-                _form.RemoveTreeNode<CoordinateSystem>(ViewGeometryModelResults.Model, name, null);
-            }
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var name in coordinateSystemNames)
+                {
+                    _model.Mesh.CoordinateSystems.Remove(name);
+                    _form.RemoveTreeNode<CoordinateSystem>(ViewGeometryModelResults.Model, name, null);
+                }
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         // Update
         private void ReselectModelCoordinateSystem(CoordinateSystem coordinateSystem)
@@ -17828,15 +17974,18 @@ namespace PrePoMax
         }
         public void RemoveMaterials(string[] materialNames)
         {
-            foreach (var name in materialNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Materials.Remove(name);
-                _form.RemoveTreeNode<Material>(ViewGeometryModelResults.Model, name, null);
-            }
-            //
-            AnnotateWithColorLegend();
-            //
-            CheckAndUpdateModelValidity(true);
+                foreach (var name in materialNames)
+                {
+                    _model.Materials.Remove(name);
+                    _form.RemoveTreeNode<Material>(ViewGeometryModelResults.Model, name, null);
+                }
+                //
+                AnnotateWithColorLegend();
+                //
+                CheckAndUpdateModelValidity(true);
+            });
         }
         public void SetMaterials(Material[] materials,
                                  OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
@@ -18036,20 +18185,23 @@ namespace PrePoMax
         }
         public void RemoveSections(string[] sectionNames)
         {
-            foreach (var name in sectionNames)
+            UpdateTreeInOneStep(() =>
             {
-                DeleteSelectionBasedSectionSets(name);
-                _model.Sections.Remove(name);
-                _form.RemoveTreeNode<Section>(ViewGeometryModelResults.Model, name, null);
-            }
-            //
-            AnnotateWithColorEnum state = AnnotateWithColorEnum.Materials | AnnotateWithColorEnum.Sections |
-                                          AnnotateWithColorEnum.SectionThicknesses;
-            if (state.HasFlag(_annotateWithColor)) FeModelUpdate(UpdateType.DrawModel);
-            else AnnotateWithColorLegend();
-            //
-            CheckAndUpdateModelValidity(true);
-            RedrawSymbolsOfWholeModelLoads();
+                foreach (var name in sectionNames)
+                {
+                    DeleteSelectionBasedSectionSets(name);
+                    _model.Sections.Remove(name);
+                    _form.RemoveTreeNode<Section>(ViewGeometryModelResults.Model, name, null);
+                }
+                //
+                AnnotateWithColorEnum state = AnnotateWithColorEnum.Materials | AnnotateWithColorEnum.Sections |
+                                              AnnotateWithColorEnum.SectionThicknesses;
+                if (state.HasFlag(_annotateWithColor)) FeModelUpdate(UpdateType.DrawModel);
+                else AnnotateWithColorLegend();
+                //
+                CheckAndUpdateModelValidity(true);
+                RedrawSymbolsOfWholeModelLoads();
+            });
         }
         //
         private void RedrawSymbolsOfWholeModelLoads()
@@ -18243,14 +18395,17 @@ namespace PrePoMax
         }
         public void RemoveMaterialOrientations(string[] materialOrientationNames)
         {
-            foreach (var name in materialOrientationNames)
+            UpdateTreeInOneStep(() =>
             {
-                DeleteSelectionBasedMaterialOrientationSets(name);
-                _model.MaterialOrientations.Remove(name);
-                _form.RemoveTreeNode<MaterialOrientation>(ViewGeometryModelResults.Model, name, null);
-            }
-            //
-            FeModelUpdate(UpdateType.Check);
+                foreach (var name in materialOrientationNames)
+                {
+                    DeleteSelectionBasedMaterialOrientationSets(name);
+                    _model.MaterialOrientations.Remove(name);
+                    _form.RemoveTreeNode<MaterialOrientation>(ViewGeometryModelResults.Model, name, null);
+                }
+                //
+                FeModelUpdate(UpdateType.Check);
+            });
         }
         public void ActivateDeactivateMaterialOrientation(string materialOrientationName, bool active)
         {
@@ -18427,35 +18582,38 @@ namespace PrePoMax
         }
         public void SwapMasterSlaveConstraints(string[] constraintNames)
         {
-            string newName;
-            bool update = false;
-            //
-            foreach (var name in constraintNames)
+            UpdateTreeInOneStep(() =>
             {
-                if (_model.Constraints[name] is Tie tie)
+                string newName;
+                bool update = false;
+                //
+                foreach (var name in constraintNames)
                 {
-                    tie.SwapMasterSlave();
-                    newName = tie.Name;
-                    //
-                    if (newName != name) _model.Constraints.Replace(name, newName, tie);
-                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Constraints[newName], null, false);
-                    //
-                    update = true;
+                    if (_model.Constraints[name] is Tie tie)
+                    {
+                        tie.SwapMasterSlave();
+                        newName = tie.Name;
+                        //
+                        if (newName != name) _model.Constraints.Replace(name, newName, tie);
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Constraints[newName], null, false);
+                        //
+                        update = true;
+                    }
+                    else if (_model.Constraints[name] is Joint joint)
+                    {
+                        joint.SwapMasterSlave();
+                        newName = joint.Name;
+                        //
+                        if (newName != name) _model.Constraints.Replace(name, newName, joint);
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Constraints[newName], null, false);
+                        //
+                        update = true;
+                    }
                 }
-                else if (_model.Constraints[name] is Joint joint)
-                {
-                    joint.SwapMasterSlave();
-                    newName = joint.Name;
-                    //
-                    if (newName != name) _model.Constraints.Replace(name, newName, joint);
-                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Constraints[newName], null, false);
-                    //
-                    update = true;
-                }
-            }
-            ClearSelectionBuffer();
-            //
-            if (update) FeModelUpdate(UpdateType.RedrawSymbols);
+                ClearSelectionBuffer();
+                //
+                if (update) FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void MergeByMasterSlaveConstraints(string[] constraintNames)
         {
@@ -18557,27 +18715,33 @@ namespace PrePoMax
         }
         public void HideConstraints(string[] constraintNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in constraintNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Constraints[name].Visible = false;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Constraints[name], null, false);
-            }
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in constraintNames)
+                {
+                    _model.Constraints[name].Visible = false;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Constraints[name], null, false);
+                }
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ShowConstraints(string[] constraintNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in constraintNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Constraints[name].Visible = true;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Constraints[name], null, false);
-            }
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in constraintNames)
+                {
+                    _model.Constraints[name].Visible = true;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.Constraints[name], null, false);
+                }
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ActivateDeactivateConstraint(string constraintName, bool active)
         {
@@ -18605,14 +18769,17 @@ namespace PrePoMax
         }
         public void RemoveConstraints(string[] constraintNames)
         {
-            foreach (var name in constraintNames)
+            UpdateTreeInOneStep(() =>
             {
-                DeleteSelectionBasedConstraintSets(name);
-                _model.Constraints.Remove(name);
-                _form.RemoveTreeNode<Constraint>(ViewGeometryModelResults.Model, name, null);
-            }
-            //
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var name in constraintNames)
+                {
+                    DeleteSelectionBasedConstraintSets(name);
+                    _model.Constraints.Remove(name);
+                    _form.RemoveTreeNode<Constraint>(ViewGeometryModelResults.Model, name, null);
+                }
+                //
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         //
         private void ConvertSelectionBasedConstraint(Constraint constraint, bool update = true)
@@ -19014,13 +19181,16 @@ namespace PrePoMax
         }
         public void RemoveSurfaceInteractions(string[] surfaceInteractionNames)
         {
-            foreach (var name in surfaceInteractionNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.SurfaceInteractions.Remove(name);
-                _form.RemoveTreeNode<SurfaceInteraction>(ViewGeometryModelResults.Model, name, null);
-            }
-            //
-            CheckAndUpdateModelValidity(true);
+                foreach (var name in surfaceInteractionNames)
+                {
+                    _model.SurfaceInteractions.Remove(name);
+                    _form.RemoveTreeNode<SurfaceInteraction>(ViewGeometryModelResults.Model, name, null);
+                }
+                //
+                CheckAndUpdateModelValidity(true);
+            });
         }
 
         #endregion #################################################################################################################
@@ -19177,26 +19347,29 @@ namespace PrePoMax
         }
         public void SwapMasterSlaveContactPairs(string[] contactPairNames)
         {
-            string newName;
-            bool update = false;
-            ContactPair contactPair;
-            //
-            foreach (var name in contactPairNames)
+            UpdateTreeInOneStep(() =>
             {
-                contactPair = _model.ContactPairs[name];
-                contactPair.SwapMasterSlave();
-                // Is it a new name -> check if it exists
-                if (name != contactPair.Name && _model.ContactPairs.ContainsKey(contactPair.Name))
-                    contactPair.Name = _model.ContactPairs.GetNextNumberedKey(contactPair.Name);
-                newName = contactPair.Name;
+                string newName;
+                bool update = false;
+                ContactPair contactPair;
                 //
-                if (newName != name) _model.ContactPairs.Replace(name, newName, contactPair);
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.ContactPairs[newName], null, false);
+                foreach (var name in contactPairNames)
+                {
+                    contactPair = _model.ContactPairs[name];
+                    contactPair.SwapMasterSlave();
+                    // Is it a new name -> check if it exists
+                    if (name != contactPair.Name && _model.ContactPairs.ContainsKey(contactPair.Name))
+                        contactPair.Name = _model.ContactPairs.GetNextNumberedKey(contactPair.Name);
+                    newName = contactPair.Name;
+                    //
+                    if (newName != name) _model.ContactPairs.Replace(name, newName, contactPair);
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.ContactPairs[newName], null, false);
+                    //
+                    update = true;
+                }
                 //
-                update = true;
-            }
-            //
-            if (update) FeModelUpdate(UpdateType.RedrawSymbols);
+                if (update) FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void MergeByMasterSlaveContactPairs(string[] contactPairNames)
         {
@@ -19310,27 +19483,33 @@ namespace PrePoMax
         }
         public void HideContactPairs(string[] contactPairNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in contactPairNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.ContactPairs[name].Visible = false;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.ContactPairs[name], null, false);
-            }
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in contactPairNames)
+                {
+                    _model.ContactPairs[name].Visible = false;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.ContactPairs[name], null, false);
+                }
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ShowContactPairs(string[] contactPairNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in contactPairNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.ContactPairs[name].Visible = true;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.ContactPairs[name], null, false);
-            }
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in contactPairNames)
+                {
+                    _model.ContactPairs[name].Visible = true;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.ContactPairs[name], null, false);
+                }
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ActivateDeactivateContactPair(string contactPairName, bool active)
         {
@@ -19343,14 +19522,17 @@ namespace PrePoMax
         }
         public void RemoveContactPairs(string[] contactPairNames)
         {
-            foreach (var name in contactPairNames)
+            UpdateTreeInOneStep(() =>
             {
-                DeleteSelectionBasedContactPairSets(name);
-                _model.ContactPairs.Remove(name);
-                _form.RemoveTreeNode<ContactPair>(ViewGeometryModelResults.Model, name, null);
-            }
-            //
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var name in contactPairNames)
+                {
+                    DeleteSelectionBasedContactPairSets(name);
+                    _model.ContactPairs.Remove(name);
+                    _form.RemoveTreeNode<ContactPair>(ViewGeometryModelResults.Model, name, null);
+                }
+                //
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         //
         private void DeleteSelectionBasedContactPairSets(string oldContactPairName)
@@ -19579,13 +19761,16 @@ namespace PrePoMax
         }
         public void RemoveDistributions(string[] distributionNames)
         {
-            foreach (var name in distributionNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Distributions.Remove(name);
-                _form.RemoveTreeNode<Distribution>(ViewGeometryModelResults.Model, name, null);
-            }
-            //
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var name in distributionNames)
+                {
+                    _model.Distributions.Remove(name);
+                    _form.RemoveTreeNode<Distribution>(ViewGeometryModelResults.Model, name, null);
+                }
+                //
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
 
         #endregion #################################################################################################################
@@ -19670,13 +19855,16 @@ namespace PrePoMax
         }
         public void RemoveAmplitudes(string[] amplitudeNames)
         {
-            foreach (var name in amplitudeNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.Amplitudes.Remove(name);
-                _form.RemoveTreeNode<Amplitude>(ViewGeometryModelResults.Model, name, null);
-            }
-            //
-            FeModelUpdate(UpdateType.Check);
+                foreach (var name in amplitudeNames)
+                {
+                    _model.Amplitudes.Remove(name);
+                    _form.RemoveTreeNode<Amplitude>(ViewGeometryModelResults.Model, name, null);
+                }
+                //
+                FeModelUpdate(UpdateType.Check);
+            });
         }
 
         #endregion #################################################################################################################
@@ -19821,27 +20009,33 @@ namespace PrePoMax
         }
         public void HideInitialConditions(string[] initialConditionNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in initialConditionNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.InitialConditions[name].Visible = false;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.InitialConditions[name], null, false);
-            }
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in initialConditionNames)
+                {
+                    _model.InitialConditions[name].Visible = false;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.InitialConditions[name], null, false);
+                }
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ShowInitialConditions(string[] initialConditionNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in initialConditionNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.InitialConditions[name].Visible = true;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.InitialConditions[name], null, false);
-            }
-            //
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in initialConditionNames)
+                {
+                    _model.InitialConditions[name].Visible = true;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, _model.InitialConditions[name], null, false);
+                }
+                //
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ActivateDeactivateInitialCondition(string initialConditionName, bool active)
         {
@@ -19854,14 +20048,17 @@ namespace PrePoMax
         }
         public void RemoveInitialConditions(string[] initialConditionNames)
         {
-            foreach (var name in initialConditionNames)
+            UpdateTreeInOneStep(() =>
             {
-                DeleteSelectionBasedInitialConditionSets(name);
-                _model.InitialConditions.Remove(name);
-                _form.RemoveTreeNode<InitialCondition>(ViewGeometryModelResults.Model, name, null);
-            }
-            //
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var name in initialConditionNames)
+                {
+                    DeleteSelectionBasedInitialConditionSets(name);
+                    _model.InitialConditions.Remove(name);
+                    _form.RemoveTreeNode<InitialCondition>(ViewGeometryModelResults.Model, name, null);
+                }
+                //
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         //
         private void ConvertSelectionBasedInitialCondition(InitialCondition initialCondition)
@@ -20220,14 +20417,17 @@ namespace PrePoMax
         }
         public void RemoveHistoryOutputs(string stepName, string[] historyOutputNames)
         {
-            foreach (var name in historyOutputNames)
+            UpdateTreeInOneStep(() =>
             {
-                DeleteSelectionBasedHistoryOutputSets(stepName, name);
-                _model.StepCollection.GetStep(stepName).HistoryOutputs.Remove(name);
-                _form.RemoveTreeNode<HistoryOutput>(ViewGeometryModelResults.Model, name, stepName);
-            }
-            //
-            CheckAndUpdateModelValidity(true);
+                foreach (var name in historyOutputNames)
+                {
+                    DeleteSelectionBasedHistoryOutputSets(stepName, name);
+                    _model.StepCollection.GetStep(stepName).HistoryOutputs.Remove(name);
+                    _form.RemoveTreeNode<HistoryOutput>(ViewGeometryModelResults.Model, name, stepName);
+                }
+                //
+                CheckAndUpdateModelValidity(true);
+            });
         }
         //
         private void ConvertSelectionBasedHistoryOutput(HistoryOutput historyOutput)
@@ -20428,13 +20628,16 @@ namespace PrePoMax
         }
         public void RemoveFieldOutputs(string stepName, string[] fieldOutputNames)
         {
-            foreach (var name in fieldOutputNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.StepCollection.GetStep(stepName).FieldOutputs.Remove(name);
-                _form.RemoveTreeNode<FieldOutput>(ViewGeometryModelResults.Model, name, stepName);
-            }
+                foreach (var name in fieldOutputNames)
+                {
+                    _model.StepCollection.GetStep(stepName).FieldOutputs.Remove(name);
+                    _form.RemoveTreeNode<FieldOutput>(ViewGeometryModelResults.Model, name, stepName);
+                }
 
-            CheckAndUpdateModelValidity(true);
+                CheckAndUpdateModelValidity(true);
+            });
         }
 
         #endregion #################################################################################################################
@@ -20621,27 +20824,33 @@ namespace PrePoMax
         }
         public void HideBoundaryConditions(string stepName, string[] boundaryConditionNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in boundaryConditionNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.StepCollection.GetStep(stepName).BoundaryConditions[name].Visible = false;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name,
-                                     _model.StepCollection.GetStep(stepName).BoundaryConditions[name], stepName, false);
-            }
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in boundaryConditionNames)
+                {
+                    _model.StepCollection.GetStep(stepName).BoundaryConditions[name].Visible = false;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name,
+                                         _model.StepCollection.GetStep(stepName).BoundaryConditions[name], stepName, false);
+                }
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ShowBoundaryConditions(string stepName, string[] boundaryConditionNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in boundaryConditionNames)
+            UpdateTreeInOneStep(() =>
             {
-                _model.StepCollection.GetStep(stepName).BoundaryConditions[name].Visible = true;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name,
-                                     _model.StepCollection.GetStep(stepName).BoundaryConditions[name], stepName, false);
-            }
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in boundaryConditionNames)
+                {
+                    _model.StepCollection.GetStep(stepName).BoundaryConditions[name].Visible = true;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name,
+                                         _model.StepCollection.GetStep(stepName).BoundaryConditions[name], stepName, false);
+                }
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ActivateDeactivateBoundaryCondition(string stepName, string boundaryConditionName, bool active)
         {
@@ -20656,14 +20865,17 @@ namespace PrePoMax
         }
         public void RemoveBoundaryConditions(string stepName, string[] boundaryConditionNames)
         {
-            foreach (var name in boundaryConditionNames)
+            UpdateTreeInOneStep(() =>
             {
-                DeleteSelectionBasedBoundaryConditionSets(stepName, name);
-                _model.StepCollection.GetStep(stepName).BoundaryConditions.Remove(name);
-                _form.RemoveTreeNode<BoundaryCondition>(ViewGeometryModelResults.Model, name, stepName);
-            }
-            //
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var name in boundaryConditionNames)
+                {
+                    DeleteSelectionBasedBoundaryConditionSets(stepName, name);
+                    _model.StepCollection.GetStep(stepName).BoundaryConditions.Remove(name);
+                    _form.RemoveTreeNode<BoundaryCondition>(ViewGeometryModelResults.Model, name, stepName);
+                }
+                //
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         //
         private void ConvertSelectionBasedBoundaryCondition(BoundaryCondition boundaryCondition)
@@ -20914,29 +21126,35 @@ namespace PrePoMax
         }
         public void HideLoads(string stepName, string[] loadNames)
         {
-            BeforeHideShow();
-            //
-            Load load;
-            foreach (var name in loadNames)
+            UpdateTreeInOneStep(() =>
             {
-                load = _model.StepCollection.GetStep(stepName).Loads[name];
-                load.Visible = false;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, load, stepName, false);
-            }
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                Load load;
+                foreach (var name in loadNames)
+                {
+                    load = _model.StepCollection.GetStep(stepName).Loads[name];
+                    load.Visible = false;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, load, stepName, false);
+                }
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ShowLoads(string stepName, string[] loadNames)
         {
-            BeforeHideShow();
-            //
-            Load load;
-            foreach (var name in loadNames)
+            UpdateTreeInOneStep(() =>
             {
-                load = _model.StepCollection.GetStep(stepName).Loads[name];
-                load.Visible = true;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, load, stepName, false);
-            }
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                Load load;
+                foreach (var name in loadNames)
+                {
+                    load = _model.StepCollection.GetStep(stepName).Loads[name];
+                    load.Visible = true;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, load, stepName, false);
+                }
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ActivateDeactivateLoad(string stepName, string loadName, bool active)
         {
@@ -20949,13 +21167,16 @@ namespace PrePoMax
         }
         public void RemoveLoads(string stepName, string[] loadNames)
         {
-            foreach (var name in loadNames)
+            UpdateTreeInOneStep(() =>
             {
-                DeleteSelectionBasedLoadSets(stepName, name);
-                _model.StepCollection.GetStep(stepName).Loads.Remove(name);
-                _form.RemoveTreeNode<Load>(ViewGeometryModelResults.Model, name, stepName);
-            }
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var name in loadNames)
+                {
+                    DeleteSelectionBasedLoadSets(stepName, name);
+                    _model.StepCollection.GetStep(stepName).Loads.Remove(name);
+                    _form.RemoveTreeNode<Load>(ViewGeometryModelResults.Model, name, stepName);
+                }
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         //
         private void ConvertSelectionBasedLoad(Load load, bool update = true)
@@ -21215,29 +21436,35 @@ namespace PrePoMax
         }
         public void HideDefinedFields(string stepName, string[] definedFieldNames)
         {
-            BeforeHideShow();
-            //
-            DefinedField definedField;
-            foreach (var name in definedFieldNames)
+            UpdateTreeInOneStep(() =>
             {
-                definedField = _model.StepCollection.GetStep(stepName).DefinedFields[name];
-                definedField.Visible = false;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, definedField, stepName, false);
-            }
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                DefinedField definedField;
+                foreach (var name in definedFieldNames)
+                {
+                    definedField = _model.StepCollection.GetStep(stepName).DefinedFields[name];
+                    definedField.Visible = false;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, definedField, stepName, false);
+                }
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ShowDefinedFields(string stepName, string[] definedFieldNames)
         {
-            BeforeHideShow();
-            //
-            DefinedField definedField;
-            foreach (var name in definedFieldNames)
+            UpdateTreeInOneStep(() =>
             {
-                definedField = _model.StepCollection.GetStep(stepName).DefinedFields[name];
-                definedField.Visible = true;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, definedField, stepName, false);
-            }
-            FeModelUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                DefinedField definedField;
+                foreach (var name in definedFieldNames)
+                {
+                    definedField = _model.StepCollection.GetStep(stepName).DefinedFields[name];
+                    definedField.Visible = true;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, definedField, stepName, false);
+                }
+                FeModelUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ActivateDeactivateDefinedField(string stepName, string definedFieldName, bool active)
         {
@@ -21250,14 +21477,17 @@ namespace PrePoMax
         }
         public void RemoveDefinedFields(string stepName, string[] definedFieldNames)
         {
-            foreach (var name in definedFieldNames)
+            UpdateTreeInOneStep(() =>
             {
-                DeleteSelectionBasedDefinedFieldSets(stepName, name);
-                _model.StepCollection.GetStep(stepName).DefinedFields.Remove(name);
-                _form.RemoveTreeNode<DefinedField>(ViewGeometryModelResults.Model, name, stepName);
-            }
-            //
-            FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var name in definedFieldNames)
+                {
+                    DeleteSelectionBasedDefinedFieldSets(stepName, name);
+                    _model.StepCollection.GetStep(stepName).DefinedFields.Remove(name);
+                    _form.RemoveTreeNode<DefinedField>(ViewGeometryModelResults.Model, name, stepName);
+                }
+                //
+                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         //
         private void ConvertSelectionBasedDefinedField(DefinedField definedField)
@@ -21470,17 +21700,20 @@ namespace PrePoMax
         {
             if (previousColorTable == null || previousColorTable == CaeMesh.Globals.ColorTable) return;
             //
-            if (_model != null)
+            UpdateTreeInOneStep(() =>
             {
-                UpdatePartColorsFromColorTable(_model.Geometry, previousColorTable,
-                                               ViewGeometryModelResults.Geometry);
-                UpdatePartColorsFromColorTable(_model.Mesh, previousColorTable, ViewGeometryModelResults.Model);
-                //
-                if (_model.Geometry != null) UpdateCompoundTransparency();
-            }
-            if (_allResults != null && _allResults.CurrentResult != null)
-                UpdatePartColorsFromColorTable(_allResults.CurrentResult.Mesh, previousColorTable,
-                                               ViewGeometryModelResults.Results);
+                if (_model != null)
+                {
+                    UpdatePartColorsFromColorTable(_model.Geometry, previousColorTable,
+                                                   ViewGeometryModelResults.Geometry);
+                    UpdatePartColorsFromColorTable(_model.Mesh, previousColorTable, ViewGeometryModelResults.Model);
+                    //
+                    if (_model.Geometry != null) UpdateCompoundTransparency();
+                }
+                if (_allResults != null && _allResults.CurrentResult != null)
+                    UpdatePartColorsFromColorTable(_allResults.CurrentResult.Mesh, previousColorTable,
+                                                   ViewGeometryModelResults.Results);
+            });
         }
         private void UpdatePartColorsFromColorTable(FeMesh mesh, Color[] previousColorTable,
                                                     ViewGeometryModelResults view)
@@ -22514,11 +22747,14 @@ namespace PrePoMax
         }
         public void RemoveJobs(string[] jobNames)
         {
-            foreach (var name in jobNames)
+            UpdateTreeInOneStep(() =>
             {
-                _jobs.Remove(name);
-                _form.RemoveTreeNode<AnalysisJob>(ViewGeometryModelResults.Model, name, null);
-            }
+                foreach (var name in jobNames)
+                {
+                    _jobs.Remove(name);
+                    _form.RemoveTreeNode<AnalysisJob>(ViewGeometryModelResults.Model, name, null);
+                }
+            });
         }
         //
         private void JobDataOutputChanged(AnalysisJob job, string data)
@@ -22814,86 +23050,101 @@ namespace PrePoMax
         }
         public void HideResultParts(string[] partNames)
         {
-            BeforeHideShow();
-            //
-            if (partNames != null)
+            UpdateTreeInOneStep(() =>
             {
-                foreach (var name in partNames)
-                {
-                    _allResults.CurrentResult.Mesh.Parts[name].Visible = false;
-                    _form.UpdateTreeNode(ViewGeometryModelResults.Results, name,
-                                         _allResults.CurrentResult.Mesh.Parts[name], null, false);
-                }
-                _form.HideActors(partNames, true);
+                BeforeHideShow();
                 //
-                AnnotateWithColorLegend();
-                // Annotations
-                _annotations.DrawAnnotations();
-                if (_currentView == ViewGeometryModelResults.Results) RedrawItemIds();
-            }
+                if (partNames != null)
+                {
+                    foreach (var name in partNames)
+                    {
+                        _allResults.CurrentResult.Mesh.Parts[name].Visible = false;
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Results, name,
+                                             _allResults.CurrentResult.Mesh.Parts[name], null, false);
+                    }
+                    _form.HideActors(partNames, true);
+                    //
+                    AnnotateWithColorLegend();
+                    // Annotations
+                    _annotations.DrawAnnotations();
+                    if (_currentView == ViewGeometryModelResults.Results) RedrawItemIds();
+                }
+            });
         }
         public void ShowResultParts(string[] partNames)
         {
-            BeforeHideShow();
-            //
-            if (partNames != null)
+            UpdateTreeInOneStep(() =>
             {
-                foreach (var name in partNames)
-                {
-                    _allResults.CurrentResult.Mesh.Parts[name].Visible = true;
-                    _form.UpdateTreeNode(ViewGeometryModelResults.Results, name, _allResults.CurrentResult.Mesh.Parts[name],
-                                         null, false);
-                }
-                _form.ShowActors(partNames, true);
+                BeforeHideShow();
                 //
-                if (_viewResultsType == ViewResultsTypeEnum.VectorPlot ||
-                    _viewResultsType == ViewResultsTypeEnum.TensorPlot)
+                if (partNames != null)
                 {
-                    string[] hiddenRepresentationPartNames = partNames.Where(
-                        name => _allResults.CurrentResult.Mesh.Parts[name] is ResultPart resultPart &&
-                                !resultPart.ResultRepresentation).ToArray();
-                    if (hiddenRepresentationPartNames.Length > 0)
-                        _form.UpdateResultRepresentationVisibility(hiddenRepresentationPartNames, false, true);
+                    foreach (var name in partNames)
+                    {
+                        _allResults.CurrentResult.Mesh.Parts[name].Visible = true;
+                        _form.UpdateTreeNode(ViewGeometryModelResults.Results, name, _allResults.CurrentResult.Mesh.Parts[name],
+                                             null, false);
+                    }
+                    _form.ShowActors(partNames, true);
+                    //
+                    if (_viewResultsType == ViewResultsTypeEnum.VectorPlot ||
+                        _viewResultsType == ViewResultsTypeEnum.TensorPlot)
+                    {
+                        string[] hiddenRepresentationPartNames = partNames.Where(
+                            name => _allResults.CurrentResult.Mesh.Parts[name] is ResultPart resultPart &&
+                                    !resultPart.ResultRepresentation).ToArray();
+                        if (hiddenRepresentationPartNames.Length > 0)
+                            _form.UpdateResultRepresentationVisibility(hiddenRepresentationPartNames, false, true);
+                    }
+                    //
+                    AnnotateWithColorLegend();
+                    // Annotations
+                    _annotations.DrawAnnotations();
+                    if (_currentView == ViewGeometryModelResults.Results) RedrawItemIds();
                 }
-                //
-                AnnotateWithColorLegend();
-                // Annotations
-                _annotations.DrawAnnotations();
-                if (_currentView == ViewGeometryModelResults.Results) RedrawItemIds();
-            }
+            });
         }
         public void SetColorForResultParts(string[] partNames, Color color)
         {
-            BasePart part;
-            foreach (var name in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                part = _allResults.CurrentResult.Mesh.Parts[name];
-                part.Color = color;
-                _form.UpdateActor(name, name, part.Color);
-                _form.UpdateTreeNode(ViewGeometryModelResults.Results, name, part, null, false);
-            }
+                BasePart part;
+                foreach (var name in partNames)
+                {
+                    part = _allResults.CurrentResult.Mesh.Parts[name];
+                    part.Color = color;
+                    _form.UpdateActor(name, name, part.Color);
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Results, name, part, null, false);
+                }
+            });
         }
         public void ResetColorForResultParts(string[] partNames)
         {
-            BasePart part;
-            foreach (var name in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                part = _allResults.CurrentResult.Mesh.Parts[name];
-                _allResults.CurrentResult.Mesh.SetPartColorFromColorTable(part);
-                _form.UpdateActor(name, name, part.Color);
-                _form.UpdateTreeNode(ViewGeometryModelResults.Results, name, part, null, false);
-            }
+                BasePart part;
+                foreach (var name in partNames)
+                {
+                    part = _allResults.CurrentResult.Mesh.Parts[name];
+                    _allResults.CurrentResult.Mesh.SetPartColorFromColorTable(part);
+                    _form.UpdateActor(name, name, part.Color);
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Results, name, part, null, false);
+                }
+            });
         }
         public void SetTransparencyForResultParts(string[] partNames, byte alpha)
         {
-            BasePart part;
-            foreach (var name in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                part = _allResults.CurrentResult.Mesh.Parts[name];
-                part.Color = Color.FromArgb(alpha, part.Color);
-                _form.UpdateActor(name, name, part.Color);
-                _form.UpdateTreeNode(ViewGeometryModelResults.Results, name, part, null, false);
-            }
+                BasePart part;
+                foreach (var name in partNames)
+                {
+                    part = _allResults.CurrentResult.Mesh.Parts[name];
+                    part.Color = Color.FromArgb(alpha, part.Color);
+                    _form.UpdateActor(name, name, part.Color);
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Results, name, part, null, false);
+                }
+            });
         }
         public void SetResultRepresentationForResultParts(string[] partNames, bool resultRepresentation)
         {
@@ -22935,22 +23186,25 @@ namespace PrePoMax
         }
         public void RemoveResultParts(string[] partNames)
         {
-            FeResults result = _allResults.CurrentResult;
-            ViewGeometryModelResults view = ViewGeometryModelResults.Results;
-            // Remove annotations
-            _annotations.RemoveCurrentArrowAnnotationsByParts(partNames, view);
-            // Suppress exploded view
-            result.Mesh.SuppressExplodedView();
-            // Remove
-            string[] removedPartNames = result.RemoveParts(partNames);
-            // Resume exploded view
-            result.Mesh.ResumeExplodedView();  // resume is enough
-            //
-            foreach (var name in removedPartNames) _form.RemoveTreeNode<BasePart>(view, name, null);
-            //
-            AnnotateWithColorLegend();
-            //
-            FeResultsUpdate(UpdateType.Check | UpdateType.DrawResults);
+            UpdateTreeInOneStep(() =>
+            {
+                FeResults result = _allResults.CurrentResult;
+                ViewGeometryModelResults view = ViewGeometryModelResults.Results;
+                // Remove annotations
+                _annotations.RemoveCurrentArrowAnnotationsByParts(partNames, view);
+                // Suppress exploded view
+                result.Mesh.SuppressExplodedView();
+                // Remove
+                string[] removedPartNames = result.RemoveParts(partNames);
+                // Resume exploded view
+                result.Mesh.ResumeExplodedView();  // resume is enough
+                //
+                foreach (var name in removedPartNames) _form.RemoveTreeNode<BasePart>(view, name, null);
+                //
+                AnnotateWithColorLegend();
+                //
+                FeResultsUpdate(UpdateType.Check | UpdateType.DrawResults);
+            });
         }
         //
         public bool AreResultPartsMergeable(string[] partNames)
@@ -22959,42 +23213,45 @@ namespace PrePoMax
         }
         public void MergeResultParts(string[] partNames)
         {
-            string[] mergedParts;
-            ResultPart newResultPart;
-            FeResults result = _allResults.CurrentResult;
-            Guid? targetGroupId =
-                GetLastOrderedDictionaryItemParentGroupId(result.Mesh.Parts, partNames);
-            ViewGeometryModelResults view = ViewGeometryModelResults.Results;
-            // Remove annotations
-            _annotations.RemoveCurrentArrowAnnotationsByParts(partNames, view);
-            // Remove exploded view
-            result.Mesh.RemoveExplodedView();
-            // Scale to 0 to compute the volume
-            BasePart part;
-            foreach (var partName in partNames)
+            UpdateTreeInOneStep(() =>
             {
-                part = result.Mesh.Parts[partName];
-                result.SetPartDeformation(part, 0, -1, -1);
-            }
-            // Merge
-            result.Mesh.MergeResultParts(partNames, out newResultPart, out mergedParts);
-            // Update exploded view
-            UpdateCurrentResultExplodedView();
-            //
-            if (newResultPart != null && mergedParts != null)
-            {
-                MoveOrderedDictionaryItemsToGroup(result.Mesh.Parts,
-                                                  new string[] { newResultPart.Name }, targetGroupId);
-                foreach (var partName in mergedParts) _form.RemoveTreeNode<ResultPart>(view, partName, null);
+                string[] mergedParts;
+                ResultPart newResultPart;
+                FeResults result = _allResults.CurrentResult;
+                Guid? targetGroupId =
+                    GetLastOrderedDictionaryItemParentGroupId(result.Mesh.Parts, partNames);
+                ViewGeometryModelResults view = ViewGeometryModelResults.Results;
+                // Remove annotations
+                _annotations.RemoveCurrentArrowAnnotationsByParts(partNames, view);
+                // Remove exploded view
+                result.Mesh.RemoveExplodedView();
+                // Scale to 0 to compute the volume
+                BasePart part;
+                foreach (var partName in partNames)
+                {
+                    part = result.Mesh.Parts[partName];
+                    result.SetPartDeformation(part, 0, -1, -1);
+                }
+                // Merge
+                result.Mesh.MergeResultParts(partNames, out newResultPart, out mergedParts);
+                // Update exploded view
+                UpdateCurrentResultExplodedView();
                 //
-                _form.AddTreeNode(view, newResultPart, null);
-                //
-                UpdateAfterPartsChanged(); // must be here before any drawing
-                //
-                AnnotateWithColorLegend();
-                //
-                FeResultsUpdate(UpdateType.Check | UpdateType.DrawResults);
-            }
+                if (newResultPart != null && mergedParts != null)
+                {
+                    MoveOrderedDictionaryItemsToGroup(result.Mesh.Parts,
+                                                      new string[] { newResultPart.Name }, targetGroupId);
+                    foreach (var partName in mergedParts) _form.RemoveTreeNode<ResultPart>(view, partName, null);
+                    //
+                    _form.AddTreeNode(view, newResultPart, null);
+                    //
+                    UpdateAfterPartsChanged(); // must be here before any drawing
+                    //
+                    AnnotateWithColorLegend();
+                    //
+                    FeResultsUpdate(UpdateType.Check | UpdateType.DrawResults);
+                }
+            });
         }
 
         #endregion #################################################################################################################
@@ -23111,29 +23368,35 @@ namespace PrePoMax
         }
         public void HideResultReferencePoints(string[] referencePointNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in referencePointNames)
+            UpdateTreeInOneStep(() =>
             {
-                _allResults.CurrentResult.Mesh.ReferencePoints[name].Visible = false;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Results, name,
-                                     _allResults.CurrentResult.Mesh.ReferencePoints[name], null, false);
-            }
-            //
-            FeResultsUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in referencePointNames)
+                {
+                    _allResults.CurrentResult.Mesh.ReferencePoints[name].Visible = false;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Results, name,
+                                         _allResults.CurrentResult.Mesh.ReferencePoints[name], null, false);
+                }
+                //
+                FeResultsUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ShowResultReferencePoints(string[] referencePointNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in referencePointNames)
+            UpdateTreeInOneStep(() =>
             {
-                _allResults.CurrentResult.Mesh.ReferencePoints[name].Visible = true;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Results, name,
-                                     _allResults.CurrentResult.Mesh.ReferencePoints[name], null, false);
-            }
-            //
-            FeResultsUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in referencePointNames)
+                {
+                    _allResults.CurrentResult.Mesh.ReferencePoints[name].Visible = true;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Results, name,
+                                         _allResults.CurrentResult.Mesh.ReferencePoints[name], null, false);
+                }
+                //
+                FeResultsUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ReplaceResultReferencePoint(string oldReferencePointName, FeReferencePoint newReferencePoint)
         {
@@ -23177,12 +23440,15 @@ namespace PrePoMax
         }
         public void RemoveResultReferencePoints(string[] referencePointNames)
         {
-            foreach (var name in referencePointNames)
+            UpdateTreeInOneStep(() =>
             {
-                _allResults.CurrentResult.Mesh.ReferencePoints.Remove(name);
-                _form.RemoveTreeNode<FeReferencePoint>(ViewGeometryModelResults.Results, name, null);
-            }
-            FeResultsUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var name in referencePointNames)
+                {
+                    _allResults.CurrentResult.Mesh.ReferencePoints.Remove(name);
+                    _form.RemoveTreeNode<FeReferencePoint>(ViewGeometryModelResults.Results, name, null);
+                }
+                FeResultsUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         //
         private void ReselectResultReferencePoint(FeReferencePoint referencePoint)
@@ -23289,29 +23555,35 @@ namespace PrePoMax
         }
         public void HideResultCoordinateSystems(string[] coordinateSystemNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in coordinateSystemNames)
+            UpdateTreeInOneStep(() =>
             {
-                _allResults.CurrentResult.Mesh.CoordinateSystems[name].Visible = false;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Results, name,
-                                     _allResults.CurrentResult.Mesh.CoordinateSystems[name], null, false);
-            }
-            //
-            FeResultsUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in coordinateSystemNames)
+                {
+                    _allResults.CurrentResult.Mesh.CoordinateSystems[name].Visible = false;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Results, name,
+                                         _allResults.CurrentResult.Mesh.CoordinateSystems[name], null, false);
+                }
+                //
+                FeResultsUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ShowResultCoordinateSystems(string[] coordinateSystemNames)
         {
-            BeforeHideShow();
-            //
-            foreach (var name in coordinateSystemNames)
+            UpdateTreeInOneStep(() =>
             {
-                _allResults.CurrentResult.Mesh.CoordinateSystems[name].Visible = true;
-                _form.UpdateTreeNode(ViewGeometryModelResults.Results, name,
-                                     _allResults.CurrentResult.Mesh.CoordinateSystems[name], null, false);
-            }
-            //
-            FeResultsUpdate(UpdateType.RedrawSymbols);
+                BeforeHideShow();
+                //
+                foreach (var name in coordinateSystemNames)
+                {
+                    _allResults.CurrentResult.Mesh.CoordinateSystems[name].Visible = true;
+                    _form.UpdateTreeNode(ViewGeometryModelResults.Results, name,
+                                         _allResults.CurrentResult.Mesh.CoordinateSystems[name], null, false);
+                }
+                //
+                FeResultsUpdate(UpdateType.RedrawSymbols);
+            });
         }
         public void ReplaceResultCoordinateSystem(string oldCoordinateSystemName, CoordinateSystem newCoordinateSystem)
         {
@@ -23353,12 +23625,15 @@ namespace PrePoMax
         }
         public void RemoveResultCoordinateSystems(string[] coordinateSystemNames)
         {
-            foreach (var name in coordinateSystemNames)
+            UpdateTreeInOneStep(() =>
             {
-                _allResults.CurrentResult.Mesh.CoordinateSystems.Remove(name);
-                _form.RemoveTreeNode<CoordinateSystem>(ViewGeometryModelResults.Results, name, null);
-            }
-            FeResultsUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+                foreach (var name in coordinateSystemNames)
+                {
+                    _allResults.CurrentResult.Mesh.CoordinateSystems.Remove(name);
+                    _form.RemoveTreeNode<CoordinateSystem>(ViewGeometryModelResults.Results, name, null);
+                }
+                FeResultsUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
+            });
         }
         // Update
         private void ReselectResultCoordinateSystem(CoordinateSystem coordinateSystem)
@@ -23526,36 +23801,42 @@ namespace PrePoMax
         // Remove
         public void RemoveResultFieldOutputs(string[] fieldOutputNames)
         {
-            Dictionary<string, Action<ViewGeometryModelResults, string, string>> nameDeleteAction =
-                new Dictionary<string, Action<ViewGeometryModelResults, string, string>>();
-            foreach (var name in fieldOutputNames)
+            UpdateTreeInOneStep(() =>
             {
-                if (_allResults.CurrentResult.ContainsResultFieldOutput(name))
-                    nameDeleteAction.Add(name, _form.RemoveTreeNode<ResultFieldOutput>);
-                else nameDeleteAction.Add(name, _form.RemoveTreeNode<Field>);
-            }
-            //
-            _allResults.CurrentResult.RemoveResultFieldOutputs(fieldOutputNames);
-            _form.ClearActiveTreeSelection();   // prevents errors on _form.RemoveTreeNode
-            //
-            ViewGeometryModelResults view = ViewGeometryModelResults.Results;
-            foreach (var name in fieldOutputNames) nameDeleteAction[name](view, name, null);
-            //
-            if (_allResults.CurrentResult.GetAllComponentNames().Length > 0) _form.SelectFirstComponentOfFirstFieldOutput();
-            //
-            FeResultsUpdate(UpdateType.Check | UpdateType.DrawResults);
+                Dictionary<string, Action<ViewGeometryModelResults, string, string>> nameDeleteAction =
+                    new Dictionary<string, Action<ViewGeometryModelResults, string, string>>();
+                foreach (var name in fieldOutputNames)
+                {
+                    if (_allResults.CurrentResult.ContainsResultFieldOutput(name))
+                        nameDeleteAction.Add(name, _form.RemoveTreeNode<ResultFieldOutput>);
+                    else nameDeleteAction.Add(name, _form.RemoveTreeNode<Field>);
+                }
+                //
+                _allResults.CurrentResult.RemoveResultFieldOutputs(fieldOutputNames);
+                _form.ClearActiveTreeSelection();   // prevents errors on _form.RemoveTreeNode
+                //
+                ViewGeometryModelResults view = ViewGeometryModelResults.Results;
+                foreach (var name in fieldOutputNames) nameDeleteAction[name](view, name, null);
+                //
+                if (_allResults.CurrentResult.GetAllComponentNames().Length > 0) _form.SelectFirstComponentOfFirstFieldOutput();
+                //
+                FeResultsUpdate(UpdateType.Check | UpdateType.DrawResults);
+            });
         }
         public void RemoveResultFieldOutputComponents(string fieldOutputName, string[] componentNames)
         {
-            _allResults.CurrentResult.RemoveResultFieldOutputComponents(fieldOutputName, componentNames);
-            _form.ClearActiveTreeSelection();   // prevents errors on _form.RemoveTreeNode
-            //
-            ViewGeometryModelResults view = ViewGeometryModelResults.Results;
-            foreach (var name in componentNames) _form.RemoveTreeNode<FieldData>(view, name, fieldOutputName);
-            //
-            if (_allResults.CurrentResult.GetAllComponentNames().Length > 0) _form.SelectFirstComponentOfFirstFieldOutput();
-            //
-            FeResultsUpdate(UpdateType.Check | UpdateType.DrawResults);
+            UpdateTreeInOneStep(() =>
+            {
+                _allResults.CurrentResult.RemoveResultFieldOutputComponents(fieldOutputName, componentNames);
+                _form.ClearActiveTreeSelection();   // prevents errors on _form.RemoveTreeNode
+                //
+                ViewGeometryModelResults view = ViewGeometryModelResults.Results;
+                foreach (var name in componentNames) _form.RemoveTreeNode<FieldData>(view, name, fieldOutputName);
+                //
+                if (_allResults.CurrentResult.GetAllComponentNames().Length > 0) _form.SelectFirstComponentOfFirstFieldOutput();
+                //
+                FeResultsUpdate(UpdateType.Check | UpdateType.DrawResults);
+            });
         }
         //
 
@@ -23689,48 +23970,57 @@ namespace PrePoMax
         // Remove
         public void RemoveResultHistoryOutputs(string[] historyOutputNames)
         {
-            Dictionary<string, Action<ViewGeometryModelResults, string, string>> nameDeleteAction =
-                new Dictionary<string, Action<ViewGeometryModelResults, string, string>>();
-            foreach (var name in historyOutputNames)
+            UpdateTreeInOneStep(() =>
             {
-                if (_allResults.CurrentResult.ContainsResultHistoryOutput(name))
-                    nameDeleteAction.Add(name, _form.RemoveTreeNode<ResultHistoryOutput>);
-                else nameDeleteAction.Add(name, _form.RemoveTreeNode<HistoryResultSet>);
-            }
-            //
-            _allResults.CurrentResult.RemoveResultHistoryOutputs(historyOutputNames);
-            _form.ClearActiveTreeSelection();   // prevents errors on _form.RemoveTreeNode
-            //
-            ViewGeometryModelResults view = ViewGeometryModelResults.Results;
-            foreach (var name in historyOutputNames) nameDeleteAction[name](view, name, null);
-            //
-            //if (_allResults.CurrentResult.GetAllComponentNames().Length > 0) _form.SelectFirstComponentOfFirstFieldOutput();
-            //
-            FeResultsUpdate(UpdateType.Check);
+                Dictionary<string, Action<ViewGeometryModelResults, string, string>> nameDeleteAction =
+                    new Dictionary<string, Action<ViewGeometryModelResults, string, string>>();
+                foreach (var name in historyOutputNames)
+                {
+                    if (_allResults.CurrentResult.ContainsResultHistoryOutput(name))
+                        nameDeleteAction.Add(name, _form.RemoveTreeNode<ResultHistoryOutput>);
+                    else nameDeleteAction.Add(name, _form.RemoveTreeNode<HistoryResultSet>);
+                }
+                //
+                _allResults.CurrentResult.RemoveResultHistoryOutputs(historyOutputNames);
+                _form.ClearActiveTreeSelection();   // prevents errors on _form.RemoveTreeNode
+                //
+                ViewGeometryModelResults view = ViewGeometryModelResults.Results;
+                foreach (var name in historyOutputNames) nameDeleteAction[name](view, name, null);
+                //
+                //if (_allResults.CurrentResult.GetAllComponentNames().Length > 0) _form.SelectFirstComponentOfFirstFieldOutput();
+                //
+                FeResultsUpdate(UpdateType.Check);
+            });
         }
         public void RemoveResultHistoryFields(string historyResultSetName, string[] historyResultFieldNames)
         {
-            _allResults.CurrentResult.RemoveResultHistoryResultFields(historyResultSetName, historyResultFieldNames);
-            _form.ClearActiveTreeSelection();   // prevents errors on _form.RemoveTreeNode
-            //
-            ViewGeometryModelResults view = ViewGeometryModelResults.Results;
-            foreach (var name in historyResultFieldNames)
-                _form.RemoveTreeNode<HistoryResultField>(view, name, historyResultSetName);
-            //
-            FeResultsUpdate(UpdateType.Check);
+            UpdateTreeInOneStep(() =>
+            {
+                _allResults.CurrentResult.RemoveResultHistoryResultFields(historyResultSetName, historyResultFieldNames);
+                _form.ClearActiveTreeSelection();   // prevents errors on _form.RemoveTreeNode
+                //
+                ViewGeometryModelResults view = ViewGeometryModelResults.Results;
+                foreach (var name in historyResultFieldNames)
+                    _form.RemoveTreeNode<HistoryResultField>(view, name, historyResultSetName);
+                //
+                FeResultsUpdate(UpdateType.Check);
+            });
         }
         public void RemoveResultHistoryComponents(string historyResultSetName, string historyResultFieldName,
                                                   string[] historyResultComponentNames)
         {
-            _allResults.CurrentResult.RemoveResultHistoryResultComponents(historyResultSetName, historyResultFieldName,
-                                                                          historyResultComponentNames);
-            _form.ClearActiveTreeSelection();   // prevents errors on _form.RemoveTreeNode
-            //
-            ViewGeometryModelResults view = ViewGeometryModelResults.Results;
-            foreach (var name in historyResultComponentNames)
-                _form.RemoveTreeNode<HistoryResultData>(view, name, historyResultSetName + "@@@" + historyResultFieldName);
-            //
-            FeResultsUpdate(UpdateType.Check);
+            UpdateTreeInOneStep(() =>
+            {
+                _allResults.CurrentResult.RemoveResultHistoryResultComponents(historyResultSetName, historyResultFieldName,
+                                                                              historyResultComponentNames);
+                _form.ClearActiveTreeSelection();   // prevents errors on _form.RemoveTreeNode
+                //
+                ViewGeometryModelResults view = ViewGeometryModelResults.Results;
+                foreach (var name in historyResultComponentNames)
+                    _form.RemoveTreeNode<HistoryResultData>(view, name, historyResultSetName + "@@@" + historyResultFieldName);
+                //
+                FeResultsUpdate(UpdateType.Check);
+            });
         }
         // Update
         private void ReselectResultHistoryOutput(ResultHistoryOutput resultHistoryOutput)
@@ -23958,16 +24248,19 @@ namespace PrePoMax
                                               OrderedDictionaryItemLayout<string> modelLayout,
                                               Dictionary<Guid, string> compoundPartGroupNames)
         {
-            if (_model.Geometry?.Parts == null || _model.Mesh?.Parts == null)
-                throw new InvalidOperationException("The linked part-group layouts are not available.");
-            //
-            geometryLayout = ResolveCompoundPartGroupIds(geometryLayout, compoundPartGroupNames);
-            modelLayout = ResolveCompoundPartGroupIds(modelLayout, compoundPartGroupNames);
-            OrderedDictionaryItemLayout<string> oldModelLayout = _model.Mesh.Parts.GetItemLayoutSnapshot();
-            _model.Geometry.Parts.SetItemLayout(geometryLayout);
-            SynchronizeCompoundPartGroupRenames(oldModelLayout.Nodes, modelLayout.Nodes);
-            _model.Mesh.Parts.SetItemLayout(modelLayout);
-            _form?.RegenerateTree(false);
+            UpdateTreeInOneStep(() =>
+            {
+                if (_model.Geometry?.Parts == null || _model.Mesh?.Parts == null)
+                    throw new InvalidOperationException("The linked part-group layouts are not available.");
+                //
+                geometryLayout = ResolveCompoundPartGroupIds(geometryLayout, compoundPartGroupNames);
+                modelLayout = ResolveCompoundPartGroupIds(modelLayout, compoundPartGroupNames);
+                OrderedDictionaryItemLayout<string> oldModelLayout = _model.Mesh.Parts.GetItemLayoutSnapshot();
+                _model.Geometry.Parts.SetItemLayout(geometryLayout);
+                SynchronizeCompoundPartGroupRenames(oldModelLayout.Nodes, modelLayout.Nodes);
+                _model.Mesh.Parts.SetItemLayout(modelLayout);
+                _form?.RegenerateTree(false);
+            });
         }
         private bool RenameModelPartGroup(Guid groupId, string newGroupName)
         {
@@ -24169,12 +24462,15 @@ namespace PrePoMax
         }
         public void ActivateDeactivateMultiple(NamedClass[] items, bool activate, string[] stepNames)
         {
-            int count = 0;
-            foreach (var item in items)
+            UpdateTreeInOneStep(() =>
             {
-                ActivateDeactivate(item, activate, stepNames[count]);
-                count++;
-            }
+                int count = 0;
+                foreach (var item in items)
+                {
+                    ActivateDeactivate(item, activate, stepNames[count]);
+                    count++;
+                }
+            });
         }
 
         #endregion #################################################################################################################
@@ -26615,10 +26911,11 @@ namespace PrePoMax
             else if (_currentView == ViewGeometryModelResults.Results) DrawResults(resetCamera);
             else throw new NotSupportedException();
         }
-        // An operation that creates or removes several items updates the view once instead of once per item.
-        // The batches nest, so an operation that loops over another batched operation still updates once.
+        // An operation that creates or removes several items updates the view and the tree once instead of once
+        // per item. The batches nest, so an operation that loops over another batched operation still updates once.
         public void BeginUpdateBatch()
         {
+            if (_updateBatchCount == 0) _form.BeginTreeUpdateBatch();
             _updateBatchCount++;
         }
         public void EndUpdateBatch()
@@ -26628,13 +26925,45 @@ namespace PrePoMax
             _updateBatchCount--;
             if (_updateBatchCount > 0) return;
             //
-            UpdateType modelUpdateType = _batchedModelUpdateType;
-            UpdateType resultsUpdateType = _batchedResultsUpdateType;
-            _batchedModelUpdateType = UpdateType.None;
-            _batchedResultsUpdateType = UpdateType.None;
-            //
-            if (modelUpdateType != UpdateType.None) FeModelUpdate(modelUpdateType);
-            if (resultsUpdateType != UpdateType.None) FeResultsUpdate(resultsUpdateType);
+            try
+            {
+                UpdateType modelUpdateType = _batchedModelUpdateType;
+                UpdateType resultsUpdateType = _batchedResultsUpdateType;
+                _batchedModelUpdateType = UpdateType.None;
+                _batchedResultsUpdateType = UpdateType.None;
+                //
+                if (modelUpdateType != UpdateType.None) FeModelUpdate(modelUpdateType);
+                if (resultsUpdateType != UpdateType.None) FeResultsUpdate(resultsUpdateType);
+            }
+            finally
+            {
+                _form.EndTreeUpdateBatch();
+            }
+        }
+        // An operation that changes the tree in several steps is painted once, when it is over
+        private void UpdateTreeInOneStep(Action operation)
+        {
+            _form.BeginTreeUpdateBatch();
+            try
+            {
+                operation();
+            }
+            finally
+            {
+                _form.EndTreeUpdateBatch();
+            }
+        }
+        private T UpdateTreeInOneStep<T>(Func<T> operation)
+        {
+            _form.BeginTreeUpdateBatch();
+            try
+            {
+                return operation();
+            }
+            finally
+            {
+                _form.EndTreeUpdateBatch();
+            }
         }
         // A script that adds items one call at a time would redraw every symbol and repaint the tree after each of
         // them, which makes a loop of a few thousand calls take many minutes. While a script runs, the model is still

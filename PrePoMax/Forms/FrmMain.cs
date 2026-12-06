@@ -1572,7 +1572,20 @@ namespace PrePoMax
             { }
         }
         //
+        // Hiding or showing items of several kinds, or showing only some of them, is painted in the tree once
         private void ModelTree_HideShowEvent(NamedClass[] items, HideShowOperation operation, string[] stepNames)
+        {
+            BeginTreeUpdateBatch();
+            try
+            {
+                HideShowTreeItems(items, operation, stepNames);
+            }
+            finally
+            {
+                EndTreeUpdateBatch();
+            }
+        }
+        private void HideShowTreeItems(NamedClass[] items, HideShowOperation operation, string[] stepNames)
         {
             if (_controller.CurrentView == ViewGeometryModelResults.Geometry)
             {

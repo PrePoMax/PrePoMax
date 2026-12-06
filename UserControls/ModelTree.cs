@@ -2252,7 +2252,7 @@ namespace UserControls
                     //
                     lastNode = selectedNode;
                 }
-                if (lastNode != null) lastNode.EnsureVisible();
+                if (lastNode != null && !tree.SelectingNodeRange) lastNode.EnsureVisible();
                 //
                 SelectEvent?.Invoke(items.ToArray(), false);
             }
@@ -3825,14 +3825,17 @@ namespace UserControls
             }
         }
         // Holds the painting of the geometry tree, so that a change that rebuilds the tree and then selects in it
-        // is painted once. The holds nest, so the rebuild's own hold does not end this one.
+        // is painted once. The holds nest, so the rebuild's own hold does not end this one. The control holding
+        // the trees is held too, or a rebuild inside the hold paints its background over the held tree.
         public void BeginGeometryTreeUpdate()
         {
+            FreezePainting();
             cltvGeometry.BeginUpdate();
         }
         public void EndGeometryTreeUpdate()
         {
             cltvGeometry.EndUpdate();
+            ResumePainting();
         }
         // A sub part of a split compound with several cells is a node of its own, one with a single cell is shown
         // as that cell, and the only sub part of a compound is shown as the compound
