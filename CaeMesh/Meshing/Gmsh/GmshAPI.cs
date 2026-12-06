@@ -438,7 +438,8 @@ namespace CaeMesh
                 HashSet<int> sweepLayerEdgeIds = _gmshData.EdgeIdsBySweepLayer == null ? null :
                     new HashSet<int>(_gmshData.EdgeIdsBySweepLayer.SelectMany(layer => layer));
                 _sizeGrading = GmshSizeGrading.FromCurveMesh(_gmshData.PartMeshingParameters.Grading, _gradingMaxSize,
-                                                             sweepLayerEdgeIds);
+                                                             sweepLayerEdgeIds, _gmshData.LocalSizePointCoor,
+                                                             _gmshData.LocalSizePointSizes);
                 if (!meshed) Gmsh.Model.Mesh.Clear();
             }
             Gmsh.Option.SetNumber("Mesh.MeshSizeExtendFromBoundary", 0);

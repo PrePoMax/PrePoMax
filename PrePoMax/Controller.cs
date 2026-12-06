@@ -13151,12 +13151,15 @@ namespace PrePoMax
             GeometryType geometryType;
             int partId;
             BasePart part;
+            bool meshedPart;
             int edgeId;
             double length;
             int numElements;
             gmshData.VertexNodeIdMeshSize = new Dictionary<int, double>();
             gmshData.EdgeIdNumElements = new Dictionary<int, int>();
             gmshData.FixedCountEdgeIds = new HashSet<int>();
+            List<double> localSizePointCoor = new List<double>();
+            List<double> localSizePointSizes = new List<double>();
             // A compound meshed by its symmetry gives a local mesh size to the images of what it selects as well
             SweepMesh symmetricSweep = gmshData.GmshSetupItems?.OfType<SweepMesh>()
                                                                .FirstOrDefault(sweepMesh => sweepMesh.HasSymmetry);
@@ -13180,6 +13183,7 @@ namespace PrePoMax
                     geometryType = (GeometryType)itemTypePartId[1];
                     partId = itemTypePartId[2];
                     part = _model.Geometry.GetPartFromId(partId);
+                    meshedPart = meshAblePartIds.Contains(partId);
                     //
                     if (geometryType == GeometryType.Vertex)
                     {
@@ -13208,9 +13212,13 @@ namespace PrePoMax
                             gmshData.EdgeIdNumElements[FeMesh.GmshTopologyId(edgeId, partId)] = numElements;
                             if (fixedCount) gmshData.FixedCountEdgeIds.Add(FeMesh.GmshTopologyId(edgeId, partId));
                         }
+                        if (!fixedCount && meshedPart) AddLocalSizePoints(geometryId, localMeshSize.GetMeshSize(-1),
+                                                                            localSizePointCoor, localSizePointSizes);
                     }
                     else if (geometryType == GeometryType.Part)
                     {
+                        if (!fixedCount && meshedPart) AddLocalSizePoints(geometryId, localMeshSize.GetMeshSize(-1),
+                                                                            localSizePointCoor, localSizePointSizes);
                         for (int i = 0; i < part.Visualization.FaceCount; i++)
                         {
                             for (int j = 0; j < part.Visualization.FaceEdgeIds[i].Length; j++)
@@ -13226,6 +13234,37 @@ namespace PrePoMax
                     }
                     else throw new NotSupportedException();
                 }
+            }
+            gmshData.LocalSizePointCoor = localSizePointCoor.ToArray();
+            gmshData.LocalSizePointSizes = localSizePointSizes.ToArray();
+        }
+        /// <summary>
+        /// The points Netgen is given for an element size on a face or a part - the corners and the middles of the
+        /// triangles of its faces split down to the size - so that gmsh keeps the size inside the faces as Netgen does,
+        /// and not only on their edges.
+        /// </summary>
+        private void AddLocalSizePoints(int geometryId, double meshSize, List<double> pointCoor, List<double> pointSizes)
+        {
+            double[][] points;
+            double[][][] lines;
+            _model.Geometry.GetVertexAndEdgeCoorFromGeometryIds(new int[] { geometryId }, meshSize, false,
+                                                                out points, out lines);
+            HashSet<Tuple<double, double, double>> addedPoints = new HashSet<Tuple<double, double, double>>();
+            Action<double, double, double> addPoint = (x, y, z) =>
+            {
+                if (!addedPoints.Add(new Tuple<double, double, double>(x, y, z))) return;
+                pointCoor.Add(x);
+                pointCoor.Add(y);
+                pointCoor.Add(z);
+                pointSizes.Add(meshSize);
+            };
+            foreach (var point in points) addPoint(point[0], point[1], point[2]);
+            foreach (var line in lines)
+            {
+                addPoint(line[0][0], line[0][1], line[0][2]);
+                addPoint(line[1][0], line[1][1], line[1][2]);
+                addPoint(0.5 * (line[0][0] + line[1][0]), 0.5 * (line[0][1] + line[1][1]),
+                         0.5 * (line[0][2] + line[1][2]));
             }
         }
         //

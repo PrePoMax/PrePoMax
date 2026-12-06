@@ -794,6 +794,8 @@ F 2098.30 #2151[] CapFaces
 F 2098.31 #2152[] LensFaces
 F 2098.32 System.Collections.Generic.Dictionary`2<System.Int32,#2132[]> EdgeIdNodes
 F 2098.33 System.Collections.Generic.Dictionary`2<System.Int32,System.Double[]> NodeIdProjectedCoor
+F 2098.35 System.Double[] LocalSizePointCoor
+F 2098.36 System.Double[] LocalSizePointSizes
 T 2099 class CaeMesh.GmshEdge
 F 2099.0 System.Int32 Id
 F 2099.1 System.Int32[] VertexIds
