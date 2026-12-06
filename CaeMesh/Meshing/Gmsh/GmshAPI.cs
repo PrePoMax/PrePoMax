@@ -899,7 +899,7 @@ namespace CaeMesh
                 HashSet<int> fixedSurfaceIds = new HashSet<int>(_capFaces.Select(face => face.FaceId)
                     .Concat(_lensFaces.Select(face => face.FaceId)).Concat(_lensFallbackFaces.Keys)
                     .Concat(_poleFourSidedFaces.Select(face => face.FaceId))
-                    .Concat(_threeBlockFaces.Where(face => face.NumberOfSides != 4).Select(face => face.FaceId))
+                    .Concat(_threeBlockFaces.Where(face => face.NumberOfSides == 3).Select(face => face.FaceId))
                     .Concat(_submapFaces.Select(face => face.FaceId).Where(id => !searchedSubmapIds.Contains(id)))
                     .Concat(_ringFaces.Select(face => face.FaceId))
                     .Concat(_tubeFaces.Select(face => face.FaceId)));
