@@ -38,6 +38,8 @@ namespace UserControls
         private bool _selectFirstProperty;
         private bool _selectFirstCategory;
         private bool _focusOnSelectedObjectChanged;
+        private bool _refreshingRows;
+        private bool _selectionChangedWhileRefreshingRows;
         private PropertyGridMissingValuePainter _missingValuePainter;
 
 
@@ -298,22 +300,53 @@ namespace UserControls
             return base.ProcessCmdKey(ref msg, keyData);
         }
         // The grid finds the selected row again by its label, which repeats in the categories of the
-        // coordinates of two points, so the row is found by the names of its properties instead
+        // coordinates of two points, so the row is found by the names of its properties instead. The rows are
+        // rebuilt without painting and without reporting the row found by its label, so that row never shows
         public override void Refresh()
         {
-            string selectedPath = GetGridItemPath(SelectedGridItem);
-            //
-            base.Refresh();
-            //
-            if (selectedPath != null && GetGridItemPath(SelectedGridItem) != selectedPath)
+            GridItem selectedGridItem = SelectedGridItem;
+            string selectedPath = GetGridItemPath(selectedGridItem);
+            MethodInfo refreshRows = typeof(PropertyGrid).GetMethod("Refresh",
+                                                                    BindingFlags.Instance | BindingFlags.NonPublic,
+                                                                    null, new Type[] { typeof(bool) }, null);
+            if (selectedPath == null || refreshRows == null || _readOnly)
             {
-                GridItem root = GetRootGridItem();
-                GridItem gridItem = root == null ? null : FindGridItem(root, selectedPath);
-                if (gridItem != null) SelectedGridItem = gridItem;
+                base.Refresh();
+                return;
             }
+            //
+            try
+            {
+                _refreshingRows = true;
+                _selectionChangedWhileRefreshingRows = false;
+                refreshRows.Invoke(this, new object[] { true });
+                //
+                if (GetGridItemPath(SelectedGridItem) != selectedPath)
+                {
+                    GridItem root = GetRootGridItem();
+                    GridItem gridItem = root == null ? null : FindGridItem(root, selectedPath);
+                    if (gridItem != null) SelectedGridItem = gridItem;
+                }
+            }
+            finally
+            {
+                _refreshingRows = false;
+            }
+            //
+            if (_selectionChangedWhileRefreshingRows)
+                OnSelectedGridItemChanged(new SelectedGridItemChangedEventArgs(selectedGridItem, SelectedGridItem));
+            //
+            Invalidate(true);
+            Update();
         }
         protected override void OnSelectedGridItemChanged(SelectedGridItemChangedEventArgs e)
         {
+            if (_refreshingRows)
+            {
+                _selectionChangedWhileRefreshingRows = true;
+                return;
+            }
+            //
             if (_readOnly)
             {
                 if (e.NewSelection?.GridItemType == GridItemType.Property)
