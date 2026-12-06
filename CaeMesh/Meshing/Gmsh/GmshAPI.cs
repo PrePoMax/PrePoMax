@@ -6681,9 +6681,9 @@ namespace CaeMesh
             ringFaces = ringFaces.Where(face => ringFaceIds.Contains(face.FaceId)).ToArray();
             submapFaces = submapFaces.Where(face => !ringFaceIds.Contains(face.FaceId)).ToArray();
             // An edge embedded in a face would be crossed by the grid, which gmsh then does not follow. The grid of a
-            // face with three or four sides, of a submapped face and of a ring is laid by the meshers of this
-            // application over the mesh of gmsh and then follows the edge (GmshInternalEdgeGrid); a grid gmsh lays
-            // itself and the grids around a pole or a seam do not
+            // face is laid by the meshers of this application and then follows the edge (GmshInternalEdgeGrid); a
+            // grid gmsh lays itself, for a polar three-sided face, does not, and a face with a pole at a corner is
+            // left to gmsh as well
             Tuple<int, int>[] surfaceDimTags;
             Gmsh.Model.GetEntities(out surfaceDimTags, 2);
             Dictionary<int, int[]> surfaceIdInternalCurveIds = GetSurfaceInternalCurveIds(surfaceDimTags, true, false);
@@ -6700,21 +6700,42 @@ namespace CaeMesh
                 }
                 else faces.Add(face);
             }
-            List<SubmapFace> submapped = new List<SubmapFace>(submapFaces);
-            List<RingFace> rings = new List<RingFace>(ringFaces);
+            // The detection tells an edge inside a face from its seam by what the edge joins, and takes the seam of a
+            // dome, which ends at a pole, for an edge inside. Gmsh knows the boundary of the surface: a face found
+            // with other edges than those is left to gmsh
+            const string otherBoundaryReason = "the edges inside it cannot be told from its seam";
+            Func<int, IEnumerable<int>, bool> isBounded = (faceId, edgeIds) =>
+                !surfaceIdsWithInternalCurves.Contains(faceId) || IsBoundaryOfSurface(faceId, edgeIds);
+            foreach (var face in faces.ToArray())
+            {
+                if (isBounded(face.FaceId, face.SideEdgeIds.SelectMany(side => side))) continue;
+                faces.Remove(face);
+                _writeOutput?.Invoke(NameGmshEntities("Transfinite: Surface " + face.FaceId + " is meshed free - " +
+                                                      otherBoundaryReason + "."));
+            }
+            List<SubmapFace> submapped = new List<SubmapFace>();
+            foreach (var face in submapFaces)
+            {
+                if (isBounded(face.FaceId, face.AllEdgeIds)) submapped.Add(face);
+                else WriteSubmapFreeMessage(face.FaceId, otherBoundaryReason);
+            }
+            List<RingFace> rings = new List<RingFace>();
+            foreach (var face in ringFaces)
+            {
+                if (isBounded(face.FaceId, face.AllEdgeIds)) rings.Add(face);
+                else WriteRingFreeMessage(face.FaceId, otherBoundaryReason);
+            }
             List<TubeFace> tubes = new List<TubeFace>();
             foreach (var face in tubeFaces)
             {
-                if (surfaceIdsWithInternalCurves.Contains(face.FaceId))
-                    WriteTubeFreeMessage(face.FaceId, "it carries an edge inside it");
-                else tubes.Add(face);
+                if (isBounded(face.FaceId, face.AllEdgeIds)) tubes.Add(face);
+                else WriteTubeFreeMessage(face.FaceId, otherBoundaryReason);
             }
             List<CapFace> caps = new List<CapFace>();
             foreach (var face in capFaces)
             {
-                if (surfaceIdsWithInternalCurves.Contains(face.FaceId))
-                    WriteCapFreeMessage(face.FaceId, "it carries an edge inside it");
-                else caps.Add(face);
+                if (isBounded(face.FaceId, face.AllEdgeIds)) caps.Add(face);
+                else WriteCapFreeMessage(face.FaceId, otherBoundaryReason);
             }
             // A lens face the submapping keeps is meshed as one only when its grid is refused
             List<LensFace> lenses = new List<LensFace>();
@@ -6723,9 +6744,8 @@ namespace CaeMesh
             {
                 if (submappedFaceIds.Contains(face.FaceId)) _lensFallbackFaces[face.FaceId] = face;
                 else if (submapFaceIds.Contains(face.FaceId) || ringFaceIds.Contains(face.FaceId)) continue;
-                else if (surfaceIdsWithInternalCurves.Contains(face.FaceId))
-                    WriteLensFreeMessage(face.FaceId, "it carries an edge inside it");
-                else lenses.Add(face);
+                else if (isBounded(face.FaceId, face.AllEdgeIds)) lenses.Add(face);
+                else WriteLensFreeMessage(face.FaceId, otherBoundaryReason);
             }
             // The edges around every face that may be meshed free, a seam left out; an edge inside a face is not among
             // them, as the face meets it from both sides
@@ -6765,6 +6785,9 @@ namespace CaeMesh
                 faceIdBoundaryEdgeIds[face.FaceId] = face.SideEdgeIds.SelectMany(side => side).ToArray();
             foreach (var face in submapped) faceIdBoundaryEdgeIds[face.FaceId] = face.AllEdgeIds;
             foreach (var face in rings) faceIdBoundaryEdgeIds[face.FaceId] = face.AllEdgeIds;
+            foreach (var face in tubes) faceIdBoundaryEdgeIds[face.FaceId] = face.AllEdgeIds;
+            foreach (var face in caps) faceIdBoundaryEdgeIds[face.FaceId] = face.AllEdgeIds;
+            foreach (var face in lenses) faceIdBoundaryEdgeIds[face.FaceId] = face.AllEdgeIds;
             Dictionary<int, int> internalEdgeCounts = GetInternalEdgeCounts(faceIdBoundaryEdgeIds,
                                                                             surfaceIdInternalCurveIds, naturalCounts);
             foreach (var entry in internalEdgeCounts)
@@ -7342,6 +7365,19 @@ namespace CaeMesh
                 }
                 _transfiniteSurfaceIds.Add(face.FaceId);
             }
+        }
+        /// <summary>
+        /// Whether the edges are those gmsh has round the surface, a pole, which has no length, left out.
+        /// </summary>
+        private static bool IsBoundaryOfSurface(int surfaceId, IEnumerable<int> edgeIds)
+        {
+            Tuple<int, int>[] boundaryDimTags;
+            Gmsh.Model.GetBoundary(new Tuple<int, int>[] { new Tuple<int, int>(2, surfaceId) }, out boundaryDimTags, false,
+                                   false, false);
+            double tolerance = 1E-6 * GetModelDiagonal();
+            HashSet<int> boundaryIds = new HashSet<int>(boundaryDimTags.Select(dimTag => Math.Abs(dimTag.Item2))
+                .Where(curveId => !IsPointBox(GetBoundingBox(1, curveId), tolerance)));
+            return boundaryIds.SetEquals(edgeIds.Where(curveId => !IsPointBox(GetBoundingBox(1, curveId), tolerance)));
         }
         /// <summary>
         /// The numbers of elements of the edges that lie inside the faces laid as grids: an edge inside takes elements

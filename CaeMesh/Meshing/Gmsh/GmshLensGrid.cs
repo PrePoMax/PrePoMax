@@ -890,9 +890,10 @@ namespace CaeMesh
         /// <summary>
         /// Writes the grid into the surface in place of any elements gmsh meshed on it, the quads turned with the
         /// normal of the surface or the way gmsh turned its elements; without quads every quad is split into two
-        /// triangles.
+        /// triangles. The grid first follows the edges inside the surface (GmshInternalEdgeGrid): false, with the
+        /// reason, when it cannot and nothing is written.
         /// </summary>
-        public void Write(bool quads)
+        public bool Write(bool quads, out string reason)
         {
             List<IntPtr> newTags;
             List<double> newXyz;
@@ -900,7 +901,10 @@ namespace CaeMesh
             Dictionary<IntPtr, double[]> tagXyz;
             Dictionary<IntPtr, double[]> tagUv;
             IntPtr[] quadNodeTags = GetQuadNodeTags(out newTags, out newXyz, out newUv, out tagXyz, out tagUv);
+            if (!GmshInternalEdgeGrid.TryFollow(_surfaceId, ref quadNodeTags, newTags, newXyz, newUv, tagXyz, out reason))
+                return false;
             GmshSeamGridMesher.ReplaceSurfaceMesh(_surfaceId, quadNodeTags, newTags, newXyz, newUv, tagXyz, quads);
+            return true;
         }
         /// <summary>
         /// The length in space of the longest edge of a quad.

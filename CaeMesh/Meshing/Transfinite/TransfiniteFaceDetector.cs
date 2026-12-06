@@ -29,6 +29,7 @@ namespace CaeMesh
     {
         // Variables
         internal const double _cornerAngleToleranceDeg = 0.1;
+        private const double _maxDegenerateLength = 1E-9;
         private const double _maxInteriorAngleDifferenceDeg = 30;
         private const int _foldCheckDivisions = 16;
         private const double _heightFieldMinCosine = 0.05;
@@ -425,27 +426,36 @@ namespace CaeMesh
             return samples;
         }
         /// <summary>
-        /// The edges of a plane face without those that lie inside it: the face meets such an edge from both sides, so
-        /// its cells run along the first segment of the edge both ways. The boundary loops of the face are made of the
-        /// others, and a structured grid is laid between them and then follows the edges inside
-        /// (GmshInternalEdgeGrid). A face that is not plane keeps all its edges: it meets its seam from both sides as
-        /// well.
+        /// The edges of a face without those that lie inside it. The face meets such an edge from both sides, so its
+        /// cells run along the first segment of the edge both ways. It meets a seam from both sides as well, but a seam
+        /// joins two ends of the face - two of its boundary loops, a loop and a pole, or two poles, a pole being an
+        /// edge without length - or closes a face that has no boundary at all. So the edges met from both sides are
+        /// taken together where they share a vertex, and such a chain lies inside the face when it touches one loop or
+        /// pole at most and the face has a boundary. PrePoMax's topology does not list the edge of a pole, so on a
+        /// surface that can have one (CapFaceDetector.CanHavePole) such a chain may be a seam as well - that of a
+        /// dome, which ends at its pole, or that of a sphere with a hole, which runs from pole to pole - and a face
+        /// of such a surface keeps all its edges. The boundary loops of the face are made of the other edges, and a
+        /// structured grid is laid between them and then follows the edges inside (GmshInternalEdgeGrid).
         /// </summary>
         internal static int[] GetBoundaryEdgeIds(VisualizationData vis, int faceId)
         {
             int[] faceEdgeIds = vis.FaceEdgeIds[faceId];
             if (faceEdgeIds == null || vis.CellIdsByFace == null || faceId >= vis.CellIdsByFace.Length ||
-                vis.EdgeCellIdsByEdge == null || vis.FaceTypes == null || faceId >= vis.FaceTypes.Length ||
-                vis.FaceTypes[faceId] != GeomFaceType.Plane) return faceEdgeIds;
+                vis.EdgeCellIdsByEdge == null || vis.EdgeLengths == null || vis.FaceAreas == null ||
+                vis.FaceTypes == null || faceId >= vis.FaceTypes.Length ||
+                CapFaceDetector.CanHavePole(vis.FaceTypes[faceId])) return faceEdgeIds;
             //
+            double minLength = _maxDegenerateLength * Math.Sqrt(Math.Max(0, vis.FaceAreas[faceId]));
             HashSet<long> cellSegments = null;
-            List<int> boundaryEdgeIds = new List<int>(faceEdgeIds.Length);
-            foreach (var edgeId in faceEdgeIds)
+            List<int> insideEdgeIds = new List<int>();
+            List<int> endEdgeIds = new List<int>();
+            bool hasBoundary = false;
+            foreach (var edgeId in faceEdgeIds.Distinct())
             {
                 int[] edgeCellIds = vis.EdgeCellIdsByEdge[edgeId];
-                if (edgeCellIds == null || edgeCellIds.Length == 0)
+                if (!(vis.EdgeLengths[edgeId] > minLength) || edgeCellIds == null || edgeCellIds.Length == 0)
                 {
-                    boundaryEdgeIds.Add(edgeId);
+                    endEdgeIds.Add(edgeId);
                     continue;
                 }
                 if (cellSegments == null)
@@ -462,10 +472,53 @@ namespace CaeMesh
                 int[] edgeCell = vis.EdgeCells[edgeCellIds[0]];
                 int a = edgeCell[0];
                 int b = edgeCell[1];
-                if (!cellSegments.Contains(((long)a << 32) | (uint)b) || !cellSegments.Contains(((long)b << 32) | (uint)a))
-                    boundaryEdgeIds.Add(edgeId);
+                if (cellSegments.Contains(((long)a << 32) | (uint)b) && cellSegments.Contains(((long)b << 32) | (uint)a))
+                    insideEdgeIds.Add(edgeId);
+                else
+                {
+                    endEdgeIds.Add(edgeId);
+                    hasBoundary = true;
+                }
             }
-            return boundaryEdgeIds.Count == faceEdgeIds.Length ? faceEdgeIds : boundaryEdgeIds.ToArray();
+            if (insideEdgeIds.Count == 0 || !hasBoundary) return faceEdgeIds;
+            // The loops and poles by their vertices, and the chains of the edges met from both sides
+            Dictionary<int, int> endRoot = new Dictionary<int, int>();
+            Dictionary<int, int> chainRoot = new Dictionary<int, int>();
+            Dictionary<int, int[]> edgeIdVertexIds = new Dictionary<int, int[]>();
+            foreach (var edgeId in endEdgeIds.Concat(insideEdgeIds))
+            {
+                int[] vertexIds = vis.GetVertexNodeIdsForEdgeId(edgeId);
+                if (vertexIds == null || vertexIds.Length == 0) return faceEdgeIds;
+                edgeIdVertexIds[edgeId] = vertexIds;
+                Dictionary<int, int> root = insideEdgeIds.Contains(edgeId) ? chainRoot : endRoot;
+                foreach (var vertexId in vertexIds)
+                {
+                    if (!root.ContainsKey(vertexId)) root[vertexId] = vertexId;
+                }
+                for (int k = 1; k < vertexIds.Length; k++) Unite(root, vertexIds[0], vertexIds[k]);
+            }
+            Dictionary<int, HashSet<int>> chainEnds = new Dictionary<int, HashSet<int>>();
+            foreach (var vertexId in chainRoot.Keys.ToArray())
+            {
+                int chain = Find(chainRoot, vertexId);
+                if (!chainEnds.ContainsKey(chain)) chainEnds[chain] = new HashSet<int>();
+                if (endRoot.ContainsKey(vertexId)) chainEnds[chain].Add(Find(endRoot, vertexId));
+            }
+            HashSet<int> internalEdgeIds = new HashSet<int>(insideEdgeIds.Where(edgeId =>
+                chainEnds[Find(chainRoot, edgeIdVertexIds[edgeId][0])].Count <= 1));
+            if (internalEdgeIds.Count == 0) return faceEdgeIds;
+            return faceEdgeIds.Where(edgeId => !internalEdgeIds.Contains(edgeId)).ToArray();
+        }
+        private static int Find(Dictionary<int, int> parent, int id)
+        {
+            while (parent[id] != id) id = parent[id] = parent[parent[id]];
+            return id;
+        }
+        private static void Unite(Dictionary<int, int> parent, int id1, int id2)
+        {
+            int root1 = Find(parent, id1);
+            int root2 = Find(parent, id2);
+            if (root1 != root2) parent[root1] = root2;
         }
         /// <summary>
         /// Whether the face has an edge that lies inside it (GetBoundaryEdgeIds).

@@ -64,7 +64,71 @@ namespace CaeMesh
         public static bool TryFollow(int surfaceId, ref IntPtr[] nodeTags, ref int[][] elements, ref double[][] innerUv,
                                      ref double[][] innerXyz, out string reason)
         {
+            double[][] taggedXyz;
+            return TryFollow(surfaceId, ref nodeTags, ref elements, ref innerUv, ref innerXyz, out taggedXyz, out reason);
+        }
+        /// <summary>
+        /// TryFollow for the grid of a mesher that keys its nodes by tag: the quads by the tags of their corners, the
+        /// new nodes with the tags, coordinates and parameters they are to get, and the coordinates of all nodes by
+        /// tag. The new nodes that become nodes of an edge inside the surface leave the new ones.
+        /// </summary>
+        public static bool TryFollow(int surfaceId, ref IntPtr[] quadNodeTags, List<IntPtr> newTags, List<double> newXyz,
+                                     List<double> newUv, Dictionary<IntPtr, double[]> tagXyz, out string reason)
+        {
             reason = null;
+            if (!_surfaceIdCurveIds.ContainsKey(surfaceId)) return true;
+            //
+            Dictionary<IntPtr, int> tagNode = new Dictionary<IntPtr, int>();
+            HashSet<IntPtr> newTagSet = new HashSet<IntPtr>(newTags);
+            List<IntPtr> tagged = new List<IntPtr>();
+            foreach (var tag in quadNodeTags)
+            {
+                if (newTagSet.Contains(tag) || tagNode.ContainsKey(tag)) continue;
+                tagNode.Add(tag, tagged.Count);
+                tagged.Add(tag);
+            }
+            for (int i = 0; i < newTags.Count; i++) tagNode[newTags[i]] = tagged.Count + i;
+            IntPtr[] nodeTags = tagged.ToArray();
+            int[][] elements = new int[quadNodeTags.Length / 4][];
+            for (int q = 0; q < elements.Length; q++)
+            {
+                elements[q] = new int[4];
+                for (int c = 0; c < 4; c++) elements[q][c] = tagNode[quadNodeTags[4 * q + c]];
+            }
+            double[][] innerUv = new double[newTags.Count][];
+            double[][] innerXyz = new double[newTags.Count][];
+            for (int i = 0; i < newTags.Count; i++)
+            {
+                innerUv[i] = new double[] { newUv[2 * i], newUv[2 * i + 1] };
+                innerXyz[i] = new double[] { newXyz[3 * i], newXyz[3 * i + 1], newXyz[3 * i + 2] };
+            }
+            double[][] taggedXyz;
+            if (!TryFollow(surfaceId, ref nodeTags, ref elements, ref innerUv, ref innerXyz, out taggedXyz, out reason))
+                return false;
+            // The nodes left over keep the first of the new tags
+            IntPtr[] freeTags = newTags.Take(innerUv.Length).ToArray();
+            newTags.Clear();
+            newXyz.Clear();
+            newUv.Clear();
+            for (int i = 0; i < nodeTags.Length; i++) tagXyz[nodeTags[i]] = taggedXyz[i];
+            for (int i = 0; i < freeTags.Length; i++)
+            {
+                newTags.Add(freeTags[i]);
+                newXyz.AddRange(innerXyz[i]);
+                newUv.AddRange(innerUv[i]);
+                tagXyz[freeTags[i]] = innerXyz[i];
+            }
+            int numOfTagged = nodeTags.Length;
+            quadNodeTags = elements.SelectMany(element => element.Select(node => node < numOfTagged ?
+                                                                         nodeTags[node] : freeTags[node - numOfTagged]))
+                                   .ToArray();
+            return true;
+        }
+        private static bool TryFollow(int surfaceId, ref IntPtr[] nodeTags, ref int[][] elements, ref double[][] innerUv,
+                                      ref double[][] innerXyz, out double[][] taggedXyz, out string reason)
+        {
+            reason = null;
+            taggedXyz = null;
             int[] curveIds;
             if (!_surfaceIdCurveIds.TryGetValue(surfaceId, out curveIds)) return true;
             //
@@ -244,6 +308,7 @@ namespace CaeMesh
             for (int i = 0; i < pinned.Length; i++) newIds[pinned[i]] = numOfTagged + i;
             for (int i = 0; i < free.Length; i++) newIds[free[i]] = numOfTagged + pinned.Length + i;
             nodeTags = tags.Take(numOfTagged).Concat(pinned.Select(node => tags[node])).ToArray();
+            taggedXyz = xyz.Take(numOfTagged).Concat(pinned.Select(node => xyz[node])).ToArray();
             elements = elements.Select(element => element.Select(node => newIds[node]).ToArray()).ToArray();
             innerUv = free.Select(node => uv[node]).ToArray();
             innerXyz = free.Select(node => xyz[node]).ToArray();
@@ -257,6 +322,11 @@ namespace CaeMesh
         private static void Shift(int surfaceId, HashSet<int>[] neighbours, int[] pinned, double[][] pinnedUv, int[] free,
                                   double[][] uv, double[][] xyz)
         {
+            // Across the seam of a closed surface the parameters of a node and of the place it moves to may lie a
+            // period apart
+            double[] min;
+            double[] max;
+            Gmsh.Model.GetParametrizationBounds(2, surfaceId, out min, out max);
             double[][] shifts = new double[uv.Length][];
             for (int i = 0; i < shifts.Length; i++) shifts[i] = new double[2];
             double largest = 0;
@@ -265,9 +335,13 @@ namespace CaeMesh
                 for (int d = 0; d < 2; d++)
                 {
                     shifts[pinned[i]][d] = pinnedUv[i][d] - uv[pinned[i]][d];
+                    double period = max[d] - min[d];
+                    if (Math.Abs(shifts[pinned[i]][d]) > 0.5 * period)
+                        shifts[pinned[i]][d] -= Math.Sign(shifts[pinned[i]][d]) * period;
                     largest = Math.Max(largest, Math.Abs(shifts[pinned[i]][d]));
                 }
-                uv[pinned[i]] = pinnedUv[i];
+                uv[pinned[i]] = new double[] { uv[pinned[i]][0] + shifts[pinned[i]][0],
+                                               uv[pinned[i]][1] + shifts[pinned[i]][1] };
             }
             if (free.Length == 0 || !(largest > 0)) return;
             //

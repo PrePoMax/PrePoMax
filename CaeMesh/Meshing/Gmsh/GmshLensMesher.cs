@@ -52,8 +52,7 @@ namespace CaeMesh
             GmshLensGrid grid;
             double minScaledJacobian;
             if (!Lay(face, mirrorPlanes, out grid, out minScaledJacobian, out reason)) return false;
-            grid.Write(quads);
-            return true;
+            return grid.Write(quads, out reason);
         }
         /// <summary>
         /// Whether the grid of the face, which carries gmsh ids and whose edges gmsh has meshed, would be kept, and its
@@ -295,8 +294,7 @@ namespace CaeMesh
             if (numOfSides == 4) grid.Smooth();
             double minScaledJacobian;
             if (!Judge(grid, true, out minScaledJacobian, out reason)) return false;
-            grid.Write(quads);
-            return true;
+            return grid.Write(quads, out reason);
         }
         /// <summary>
         /// Adds the nodes of the loop of a face to the grid, side by side; side k runs along its edges through its

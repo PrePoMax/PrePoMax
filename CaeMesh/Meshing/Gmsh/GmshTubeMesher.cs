@@ -128,6 +128,8 @@ namespace CaeMesh
                          SubmapFaceDetector.MinScaledJacobian;
                 return false;
             }
+            if (!GmshInternalEdgeGrid.TryFollow(surfaceId, ref quadNodeTags, newTags, newXyz, newUv, tagXyz, out reason))
+                return false;
             GmshSeamGridMesher.ReplaceSurfaceMesh(surfaceId, quadNodeTags, newTags, newXyz, newUv, tagXyz, quads);
             return true;
         }

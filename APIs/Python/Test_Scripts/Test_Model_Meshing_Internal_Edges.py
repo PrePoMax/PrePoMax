@@ -22,7 +22,24 @@
 #    node where the three blocks of the triangle meet - and a worst corner sine as recorded; the edges inside carry
 #    the recorded numbers of elements, and the meshing writes no message. The grid of the plate has no line at 45
 #    degrees: that face is meshed free, quadrilaterals only, with the message that says so.
-#  The model is written by Models/Generators/Make_Internal_Edges.py.
+#  - internal_edges_curved.brep: curved faces and a disc, one part each, meshed the same way at the element size 8.
+#    An edge met from both sides lies inside its face when it, with the edges of its kind it shares a vertex with,
+#    touches one boundary loop or pole of the face at most; a seam joins two.
+#      a quarter of a cylinder with an edge that leaves its lower rim along the axis,
+#      the quarter with an arc round it that touches no side,
+#      the quarter with a rib standing on a line along the axis,
+#      a full cylinder with an edge that leaves its lower rim along the axis, away from its seam,
+#      a hemisphere with an edge that leaves its rim along a meridian,
+#      a quarter of a cone frustum with an edge that leaves its lower rim along the slope,
+#      a plane disc with an edge that leaves its circle towards the centre.
+#    The cylinders and the disc are quadrilaterals only, as many as recorded, with a worst corner sine as recorded
+#    and no message; the quarters and the full cylinder have every inner node in four elements. A sphere and a
+#    cone can have a pole, and the seam that ends at a pole cannot be told from an edge inside the face: a face of
+#    such a surface keeps all its edges. The hemisphere, with its seam and the edge, is no face of any kind and is
+#    meshed free without a message. The quarter of the cone is taken for a dome with the edge as its seam; gmsh,
+#    which has the boundary of the surface, shows that it is none, and the face is meshed free with the message
+#    that says so.
+#  The models are written by Models/Generators/Make_Internal_Edges.py and Make_Internal_Edges_Curved.py.
 #
 #  PrePoMax.com -f internal_edges.brep -u MM_TON_S_C --script Test_Model_Meshing_Internal_Edges.py -g No -x Yes -w <dir>
 #
@@ -34,11 +51,22 @@ import sys
 from System.Reflection import BindingFlags
 from System.Windows.Forms import Application
 
+MODELS = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "Models")
 MAX_SIZE = 10.0
 SPACING = 150.0
 SHAPES = ["stub", "floating", "rib", "slanted", "L", "annulus", "bent", "triangle"]
 # By shape: the elements, the inner nodes that are not in four elements, the floor of the worst corner sine and the
 # numbers of elements of the edges inside by their lengths; None for the face that is meshed free
+CURVED_SIZE = 8.0
+CURVED_SHAPES = ["quarter stub", "quarter arc", "quarter rib", "cylinder", "hemisphere", "cone", "disc"]
+CURVED_EXPECTED = {"quarter stub": (88, 0, 0.9, {}),
+                   "quarter arc": (80, 0, 0.9, {}),
+                   "quarter rib": (88, None, 0.9, {}),
+                   "cylinder": (192, 0, 0.99, {}),
+                   "hemisphere": "",
+                   "cone": None,
+                   "disc": (60, None, 0.8, {})}
+SEAM_MESSAGE = "is meshed free - the edges inside it cannot be told from its seam"
 EXPECTED = {"stub": (44, 0, 0.9, {12.0: 1}),
             "floating": (40, 0, 0.99, {40.0: 4}),
             "rib": (48, None, 0.99, {40.0: 4}),
@@ -55,12 +83,15 @@ def check(condition, message):
         raise Exception("TEST FAILED: " + message)
 
 
-def parts_by_x():
+def parts_by_x(shapes, known=()):
+    """The geometry parts not in known by their shape, told apart by where their middle lies along x."""
     parts = {}
     for part in pmx.model.geometry.parts:
+        if part.name in known:
+            continue
         xs = [c[0] for c in part.get_vertex_data().coordinates]
-        parts[SHAPES[int(round(min(xs) / SPACING))]] = part
-    check(sorted(parts) == sorted(SHAPES), "the parts were not all found: " + str(sorted(parts)))
+        parts[shapes[int((0.5 * (min(xs) + max(xs)) + 0.5 * SPACING) // SPACING)]] = part
+    check(sorted(parts) == sorted(shapes), "the parts were not all found: " + str(sorted(parts)))
     return parts
 
 
@@ -73,11 +104,11 @@ def messages(part_name):
     return [line.strip() for line in lines[starts[-1]:] if "meshed free" in line or "meshed without" in line]
 
 
-def mesh(part):
+def mesh(part, size):
     items = pmx.model.mesh.setup_items
     items.add_meshing_parameters("PyTest_Inside_Size", pmx.create.selection_by_ids('geometry', 'parts', 'parts',
                                                                                    [part.id]),
-                                 relative_size=False, max_size=MAX_SIZE, min_size=MAX_SIZE / 10)
+                                 relative_size=False, max_size=size, min_size=size / 10)
     items.add_shell_gmsh("PyTest_Inside", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
                          algorithm_recombine="QuadDominant")
     try:
@@ -144,22 +175,24 @@ def edge_elements(part, length):
             for geometry_id in found]
 
 
-def main():
-    check(pmx.model.is_open(), "a model must be open")
-    parts = parts_by_x()
-    for shape in SHAPES:
+def check_shapes(parts, shapes, expectations, size, free_message):
+    for shape in shapes:
         part = parts[shape]
-        mesh(part)
+        mesh(part, size)
         face = FaceMesh(part.name)
         written = messages(part.name)
         quality = face.min_corner_sine()
-        expected = EXPECTED[shape]
+        expected = expectations[shape]
         print(shape + ":", len(face.elements), "elements,", face.triangles(), "triangles, irregular inner nodes",
               face.irregular_inner_nodes(), "worst corner sine", round(quality, 3), "messages", written)
         check(face.triangles() == 0, "the " + shape + " has " + str(face.triangles()) + " triangles")
         if expected is None:
-            check(len(written) == 1 and FREE_MESSAGE in written[0],
+            check(len(written) == 1 and free_message in written[0],
                   "the " + shape + " must be meshed free with a message: " + str(written))
+            continue
+        if expected == "":
+            check(len(written) == 0 and face.irregular_inner_nodes() > 0,
+                  "the " + shape + " must be meshed free without a message: " + str(written))
             continue
         num_of_elements, num_of_irregular, floor, edges = expected
         check(len(written) == 0, "meshing the " + shape + " wrote: " + str(written))
@@ -175,6 +208,14 @@ def main():
             print("   edge of the length", length, "carries", counts)
             check(edges[length] in counts, "the edge of the length " + str(length) + " inside the " + shape +
                   " carries " + str(counts) + " elements instead of " + str(edges[length]))
+
+
+def main():
+    check(pmx.model.is_open(), "a model must be open")
+    check_shapes(parts_by_x(SHAPES), SHAPES, EXPECTED, MAX_SIZE, FREE_MESSAGE)
+    known = set(part.name for part in pmx.model.geometry.parts)
+    pmx.import_file(os.path.join(MODELS, "internal_edges_curved.brep"))
+    check_shapes(parts_by_x(CURVED_SHAPES, known), CURVED_SHAPES, CURVED_EXPECTED, CURVED_SIZE, SEAM_MESSAGE)
     print("TEST PASSED")
 
 

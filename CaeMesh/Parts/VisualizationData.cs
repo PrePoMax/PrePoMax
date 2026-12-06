@@ -1439,8 +1439,15 @@ namespace CaeMesh
         /// </summary>
         public bool IsSurfaceACylinderLike(int surfaceId, out int directionEdgeId)
         {
+            return IsSurfaceACylinderLike(_faceEdgeIds[surfaceId], out directionEdgeId);
+        }
+        /// <summary>
+        /// IsSurfaceACylinderLike for the given edges of a face, as those it has without the edges lying inside it.
+        /// </summary>
+        public bool IsSurfaceACylinderLike(int[] faceEdgeIds, out int directionEdgeId)
+        {
             directionEdgeId = -1;
-            int[] edgeIds = _faceEdgeIds[surfaceId].Distinct().ToArray();
+            int[] edgeIds = faceEdgeIds.Distinct().ToArray();
             if (edgeIds.Length < 3) return false;
             Dictionary<int, HashSet<int>> edgeIdVertexIds = new Dictionary<int, HashSet<int>>();
             foreach (var edgeId in edgeIds) edgeIdVertexIds[edgeId] = GetVertexNodeIdsForEdgeIds(new int[] { edgeId });
