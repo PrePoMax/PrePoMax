@@ -103,7 +103,7 @@ namespace APIs.Python.Model
             _meshGateway.MergeCoincidentNodes(mergeCoincidentNodes);
         }
         public void CreateElementSetFromQuality(string name, string metric, object partNames, bool largerThan,
-                                                object limit)
+                                                object limit, object elementShapes)
         {
             // An element set name also takes the characters FeElementSet adds to the ones every name may contain
             PythonNameComparer.ValidateFormat(name, "name", null, new HashSet<char>() { '@' });
@@ -116,6 +116,8 @@ namespace APIs.Python.Model
             // The canonical spelling is what the controller is given
             string metricName = PythonValueConverter.ToEnum<ElementQualityMetricEnum>(metric, "metric").ToString();
             double limitValue = PythonValueConverter.ToFiniteDouble(limit, "limit");
+            ElementShapeEnum shapes = elementShapes == null ? 0 :
+                PythonValueConverter.ToFlagsEnum<ElementShapeEnum>(elementShapes, "element_shapes");
             //
             string[] names = PythonStringListConverter.ToStringArrayOrSingle(partNames, "part_names");
             if (names == null || names.Length == 0)
@@ -125,7 +127,8 @@ namespace APIs.Python.Model
             names = PythonModelArgumentCheck.ToStoredPartNames(_modelResolver.GetModel().Mesh, names, "model");
             //
             EnsureCommandsAvailable();
-            _meshGateway.CreateElementSetFromElementQuality(name, metricName, names, largerThan, limitValue);
+            _meshGateway.CreateElementSetFromElementQuality(name, metricName, names, largerThan, limitValue,
+                                                            shapes);
         }
         //
         private static void ValidateStartId(int startId)

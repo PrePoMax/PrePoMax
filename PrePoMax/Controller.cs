@@ -93,6 +93,7 @@ namespace PrePoMax
         [NonSerialized] protected List<vtkMaxActorData> _edgeConnectivityActorData;
         [NonSerialized] protected Dictionary<string, HashSet<int>> _edgeConnectivityEdgeCellIds;
         [NonSerialized] protected ElementQualityMetricEnum _elementQualityMetric;
+        [NonSerialized] protected ElementShapeEnum _elementQualityShapes;
         [NonSerialized] protected Dictionary<int, double> _elementQualityValues;
         [NonSerialized] protected string _elementQualityValuesKey;
         [NonSerialized] protected Color[] _elementQualityColors;
@@ -376,6 +377,19 @@ namespace PrePoMax
                 if (_elementQualityMetric == value) return;
                 //
                 _elementQualityMetric = value;
+                //
+                if (_annotateWithColor == AnnotateWithColorEnum.ElementQuality) Redraw();
+            }
+        }
+        // The element shapes the element quality includes; zero includes all of them
+        public ElementShapeEnum ElementQualityShapes
+        {
+            get { return _elementQualityShapes; }
+            set
+            {
+                if (_elementQualityShapes == value) return;
+                //
+                _elementQualityShapes = value;
                 //
                 if (_annotateWithColor == AnnotateWithColorEnum.ElementQuality) Redraw();
             }
@@ -15967,10 +15981,12 @@ namespace PrePoMax
             _commands.AddAndExecute(comm);
         }
         public void CreateElementSetFromElementQualityCommand(string name, string elementQualityMetric,
-                                                              string[] partNames, bool largerThan, double limit)
+                                                              string[] partNames, bool largerThan, double limit,
+                                                              ElementShapeEnum elementShapes)
         {
             CCreateElementSetFromElementQuality comm =
-                new CCreateElementSetFromElementQuality(name, elementQualityMetric, partNames, largerThan, limit);
+                new CCreateElementSetFromElementQuality(name, elementQualityMetric, partNames, largerThan, limit,
+                                                        elementShapes);
             _commands.AddAndExecute(comm);
         }
         //******************************************************************************************
@@ -16080,6 +16096,34 @@ namespace PrePoMax
                                                     entry.Value.Labels.Length > 0)
                                     .Select(entry => entry.Key).ToArray();
         }
+        public ElementShapeEnum GetElementQualityShapes()
+        {
+            ElementShapeEnum shapes = 0;
+            if (_model == null || _model.Mesh == null) return shapes;
+            //
+            foreach (string partName in GetElementQualityPartNames())
+            {
+                foreach (int elementId in _model.Mesh.Parts[partName].Labels)
+                    shapes |= FeElement.GetShape(_model.Mesh.Elements[elementId]);
+            }
+            return shapes;
+        }
+        public bool IsElementQualityShapeIncluded(int elementId, ElementShapeEnum shapes)
+        {
+            return shapes == 0 || (FeElement.GetShape(_model.Mesh.Elements[elementId]) & shapes) != 0;
+        }
+        public Dictionary<int, double> FilterElementQualitiesByShape(Dictionary<int, double> elementQualities,
+                                                                     ElementShapeEnum shapes)
+        {
+            if (shapes == 0 || elementQualities == null) return elementQualities;
+            //
+            Dictionary<int, double> filtered = new Dictionary<int, double>();
+            foreach (var entry in elementQualities)
+            {
+                if (IsElementQualityShapeIncluded(entry.Key, shapes)) filtered.Add(entry.Key, entry.Value);
+            }
+            return filtered;
+        }
         // The values of the element quality metric over all mesh parts, kept until the mesh or the metric changes
         public Dictionary<int, double> GetElementQualityValues()
         {
@@ -16120,9 +16164,10 @@ namespace PrePoMax
             }
         }
         public void CreateElementSetFromElementQuality(string name, string elementQualityMetric, string[] partNames,
-                                                       bool largerThan, double limit)
+                                                       bool largerThan, double limit, ElementShapeEnum elementShapes)
         {
-            Dictionary<int, double> elementQualities = GetElementQuality(elementQualityMetric, partNames);
+            Dictionary<int, double> elementQualities =
+                FilterElementQualitiesByShape(GetElementQuality(elementQualityMetric, partNames), elementShapes);
             //
             List<int> elementIds = new List<int>();
             foreach (var entry in elementQualities)
@@ -33375,14 +33420,18 @@ namespace PrePoMax
         // value is gray
         private Dictionary<int, int> GetElementQualityColorIds(out Color[] elementColorTable)
         {
-            Dictionary<int, double> elementIdValue = GetElementQualityValues();
+            Dictionary<int, double> elementIdValue = FilterElementQualitiesByShape(GetElementQualityValues(),
+                                                                                   _elementQualityShapes);
             double min = elementIdValue.Count > 0 ? elementIdValue.Values.Min() : 0;
             double max = elementIdValue.Count > 0 ? elementIdValue.Values.Max() : 0;
             vtkControl.vtkMaxColorSpectrum colorSpectrum = _settings.Legend.ColorSpectrum;
             int numberOfColors = max > min ? Math.Max(2, colorSpectrum.NumberOfColors) : 1;
             double colorWidth = (max - min) / numberOfColors;
-            //
+            // The elements the metric is not shown for take the colors after the spectrum
+            const int notMeasuredId = -1;
+            const int notSelectedId = -2;
             bool notMeasured = false;
+            bool notSelected = false;
             Dictionary<int, int> elementIdColorId = new Dictionary<int, int>();
             foreach (string partName in GetElementQualityPartNames())
             {
@@ -33390,9 +33439,14 @@ namespace PrePoMax
                 {
                     double value;
                     int colorId;
-                    if (!elementIdValue.TryGetValue(elementId, out value))
+                    if (!IsElementQualityShapeIncluded(elementId, _elementQualityShapes))
                     {
-                        colorId = numberOfColors;
+                        colorId = notSelectedId;
+                        notSelected = true;
+                    }
+                    else if (!elementIdValue.TryGetValue(elementId, out value))
+                    {
+                        colorId = notMeasuredId;
                         notMeasured = true;
                     }
                     else if (colorWidth > 0)
@@ -33418,10 +33472,23 @@ namespace PrePoMax
                 else labels.Add(FormatQualityValue(min + i * colorWidth) + " - " +
                                 FormatQualityValue(min + (i + 1) * colorWidth));
             }
+            int notMeasuredColorId = colors.Count;
             if (notMeasured)
             {
                 colors.Add(Color.FromArgb(170, 170, 170));
                 labels.Add("Not measured");
+            }
+            int notSelectedColorId = colors.Count;
+            if (notSelected)
+            {
+                colors.Add(Color.FromArgb(230, 230, 230));
+                labels.Add("Not selected");
+            }
+            foreach (int elementId in elementIdColorId.Keys.ToArray())
+            {
+                int colorId = elementIdColorId[elementId];
+                if (colorId == notMeasuredId) elementIdColorId[elementId] = notMeasuredColorId;
+                else if (colorId == notSelectedId) elementIdColorId[elementId] = notSelectedColorId;
             }
             _elementQualityColors = colors.ToArray();
             _elementQualityLabels = labels.ToArray();

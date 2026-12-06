@@ -46,7 +46,7 @@ namespace APIs.Python
         void RenumberElements(int startId);
         void MergeCoincidentNodes(MergeCoincidentNodes mergeCoincidentNodes);
         void CreateElementSetFromElementQuality(string name, string elementQualityMetric, string[] partNames,
-                                                bool largerThan, double limit);
+                                                bool largerThan, double limit, ElementShapeEnum elementShapes);
         // Part element types
         PartProperties GetModelPartProperties(string partName);
         PartProperties GetGeometryPartProperties(string partName);

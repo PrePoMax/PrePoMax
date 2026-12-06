@@ -1171,6 +1171,13 @@ T 2154 class CaeMesh.ShellSubPart
 F 2154.1 System.Int32 _partId
 F 2154.2 System.Drawing.Color _color
 F 2154.3 System.Int32[] _faceKeys
+T 2155 enum CaeMesh.ElementShapeEnum
+E 2155.1 member Triangle
+E 2155.2 member Quadrilateral
+E 2155.4 member Tetrahedron
+E 2155.8 member Pyramid
+E 2155.16 member Wedge
+E 2155.32 member Hexahedron
 T 3000 enum CaeModel.AmplitudeTimeSpanEnum
 E 3000.0 member StepTime
 E 3000.1 member TotalTime
@@ -3326,6 +3333,7 @@ F 10086.1 System.String _elementQualityMetric
 F 10086.2 System.String[] _partNames
 F 10086.3 System.Boolean _largerThan
 F 10086.4 System.Double _limit
+F 10086.5 #2155 _elementShapes
 T 10087 class PrePoMax.Commands.CRenumberElements
 F 10087.0 System.Int32 _startElementId
 T 10088 class PrePoMax.Commands.CHideModelParts
@@ -4056,6 +4064,7 @@ F 10348.9 System.Int32 _numberOfElements
 F 10348.10 System.Int32 _numberOfHighlightedElements
 F 10348.14 System.Boolean _highlightElements
 F 10348.15 System.Boolean _colorElements
+F 10348.16 #2155 _elementShapes
 T 10349 class PrePoMax.Forms.MirrorParameters
 F 10349.0 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
 F 10349.1 #10523 _mirrorPointSelectionMethod

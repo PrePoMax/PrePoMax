@@ -190,10 +190,11 @@ namespace PrePoMax.Python
             _controller.MergeCoincidentNodesCommand(mergeCoincidentNodes);
         }
         public void CreateElementSetFromElementQuality(string name, string elementQualityMetric,
-                                                       string[] partNames, bool largerThan, double limit)
+                                                       string[] partNames, bool largerThan, double limit,
+                                                       ElementShapeEnum elementShapes)
         {
             _controller.CreateElementSetFromElementQualityCommand(name, elementQualityMetric, partNames,
-                                                                  largerThan, limit);
+                                                                  largerThan, limit, elementShapes);
         }
         // Part element types
         public PartProperties GetModelPartProperties(string partName)
