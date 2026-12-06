@@ -1359,11 +1359,9 @@ namespace PrePoMax.Forms
                     if (co.CreationData != null) return co.CreationData.IsGeometryBased();
                     else return true;
                 }
-                else if (constraint is RigidBody rb)
-                {
-                    if (rb.CreationData != null) return rb.CreationData.IsGeometryBased();
-                    else return true;
-                }
+                // The region of a rigid body is picked only as geometry, also when it was given by node ids; the mesh
+                // selection the selection form switched to and from cleared the region
+                else if (constraint is RigidBody) return true;
                 else if (constraint is KinematicCoupling kc)
                 {
                     if (kc.CreationData != null) return kc.CreationData.IsGeometryBased();
@@ -1442,7 +1440,8 @@ namespace PrePoMax.Forms
                 }
                 else if (constraint is RigidBody rb)
                 {
-                    if (rb.CreationData != null) return rb.CreationData.IsGeometryIdBased(defaultMode);
+                    if (rb.CreationData != null && rb.CreationData.IsGeometryBased())
+                        return rb.CreationData.IsGeometryIdBased(defaultMode);
                     else return defaultMode;
                 }
                 else if (constraint is KinematicCoupling kc)
