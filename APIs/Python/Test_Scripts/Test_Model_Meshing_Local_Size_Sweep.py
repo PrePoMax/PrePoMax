@@ -103,3 +103,4 @@ check(swept >= MIN_WINDOW_NODES, "the compound with a swept cell must keep the s
                                  "its edges: %d nodes, %d by Netgen" % (swept, netgen))
 check(swept >= 0.7 * netgen, "the compound with a swept cell must mesh the top face about as finely as Netgen: "
                              "%d nodes, %d by Netgen" % (swept, netgen))
+print("TEST PASSED")
