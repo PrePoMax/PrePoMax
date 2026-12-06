@@ -1492,6 +1492,13 @@ namespace vtkn
         // A see-through tint does not hide the surface of a boundary condition or a load it covers, which lies a step
         // in front of the parts as it does; it is pulled a step further, in front of it
         if (tint) Geometry->GetMapper()->SetRelativeCoincidentTopologyPolygonOffsetParameters(-1, -2);
+        // The lines and dots of the secondary color, as the small features of a highlighted part, lie on those of the
+        // primary color and are pulled a step in front of them, so that up close the two do not take turns
+        if (Style.use_secondary_highlight_color)
+        {
+            Geometry->GetMapper()->SetRelativeCoincidentTopologyLineOffsetParameters(0, -2);
+            Geometry->GetMapper()->SetRelativeCoincidentTopologyPointOffsetParameter(-2);
+        }
         Geometry->PickableOff();
     }
 }
