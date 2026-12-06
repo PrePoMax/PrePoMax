@@ -4783,7 +4783,7 @@ namespace CaeModel
                 foreach (var edgeId in vertexIdEdgeIds[vertexId].OrderBy(id => id))
                 {
                     if (sourceEdgeIds.Contains(edgeId) || chainEdgeIds.Contains(edgeId)) continue;
-                    FollowSweepChain(vis, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, _sweepChainCosine,
+                    FollowSweepChain(part, maps, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, _sweepChainCosine,
                                      chainEdgeIds, out lastEdgeId, out lastVertexId, out _);
                     Vec3D direction = -1 * GetSweepEdgeTangent(vis, lastEdgeId, lastVertexId);
                     if (direction.Len == 0) continue;
@@ -5849,7 +5849,7 @@ namespace CaeModel
                     int lastEdgeId;
                     int lastVertexId;
                     double chainLength;
-                    FollowSweepChain(vis, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, _sweepChainCosine,
+                    FollowSweepChain(part, maps, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, _sweepChainCosine,
                                      chainEdgeIds, out lastEdgeId, out lastVertexId, out chainLength);
                     Vec3D chord = new Vec3D(_geometry.Nodes[lastVertexId].Coor) -
                                   new Vec3D(_geometry.Nodes[vertexId].Coor);
@@ -6567,7 +6567,7 @@ namespace CaeModel
                 foreach (var edgeId in vertexIdEdgeIds[vertexId].OrderBy(id => id))
                 {
                     if (sourceEdgeIds.Contains(edgeId) || chainEdgeIdSet.Contains(edgeId)) continue;
-                    FollowSweepChain(vis, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, chainCosine,
+                    FollowSweepChain(part, maps, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, chainCosine,
                                      chainEdgeIdSet, out _, out _, out _);
                 }
             }
@@ -6607,17 +6607,18 @@ namespace CaeModel
             chainEdgeIds = chainEdgeIdSet.OrderBy(id => id).ToArray();
             return null;
         }
-        private void FollowSweepChain(VisualizationData vis, int edgeId, int vertexId, HashSet<int> sourceEdgeIds,
-                                      Dictionary<int, HashSet<int>> vertexIdEdgeIds, double chainCosine,
-                                      HashSet<int> chainEdgeIds,
+        private void FollowSweepChain(GeometryPart part, SweepPartMaps maps, int edgeId, int vertexId,
+                                      HashSet<int> sourceEdgeIds, Dictionary<int, HashSet<int>> vertexIdEdgeIds,
+                                      double chainCosine, HashSet<int> chainEdgeIds,
                                       out int lastEdgeId, out int lastVertexId, out double chainLength)
         {
+            VisualizationData vis = part.Visualization;
             chainLength = 0;
             while (true)
             {
                 chainEdgeIds.Add(edgeId);
                 if (vis.EdgeLengths != null) chainLength += vis.EdgeLengths[edgeId];
-                int[] endVertexIds = vis.GetVertexNodeIdsForEdgeId(edgeId);
+                int[] endVertexIds = maps.GetEdgeVertexIds(part, edgeId);
                 int nextVertexId = endVertexIds[0] == vertexId ? endVertexIds[1] : endVertexIds[0];
                 lastEdgeId = edgeId;
                 lastVertexId = nextVertexId;
