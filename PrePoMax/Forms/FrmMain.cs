@@ -11039,17 +11039,20 @@ namespace PrePoMax
                                           selectOperation, pickedPartNames);
             //
             int[] ids = _controller.GetSelectionIds();
-            // Must be here since it calls Clear which calls SelectionChanged
-            if (_frmSectionView != null && _frmSectionView.Visible) _frmSectionView.PickedIds(ids);
-            if (_frmFollowerView != null && _frmFollowerView.Visible) _frmFollowerView.PickedIds(ids);
-            if (_frmTranslate != null && _frmTranslate.Visible) _frmTranslate.PickedIds(ids);
-            if (_frmRotate != null && _frmRotate.Visible) _frmRotate.PickedIds(ids);
-            if (_frmMirror != null && _frmMirror.Visible) _frmMirror.PickedIds(ids);
-            if (_frmScale != null && _frmScale.Visible) _frmScale.PickedIds(ids);
-            if (_frmQuery != null && _frmQuery.Visible) _frmQuery.PickedIds(ids);
-            if (_frmTransformation != null && _frmTransformation.Visible) _frmTransformation.PickedIds(ids);
-            //
-            SelectionChanged(ids);
+            _controller.RunKeepingSelectionForUndo(() =>
+            {
+                // Must be here since it calls Clear which calls SelectionChanged
+                if (_frmSectionView != null && _frmSectionView.Visible) _frmSectionView.PickedIds(ids);
+                if (_frmFollowerView != null && _frmFollowerView.Visible) _frmFollowerView.PickedIds(ids);
+                if (_frmTranslate != null && _frmTranslate.Visible) _frmTranslate.PickedIds(ids);
+                if (_frmRotate != null && _frmRotate.Visible) _frmRotate.PickedIds(ids);
+                if (_frmMirror != null && _frmMirror.Visible) _frmMirror.PickedIds(ids);
+                if (_frmScale != null && _frmScale.Visible) _frmScale.PickedIds(ids);
+                if (_frmQuery != null && _frmQuery.Visible) _frmQuery.PickedIds(ids);
+                if (_frmTransformation != null && _frmTransformation.Visible) _frmTransformation.PickedIds(ids);
+                //
+                SelectionChanged(ids);
+            });
             //
             SetStateReady(Globals.SelectionText);
             //

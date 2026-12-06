@@ -25145,6 +25145,15 @@ namespace PrePoMax
             _selectionBeforeNewPick = selectionBeforeNewPick;
             _selectionNodeCountAfterNewPick = nodeCountAfterNewPick;
         }
+        // The dialogs told about a pick redraw their item, which clears the selection history and with it the selection
+        // kept for Undo
+        public void RunKeepingSelectionForUndo(Action action)
+        {
+            Selection selectionBeforeNewPick = _selectionBeforeNewPick;
+            int nodeCountAfterNewPick = _selectionNodeCountAfterNewPick;
+            action();
+            KeepSelectionForUndo(selectionBeforeNewPick, nodeCountAfterNewPick);
+        }
         public void RemoveLastSelectionNode()
         {
             _form.SetStateWorking("Undo selection...");
