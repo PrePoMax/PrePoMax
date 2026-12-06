@@ -249,6 +249,7 @@ namespace vtkn
         void SetNormalView();
         void SetVerticalView();
         void ResetCameraToBounds();
+        void FitCameraToBounds();
         void FinishViewChange();
         void ResetClippingRange();
         void AdjustCameraDistance();

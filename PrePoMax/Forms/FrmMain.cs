@@ -2385,25 +2385,35 @@ namespace PrePoMax
         }
         public void Open(string fileName, Action<string, string> ActionOnFile, bool resetCamera = true, string parameters = null)
         {
-            ActionOnFile(fileName, parameters);
-            //
-            UpdateResultMenus();
-            UpdatePythonEngine();
-            //
-            if (_controller.CurrentView == ViewGeometryModelResults.Geometry) _controller.DrawGeometry(resetCamera);
-            else if (_controller.CurrentView == ViewGeometryModelResults.Model) _controller.DrawModel(resetCamera);
-            else if (_controller.CurrentView == ViewGeometryModelResults.Results)
+            bool rendering = RenderingOn && Path.GetExtension(fileName).ToLower() != ".pmh";
+            try
             {
-                // Set the representation which also calls Draw
-                _controller.ViewResultsType = ViewResultsTypeEnum.ColorContours;  // Draw
+                if (rendering) RenderingOn = false;
                 //
-                if (resetCamera) tsmiFrontView_Click(null, null);
+                ActionOnFile(fileName, parameters);
+                //
+                UpdateResultMenus();
+                UpdatePythonEngine();
+                //
+                if (_controller.CurrentView == ViewGeometryModelResults.Geometry) _controller.DrawGeometry(resetCamera);
+                else if (_controller.CurrentView == ViewGeometryModelResults.Model) _controller.DrawModel(resetCamera);
+                else if (_controller.CurrentView == ViewGeometryModelResults.Results)
+                {
+                    // Set the representation which also calls Draw
+                    _controller.ViewResultsType = ViewResultsTypeEnum.ColorContours;  // Draw
+                    //
+                    if (resetCamera) SetFrontBackView(false, true);
+                }
+                else throw new NotSupportedException();
+                //
+                _controller.Annotations.DrawAnnotations(false, true);
+                //
+                RestorePendingSidePanelsState();
             }
-            else throw new NotSupportedException();
-            //
-            _controller.Annotations.DrawAnnotations(false, true);
-            //
-            RestorePendingSidePanelsState();
+            finally
+            {
+                if (rendering) RenderingOn = true;
+            }
         }
         private void UpdateResultMenus()
         {

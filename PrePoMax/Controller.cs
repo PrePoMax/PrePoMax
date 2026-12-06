@@ -34923,7 +34923,7 @@ namespace PrePoMax
                     UpdateTreeSelection();
                     //
                     ApplyRotationPoint();
-                    if (resetCamera) _form.SetFrontBackView(true, true); // animation:true is here to correctly draw max/min widgets 
+                    if (resetCamera) _form.SetFrontBackView(false, true);
                     //
                     _form.UpdateScalarsAndCameraAndRedraw();
                 }
