@@ -33,9 +33,10 @@ namespace CaeMesh
         private const double RaisedScaledJacobian = 0.7;
         private const int IntervalTimeoutSeconds = 5;
         /// <summary>
-        /// The worst corner of the laid patches below which the ends of the cuts beside it are moved.
+        /// The worst corner of the laid patches below which the ends of the cuts beside it are moved; 0, off until a
+        /// face of the corpus shows a move that raises it.
         /// </summary>
-        private const double MovedCutEndQuality = 0.6;
+        private const double MovedCutEndQuality = 0;
         private const double MinMovedCutEndGain = 0.02;
         private const double WorstCornerTolerance = 0.01;
         private const int MaxNumOfMovedCutEnds = 2;
@@ -355,7 +356,8 @@ namespace CaeMesh
             mesh.Points = pointArray;
             mesh.Quads = quadArray;
             mesh.SplitNodes = splitNodes;
-            mesh.NumOfFolded = QuadSmoothing.CountFoldedElements(pointArray, quadArray, 1);
+            mesh.NumOfFolded = QuadSmoothing.CountFoldedElements(pointArray, quadArray, 1) +
+                               CountRepeatedEdges(quadArray);
             mesh.MinScaledJacobian = QuadSmoothing.GetMinScaledJacobian(pointArray, quadArray, 1);
             return mesh;
         }
@@ -423,6 +425,7 @@ namespace CaeMesh
                         double[] reflected = PatchSymmetry.Reflect(lines[0], getPoint(end, step));
                         int imageStep = GetDistance(getPoint(image, 1), reflected) <
                                         GetDistance(getPoint(image, -1), reflected) ? 1 : -1;
+                        if (GetDistance(getPoint(image, imageStep), reflected) >= tolerance) continue;
                         trial[image] = imageStep;
                     }
                     trials.Add(trial);
@@ -576,6 +579,24 @@ namespace CaeMesh
                 }
             }
             return true;
+        }
+        /// <summary>
+        /// The edges two quads run along the same way: none when the quads beside every edge run along it in opposite
+        /// directions, as on a joined mesh turned one way.
+        /// </summary>
+        private static int CountRepeatedEdges(int[][] quads)
+        {
+            HashSet<long> directedEdges = new HashSet<long>();
+            int count = 0;
+            foreach (var quad in quads)
+            {
+                for (int i = 0; i < quad.Length; i++)
+                {
+                    long edge = ((long)quad[i] << 32) | (uint)quad[(i + 1) % quad.Length];
+                    if (!directedEdges.Add(edge)) count++;
+                }
+            }
+            return count;
         }
         /// <summary>
         /// The point in the plane of a vertex, or of the point at the share of the length of an edge.
