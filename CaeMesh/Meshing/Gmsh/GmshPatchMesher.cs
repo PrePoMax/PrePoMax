@@ -144,14 +144,26 @@ namespace CaeMesh
                 return false;
             }
             Func<int, int> getCount = edge => edgeTags[edge].Count - 1;
-            IntervalSolution solution = SolveCounts(layout, numOfEdges, getCount);
-            if (!solution.HasCounts || solution.ViolatedRows.Count > 0)
+            // The counts and the patches are laid before gmsh's mesh of the face is touched, so a failure of either
+            // leaves the free mesh
+            LaidMesh laid;
+            try
             {
-                reason = "no numbers of elements of its cuts fit the numbers of its edges (" + solution.StatusName + ")";
+                IntervalSolution solution = SolveCounts(layout, numOfEdges, getCount);
+                if (!solution.HasCounts || solution.ViolatedRows.Count > 0)
+                {
+                    reason = "no numbers of elements of its cuts fit the numbers of its edges (" + solution.StatusName +
+                             ")";
+                    return false;
+                }
+                laid = Lay(face, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, points, numOfBoundaryNodes,
+                           size, out reason);
+            }
+            catch (Exception ex) when (!(ex is CaeException))
+            {
+                reason = "its patches could not be laid (" + ex.GetType().Name + ": " + ex.Message + ")";
                 return false;
             }
-            LaidMesh laid = Lay(face, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, points,
-                                numOfBoundaryNodes, size, out reason);
             if (laid == null) return false;
             if (laid.NumOfFolded > 0)
             {

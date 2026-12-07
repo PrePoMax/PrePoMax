@@ -362,15 +362,21 @@ namespace CaeMesh
         {
             Dictionary<int, int> parent = new Dictionary<int, int>();
             foreach (var edgeId in _edgeIdTarget.Keys) parent.Add(edgeId, edgeId);
+            // Any integer may be an edge id, the virtual variables of the patches counting down from -1, so whether a row
+            // names an edge is kept apart from its first edge
             int[] rowEdgeIds = new int[_rows.Count];
+            bool[] rowNamesEdge = new bool[_rows.Count];
             for (int r = 0; r < _rows.Count; r++)
             {
-                rowEdgeIds[r] = -1;
                 foreach (var side in _rows[r].Sides)
                 {
                     foreach (var edgeId in side)
                     {
-                        if (rowEdgeIds[r] == -1) rowEdgeIds[r] = edgeId;
+                        if (!rowNamesEdge[r])
+                        {
+                            rowEdgeIds[r] = edgeId;
+                            rowNamesEdge[r] = true;
+                        }
                         else parent[GetRoot(parent, edgeId)] = GetRoot(parent, rowEdgeIds[r]);
                     }
                 }
@@ -409,7 +415,7 @@ namespace CaeMesh
             if (edgeIds.Count == 0) edgeIds.Add(new List<int>());
             // A row that names no edge is kept or not whatever the counts are
             for (int r = 0; r < _rows.Count; r++)
-                rowIds[rowEdgeIds[r] == -1 ? 0 : rootSet[GetRoot(parent, rowEdgeIds[r])]].Add(r);
+                rowIds[rowNamesEdge[r] ? rootSet[GetRoot(parent, rowEdgeIds[r])] : 0].Add(r);
             setEdgeIds = edgeIds.Select(ids => ids.ToArray()).ToList();
             setRowIds = rowIds.Select(ids => ids.ToArray()).ToList();
         }
