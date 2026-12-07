@@ -535,8 +535,8 @@ namespace CaeMesh
         /// the cleanup joins every triangle and no element folds; the cleanup moves the nodes on the tangent planes of
         /// the surface and they are put onto it once, after. Otherwise the patch grows to twice the rings and then to
         /// the whole face, while the time of the face is not up (GmshBoundaryValences.IsOutOfTime) and the patch is
-        /// larger than the one before. A face whose triangles are left keeps its free mesh (Lay). Returns whether the
-        /// face has no triangle left.
+        /// larger than the one before. A patch with a part of an odd number of triangles is not cleaned (HasOddPart).
+        /// A face whose triangles are left keeps its free mesh (Lay). Returns whether the face has no triangle left.
         /// </summary>
         private static bool JoinRowEndTriangles(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads)
         {
@@ -553,6 +553,41 @@ namespace CaeMesh
                 if (numOfRings > NumOfJoinedRings && GmshBoundaryValences.IsOutOfTime()) return false;
                 if (TryJoinTriangles(surfaceId, face, triangles, quads, numOfRings, ref numOfTriedElements))
                     return true;
+            }
+            return false;
+        }
+        /// <summary>
+        /// Whether a part of the patch - its elements joined through the edges they share - holds an odd number of
+        /// triangles, which no cleanup that keeps the edges of the patch can join into quads: the corners of the
+        /// elements of a part, three for a triangle and four for a quad, count every inner edge twice and every edge on
+        /// its boundary once, so its triangles and its boundary edges are both odd or both even in number, and with its
+        /// boundary kept a part of an odd number of triangles keeps one.
+        /// </summary>
+        private static bool HasOddPart(RowFace face, HashSet<int> patch)
+        {
+            HashSet<int> reached = new HashSet<int>();
+            foreach (var start in patch.OrderBy(e => e))
+            {
+                if (!reached.Add(start)) continue;
+                int numOfTriangles = 0;
+                Queue<int> queue = new Queue<int>();
+                queue.Enqueue(start);
+                while (queue.Count > 0)
+                {
+                    int[] element = face.Elements[queue.Dequeue()];
+                    if (element.Length == 3) numOfTriangles++;
+                    for (int k = 0; k < element.Length; k++)
+                    {
+                        int a = element[k];
+                        int b = element[(k + 1) % element.Length];
+                        foreach (var other in face.NodeElements[a])
+                        {
+                            if (patch.Contains(other) && Array.IndexOf(face.Elements[other], b) >= 0 &&
+                                reached.Add(other)) queue.Enqueue(other);
+                        }
+                    }
+                }
+                if (numOfTriangles % 2 == 1) return true;
             }
             return false;
         }
@@ -575,6 +610,7 @@ namespace CaeMesh
             // A patch no larger than the one tried before is the same patch
             if (patch.Count <= numOfTriedElements) return false;
             numOfTriedElements = patch.Count;
+            if (HasOddPart(face, patch)) return false;
             int[] patchElements = patch.OrderBy(e => e).ToArray();
             int[] nodes = patchElements.SelectMany(e => face.Elements[e]).Distinct().ToArray();
             Dictionary<int, int> local = new Dictionary<int, int>();
@@ -594,13 +630,13 @@ namespace CaeMesh
             {
                 // On the tangent planes; the nodes are put onto the surface once, after
                 result = QuadCleanup.Clean(xyz, normals, face.Orientation, new GmshTangentSurface(), elements,
-                                           fixedNodes, true);
+                                           fixedNodes, true, true);
             }
             catch (CaeException)
             {
                 return false;
             }
-            if (result.NumberOfTriangles > 0 || result.NumberOfFoldedElements > 0) return false;
+            if (result == null || result.NumberOfTriangles > 0 || result.NumberOfFoldedElements > 0) return false;
             // The nodes of the face: those the cleanup dropped out, those it added after the others
             List<double[]> addedXyz = new List<double[]>();
             Dictionary<int, int> added = new Dictionary<int, int>();
