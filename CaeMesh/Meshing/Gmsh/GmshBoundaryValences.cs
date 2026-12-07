@@ -28,11 +28,12 @@ namespace CaeMesh
     {
         // Variables                                                                                                                
         public const double MinKeptScaledJacobian = 0.45;
-        private const int NumOfLocalSmoothingSweeps = 30;
+        private const int NumOfLocalSmoothingSweeps = 20;
         private const int MaxNumOfTurnsPerNode = 4;
         private const int NumOfPairStarts = 30;
         private const int MaxNumOfLinkedTurns = 3;
         private const int NumOfBranches = 12;
+        private const int MaxNumOfTriedTurns = 100;
 
 
         /// <summary>
@@ -74,7 +75,8 @@ namespace CaeMesh
         /// the best NumOfPairStarts of them are tried in turn; such a run is kept only when all its turns hold. The
         /// elements, coordinates and parameters are changed in place; normals, the unit normals of the surface at the
         /// nodes, follow the moved ones. A turn is kept down to minKeptScaledJacobian in place of MinKeptScaledJacobian
-        /// when given. Returns the number of turns made.
+        /// when given. At most MaxNumOfTriedTurns turns are tried, each try smoothing on the surface. Returns the
+        /// number of turns made.
         /// </summary>
         public static int Improve(int surfaceId, int[][] elements, double[][] xyz, double[][] uv, double[][] normals,
                                   double orientation, int numOfFixedNodes, int[] ideals, double[] weights,
@@ -86,10 +88,11 @@ namespace CaeMesh
             HashSet<long> refused = new HashSet<long>();
             HashSet<string> refusedPairs = new HashSet<string>();
             int numOfTurns = 0;
+            int numOfTried = 0;
             int maxNumOfTurns = MaxNumOfTurnsPerNode * Math.Max(1, ideals.Count(ideal => ideal > 0));
             Func<int, bool> isIrregular = node => weights[node] > 0 && nodeElements[node] != null &&
                                                   nodeElements[node].Count != ideals[node];
-            while (numOfTurns < maxNumOfTurns)
+            while (numOfTurns < maxNumOfTurns && numOfTried < MaxNumOfTriedTurns)
             {
                 List<int> irregular = Enumerable.Range(0, numOfNodes).Where(isIrregular).ToList();
                 if (irregular.Count == 0) break;
@@ -100,6 +103,7 @@ namespace CaeMesh
                 foreach (var turn in turns.Where(t => t.Gain > 0 && !refused.Contains(t.Key))
                                           .OrderByDescending(t => t.Gain))
                 {
+                    if (++numOfTried > MaxNumOfTriedTurns) break;
                     if (TryTurn(surfaceId, elements, xyz, uv, normals, orientation, numOfFixedNodes, nodeElements,
                                 turn, minKeptScaledJacobian) != null)
                     {
@@ -110,6 +114,7 @@ namespace CaeMesh
                     refused.Add(turn.Key);
                 }
                 if (turned) continue;
+                if (numOfTried >= MaxNumOfTriedTurns) break;
                 // Up to MaxNumOfLinkedTurns turns in a row that lower the cost together
                 HashSet<int> region = new HashSet<int>(irregular.Where(node => weights[node] > 1));
                 for (int ring = 0; ring < 2; ring++)
@@ -124,9 +129,11 @@ namespace CaeMesh
                        frozenNodes, refusedPairs, sequences);
                 foreach (var sequence in sequences.OrderByDescending(t => t.Item1).Take(NumOfPairStarts))
                 {
+                    if (numOfTried >= MaxNumOfTriedTurns) break;
                     List<TurnUndo> undos = new List<TurnUndo>();
                     foreach (var turn in sequence.Item2)
                     {
+                        numOfTried++;
                         TurnUndo undo = TryTurn(surfaceId, elements, xyz, uv, normals, orientation, numOfFixedNodes,
                                                 nodeElements, turn, minKeptScaledJacobian);
                         if (undo == null) break;
@@ -308,8 +315,22 @@ namespace CaeMesh
             int[][] local = judged.Select(e => elements[e]).ToArray();
             if (freeNodes.Length > 0)
             {
-                GmshQuadSurface.Smooth(surfaceId, xyz, uv, local, freeNodes, null, NumOfLocalSmoothingSweeps,
-                                       SubmapFaceDetector.MinScaledJacobian);
+                // Smoothed on the nodes of the elements around the turn alone
+                int[] localNodes = local.SelectMany(element => element).Distinct().ToArray();
+                Dictionary<int, int> localIndex = new Dictionary<int, int>();
+                for (int k = 0; k < localNodes.Length; k++) localIndex[localNodes[k]] = k;
+                double[][] localXyz = localNodes.Select(node => xyz[node]).ToArray();
+                double[][] localUv = localNodes.Select(node => uv[node]).ToArray();
+                GmshQuadSurface.Smooth(surfaceId, localXyz, localUv,
+                                       local.Select(element => element.Select(node => localIndex[node]).ToArray())
+                                            .ToArray(),
+                                       freeNodes.Select(node => localIndex[node]).ToArray(), null,
+                                       NumOfLocalSmoothingSweeps, SubmapFaceDetector.MinScaledJacobian);
+                foreach (var node in freeNodes)
+                {
+                    xyz[node] = localXyz[localIndex[node]];
+                    uv[node] = localUv[localIndex[node]];
+                }
                 double[][] movedNormals = GmshQuadMesher.GetNormals(surfaceId, freeNodes.Select(node => uv[node])
                                                                                         .ToArray());
                 for (int k = 0; k < freeNodes.Length; k++)

@@ -61,6 +61,8 @@ namespace CaeMesh
         private const double FirstRowWeight = 10;
         private const double HalfwayTolerance = 0.1;
         private const int NumOfTidyRows = 2;
+        private const double MaxLaidAspect = 10;
+        private const double LaidAspectShare = 2;
 
 
         /// <summary>
@@ -142,7 +144,14 @@ namespace CaeMesh
                 List<HashSet<IntPtr>> broken = cleanSides.Where(side => !side.IsSubsetOf(rowedTags) &&
                                                                          !laidCleanSides.Any(side.SetEquals))
                                                          .ToList();
-                if (broken.Count == 0) return true;
+                if (broken.Count == 0)
+                {
+                    // Rows that leave the face breaking the rule more than its free mesh are not kept
+                    if (GetViolationCount(laid) <= GetViolationCount(original)) return true;
+                    Write(original, original.Elements, original.Xyz, original.Uv, quads);
+                    reason = "the rows would leave more nodes at its edges off the boundary rule than its free mesh";
+                    return false;
+                }
                 Write(original, original.Elements, original.Xyz, original.Uv, quads);
                 foreach (var side in broken) rowedTags.UnionWith(side);
             }
@@ -168,6 +177,8 @@ namespace CaeMesh
             double floor = Math.Min(originalWorst,
                                     Math.Max(LaidMinScaledJacobian, LaidWorstCornerShare * originalWorst));
             double worst = originalWorst;
+            double originalAspect = GetWorstAspect(original);
+            bool thin = false;
             bool mergeCorners = true;
             int round = 0;
             HashSet<IntPtr> badTags = new HashSet<IntPtr>();
@@ -204,13 +215,22 @@ namespace CaeMesh
                     {
                         worst = GmshQuadSurface.Judge(surfaceId, laid.Xyz, laid.Uv, laid.Elements, null,
                                                       out numOfFolded);
-                        if (numOfFolded == 0 && worst >= floor) return true;
+                        if (numOfFolded == 0 && worst >= floor &&
+                            GetWorstAspect(laid) <= Math.Max(MaxLaidAspect, LaidAspectShare * originalAspect))
+                            return true;
+                        if (numOfFolded == 0 && worst >= floor) thin = true;
                     }
                 }
                 finally
                 {
-                    if (laid == null || numOfFolded > 0 || worst < floor)
+                    if (laid == null || numOfFolded > 0 || worst < floor || thin)
                         Write(original, original.Elements, original.Xyz, original.Uv, quads);
+                }
+                if (thin)
+                {
+                    reason = "its rows would make a quad " + Math.Round(GetWorstAspect(laid), 1) + " times as long as " +
+                             "wide, more than " + MaxLaidAspect + " and " + LaidAspectShare + " times the free mesh's";
+                    return false;
                 }
                 if (laid == null || !AddLeftOutTags(laid, floor, leftOutTags)) break;
                 round++;
@@ -321,7 +341,12 @@ namespace CaeMesh
         public static bool Tidy(int surfaceId, bool quads, bool triangles, bool quadDominant, out string reason)
         {
             RowFace face;
-            if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out face, out reason)) return false;
+            // A face the rows cannot read, as one with a degenerate edge, is left as laid without a word
+            if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out face, out reason))
+            {
+                reason = null;
+                return false;
+            }
             int numOfNodes = face.NodeTags.Count;
             HashSet<int> loopNodes = new HashSet<int>(face.NodeLoop.Keys);
             int[] ideals = Enumerable.Repeat(RegularValence, numOfNodes).ToArray();
@@ -429,6 +454,31 @@ namespace CaeMesh
                      Enumerable.Range(0, sides.Count).Count(s => before[s] > 0 && left[s] > 0) + " of its " +
                      before.Count(count => count > 0) + " sides with nodes off the boundary rule";
             return false;
+        }
+        /// <summary>
+        /// The number of nodes of the face that break the boundary rule (GetSideViolations), each counted once.
+        /// </summary>
+        private static int GetViolationCount(RowFace face)
+        {
+            int[] ideals = Enumerable.Repeat(RegularValence, face.NodeTags.Count).ToArray();
+            foreach (var node in face.NodeLoop.Keys) ideals[node] = GetIdealCount(node, face);
+            List<int> whole = face.Loops.SelectMany(loop => loop).ToList();
+            return GetSideViolations(face, face.Elements, new List<List<int>> { whole }, ideals)[0];
+        }
+        /// <summary>
+        /// The largest ratio of the longest to the shortest side of a quad of the face.
+        /// </summary>
+        private static double GetWorstAspect(RowFace face)
+        {
+            double worst = 1;
+            foreach (var element in face.Elements.Where(element => element.Length == 4))
+            {
+                double[] lengths = Enumerable.Range(0, 4).Select(k => GetDistance(face.Xyz[element[k]],
+                                                                                  face.Xyz[element[(k + 1) % 4]]))
+                                             .ToArray();
+                if (lengths.Min() > 0) worst = Math.Max(worst, lengths.Max() / lengths.Min());
+            }
+            return worst;
         }
         /// <summary>
         /// The tags of the nodes of each side of the face (GetSides) that keeps the boundary rule.

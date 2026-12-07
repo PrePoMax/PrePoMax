@@ -16,7 +16,7 @@
 #      a ring segment between the radii 40 and 50, a face two elements thin, and
 #      an L with a corner turning 270 degrees into the face.
 #    The sphere, the wall, the ring segment and the L are meshed free (no transfinite, submapped or three-sided faces).
-#    With 'All' at least 90 % of the nodes on the edges sit in a row (in two quads, four on an edge inside, their
+#    With 'All' at least 85 % of the nodes on the edges sit in a row (in two quads, four on an edge inside, their
 #    edge into the face within 25 degrees of square to it), more than without rows unless the free mesh has that
 #    already (the sphere zone); the rows end in quads again under the quad-dominant recombination, every corner of
 #    the faces turning less than 135 degrees lies in one quad, also where the free mesh splits it in two (the ring
@@ -63,7 +63,7 @@ VALENCES = {("plate", "All"): (0, 1), ("plate", "Irregular"): (0, 1), ("sphere z
 # The faces whose rows would lower the worst corner below max(0.45, 80 %) of that of the free mesh
 REFUSED = []
 RECORD = os.environ.get("PMX_ROWS_RECORD") is not None
-MIN_RING_SHARE = 0.9
+MIN_RING_SHARE = 0.85
 
 
 def check(condition, message):
