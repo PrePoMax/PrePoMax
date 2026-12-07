@@ -21,14 +21,13 @@
 #    already (the sphere zone); the rows end in quads again under the quad-dominant recombination, every corner of
 #    the faces turning less than 135 degrees lies in one quad, also where the free mesh splits it in two (the ring
 #    segment, the L), and the 270 degree corner of the L lies in three. 'Holes' lays the rows of the plate along the
-#    hole and the inner edge only. 'Irregular' lays them only along the sides between corners where an element of the
-#    free mesh at the side has a node in other than four elements: the plate and the wall get fewer elements than
-#    with 'All', the hole of the plate still its row, and every corner one quad. 'BlossomFullQuad' lays only the loops
-#    with no node left out and keeps quads only. Every node on the boundary lies in max(1, round(angle / 90))
-#    elements and the inner nodes of the elements at it in four, but for the inner node of the quad at each corner
-#    below 135 degrees, which the fixed nodes of the edges force, and the ends of a row at a seam or at the tip of the
-#    notch. No face writes that its rows were refused, the elements, the
-#    triangles and the worst corner sine are as recorded, and the item keeps and shows the setting.
+#    hole and the inner edge only. 'Irregular' lays them only along the sides between corners that break the
+#    boundary rule - every node of the side in max(1, round(angle / 90)) elements, every other node of their elements
+#    in four - and along a side the rows would break: on these free faces every side breaks it, so the plate and the
+#    wall get the rows of 'All'. 'BlossomFullQuad' lays only the loops with no node left out and keeps quads only.
+#    The edges are turned so that the faces keep the rule but for a node or two at a corner and the ends of the rows
+#    of the sphere zone at its seam. No face writes that its rows were refused, the elements, the triangles and the
+#    worst corner sine are as recorded, and the item keeps and shows the setting.
 #  The model is written by Models/Generators/Make_Boundary_Row_Faces.py.
 #
 #  PrePoMax.com -f boundary_row_faces.brep -u MM_TON_S_C --script Test_Model_Meshing_Boundary_Rows.py -g No -x Yes -w <dir>
@@ -46,22 +45,21 @@ SHAPES = ["plate", "sphere zone", "wall", "ring segment", "L"]
 FREE = {"transfinite_four_sided": False, "transfinite_submapped": False, "transfinite_three_sided": "No"}
 # By case: the elements, the triangles and the floor of the worst corner sine; filled from a run with RECORD set
 EXPECTED = {("plate", "None", "QuadDominant"): (431, 0, 0.60),
-            ("plate", "All", "QuadDominant"): (538, 0, 0.55),
+            ("plate", "All", "QuadDominant"): (538, 0, 0.53),
             ("plate", "Holes", "QuadDominant"): (464, 0, 0.58),
-            ("plate", "All", "BlossomFullQuad"): (496, 0, 0.47),
+            ("plate", "All", "BlossomFullQuad"): (496, 0, 0.45),
             ("sphere zone", "None", "QuadDominant"): (814, 0, 0.72),
             ("wall", "None", "QuadDominant"): (364, 0, 0.68),
-            ("wall", "All", "QuadDominant"): (427, 0, 0.63),
-            ("wall", "Irregular", "QuadDominant"): (406, 0, 0.67),
-            ("plate", "Irregular", "QuadDominant"): (507, 0, 0.53),
+            ("wall", "All", "QuadDominant"): (445, 0, 0.57),
+            ("wall", "Irregular", "QuadDominant"): (445, 0, 0.57),
+            ("plate", "Irregular", "QuadDominant"): (538, 0, 0.53),
             ("ring segment", "None", "QuadDominant"): (80, 0, 0.67),
-            ("ring segment", "All", "QuadDominant"): (128, 0, 0.60)}
-# By case: the most irregular nodes on the boundary and in the first row of elements at it; those left are the inner
-# nodes of the quads at the corners below 135 degrees, which the fixed nodes of the edges force, and the ends of a row
-# at a seam or at the tip of the notch
-VALENCES = {("plate", "All"): (0, 8), ("plate", "Irregular"): (3, 6), ("sphere zone", "All"): (2, 2),
-            ("wall", "All"): (0, 4), ("wall", "Irregular"): (0, 5), ("ring segment", "All"): (0, 4),
-            ("L", "All"): (0, 5)}
+            ("ring segment", "All", "QuadDominant"): (127, 0, 0.58)}
+# By case: the most irregular nodes on the boundary and in the first row of elements at it; those left are a node at
+# a corner and the ends of the rows of the sphere zone at its seam
+VALENCES = {("plate", "All"): (0, 1), ("plate", "Irregular"): (0, 1), ("sphere zone", "All"): (2, 2),
+            ("wall", "All"): (0, 0), ("wall", "Irregular"): (0, 0), ("ring segment", "All"): (0, 0),
+            ("L", "All"): (0, 1)}
 # The faces whose rows would lower the worst corner below max(0.45, 80 %) of that of the free mesh
 REFUSED = []
 RECORD = os.environ.get("PMX_ROWS_RECORD") is not None
@@ -351,12 +349,12 @@ def main():
     check(hole_all > hole_none and hole_holes > hole_none, "the hole of the plate has no more row with rows")
     check(outer_all > outer_none + 0.1, "the outer loop of the plate has no more row with All")
     check(len(face.elements) < all_elements - 40, "the plate with Holes has rows along its outer loop too")
-    # Irregular: the hole gets its row, the sides gmsh meshed regularly keep the free mesh
+    # Irregular: the hole gets its row; every side of this free mesh breaks the boundary rule
     face, _ = run_case(parts, "plate", "Irregular", "QuadDominant", False, on_plate_edge_inside)
     hole_irregular = face.ring_share(on_plate_hole)
     print("plate with Irregular: hole ring share %.3f" % hole_irregular)
     check(hole_irregular > hole_none, "the hole of the plate has no more row with Irregular")
-    check(len(face.elements) < all_elements, "the plate with Irregular has rows along every side")
+    check(len(face.elements) <= all_elements, "the plate with Irregular has more elements than with All")
     check_corners(face, "plate with Irregular", 6)
     check_valences(face, "plate", "Irregular")
     # A full-quad recombination keeps quads only: the outer loop, with the notch, and the inner edge, with its free

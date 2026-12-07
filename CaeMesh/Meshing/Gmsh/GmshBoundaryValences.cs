@@ -18,103 +18,227 @@ namespace CaeMesh
     /// inner edge are split the other way, along one of the two other diagonals of the six nodes around them, which
     /// takes an element from each end of the shared edge and gives one to each end of the new diagonal. Every node has
     /// an ideal number of elements and a weight; a turn is made when it lowers the sum of the weighted differences from
-    /// the ideals, the best one first, and kept only when, after the nodes around it are smoothed on the surface, no
-    /// element of them folds and their worst corner does not fall below that before or MinKeptScaledJacobian, whichever
-    /// is lower. A node in two elements is never made inside the face, a node of the boundary keeps one element at
-    /// least, and a frozen node keeps its elements.
+    /// the ideals, the best one first, or a run of up to MaxNumOfLinkedTurns turns when they lower it together, and
+    /// each turn is kept only when, after the nodes around it are smoothed on the surface, no element of them folds and
+    /// their worst corner does not fall below that before or MinKeptScaledJacobian, whichever is lower. A node in two
+    /// elements is never made inside the face, a node of the boundary keeps one element at least, and a frozen node
+    /// keeps its elements.
     /// </summary>
     internal static class GmshBoundaryValences
     {
-        // Variables
+        // Variables                                                                                                                
         public const double MinKeptScaledJacobian = 0.45;
         private const int NumOfLocalSmoothingSweeps = 30;
         private const int MaxNumOfTurnsPerNode = 4;
+        private const int NumOfPairStarts = 30;
+        private const int MaxNumOfLinkedTurns = 3;
+        private const int NumOfBranches = 12;
 
 
-        // Methods
+        /// <summary>
+        /// A turn of the edge shared by two quads: the quads, the six nodes around them and the diagonal j of these it
+        /// turns to, a key of the edge and the diagonal, the fall of the cost and, once applied, the quads it replaced.
+        /// </summary>
+        private class Turn
+        {
+            public int First;
+            public int Second;
+            public int[] Hexagon;
+            public int J;
+            public long Key;
+            public double Gain;
+            public int[] KeptFirst;
+            public int[] KeptSecond;
+        }
+
+
+        /// <summary>
+        /// What puts a kept turn back: the turn as applied and the coordinates, parameters and normals of the nodes the
+        /// smoothing moved.
+        /// </summary>
+        private class TurnUndo
+        {
+            public Turn Applied;
+            public Dictionary<int, double[]> Xyz;
+            public Dictionary<int, double[]> Uv;
+            public Dictionary<int, double[]> Normals;
+        }
+
+
+        // Methods                                                                                                                  
         /// <summary>
         /// Turns edges of the elements - quads and triangles, numbered into xyz and uv, the nodes below numOfFixedNodes
         /// staying where they are - while the cost falls: for each node weights[node] times the difference between its
-        /// number of elements and ideals[node]. The elements, coordinates and parameters are changed in place; normals,
-        /// the unit normals of the surface at the nodes, follow the moved ones. Returns the number of turns made.
+        /// number of elements and ideals[node]. When no single turn lowers it, up to MaxNumOfLinkedTurns turns in a row
+        /// are searched that lower it together (Search), around the nodes off their ideals with a weight above 1, and
+        /// the best NumOfPairStarts of them are tried in turn; such a run is kept only when all its turns hold. The
+        /// elements, coordinates and parameters are changed in place; normals, the unit normals of the surface at the
+        /// nodes, follow the moved ones. A turn is kept down to minKeptScaledJacobian in place of MinKeptScaledJacobian
+        /// when given. Returns the number of turns made.
         /// </summary>
         public static int Improve(int surfaceId, int[][] elements, double[][] xyz, double[][] uv, double[][] normals,
                                   double orientation, int numOfFixedNodes, int[] ideals, double[] weights,
-                                  ICollection<int> boundaryNodes, ICollection<int> frozenNodes)
+                                  ICollection<int> boundaryNodes, ICollection<int> frozenNodes,
+                                  double minKeptScaledJacobian = MinKeptScaledJacobian)
         {
             int numOfNodes = xyz.Length;
             List<int>[] nodeElements = GetNodeElements(elements, numOfNodes);
             HashSet<long> refused = new HashSet<long>();
+            HashSet<string> refusedPairs = new HashSet<string>();
             int numOfTurns = 0;
             int maxNumOfTurns = MaxNumOfTurnsPerNode * Math.Max(1, ideals.Count(ideal => ideal > 0));
+            Func<int, bool> isIrregular = node => weights[node] > 0 && nodeElements[node] != null &&
+                                                  nodeElements[node].Count != ideals[node];
             while (numOfTurns < maxNumOfTurns)
             {
-                // The turns around the nodes off their ideals, the best one first
-                HashSet<int> irregular = new HashSet<int>(Enumerable.Range(0, numOfNodes)
-                    .Where(node => weights[node] > 0 && nodeElements[node] != null &&
-                                   nodeElements[node].Count != ideals[node]));
+                List<int> irregular = Enumerable.Range(0, numOfNodes).Where(isIrregular).ToList();
                 if (irregular.Count == 0) break;
-                List<Tuple<double, int, int, int>> turns = new List<Tuple<double, int, int, int>>();
-                HashSet<long> seen = new HashSet<long>();
-                foreach (var node in irregular)
-                {
-                    foreach (var e in nodeElements[node])
-                    {
-                        int[] element = elements[e];
-                        for (int k = 0; k < element.Length; k++)
-                        {
-                            int a = element[k];
-                            int b = element[(k + 1) % element.Length];
-                            long key = GetEdgeKey(a, b);
-                            if (!seen.Add(key)) continue;
-                            int first;
-                            int second;
-                            if (!TryGetQuadPair(a, b, elements, nodeElements, out first, out second)) continue;
-                            int[] hexagon = GetHexagon(elements[first], elements[second], a, b);
-                            if (hexagon == null) continue;
-                            for (int j = 1; j <= 2; j++)
-                            {
-                                if (refused.Contains(key * 4 + j)) continue;
-                                double gain = GetGain(a, b, hexagon[j], hexagon[j + 3], ideals, weights,
-                                                      nodeElements, boundaryNodes, frozenNodes, elements);
-                                if (gain > 0) turns.Add(Tuple.Create(gain, first, second, j));
-                            }
-                        }
-                    }
-                }
-                if (turns.Count == 0) break;
+                // The single turns around the nodes off their ideals, the best one first
+                List<Turn> turns = GetTurns(irregular, elements, nodeElements, ideals, weights, boundaryNodes,
+                                            frozenNodes);
                 bool turned = false;
-                foreach (var turn in turns.OrderByDescending(t => t.Item1))
+                foreach (var turn in turns.Where(t => t.Gain > 0 && !refused.Contains(t.Key))
+                                          .OrderByDescending(t => t.Gain))
                 {
-                    int first = turn.Item2;
-                    int second = turn.Item3;
-                    int[] shared = elements[first].Intersect(elements[second]).ToArray();
-                    long key = GetEdgeKey(shared[0], shared[1]);
                     if (TryTurn(surfaceId, elements, xyz, uv, normals, orientation, numOfFixedNodes, nodeElements,
-                                first, second, turn.Item4))
+                                turn, minKeptScaledJacobian) != null)
                     {
                         turned = true;
                         numOfTurns++;
                         break;
                     }
-                    refused.Add(key * 4 + turn.Item4);
+                    refused.Add(turn.Key);
+                }
+                if (turned) continue;
+                // Up to MaxNumOfLinkedTurns turns in a row that lower the cost together
+                HashSet<int> region = new HashSet<int>(irregular.Where(node => weights[node] > 1));
+                for (int ring = 0; ring < 2; ring++)
+                {
+                    foreach (var node in region.ToArray())
+                    {
+                        foreach (var e in nodeElements[node]) region.UnionWith(elements[e]);
+                    }
+                }
+                List<Tuple<double, List<Turn>>> sequences = new List<Tuple<double, List<Turn>>>();
+                Search(region, new List<Turn>(), 0, elements, nodeElements, ideals, weights, boundaryNodes,
+                       frozenNodes, refusedPairs, sequences);
+                foreach (var sequence in sequences.OrderByDescending(t => t.Item1).Take(NumOfPairStarts))
+                {
+                    List<TurnUndo> undos = new List<TurnUndo>();
+                    foreach (var turn in sequence.Item2)
+                    {
+                        TurnUndo undo = TryTurn(surfaceId, elements, xyz, uv, normals, orientation, numOfFixedNodes,
+                                                nodeElements, turn, minKeptScaledJacobian);
+                        if (undo == null) break;
+                        undos.Add(undo);
+                    }
+                    if (undos.Count == sequence.Item2.Count)
+                    {
+                        turned = true;
+                        numOfTurns += undos.Count;
+                        break;
+                    }
+                    for (int k = undos.Count - 1; k >= 0; k--)
+                        Undo(elements, nodeElements, xyz, uv, normals, undos[k]);
+                    refusedPairs.Add(GetSequenceKey(sequence.Item2));
                 }
                 if (!turned) break;
             }
             return numOfTurns;
         }
         /// <summary>
-        /// The fall of the cost when the edge from a to b gives way to the diagonal from c to d, or 0 when the turn is
-        /// not allowed.
+        /// Adds to sequences every run of up to MaxNumOfLinkedTurns turns that lowers the cost, with its fall: the
+        /// first turn around the nodes of the region, each next one around the nodes the one before changed, the
+        /// NumOfBranches best of them at each step. The turns are applied while searched and put back after.
+        /// </summary>
+        private static void Search(IEnumerable<int> nodes, List<Turn> sequence, double gain, int[][] elements,
+                                   List<int>[] nodeElements, int[] ideals, double[] weights,
+                                   ICollection<int> boundaryNodes, ICollection<int> frozenNodes,
+                                   HashSet<string> refused, List<Tuple<double, List<Turn>>> sequences)
+        {
+            List<Turn> turns = GetTurns(nodes, elements, nodeElements, ideals, weights, boundaryNodes, frozenNodes)
+                               .Where(turn => !double.IsNegativeInfinity(turn.Gain))
+                               .OrderByDescending(turn => turn.Gain).Take(NumOfBranches).ToList();
+            foreach (var turn in turns)
+            {
+                double total = gain + turn.Gain;
+                Turn applied = Apply(elements, nodeElements, turn);
+                sequence.Add(turn);
+                if (total > 0 && sequence.Count > 1 && !refused.Contains(GetSequenceKey(sequence)))
+                    sequences.Add(Tuple.Create(total, new List<Turn>(sequence)));
+                if (sequence.Count < MaxNumOfLinkedTurns)
+                {
+                    HashSet<int> next = new HashSet<int>(turn.Hexagon);
+                    foreach (var node in turn.Hexagon)
+                    {
+                        foreach (var e in nodeElements[node]) next.UnionWith(elements[e]);
+                    }
+                    Search(next, sequence, total, elements, nodeElements, ideals, weights, boundaryNodes, frozenNodes,
+                           refused, sequences);
+                }
+                sequence.RemoveAt(sequence.Count - 1);
+                Unapply(elements, nodeElements, applied);
+            }
+        }
+        private static string GetSequenceKey(List<Turn> sequence)
+        {
+            return string.Join("/", sequence.Select(turn => turn.Key));
+        }
+        /// <summary>
+        /// The turns of the edges of the elements of the nodes, each with its gain - negative infinity when it is not
+        /// allowed.
+        /// </summary>
+        private static List<Turn> GetTurns(IEnumerable<int> nodes, int[][] elements, List<int>[] nodeElements,
+                                           int[] ideals, double[] weights, ICollection<int> boundaryNodes,
+                                           ICollection<int> frozenNodes)
+        {
+            List<Turn> turns = new List<Turn>();
+            HashSet<long> seen = new HashSet<long>();
+            foreach (var node in nodes)
+            {
+                if (nodeElements[node] == null) continue;
+                foreach (var e in nodeElements[node])
+                {
+                    int[] element = elements[e];
+                    for (int k = 0; k < element.Length; k++)
+                    {
+                        int a = element[k];
+                        int b = element[(k + 1) % element.Length];
+                        if (!seen.Add(GetEdgeKey(a, b))) continue;
+                        int first;
+                        int second;
+                        if (!TryGetQuadPair(a, b, elements, nodeElements, out first, out second)) continue;
+                        int[] hexagon = GetHexagon(elements[first], elements[second], a, b);
+                        if (hexagon == null) continue;
+                        for (int j = 1; j <= 2; j++)
+                        {
+                            Turn turn = new Turn();
+                            turn.First = first;
+                            turn.Second = second;
+                            turn.Hexagon = hexagon;
+                            turn.J = j;
+                            turn.Key = GetEdgeKey(a, b) * 4 + j;
+                            turn.Gain = GetGain(a, b, hexagon[j], hexagon[j + 3], ideals, weights, nodeElements,
+                                                boundaryNodes, frozenNodes, elements);
+                            turns.Add(turn);
+                        }
+                    }
+                }
+            }
+            return turns;
+        }
+        /// <summary>
+        /// The fall of the cost when the edge from a to b gives way to the diagonal from c to d, or negative infinity
+        /// when the turn is not allowed.
         /// </summary>
         private static double GetGain(int a, int b, int c, int d, int[] ideals, double[] weights,
                                       List<int>[] nodeElements, ICollection<int> boundaryNodes,
                                       ICollection<int> frozenNodes, int[][] elements)
         {
             if (frozenNodes.Contains(a) || frozenNodes.Contains(b) || frozenNodes.Contains(c) ||
-                frozenNodes.Contains(d)) return 0;
+                frozenNodes.Contains(d)) return double.NegativeInfinity;
             // The diagonal must not be an edge already
-            if (nodeElements[c].Any(e => elements[e].Contains(d))) return 0;
+            if (nodeElements[c].Any(e => elements[e].Contains(d))) return double.NegativeInfinity;
             double gain = 0;
             foreach (var change in new Tuple<int, int>[] { Tuple.Create(a, -1), Tuple.Create(b, -1),
                                                             Tuple.Create(c, 1), Tuple.Create(d, 1) })
@@ -122,41 +246,65 @@ namespace CaeMesh
                 int node = change.Item1;
                 int count = nodeElements[node].Count;
                 int changed = count + change.Item2;
-                if (changed < (boundaryNodes.Contains(node) ? 1 : 3)) return 0;
+                if (changed < (boundaryNodes.Contains(node) ? 1 : 3)) return double.NegativeInfinity;
                 gain += weights[node] * (Math.Abs(count - ideals[node]) - Math.Abs(changed - ideals[node]));
             }
             return gain;
         }
         /// <summary>
-        /// Splits the two quads along the other diagonal j of their hexagon, smooths the free nodes around them and
-        /// keeps the turn when it holds. Returns whether it was kept.
+        /// Splits the two quads of the turn along its diagonal, with no smoothing; returns the turn with the quads it
+        /// replaced, for Unapply.
         /// </summary>
-        private static bool TryTurn(int surfaceId, int[][] elements, double[][] xyz, double[][] uv, double[][] normals,
-                                    double orientation, int numOfFixedNodes, List<int>[] nodeElements, int first,
-                                    int second, int j)
+        private static Turn Apply(int[][] elements, List<int>[] nodeElements, Turn turn)
         {
-            int[] shared = elements[first].Intersect(elements[second]).ToArray();
-            int[] hexagon = GetHexagon(elements[first], elements[second], shared[0], shared[1]);
-            int[] firstQuad = Enumerable.Range(j, 4).Select(k => hexagon[k % 6]).ToArray();
-            int[] secondQuad = Enumerable.Range(j + 3, 4).Select(k => hexagon[k % 6]).ToArray();
+            Turn applied = new Turn();
+            applied.First = turn.First;
+            applied.Second = turn.Second;
+            applied.J = turn.J;
+            applied.Key = turn.Key;
+            applied.Hexagon = turn.Hexagon;
+            applied.KeptFirst = elements[turn.First];
+            applied.KeptSecond = elements[turn.Second];
+            int[] firstQuad = Enumerable.Range(turn.J, 4).Select(k => turn.Hexagon[k % 6]).ToArray();
+            int[] secondQuad = Enumerable.Range(turn.J + 3, 4).Select(k => turn.Hexagon[k % 6]).ToArray();
+            elements[turn.First] = firstQuad;
+            elements[turn.Second] = secondQuad;
+            Relink(nodeElements, turn.First, applied.KeptFirst, firstQuad);
+            Relink(nodeElements, turn.Second, applied.KeptSecond, secondQuad);
+            return applied;
+        }
+        /// <summary>
+        /// Puts back the quads an applied turn replaced.
+        /// </summary>
+        private static void Unapply(int[][] elements, List<int>[] nodeElements, Turn applied)
+        {
+            Relink(nodeElements, applied.First, elements[applied.First], applied.KeptFirst);
+            Relink(nodeElements, applied.Second, elements[applied.Second], applied.KeptSecond);
+            elements[applied.First] = applied.KeptFirst;
+            elements[applied.Second] = applied.KeptSecond;
+        }
+        /// <summary>
+        /// Splits the two quads of the turn along its diagonal, smooths the free nodes around them and keeps the turn
+        /// when it holds. Returns what puts it back (Undo) when it was kept, null otherwise.
+        /// </summary>
+        private static TurnUndo TryTurn(int surfaceId, int[][] elements, double[][] xyz, double[][] uv,
+                                        double[][] normals, double orientation, int numOfFixedNodes,
+                                        List<int>[] nodeElements, Turn turn, double minKeptScaledJacobian)
+        {
             // The nodes of the hexagon and those next to them
-            HashSet<int> around = new HashSet<int>(hexagon);
-            foreach (var node in hexagon)
+            HashSet<int> around = new HashSet<int>(turn.Hexagon);
+            foreach (var node in turn.Hexagon)
             {
                 foreach (var e in nodeElements[node]) around.UnionWith(elements[e]);
             }
             HashSet<int> judged = new HashSet<int>(around.SelectMany(node => nodeElements[node]));
             double before = judged.Min(e => GetWorstCorner(elements[e], xyz, normals, orientation));
-            int[] keptFirst = elements[first];
-            int[] keptSecond = elements[second];
             int[] freeNodes = around.Where(node => node >= numOfFixedNodes).ToArray();
-            Dictionary<int, double[]> keptXyz = freeNodes.ToDictionary(node => node, node => xyz[node]);
-            Dictionary<int, double[]> keptUv = freeNodes.ToDictionary(node => node, node => uv[node]);
-            Dictionary<int, double[]> keptNormals = freeNodes.ToDictionary(node => node, node => normals[node]);
-            elements[first] = firstQuad;
-            elements[second] = secondQuad;
-            Relink(nodeElements, first, keptFirst, firstQuad);
-            Relink(nodeElements, second, keptSecond, secondQuad);
+            TurnUndo undo = new TurnUndo();
+            undo.Applied = Apply(elements, nodeElements, turn);
+            undo.Xyz = freeNodes.ToDictionary(node => node, node => xyz[node]);
+            undo.Uv = freeNodes.ToDictionary(node => node, node => uv[node]);
+            undo.Normals = freeNodes.ToDictionary(node => node, node => normals[node]);
             int[][] local = judged.Select(e => elements[e]).ToArray();
             if (freeNodes.Length > 0)
             {
@@ -170,19 +318,20 @@ namespace CaeMesh
                 }
             }
             double after = local.Min(element => GetWorstCorner(element, xyz, normals, orientation));
-            if (after > 0 && after >= Math.Min(before, MinKeptScaledJacobian)) return true;
-            // Put back
-            Relink(nodeElements, first, firstQuad, keptFirst);
-            Relink(nodeElements, second, secondQuad, keptSecond);
-            elements[first] = keptFirst;
-            elements[second] = keptSecond;
-            foreach (var node in freeNodes)
-            {
-                xyz[node] = keptXyz[node];
-                uv[node] = keptUv[node];
-                normals[node] = keptNormals[node];
-            }
-            return false;
+            if (after > 0 && after >= Math.Min(before, minKeptScaledJacobian)) return undo;
+            Undo(elements, nodeElements, xyz, uv, normals, undo);
+            return null;
+        }
+        /// <summary>
+        /// Puts back a kept turn: its quads and the nodes the smoothing moved.
+        /// </summary>
+        private static void Undo(int[][] elements, List<int>[] nodeElements, double[][] xyz, double[][] uv,
+                                 double[][] normals, TurnUndo undo)
+        {
+            Unapply(elements, nodeElements, undo.Applied);
+            foreach (var entry in undo.Xyz) xyz[entry.Key] = entry.Value;
+            foreach (var entry in undo.Uv) uv[entry.Key] = entry.Value;
+            foreach (var entry in undo.Normals) normals[entry.Key] = entry.Value;
         }
         /// <summary>
         /// Moves element e from the lists of the nodes of its old connectivity to those of its new one.

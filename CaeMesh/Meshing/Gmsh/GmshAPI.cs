@@ -1119,6 +1119,24 @@ namespace CaeMesh
                     _writeOutput?.Invoke(NameGmshEntities("Boundary rows: Surface " + surfaceId + " gets no row - " +
                                                           reason + "."));
             }
+            // The structured faces are brought to the boundary rule by turning edges
+            if (boundaryLayer != GmshBoundaryLayerEnum.Irregular) return;
+            foreach (var surfaceId in surfaceDimTags.Select(dimTag => dimTag.Item2)
+                                                    .Where(surfaceId => structuredSurfaceIds.Contains(surfaceId)))
+            {
+                string reason;
+                try
+                {
+                    GmshBoundaryRows.Tidy(surfaceId, quads, triangles, quadDominant, out reason);
+                }
+                catch (Exception ex) when (!(ex is OutOfMemoryException))
+                {
+                    reason = ex.Message.Trim().TrimEnd('.');
+                }
+                if (reason != null)
+                    _writeOutput?.Invoke(NameGmshEntities("Boundary rows: Surface " + surfaceId + " keeps its " +
+                                                          "structured mesh - " + reason + "."));
+            }
         }
         private double? TrialFreeShellSurface(int surfaceId, bool quadDominant)
         {

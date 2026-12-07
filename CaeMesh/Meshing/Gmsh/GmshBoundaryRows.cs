@@ -59,6 +59,8 @@ namespace CaeMesh
         private const int RegularValence = 4;
         private const double BoundaryWeight = 100;
         private const double FirstRowWeight = 10;
+        private const double HalfwayTolerance = 0.1;
+        private const int NumOfTidyRows = 2;
 
 
         /// <summary>
@@ -116,10 +118,43 @@ namespace CaeMesh
         /// whose worst corner is lower get no copy, and the rows are laid again, at most NumOfLayRounds times. Rows
         /// Insert refuses for their worst corners are laid again in the same way without the nodes near those. Under
         /// Irregular the nodes of the regular sides of the free mesh (GetRegularSideTags) get no copy and are not
-        /// squared. Returns whether the face has rows; reason, when it has none for that, why.
+        /// squared; when the rows break the boundary rule at a side that kept it, the free mesh is put back and the
+        /// rows are laid again with that side among them. Returns whether the face has rows; reason, when it has none
+        /// for that, why.
         /// </summary>
         public static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
                                bool quadDominant, out string reason)
+        {
+            if (boundaryLayer != GmshBoundaryLayerEnum.Irregular)
+                return Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, null, null, out reason);
+            RowFace original;
+            if (!TryReadFace(surfaceId, boundaryLayer, out original, out reason)) return false;
+            List<HashSet<IntPtr>> cleanSides = GetCleanSides(original);
+            HashSet<IntPtr> rowedTags = new HashSet<IntPtr>();
+            for (int attempt = 0; attempt <= cleanSides.Count; attempt++)
+            {
+                if (!Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, null, rowedTags, out reason))
+                    return false;
+                RowFace laid;
+                string laidReason;
+                if (!TryReadFace(surfaceId, boundaryLayer, out laid, out laidReason)) return true;
+                List<HashSet<IntPtr>> laidCleanSides = GetCleanSides(laid);
+                List<HashSet<IntPtr>> broken = cleanSides.Where(side => !side.IsSubsetOf(rowedTags) &&
+                                                                         !laidCleanSides.Any(side.SetEquals))
+                                                         .ToList();
+                if (broken.Count == 0) return true;
+                Write(original, original.Elements, original.Xyz, original.Uv, quads);
+                foreach (var side in broken) rowedTags.UnionWith(side);
+            }
+            return false;
+        }
+        /// <summary>
+        /// Lays the rows as above, the nodes of keptTags getting no copy and kept as they are, like the regular sides
+        /// under Irregular, and the sides whose nodes are all among rowedTags counted as irregular.
+        /// </summary>
+        private static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
+                                bool quadDominant, IEnumerable<IntPtr> keptTags, HashSet<IntPtr> rowedTags,
+                                out string reason)
         {
             RowFace original;
             if (!TryReadFace(surfaceId, boundaryLayer, out original, out reason)) return false;
@@ -127,7 +162,8 @@ namespace CaeMesh
             double originalWorst = GmshQuadSurface.Judge(surfaceId, original.Xyz, original.Uv, original.Elements, null,
                                                          out numOfFolded);
             HashSet<IntPtr> regularTags = boundaryLayer == GmshBoundaryLayerEnum.Irregular ?
-                                          GetRegularSideTags(original) : new HashSet<IntPtr>();
+                                          GetRegularSideTags(original, rowedTags) : new HashSet<IntPtr>();
+            if (keptTags != null) regularTags.UnionWith(keptTags);
             HashSet<IntPtr> leftOutTags = new HashSet<IntPtr>(regularTags);
             double floor = Math.Min(originalWorst,
                                     Math.Max(LaidMinScaledJacobian, LaidWorstCornerShare * originalWorst));
@@ -159,7 +195,8 @@ namespace CaeMesh
                 RowFace laid = null;
                 try
                 {
-                    if (quadDominant) GmshQuadMesher.Mesh(surfaceId, out _, out _);
+                    if (quadDominant && HasTriangles(surfaceId, boundaryLayer))
+                        GmshQuadMesher.Mesh(surfaceId, out _, out _);
                     Straighten(surfaceId, boundaryLayer, quads, regularTags);
                     KeepCornersInOneQuad(surfaceId, boundaryLayer, quads);
                     PushIrregularNodesInward(surfaceId, boundaryLayer, quads);
@@ -270,6 +307,201 @@ namespace CaeMesh
             return true;
         }
         /// <summary>
+        /// Brings the mesh of a face laid structured - submapped, transfinite, a patch, a lens, a ring - to the
+        /// boundary rule by turning edges (GmshBoundaryValences), the mesh as laid being the baseline: every node of a
+        /// loop lies in max(1, round(angle / 90 degrees)) elements, the angle the elements fill around it, and every
+        /// other node of the elements of the nodes of the loops in four. A face that already keeps the rule is left as
+        /// it is. The sides - a loop between two corners (IsSideCorner), or a whole loop without one - with nodes that
+        /// break it are treated; the result is kept only when none of them breaks it any more, no other side breaks it
+        /// more than before, nothing folds and the worst corner does not fall below LaidMinScaledJacobian and
+        /// LaidWorstCornerShare of that as laid, or below that when it is lower. When the turns cannot clear every
+        /// treated side, they are made once more with the sides they could not clear left as they are. Returns whether
+        /// the mesh changed; reason, when it did not for a side that breaks the rule, why.
+        /// </summary>
+        public static bool Tidy(int surfaceId, bool quads, bool triangles, bool quadDominant, out string reason)
+        {
+            RowFace face;
+            if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out face, out reason)) return false;
+            int numOfNodes = face.NodeTags.Count;
+            HashSet<int> loopNodes = new HashSet<int>(face.NodeLoop.Keys);
+            int[] ideals = Enumerable.Repeat(RegularValence, numOfNodes).ToArray();
+            foreach (var node in loopNodes) ideals[node] = GetIdealCount(node, face);
+            List<List<int>> sides = GetSides(face);
+            int[] before = GetSideViolations(face, face.Elements, sides, ideals);
+            if (before.All(count => count == 0)) return false;
+            int numOfFolded;
+            double laidWorst = GmshQuadSurface.Judge(surfaceId, face.Xyz, face.Uv, face.Elements, null,
+                                                     out numOfFolded);
+            double floor = Math.Min(laidWorst, Math.Max(LaidMinScaledJacobian, LaidWorstCornerShare * laidWorst));
+            HashSet<int> treated = new HashSet<int>(Enumerable.Range(0, sides.Count).Where(s => before[s] > 0));
+            int[] after = null;
+            for (int attempt = 0; attempt < 2 && treated.Count > 0; attempt++)
+            {
+                // The nodes of the sides not treated and of their elements keep their elements
+                HashSet<int> frozen = GetFrozenNodes(face, loopNodes);
+                for (int s = 0; s < sides.Count; s++)
+                {
+                    if (treated.Contains(s)) continue;
+                    foreach (var node in sides[s])
+                    {
+                        frozen.Add(node);
+                        foreach (var e in face.NodeElements[node]) frozen.UnionWith(face.Elements[e]);
+                    }
+                }
+                double[] weights = Enumerable.Repeat(1.0, numOfNodes).ToArray();
+                foreach (var node in loopNodes)
+                {
+                    weights[node] = BoundaryWeight;
+                    foreach (var e in face.NodeElements[node])
+                    {
+                        foreach (var other in face.Elements[e])
+                        {
+                            if (!loopNodes.Contains(other)) weights[other] = FirstRowWeight;
+                        }
+                    }
+                }
+                int[][] elements = face.Elements.Select(element => (int[])element.Clone()).ToArray();
+                double[][] xyz = face.Xyz.Select(point => (double[])point.Clone()).ToArray();
+                double[][] uv = face.Uv.Select(point => (double[])point.Clone()).ToArray();
+                double[][] normals = face.Normals.Select(normal => normal == null ? null : (double[])normal.Clone())
+                                                 .ToArray();
+                if (GmshBoundaryValences.Improve(surfaceId, elements, xyz, uv, normals, face.Orientation,
+                                                 face.NumOfFixedNodes, ideals, weights, loopNodes, frozen,
+                                                 floor) == 0) break;
+                after = GetSideViolations(face, elements, sides, ideals);
+                double worst = GmshQuadSurface.Judge(surfaceId, xyz, uv, elements, null, out numOfFolded);
+                bool cleared = treated.All(s => after[s] == 0);
+                bool kept = Enumerable.Range(0, sides.Count).All(s => treated.Contains(s) || after[s] <= before[s]);
+                if (cleared && kept && numOfFolded == 0 && worst >= floor)
+                {
+                    Write(face, elements, xyz, uv, quads);
+                    return true;
+                }
+                if (numOfFolded > 0 || worst < floor || !kept) break;
+                treated.RemoveWhere(s => after[s] > 0);
+            }
+            int[] left = after ?? before;
+            // A loop without a corner the turns cannot clear gets a row all round, which has no ends, and a second one
+            // when a node of it in another number of elements leaves its copy off the rule
+            List<int> closed = Enumerable.Range(0, sides.Count)
+                                         .Where(s => before[s] > 0 && left[s] > 0 &&
+                                                     face.Loops.Any(loop => loop.Count == sides[s].Count &&
+                                                                            loop[0] == sides[s][0])).ToList();
+            if (closed.Count > 0)
+            {
+                HashSet<int> rowed = new HashSet<int>(closed.SelectMany(s => sides[s]));
+                List<IntPtr> keptTags = loopNodes.Where(node => !rowed.Contains(node))
+                                                 .Select(node => face.NodeTags[node]).ToList();
+                string rowReason = null;
+                int numOfLeft = -1;
+                for (int row = 0; row < NumOfTidyRows; row++)
+                {
+                    if (!Lay(surfaceId, GmshBoundaryLayerEnum.All, quads, triangles, quadDominant, keptTags, null,
+                             out rowReason))
+                    {
+                        rowReason = rowReason ?? "it gets none";
+                        break;
+                    }
+                    RowFace laid;
+                    string laidReason;
+                    if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out laid, out laidReason)) break;
+                    int[] laidIdeals = Enumerable.Repeat(RegularValence, laid.NodeTags.Count).ToArray();
+                    foreach (var node in laid.NodeLoop.Keys) laidIdeals[node] = GetIdealCount(node, laid);
+                    List<List<int>> laidSides = GetSides(laid);
+                    int[] rowedAfter = GetSideViolations(laid, laid.Elements, laidSides, laidIdeals);
+                    // The sides keep their order, their nodes the fixed ones they were
+                    if (laidSides.Count != sides.Count ||
+                        Enumerable.Range(0, sides.Count).Any(s => !closed.Contains(s) && rowedAfter[s] > left[s]))
+                    {
+                        rowReason = "the rows break the rule at another side";
+                        break;
+                    }
+                    numOfLeft = closed.Sum(s => rowedAfter[s]);
+                    if (numOfLeft == 0) return true;
+                }
+                Write(face, face.Elements, face.Xyz, face.Uv, quads);
+                reason = "a loop without a corner keeps nodes off the boundary rule after the turns of edges, and " +
+                         (numOfLeft > 0 && rowReason == null ? NumOfTidyRows + " rows all round leave " + numOfLeft :
+                                                               "a row all round is refused - " + rowReason);
+                return false;
+            }
+            reason = "the turns of edges cannot clear " +
+                     Enumerable.Range(0, sides.Count).Count(s => before[s] > 0 && left[s] > 0) + " of its " +
+                     before.Count(count => count > 0) + " sides with nodes off the boundary rule";
+            return false;
+        }
+        /// <summary>
+        /// The tags of the nodes of each side of the face (GetSides) that keeps the boundary rule.
+        /// </summary>
+        private static List<HashSet<IntPtr>> GetCleanSides(RowFace face)
+        {
+            int[] ideals = Enumerable.Repeat(RegularValence, face.NodeTags.Count).ToArray();
+            foreach (var node in face.NodeLoop.Keys) ideals[node] = GetIdealCount(node, face);
+            List<List<int>> sides = GetSides(face);
+            int[] violations = GetSideViolations(face, face.Elements, sides, ideals);
+            return Enumerable.Range(0, sides.Count).Where(s => violations[s] == 0)
+                             .Select(s => new HashSet<IntPtr>(sides[s].Select(node => face.NodeTags[node]))).ToList();
+        }
+        /// <summary>
+        /// Whether the face of the gmsh surface has a triangle.
+        /// </summary>
+        private static bool HasTriangles(int surfaceId, GmshBoundaryLayerEnum boundaryLayer)
+        {
+            RowFace face;
+            string reason;
+            return TryReadFace(surfaceId, boundaryLayer, out face, out reason) &&
+                   face.Elements.Any(element => element.Length == 3);
+        }
+        /// <summary>
+        /// The sides of the loops: from a corner (IsSideCorner) to the next one, its nodes in order along the loop, or
+        /// a whole loop without a corner.
+        /// </summary>
+        private static List<List<int>> GetSides(RowFace face)
+        {
+            List<List<int>> sides = new List<List<int>>();
+            foreach (var loop in face.Loops)
+            {
+                int count = loop.Count;
+                List<int> corners = Enumerable.Range(0, count).Where(i => IsSideCorner(loop[i], face)).ToList();
+                if (corners.Count == 0) sides.Add(loop);
+                for (int k = 0; k < corners.Count; k++)
+                {
+                    int end = k + 1 < corners.Count ? corners[k + 1] : corners[0] + count;
+                    sides.Add(Enumerable.Range(corners[k], end - corners[k] + 1).Select(i => loop[i % count])
+                                        .ToList());
+                }
+            }
+            return sides;
+        }
+        /// <summary>
+        /// For each side the number of nodes that break the boundary rule with the elements: a node of the side not in
+        /// ideals[node] elements, or a node off the loops of an element of a node of the side not in ideals[node].
+        /// </summary>
+        private static int[] GetSideViolations(RowFace face, int[][] elements, List<List<int>> sides, int[] ideals)
+        {
+            List<int>[] nodeElements = GmshBoundaryValences.GetNodeElements(elements, face.NodeTags.Count);
+            int[] counts = new int[sides.Count];
+            for (int s = 0; s < sides.Count; s++)
+            {
+                HashSet<int> broken = new HashSet<int>();
+                foreach (var node in sides[s])
+                {
+                    if (nodeElements[node] == null) continue;
+                    if (nodeElements[node].Count != ideals[node]) broken.Add(node);
+                    foreach (var e in nodeElements[node])
+                    {
+                        foreach (var other in elements[e])
+                        {
+                            if (face.NodeLoop.ContainsKey(other) || other < face.NumOfFixedNodes) continue;
+                            if (nodeElements[other].Count != ideals[other]) broken.Add(other);
+                        }
+                    }
+                }
+                counts[s] = broken.Count;
+            }
+            return counts;
+        }
+        /// <summary>
         /// The nodes whose elements the turns of edges keep: the nodes of the loops but the given ones, the nodes of
         /// the seams and the fixed nodes off the loops.
         /// </summary>
@@ -285,11 +517,17 @@ namespace CaeMesh
         }
         /// <summary>
         /// The number of elements a node of a loop should lie in: max(1, round(angle / 90 degrees)), the angle its
-        /// elements fill around it.
+        /// elements fill around it. Within HalfwayTolerance of half way between two numbers, as at 135 degrees, either
+        /// one will do, and the number it lies in now is kept.
         /// </summary>
         private static int GetIdealCount(int node, RowFace face)
         {
-            return Math.Max(1, (int)Math.Round(GetFanAngleDeg(node, face) / 90));
+            double quarters = GetFanAngleDeg(node, face) / 90;
+            int count = face.NodeElements[node] == null ? 0 : face.NodeElements[node].Count;
+            if (Math.Abs(quarters - Math.Floor(quarters) - 0.5) < HalfwayTolerance &&
+                (count == Math.Max(1, (int)Math.Floor(quarters)) || count == (int)Math.Ceiling(quarters)))
+                return count;
+            return Math.Max(1, (int)Math.Round(quarters));
         }
         /// <summary>
         /// Adds the tags of the nodes of the loops that get rows within NumOfLeftOutRings rings of elements of every
@@ -1400,13 +1638,14 @@ namespace CaeMesh
         /// <summary>
         /// The tags of the nodes of the loops that get rows on a regular side of the free mesh, a corner between a
         /// regular side and another one included. A side runs along a loop from a corner to the next one, or is the
-        /// whole loop without a corner. It is regular when every node inside it lies in two quads and the elements of
-        /// those nodes, but the ones holding a corner, are quads whose nodes off the loops lie in RegularValence
-        /// elements each: the free mesh meets it as a row would.
+        /// whole loop without a corner. It is regular when it keeps the boundary rule (GetSideViolations): every node
+        /// of it lies in max(1, round(angle / 90 degrees)) elements and every other node of their elements in four.
         /// </summary>
-        private static HashSet<IntPtr> GetRegularSideTags(RowFace face)
+        private static HashSet<IntPtr> GetRegularSideTags(RowFace face, HashSet<IntPtr> rowedTags)
         {
             HashSet<IntPtr> regularTags = new HashSet<IntPtr>();
+            int[] ideals = Enumerable.Repeat(RegularValence, face.NodeTags.Count).ToArray();
+            foreach (var node in face.NodeLoop.Keys) ideals[node] = GetIdealCount(node, face);
             foreach (var l in face.RowLoops)
             {
                 List<int> loop = face.Loops[l];
@@ -1420,7 +1659,13 @@ namespace CaeMesh
                     sides.Add(Enumerable.Range(corners[k], end - corners[k] + 1).Select(i => loop[i % count])
                                         .ToList());
                 }
-                bool[] regular = sides.Select(side => IsRegularSide(side, corners.Count == 0, face)).ToArray();
+                int[] violations = GetSideViolations(face, face.Elements, sides, ideals);
+                bool[] regular = Enumerable.Range(0, sides.Count)
+                                           .Select(k => violations[k] == 0 &&
+                                                        (rowedTags == null ||
+                                                         !sides[k].All(node => rowedTags.Contains(
+                                                                                  face.NodeTags[node]))))
+                                           .ToArray();
                 for (int k = 0; k < sides.Count; k++)
                 {
                     if (!regular[k]) continue;
@@ -1450,29 +1695,6 @@ namespace CaeMesh
             double turnDeg = Math.Abs(GetFanAngleDeg(node, face) - 180);
             return turnDeg > SideTipTurnDeg ||
                    (turnDeg > SideCornerTurnDeg && face.VertexTags.Contains(face.NodeTags[node]));
-        }
-        /// <summary>
-        /// Whether the side - its nodes in order along the loop, a corner at either end unless it is a closed loop - is
-        /// regular in the sense of GetRegularSideTags.
-        /// </summary>
-        private static bool IsRegularSide(List<int> side, bool closed, RowFace face)
-        {
-            List<int> inside = closed ? side : side.Skip(1).Take(side.Count - 2).ToList();
-            HashSet<int> ends = closed ? new HashSet<int>() : new HashSet<int> { side[0], side[side.Count - 1] };
-            foreach (var node in inside)
-            {
-                List<int> nodeElements = face.NodeElements[node];
-                if (nodeElements.Count != 2) return false;
-                foreach (var e in nodeElements)
-                {
-                    int[] element = face.Elements[e];
-                    if (element.Length != 4) return false;
-                    if (element.Any(ends.Contains)) continue;
-                    if (element.Any(other => !face.NodeLoop.ContainsKey(other) &&
-                                             face.NodeElements[other].Count != RegularValence)) return false;
-                }
-            }
-            return true;
         }
         /// <summary>
         /// Whether the face is one element thin at a node of a loop: an element of the node has a node on a loop that
