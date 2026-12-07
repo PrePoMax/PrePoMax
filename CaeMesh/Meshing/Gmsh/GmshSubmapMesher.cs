@@ -110,6 +110,8 @@ namespace CaeMesh
             double[][] innerXyz;
             if (!Map(face, keepOrthogonal, out grid, out loopTags, out loopXyz, out loopUv, out gridQuads, out innerUv,
                      out innerXyz, out reason)) return false;
+            if (!grid.HasStraightLines && Gmsh.Model.GetType(2, face.FaceId) == "Plane")
+                RaiseWorstCorners(face.FaceId, grid, loopUv, gridQuads, ref innerUv, ref innerXyz);
             // The tags of the boundary nodes of all loops in loop order, and the parameters of the outer loop, which
             // tell the way the grid turns
             IntPtr[] boundaryNodeTags = new IntPtr[grid.NumberOfBoundaryNodes];
@@ -397,8 +399,6 @@ namespace CaeMesh
             if (!curved && loopUv.Length == 1 && numOfFoldedQuads == 0 && minScaledJacobian < SubmapFaceDetector.MinScaledJacobian)
                 RefineFilletCorners(face, grid, loopUv[0], loopXyz[0], ref quads, ref innerUv, ref innerXyz,
                                     ref minScaledJacobian);
-            if (!curved && !grid.HasStraightLines && numOfFoldedQuads == 0 && minScaledJacobian < RaisedCornerQuality)
-                RaiseWorstCorners(surfaceId, grid, loopUv, quads, ref innerUv, ref innerXyz, ref minScaledJacobian);
             // The grid of a curved surface, with its rings, is smoothed and judged on the surface itself; a pole of the
             // surface at a corner has no normal there
             if (curved)
@@ -440,12 +440,13 @@ namespace CaeMesh
             return (grid, quads, innerUv, innerXyz, minScaledJacobian);
         }
         /// <summary>
-        /// Raises the worst corners of the grid of a plane face that ends below RaisedCornerQuality by moving its inner
-        /// nodes in the parameter plane towards TargetCornerQuality, its boundary held, and keeps the moved grid only
-        /// when its worst corner rose.
+        /// Raises the worst corners of the kept grid of a plane face that ends below RaisedCornerQuality by moving its
+        /// inner nodes in the parameter plane towards TargetCornerQuality, its boundary held, and keeps the moved grid
+        /// only when its worst corner rose and nothing folds. It runs after the grid is chosen and accepted, so that no
+        /// choice between grids or fallback to another mesher sees the raised corners.
         /// </summary>
         private static void RaiseWorstCorners(int surfaceId, SubmapGrid grid, double[][][][] loopUv, int[][] quads,
-                                              ref double[][] innerUv, ref double[][] innerXyz, ref double quality)
+                                              ref double[][] innerUv, ref double[][] innerXyz)
         {
             int numOfBoundaryNodes = grid.NumberOfBoundaryNodes;
             double[][] points = new double[numOfBoundaryNodes + innerUv.Length][];
@@ -463,6 +464,8 @@ namespace CaeMesh
             double orientation = QuadSmoothing.GetMinScaledJacobian(points, quads, 1) >=
                                  QuadSmoothing.GetMinScaledJacobian(points, quads, -1) ? 1 : -1;
             double before = QuadSmoothing.GetMinScaledJacobian(points, quads, orientation);
+            if (!(before < RaisedCornerQuality) || QuadSmoothing.CountFoldedElements(points, quads, orientation) > 0)
+                return;
             int[] innerNodes = Enumerable.Range(numOfBoundaryNodes, innerUv.Length).ToArray();
             double after = QuadSmoothing.SmoothRegion(points, quads, innerNodes, orientation, NumOfRaiseSweeps,
                                                       TargetCornerQuality);
@@ -476,7 +479,6 @@ namespace CaeMesh
             }
             innerUv = movedUv;
             innerXyz = movedXyz;
-            quality = after;
         }
         // A fine convex arc turns at its middle in the lattice. Both boundary chords there belong to one quad.
         // Insert a four-sided patch inside that cell so the two chords each have their own adjacent quad.
