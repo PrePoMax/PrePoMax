@@ -228,8 +228,9 @@ namespace CaeMesh
                 }
                 if (thin)
                 {
-                    reason = "its rows would make a quad " + Math.Round(GetWorstAspect(laid), 1) + " times as long as " +
-                             "wide, more than " + MaxLaidAspect + " and " + LaidAspectShare + " times the free mesh's";
+                    reason = "its rows would make a quad " + Math.Round(GetWorstAspect(laid), 1) +
+                             " times as long as wide, more than " + MaxLaidAspect + " and " + LaidAspectShare +
+                             " times the free mesh's";
                     return false;
                 }
                 if (laid == null || !AddLeftOutTags(laid, floor, leftOutTags)) break;
