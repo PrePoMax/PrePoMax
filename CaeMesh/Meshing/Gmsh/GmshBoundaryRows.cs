@@ -57,6 +57,8 @@ namespace CaeMesh
         public const double SideCornerTurnDeg = 30;
         private const double SideTipTurnDeg = 90;
         private const int RegularValence = 4;
+        private const double BoundaryWeight = 100;
+        private const double FirstRowWeight = 10;
 
 
         /// <summary>
@@ -103,15 +105,18 @@ namespace CaeMesh
 
         // Methods                                                                                                                  
         /// <summary>
-        /// Lays the rows the setting asks for on the face of the gmsh surface (Insert), joins the triangles at their
-        /// ends into quads again under the quad-dominant recombination (GmshQuadMesher) and squares them to the
-        /// boundary (Straighten). The face keeps the rows only when nothing folds and its worst corner does not fall
-        /// below LaidMinScaledJacobian and LaidWorstCornerShare of the worst one of the free mesh, or below that one
-        /// when it is lower; otherwise the free mesh is put back, the nodes of the loops within NumOfLeftOutRings rings
-        /// of elements of each element whose worst corner is lower get no copy, and the rows are laid again, at most
-        /// NumOfLayRounds times. Rows Insert refuses for their worst corners are laid again in the same way without the
-        /// nodes near those. Under Irregular the nodes of the regular sides of the free mesh (GetRegularSideTags) get
-        /// no copy and are not squared. Returns whether the face has rows; reason, when it has none for that, why.
+        /// Lays the rows the setting asks for on the face of the gmsh surface (Insert), after turning edges of the free
+        /// mesh so that the copies of the boundary nodes come out regular (PrepareValences), joins the triangles at
+        /// their ends into quads again under the quad-dominant recombination (GmshQuadMesher), squares them to the
+        /// boundary (Straighten), puts the corners back into one quad (KeepCornersInOneQuad) and turns edges once more
+        /// to move the irregular nodes the cleanup left at the boundary a row in (PushIrregularNodesInward). The face
+        /// keeps the rows only when nothing folds and its worst corner does not fall below LaidMinScaledJacobian and
+        /// LaidWorstCornerShare of the worst one of the free mesh, or below that one when it is lower; otherwise the
+        /// free mesh is put back, the nodes of the loops within NumOfLeftOutRings rings of elements of each element
+        /// whose worst corner is lower get no copy, and the rows are laid again, at most NumOfLayRounds times. Rows
+        /// Insert refuses for their worst corners are laid again in the same way without the nodes near those. Under
+        /// Irregular the nodes of the regular sides of the free mesh (GetRegularSideTags) get no copy and are not
+        /// squared. Returns whether the face has rows; reason, when it has none for that, why.
         /// </summary>
         public static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
                                bool quadDominant, out string reason)
@@ -157,6 +162,7 @@ namespace CaeMesh
                     if (quadDominant) GmshQuadMesher.Mesh(surfaceId, out _, out _);
                     Straighten(surfaceId, boundaryLayer, quads, regularTags);
                     KeepCornersInOneQuad(surfaceId, boundaryLayer, quads);
+                    PushIrregularNodesInward(surfaceId, boundaryLayer, quads);
                     if (TryReadFace(surfaceId, boundaryLayer, out laid, out reason))
                     {
                         worst = GmshQuadSurface.Judge(surfaceId, laid.Xyz, laid.Uv, laid.Elements, null,
@@ -175,6 +181,115 @@ namespace CaeMesh
             reason = "the rows would lower its worst corner from the scaled Jacobian " + Math.Round(originalWorst, 3) +
                      " to " + Math.Round(worst, 3);
             return false;
+        }
+        /// <summary>
+        /// Turns edges of the free mesh of the face before the rows are laid (GmshBoundaryValences), so that every node
+        /// of a loop that gets rows lies in max(1, round(angle / 90 degrees)) elements, the angle its elements fill
+        /// around it: the copies of the nodes on a smooth edge then lie in four elements. With the corners merged, the
+        /// node across from a corner turning less than CornerMergeMaxAngleDeg in one quad is to lie in three, so that
+        /// it becomes the shared copy of the corner and lies in four with the rows. The nodes of the loops that get no
+        /// rows or no copy, of seams and fixed inside the face keep their elements. The face is updated in place.
+        /// </summary>
+        private static void PrepareValences(RowFace face, HashSet<IntPtr> leftOutTags, bool mergeCorners)
+        {
+            int numOfNodes = face.NodeTags.Count;
+            HashSet<int> rowNodes = new HashSet<int>(face.RowLoops.SelectMany(l => face.Loops[l])
+                                                         .Where(node => !leftOutTags.Contains(face.NodeTags[node])));
+            HashSet<int> frozen = GetFrozenNodes(face, rowNodes);
+            int[] ideals = Enumerable.Repeat(RegularValence, numOfNodes).ToArray();
+            double[] weights = Enumerable.Repeat(1.0, numOfNodes).ToArray();
+            foreach (var node in rowNodes)
+            {
+                ideals[node] = GetIdealCount(node, face);
+                weights[node] = BoundaryWeight;
+            }
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (mergeCorners)
+                {
+                    foreach (var node in rowNodes)
+                    {
+                        List<int> nodeElements = face.NodeElements[node];
+                        if (nodeElements.Count != 1 || face.Elements[nodeElements[0]].Length != 4 ||
+                            GetFanAngleDeg(node, face) > CornerMergeMaxAngleDeg) continue;
+                        int[] element = face.Elements[nodeElements[0]];
+                        int far = element[(Array.IndexOf(element, node) + 2) % 4];
+                        if (far < face.NumOfFixedNodes || frozen.Contains(far)) continue;
+                        ideals[far] = RegularValence - 1;
+                        weights[far] = FirstRowWeight;
+                    }
+                }
+                if (GmshBoundaryValences.Improve(face.SurfaceId, face.Elements, face.Xyz, face.Uv, face.Normals,
+                                                 face.Orientation, face.NumOfFixedNodes, ideals, weights,
+                                                 new HashSet<int>(face.NodeLoop.Keys), frozen) == 0) break;
+                face.NodeElements = GmshBoundaryValences.GetNodeElements(face.Elements, numOfNodes);
+            }
+        }
+        /// <summary>
+        /// Turns edges of the final mesh of the face (GmshBoundaryValences) so that the nodes of its loops that get
+        /// rows lie in max(1, round(angle / 90 degrees)) elements and the inner nodes of the elements at them in four,
+        /// the irregular ones moving a row in. The result is kept like that of Straighten. Returns whether an edge
+        /// turned.
+        /// </summary>
+        private static bool PushIrregularNodesInward(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads)
+        {
+            RowFace face;
+            string reason;
+            if (!TryReadFace(surfaceId, boundaryLayer, out face, out reason)) return false;
+            int numOfNodes = face.NodeTags.Count;
+            HashSet<int> rowNodes = new HashSet<int>(face.RowLoops.SelectMany(l => face.Loops[l]));
+            HashSet<int> frozen = GetFrozenNodes(face, rowNodes);
+            int[] ideals = Enumerable.Repeat(RegularValence, numOfNodes).ToArray();
+            double[] weights = Enumerable.Repeat(1.0, numOfNodes).ToArray();
+            foreach (var node in rowNodes)
+            {
+                ideals[node] = GetIdealCount(node, face);
+                weights[node] = BoundaryWeight;
+                foreach (var e in face.NodeElements[node])
+                {
+                    foreach (var other in face.Elements[e])
+                    {
+                        if (!face.NodeLoop.ContainsKey(other)) weights[other] = FirstRowWeight;
+                    }
+                }
+            }
+            int numOfFolded;
+            double before = GmshQuadSurface.Judge(surfaceId, face.Xyz, face.Uv, face.Elements, null, out numOfFolded);
+            int[][] elements = face.Elements.Select(element => (int[])element.Clone()).ToArray();
+            double[][] xyz = face.Xyz.Select(point => (double[])point.Clone()).ToArray();
+            double[][] uv = face.Uv.Select(point => (double[])point.Clone()).ToArray();
+            double[][] normals = face.Normals.Select(normal => normal == null ? null : (double[])normal.Clone())
+                                             .ToArray();
+            if (GmshBoundaryValences.Improve(surfaceId, elements, xyz, uv, normals, face.Orientation,
+                                             face.NumOfFixedNodes, ideals, weights,
+                                             new HashSet<int>(face.NodeLoop.Keys), frozen) == 0) return false;
+            double after = GmshQuadSurface.Judge(surfaceId, xyz, uv, elements, null, out numOfFolded);
+            double floor = Math.Max(Math.Min(before, MinScaledJacobian), StraightenedShare * before);
+            if (numOfFolded > 0 || after < floor) return false;
+            Write(face, elements, xyz, uv, quads);
+            return true;
+        }
+        /// <summary>
+        /// The nodes whose elements the turns of edges keep: the nodes of the loops but the given ones, the nodes of
+        /// the seams and the fixed nodes off the loops.
+        /// </summary>
+        private static HashSet<int> GetFrozenNodes(RowFace face, HashSet<int> rowNodes)
+        {
+            HashSet<int> frozen = new HashSet<int>(face.NodeLoop.Keys.Where(node => !rowNodes.Contains(node)));
+            for (int node = 0; node < face.NodeTags.Count; node++)
+            {
+                if (face.SeamTags.Contains(face.NodeTags[node]) ||
+                    (node < face.NumOfFixedNodes && !face.NodeLoop.ContainsKey(node))) frozen.Add(node);
+            }
+            return frozen;
+        }
+        /// <summary>
+        /// The number of elements a node of a loop should lie in: max(1, round(angle / 90 degrees)), the angle its
+        /// elements fill around it.
+        /// </summary>
+        private static int GetIdealCount(int node, RowFace face)
+        {
+            return Math.Max(1, (int)Math.Round(GetFanAngleDeg(node, face) / 90));
         }
         /// <summary>
         /// Adds the tags of the nodes of the loops that get rows within NumOfLeftOutRings rings of elements of every
@@ -231,6 +346,7 @@ namespace CaeMesh
             int numOfFolded;
             double gmshMinScaledJacobian = GmshQuadSurface.Judge(surfaceId, face.Xyz, face.Uv, face.Elements, null,
                                                                  out numOfFolded);
+            PrepareValences(face, leftOutTags, mergeCorners);
             // The nodes that get a copy, the way into the face from each and the length of the first step
             Dictionary<int, double[]> nodeDirection = new Dictionary<int, double[]>();
             Dictionary<int, double> nodeStep = new Dictionary<int, double>();
@@ -605,13 +721,13 @@ namespace CaeMesh
         }
         /// <summary>
         /// Puts every corner of the loops that get rows turning less than CornerMergeMaxAngleDeg, left by the cleanup
-        /// in two quads that share an edge into the face, back into one quad. The six nodes around the two quads are split
-        /// the other way, along the diagonal that leaves the corner and the nodes beside it in one quad; when the inner
-        /// end of the shared edge lies in only one more quad, which would leave it in two quads sharing two edges, the
-        /// six nodes around all three are split so and that node is dropped. Of the two such diagonals the one giving
-        /// the quad of the corner the better worst corner is taken, only when that is above the worse of the quads
-        /// before or MinScaledJacobian. The inner nodes are then smoothed; the result is kept like that of Straighten.
-        /// Returns whether a corner was put back.
+        /// in two quads that share an edge into the face, back into one quad. The six nodes around the two quads are
+        /// split the other way, along the diagonal that leaves the corner and the nodes beside it in one quad; when the
+        /// inner end of the shared edge lies in only one more quad, which would leave it in two quads sharing two
+        /// edges, the six nodes around all three are split so and that node is dropped. Of the two such diagonals the
+        /// one giving the quad of the corner the better worst corner is taken, only when that is above the worse of the
+        /// quads before or MinScaledJacobian. The inner nodes are then smoothed; the result is kept like that of
+        /// Straighten. Returns whether a corner was put back.
         /// </summary>
         private static bool KeepCornersInOneQuad(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads)
         {
@@ -1065,12 +1181,12 @@ namespace CaeMesh
         /// <summary>
         /// The elements of a corner node of a loop that one quad can take the place of: its one element when it is a
         /// quad that holds the nodes before and after it on the loop as well, far being the node across from it; or its
-        /// two quads, one with the node before it and one with the node after it, that share an edge into the face,
-        /// far being the inner end of that edge and joinedQuad what is left of them once the corner quad is cut off,
-        /// the nodes before and after it and itself standing for the shared copy as the node before it. A far node in
-        /// only two elements besides the one quad becomes the shared copy itself (farShared): those two elements, one
-        /// with the node before the corner and one with the node after it, join into joinedQuad without it. The
-        /// elements of the nodes before and after the corner left besides these must share no node but far.
+        /// two quads, one with the node before it and one with the node after it, that share an edge into the face, far
+        /// being the inner end of that edge and joinedQuad what is left of them once the corner quad is cut off, the
+        /// nodes before and after it and itself standing for the shared copy as the node before it. A far node in only
+        /// two elements besides the one quad becomes the shared copy itself (farShared): those two elements, one with
+        /// the node before the corner and one with the node after it, join into joinedQuad without it. The elements of
+        /// the nodes before and after the corner left besides these must share no node but far.
         /// </summary>
         private static bool TryGetCornerElements(RowFace face, int node, int previous, int next,
                                                  out int[] cornerElements, out int far, out bool farShared,

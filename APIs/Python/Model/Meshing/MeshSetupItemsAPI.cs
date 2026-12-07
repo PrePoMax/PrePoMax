@@ -533,6 +533,9 @@ namespace APIs.Python.Model
                    "nodes on the edges and their numbers stay. A corner below 135 degrees in one quad keeps one " +
                    "quad; the row is left out at the free end of an edge inside the face, where a seam leaves a loop " +
                    "and where the face is one element thin; a corner beyond 225 degrees fans out into three quads. " +
+                   "Edges are turned before and after the rows so that every node of an edge with rows lies in " +
+                   "max(1, round(angle / 90)) elements and the inner nodes of the elements at it in four, but for " +
+                   "the inner node of the quad at each corner, which the fixed nodes of the edges force. " +
                    "Rows that fold or would lower the worst corner of the face below 0.45 and 80 % of that of its " +
                    "free mesh are left out around the worst elements and laid again; a face that still does keeps " +
                    "the free mesh and the output says why. " +

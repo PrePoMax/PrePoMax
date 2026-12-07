@@ -272,6 +272,7 @@
     <Compile Include="Meshing\Gmsh\Data\GmshData.cs" />
     <Compile Include="Meshing\Gmsh\GmshAPI.cs" />
     <Compile Include="Meshing\Gmsh\GmshBoundaryRows.cs" />
+    <Compile Include="Meshing\Gmsh\GmshBoundaryValences.cs" />
     <Compile Include="Meshing\Gmsh\SetupItems\SweepMesh.cs" />
     <Compile Include="Meshing\Gmsh\SetupItems\ShellGmsh.cs" />
     <Compile Include="Meshing\Gmsh\SetupItems\TransfiniteMesh.cs" />

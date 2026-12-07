@@ -24,7 +24,10 @@
 #    hole and the inner edge only. 'Irregular' lays them only along the sides between corners where an element of the
 #    free mesh at the side has a node in other than four elements: the plate and the wall get fewer elements than
 #    with 'All', the hole of the plate still its row, and every corner one quad. 'BlossomFullQuad' lays only the loops
-#    with no node left out and keeps quads only. No face writes that its rows were refused, the elements, the
+#    with no node left out and keeps quads only. Every node on the boundary lies in max(1, round(angle / 90))
+#    elements and the inner nodes of the elements at it in four, but for the inner node of the quad at each corner
+#    below 135 degrees, which the fixed nodes of the edges force, and the ends of a row at a seam or at the tip of the
+#    notch. No face writes that its rows were refused, the elements, the
 #    triangles and the worst corner sine are as recorded, and the item keeps and shows the setting.
 #  The model is written by Models/Generators/Make_Boundary_Row_Faces.py.
 #
@@ -43,16 +46,22 @@ SHAPES = ["plate", "sphere zone", "wall", "ring segment", "L"]
 FREE = {"transfinite_four_sided": False, "transfinite_submapped": False, "transfinite_three_sided": "No"}
 # By case: the elements, the triangles and the floor of the worst corner sine; filled from a run with RECORD set
 EXPECTED = {("plate", "None", "QuadDominant"): (431, 0, 0.60),
-            ("plate", "All", "QuadDominant"): (537, 0, 0.57),
-            ("plate", "Holes", "QuadDominant"): (456, 0, 0.55),
+            ("plate", "All", "QuadDominant"): (538, 0, 0.55),
+            ("plate", "Holes", "QuadDominant"): (464, 0, 0.58),
             ("plate", "All", "BlossomFullQuad"): (496, 0, 0.47),
             ("sphere zone", "None", "QuadDominant"): (814, 0, 0.72),
             ("wall", "None", "QuadDominant"): (364, 0, 0.68),
-            ("wall", "All", "QuadDominant"): (444, 0, 0.65),
-            ("wall", "Irregular", "QuadDominant"): (407, 0, 0.68),
-            ("plate", "Irregular", "QuadDominant"): (506, 0, 0.57),
+            ("wall", "All", "QuadDominant"): (427, 0, 0.63),
+            ("wall", "Irregular", "QuadDominant"): (406, 0, 0.67),
+            ("plate", "Irregular", "QuadDominant"): (507, 0, 0.53),
             ("ring segment", "None", "QuadDominant"): (80, 0, 0.67),
             ("ring segment", "All", "QuadDominant"): (128, 0, 0.60)}
+# By case: the most irregular nodes on the boundary and in the first row of elements at it; those left are the inner
+# nodes of the quads at the corners below 135 degrees, which the fixed nodes of the edges force, and the ends of a row
+# at a seam or at the tip of the notch
+VALENCES = {("plate", "All"): (0, 8), ("plate", "Irregular"): (3, 6), ("sphere zone", "All"): (2, 2),
+            ("wall", "All"): (0, 4), ("wall", "Irregular"): (0, 5), ("ring segment", "All"): (0, 4),
+            ("L", "All"): (0, 5)}
 # The faces whose rows would lower the worst corner below max(0.45, 80 %) of that of the free mesh
 REFUSED = []
 RECORD = os.environ.get("PMX_ROWS_RECORD") is not None
@@ -136,6 +145,26 @@ class FaceMesh(object):
                 worst = min(worst, math.sqrt(sum(c * c for c in cross)) /
                             (math.sqrt(sum(c * c for c in u)) * math.sqrt(sum(c * c for c in v))))
         return worst
+
+    def irregular_counts(self):
+        """The nodes on the boundary not in max(1, round(angle / 90 degrees)) elements, the angle their elements fill,
+        and the inner nodes not in four elements on an element that touches the boundary."""
+        boundary = set(node for edge, elements in self.edge_uses().items() if len(elements) == 1 for node in edge)
+        angles = {}
+        counts = {}
+        for element in self.elements:
+            n = len(element)
+            for k in range(n):
+                p, a, b = self.xyz[element[k]], self.xyz[element[(k + 1) % n]], self.xyz[element[k - 1]]
+                u = [a[i] - p[i] for i in range(3)]
+                v = [b[i] - p[i] for i in range(3)]
+                cosine = sum(u[i] * v[i] for i in range(3)) / math.sqrt(sum(c * c for c in u) * sum(c * c for c in v))
+                angles[element[k]] = angles.get(element[k], 0.0) + math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
+                counts[element[k]] = counts.get(element[k], 0) + 1
+        on_boundary = [node for node in boundary if counts[node] != max(1, int(round(angles[node] / 90.0)))]
+        first_row = set(node for element in self.elements if any(other in boundary for other in element)
+                        for node in element if node not in boundary and counts[node] != 4)
+        return len(on_boundary), len(first_row)
 
     def corner_elements(self):
         """The number of elements at each node of the boundary where the angles of its elements add up to less than
@@ -252,6 +281,16 @@ def run_case(parts, shape, layer, recombine, free, on_curve=None, refusable=Fals
     return face, share
 
 
+def check_valences(face, shape, layer):
+    on_boundary, first_row = face.irregular_counts()
+    limits = VALENCES.get((shape, layer))
+    print(shape, layer, "irregular nodes on the boundary", on_boundary, "and in the first row", first_row)
+    if limits is None: return
+    check(on_boundary <= limits[0] and first_row <= limits[1], "the " + shape + " with " + layer + " has " +
+          str(on_boundary) + " irregular nodes on the boundary and " + str(first_row) + " in the first row, more " +
+          "than " + str(limits))
+
+
 def check_corners(face, shape, number):
     counts = face.corner_elements()
     print(shape, "corners below 135 degrees in", counts, "elements")
@@ -298,6 +337,7 @@ def main():
     outer_none = face.ring_share(outer)
     face, share_all = run_case(parts, "plate", "All", "QuadDominant", False, on_plate_edge_inside)
     check_corners(face, "plate", 6)
+    check_valences(face, "plate", "All")
     hole_all = face.ring_share(on_plate_hole)
     outer_all = face.ring_share(outer)
     all_elements = len(face.elements)
@@ -318,6 +358,7 @@ def main():
     check(hole_irregular > hole_none, "the hole of the plate has no more row with Irregular")
     check(len(face.elements) < all_elements, "the plate with Irregular has rows along every side")
     check_corners(face, "plate with Irregular", 6)
+    check_valences(face, "plate", "Irregular")
     # A full-quad recombination keeps quads only: the outer loop, with the notch, and the inner edge, with its free
     # ends, are left out and the hole gets its row
     face, _ = run_case(parts, "plate", "All", "BlossomFullQuad", False, on_plate_edge_inside)
@@ -328,7 +369,9 @@ def main():
     for shape, on_curve, corners in [("sphere zone", None, 0), ("wall", on_wall_arc, 4), ("ring segment", None, 4)]:
         face_none, share_none = run_case(parts, shape, None, "QuadDominant", True, on_curve)
         face, share = run_case(parts, shape, "All", "QuadDominant", True, on_curve, shape in REFUSED)
-        if shape not in REFUSED: check_corners(face, shape, corners)
+        if shape not in REFUSED:
+            check_corners(face, shape, corners)
+            check_valences(face, shape, "All")
         if shape in REFUSED:
             check(share is None and len(face.elements) == len(face_none.elements),
                   "the " + shape + " was expected to keep its free mesh")
@@ -338,6 +381,7 @@ def main():
               " without rows")
     face, _ = run_case(parts, "wall", "Irregular", "QuadDominant", True, on_wall_arc)
     check_corners(face, "wall with Irregular", 4)
+    check_valences(face, "wall", "Irregular")
     # The L: its corner turning 270 degrees into the face fans out into three quads, one of them joining the copies
     # on either side of it to an inner node
     _, share_none = run_case(parts, "L", None, "QuadDominant", True)
@@ -345,6 +389,7 @@ def main():
     check(share >= MIN_RING_SHARE and share > share_none, "the rows of the L cover " + str(share) + " of its edges, " +
           str(share_none) + " without rows")
     check_corners(face, "L", 5)
+    check_valences(face, "L", "All")
     corner = [node for node, p in face.xyz.items() if abs(p[0] - 4 * SPACING - 30) < 1E-6 and abs(p[1] - 30) < 1E-6]
     around = [element for element in face.elements if corner and corner[0] in element]
     check(len(corner) == 1 and len(around) == 3 and all(len(element) == 4 for element in around),
