@@ -227,6 +227,7 @@ namespace CaeMesh
             Dictionary<int, double[]> nodeDirection = new Dictionary<int, double[]>();
             Dictionary<int, double> nodeStep = new Dictionary<int, double>();
             Dictionary<int, int[]> corners = new Dictionary<int, int[]>();
+            Dictionary<int, int[]> cornerJoinedQuads = new Dictionary<int, int[]>();
             HashSet<int> mergedNodes = new HashSet<int>();
             Dictionary<int, RowFan> fans = new Dictionary<int, RowFan>();
             foreach (var l in face.RowLoops.ToArray())
@@ -250,21 +251,29 @@ namespace CaeMesh
                     nodeStep.Add(node, step);
                 }
                 // A corner turning less than CornerMergeMaxAngleDeg, in one quad of the free mesh with the nodes beside
-                // it, keeps one quad: the rows on either side share the copy of their last nodes and the corner gets
-                // no copy
+                // it or in two quads split along an edge into the face, keeps one quad: the rows on either side share
+                // the copy of their last nodes and the corner gets no copy
                 for (int i = 0; i < loop.Count && mergeCorners; i++)
                 {
                     int node = loop[i];
                     int previous = loop[(i + loop.Count - 1) % loop.Count];
                     int next = loop[(i + 1) % loop.Count];
-                    int cornerElement;
+                    int[] mergedElements;
+                    int far;
+                    bool farShared;
+                    int[] joinedQuad;
                     if (leftOutTags.Contains(face.NodeTags[node]) || face.SeamTags.Contains(face.NodeTags[node]) ||
                         !nodeDirection.ContainsKey(previous) || !nodeDirection.ContainsKey(next) ||
                         mergedNodes.Contains(previous) || mergedNodes.Contains(next) ||
                         corners.ContainsKey(previous) || corners.ContainsKey(next) ||
                         GetFanAngleDeg(node, face) > CornerMergeMaxAngleDeg ||
-                        !TryGetCornerElement(face, node, previous, next, out cornerElement)) continue;
-                    corners.Add(node, new int[] { previous, next, cornerElement });
+                        !TryGetCornerElements(face, node, previous, next, out mergedElements, out far, out farShared,
+                                              out joinedQuad) ||
+                        corners.Values.Any(corner => corner[2] == far ||
+                                                     corner.Skip(4).Intersect(mergedElements).Any())) continue;
+                    corners.Add(node, new int[] { previous, next, far, farShared ? 1 : 0 }.Concat(mergedElements)
+                                                                                         .ToArray());
+                    if (joinedQuad != null) cornerJoinedQuads.Add(node, joinedQuad);
                     mergedNodes.Add(previous);
                     mergedNodes.Add(next);
                     nodeDirection.Remove(node);
@@ -280,6 +289,7 @@ namespace CaeMesh
                     int next = loop[(i + 1) % loop.Count];
                     RowFan fan;
                     if (!nodeDirection.ContainsKey(node) || mergedNodes.Contains(node) ||
+                        cornerJoinedQuads.Values.Any(joinedQuad => joinedQuad.Contains(node)) ||
                         GetFanAngleDeg(node, face) < FanMinAngleDeg ||
                         !TryGetFan(face, l, i, previous, next, nodeDirection[node], out fan)) continue;
                     fans.Add(node, fan);
@@ -296,6 +306,7 @@ namespace CaeMesh
                     mergedNodes.Remove(corner[0]);
                     mergedNodes.Remove(corner[1]);
                     corners.Remove(node);
+                    cornerJoinedQuads.Remove(node);
                 }
                 face.RowLoops.Remove(l);
             }
@@ -306,12 +317,14 @@ namespace CaeMesh
                                                                      !fans.ContainsKey(node))
                                                  .OrderBy(node => node).ToList();
             for (int k = 0; k < copiedNodes.Count; k++) copies[copiedNodes[k]] = numOfNodes + k;
-            List<int> cornerNodes = corners.Keys.OrderBy(node => node).ToList();
+            List<int> cornerNodes = corners.Keys.Where(node => corners[node][3] == 0).OrderBy(node => node).ToList();
             for (int k = 0; k < cornerNodes.Count; k++)
             {
                 int[] corner = corners[cornerNodes[k]];
                 copies[corner[0]] = copies[corner[1]] = numOfNodes + copiedNodes.Count + k;
             }
+            foreach (var corner in corners.Values.Where(corner => corner[3] == 1))
+                copies[corner[0]] = copies[corner[1]] = corner[2];
             List<int> fanNodes = fans.Keys.OrderBy(node => node).ToList();
             Dictionary<int, int> elementFanCopy = new Dictionary<int, int>();
             for (int k = 0; k < fanNodes.Count; k++)
@@ -327,7 +340,7 @@ namespace CaeMesh
             for (int k = 0; k < copiedNodes.Count; k++) sources[numOfNodes + k] = copiedNodes[k];
             for (int k = 0; k < cornerNodes.Count; k++) sources[numOfNodes + copiedNodes.Count + k] = cornerNodes[k];
             foreach (var node in fanNodes) sources[fans[node].FirstCopy] = sources[fans[node].SecondCopy] = node;
-            HashSet<int> cornerElements = new HashSet<int>(corners.Values.Select(corner => corner[2]));
+            HashSet<int> cornerElements = new HashSet<int>(corners.Values.SelectMany(corner => corner.Skip(4)));
             List<int[]> newElements = new List<int[]>();
             for (int e = 0; e < face.Elements.Length; e++)
             {
@@ -337,6 +350,8 @@ namespace CaeMesh
                                                                 elementFanCopy.TryGetValue(e, out fanCopy) ? fanCopy :
                                                                 copies[node] >= 0 ? copies[node] : node).ToArray());
             }
+            foreach (var joinedQuad in cornerJoinedQuads.Values)
+                newElements.Add(joinedQuad.Select(node => copies[node] >= 0 ? copies[node] : node).ToArray());
             foreach (var l in face.RowLoops)
             {
                 List<int> loop = face.Loops[l];
@@ -369,14 +384,13 @@ namespace CaeMesh
             Array.Copy(face.Xyz, rowXyz, numOfNodes);
             Array.Copy(face.Uv, rowUv, numOfNodes);
             // The shared copy of a corner halfway between the middle of the nodes beside it and the far node of its
-            // quad
+            // quad, or the inner end of the edge splitting its two quads
             Dictionary<int, double[]> cornerDirection = new Dictionary<int, double[]>();
             Dictionary<int, double> cornerStep = new Dictionary<int, double>();
             foreach (var node in cornerNodes)
             {
                 int[] corner = corners[node];
-                int[] element = face.Elements[corner[2]];
-                int far = element[(Array.IndexOf(element, node) + 2) % 4];
+                int far = corner[2];
                 double[] target = new double[3];
                 for (int d = 0; d < 3; d++)
                     target[d] = 0.25 * (face.Xyz[corner[0]][d] + face.Xyz[corner[1]][d]) + 0.5 * face.Xyz[far][d];
@@ -422,7 +436,7 @@ namespace CaeMesh
             }
             // The shared copies at the corners may fold the elements they take over until the smoothing untangles them
             double floor = Math.Min(gmshMinScaledJacobian, MinScaledJacobian);
-            if (!placed && cornerNodes.Count == 0)
+            if (!placed && corners.Count == 0)
             {
                 reason = "its rows fold however thin they are laid";
                 numOfRowElements = 0;
@@ -904,18 +918,117 @@ namespace CaeMesh
             return true;
         }
         /// <summary>
-        /// The one element of a corner node of a loop when it is a quad that holds the nodes before and after it on the
-        /// loop as well.
+        /// The elements of a corner node of a loop that one quad can take the place of: its one element when it is a
+        /// quad that holds the nodes before and after it on the loop as well, far being the node across from it; or its
+        /// two quads, one with the node before it and one with the node after it, that share an edge into the face,
+        /// far being the inner end of that edge and joinedQuad what is left of them once the corner quad is cut off,
+        /// the nodes before and after it and itself standing for the shared copy as the node before it. A far node in
+        /// only two elements besides the one quad becomes the shared copy itself (farShared): those two elements, one
+        /// with the node before the corner and one with the node after it, join into joinedQuad without it. The
+        /// elements of the nodes before and after the corner left besides these must share no node but far.
         /// </summary>
-        private static bool TryGetCornerElement(RowFace face, int node, int previous, int next, out int cornerElement)
+        private static bool TryGetCornerElements(RowFace face, int node, int previous, int next,
+                                                 out int[] cornerElements, out int far, out bool farShared,
+                                                 out int[] joinedQuad)
         {
-            cornerElement = -1;
+            cornerElements = null;
+            far = -1;
+            farShared = false;
+            joinedQuad = null;
             List<int> nodeElements = face.NodeElements[node];
-            if (nodeElements == null || nodeElements.Count != 1) return false;
-            int[] element = face.Elements[nodeElements[0]];
-            if (element.Length != 4 || !element.Contains(previous) || !element.Contains(next)) return false;
-            cornerElement = nodeElements[0];
-            return true;
+            if (nodeElements == null || nodeElements.Any(e => face.Elements[e].Length != 4)) return false;
+            if (nodeElements.Count == 1)
+            {
+                int[] element = face.Elements[nodeElements[0]];
+                if (!element.Contains(previous) || !element.Contains(next)) return false;
+                far = element[(Array.IndexOf(element, node) + 2) % 4];
+                List<int> farElements = face.NodeElements[far].Where(e => e != nodeElements[0]).ToList();
+                if (farElements.Count < 2) return false;
+                if (farElements.Count == 2)
+                {
+                    if (far < face.NumOfFixedNodes || farElements.Any(e => face.Elements[e].Length != 4)) return false;
+                    int[] firstFarElement = face.Elements[farElements[0]];
+                    int[] secondFarElement = face.Elements[farElements[1]];
+                    if (!firstFarElement.Contains(previous))
+                    {
+                        int[] swap = firstFarElement;
+                        firstFarElement = secondFarElement;
+                        secondFarElement = swap;
+                    }
+                    if (!firstFarElement.Contains(previous) || !secondFarElement.Contains(next)) return false;
+                    int[] firstRotated = GetRotated(firstFarElement, previous);
+                    int[] secondRotated = GetRotated(secondFarElement, next);
+                    if (firstRotated[2] != secondRotated[2]) return false;
+                    if (firstRotated[3] == far && secondRotated[1] == far)
+                        joinedQuad = new int[] { previous, firstRotated[1], firstRotated[2], secondRotated[3] };
+                    else if (firstRotated[1] == far && secondRotated[3] == far)
+                        joinedQuad = new int[] { previous, secondRotated[1], secondRotated[2], firstRotated[3] };
+                    else return false;
+                    if (joinedQuad.Distinct().Count() != 4) return false;
+                    farShared = true;
+                    cornerElements = new int[] { nodeElements[0] }.Concat(farElements).ToArray();
+                    return true;
+                }
+                cornerElements = new int[] { nodeElements[0] };
+                return AreApart(face, previous, next, cornerElements, far);
+            }
+            if (nodeElements.Count != 2) return false;
+            int first = face.Elements[nodeElements[0]].Contains(previous) ? nodeElements[0] : nodeElements[1];
+            int second = first == nodeElements[0] ? nodeElements[1] : nodeElements[0];
+            int[] firstElement = face.Elements[first];
+            int[] secondElement = face.Elements[second];
+            if (!firstElement.Contains(previous) || firstElement.Contains(next) || !secondElement.Contains(next) ||
+                secondElement.Contains(previous)) return false;
+            int[] shared = firstElement.Intersect(secondElement).Where(other => other != node).ToArray();
+            if (shared.Length != 1 || shared[0] < face.NumOfFixedNodes) return false;
+            // Each quad loses its corner and the loop node in it, the triangles left join along their shared edge
+            int[] firstTriangle = GetCollapsed(firstElement, previous, node, next);
+            int[] secondTriangle = GetCollapsed(secondElement, previous, node, next);
+            if (firstTriangle.Length != 3 || secondTriangle.Length != 3) return false;
+            if (secondTriangle[2] == firstTriangle[1])
+                joinedQuad = new int[] { previous, secondTriangle[1], secondTriangle[2], firstTriangle[2] };
+            else if (firstTriangle[2] == secondTriangle[1])
+                joinedQuad = new int[] { previous, firstTriangle[1], firstTriangle[2], secondTriangle[2] };
+            else return false;
+            if (joinedQuad.Distinct().Count() != 4 || face.NodeElements[shared[0]].Count < 4) return false;
+            cornerElements = new int[] { first, second };
+            far = shared[0];
+            return AreApart(face, previous, next, cornerElements, far);
+        }
+        /// <summary>
+        /// Whether the elements of the nodes before and after a corner node of a loop, besides the corner elements,
+        /// share no node but far.
+        /// </summary>
+        private static bool AreApart(RowFace face, int previous, int next, int[] cornerElements, int far)
+        {
+            HashSet<int> previousNodes = new HashSet<int>(face.NodeElements[previous].Except(cornerElements)
+                                                              .SelectMany(e => face.Elements[e]));
+            return !face.NodeElements[next].Except(cornerElements).SelectMany(e => face.Elements[e])
+                        .Any(other => other != far && previousNodes.Contains(other));
+        }
+        /// <summary>
+        /// The element starting at the node.
+        /// </summary>
+        private static int[] GetRotated(int[] element, int node)
+        {
+            int start = Array.IndexOf(element, node);
+            return element.Skip(start).Concat(element.Take(start)).ToArray();
+        }
+        /// <summary>
+        /// The element with the nodes before and after a corner node of a loop and the corner node itself all put in
+        /// place of the node before it, repeated nodes dropped, starting at that node.
+        /// </summary>
+        private static int[] GetCollapsed(int[] element, int previous, int node, int next)
+        {
+            int[] mapped = element.Select(other => other == node || other == next ? previous : other).ToArray();
+            List<int> collapsed = new List<int>();
+            for (int k = 0; k < mapped.Length; k++)
+            {
+                if (mapped[k] != mapped[(k + mapped.Length - 1) % mapped.Length]) collapsed.Add(mapped[k]);
+            }
+            int start = collapsed.IndexOf(previous);
+            if (start < 0) return collapsed.ToArray();
+            return collapsed.Skip(start).Concat(collapsed.Take(start)).ToArray();
         }
         /// <summary>
         /// The inner node at the other end of the one edge into the face of a node of a loop in two quads and no other

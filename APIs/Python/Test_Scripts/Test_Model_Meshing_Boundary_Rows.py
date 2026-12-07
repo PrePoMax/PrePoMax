@@ -18,8 +18,9 @@
 #    The sphere, the wall, the ring segment and the L are meshed free (no transfinite, submapped or three-sided faces).
 #    With 'All' at least 90 % of the nodes on the edges sit in a row (in two quads, four on an edge inside, their
 #    edge into the face within 25 degrees of square to it), more than without rows unless the free mesh has that
-#    already (the sphere zone); the rows end in quads again under the quad-dominant recombination, the corners of
-#    the faces stay in one quad and the 270 degree corner of the L lies in three. 'Holes' lays the
+#    already (the sphere zone); the rows end in quads again under the quad-dominant recombination, every corner of
+#    the faces turning less than 135 degrees lies in one quad, also where the free mesh splits it in two (the ring
+#    segment, the L), and the 270 degree corner of the L lies in three. 'Holes' lays the
 #    rows of the plate along the hole and the inner edge only. 'BlossomFullQuad' lays only the loops with no node
 #    left out and keeps quads only. No face writes that its rows were refused, the elements, the triangles and the
 #    worst corner sine are as recorded, and the item keeps and shows the setting.
@@ -47,7 +48,7 @@ EXPECTED = {("plate", "None", "QuadDominant"): (431, 0, 0.60),
             ("wall", "None", "QuadDominant"): (364, 0, 0.68),
             ("wall", "All", "QuadDominant"): (444, 0, 0.65),
             ("ring segment", "None", "QuadDominant"): (80, 0, 0.67),
-            ("ring segment", "All", "QuadDominant"): (136, 0, 0.60)}
+            ("ring segment", "All", "QuadDominant"): (128, 0, 0.60)}
 # The faces whose rows would lower the worst corner below max(0.45, 80 %) of that of the free mesh
 REFUSED = []
 RECORD = os.environ.get("PMX_ROWS_RECORD") is not None
@@ -131,6 +132,24 @@ class FaceMesh(object):
                 worst = min(worst, math.sqrt(sum(c * c for c in cross)) /
                             (math.sqrt(sum(c * c for c in u)) * math.sqrt(sum(c * c for c in v))))
         return worst
+
+    def corner_elements(self):
+        """The number of elements at each node of the boundary where the angles of its elements add up to less than
+        135 degrees."""
+        boundary = set(node for edge, elements in self.edge_uses().items() if len(elements) == 1 for node in edge)
+        angles = {}
+        counts = {}
+        for element in self.elements:
+            n = len(element)
+            for k in range(n):
+                if element[k] not in boundary: continue
+                p, a, b = self.xyz[element[k]], self.xyz[element[(k + 1) % n]], self.xyz[element[k - 1]]
+                u = [a[i] - p[i] for i in range(3)]
+                v = [b[i] - p[i] for i in range(3)]
+                cosine = sum(u[i] * v[i] for i in range(3)) / math.sqrt(sum(c * c for c in u) * sum(c * c for c in v))
+                angles[element[k]] = angles.get(element[k], 0.0) + math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
+                counts[element[k]] = counts.get(element[k], 0) + 1
+        return [counts[node] for node in angles if angles[node] < 135.0]
 
     def edge_uses(self):
         uses = {}
@@ -229,6 +248,13 @@ def run_case(parts, shape, layer, recombine, free, on_curve=None, refusable=Fals
     return face, share
 
 
+def check_corners(face, shape, number):
+    counts = face.corner_elements()
+    print(shape, "corners below 135 degrees in", counts, "elements")
+    check(len(counts) == number and all(count == 1 for count in counts), "the corners of the " + shape +
+          " lie in " + str(counts) + " elements, not " + str(number) + " in one quad each")
+
+
 def check_settings(parts):
     items = pmx.model.mesh.setup_items
     selection = pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [parts["plate"].id])
@@ -264,6 +290,7 @@ def main():
     hole_none = face.ring_share(on_plate_hole)
     outer_none = face.ring_share(outer)
     face, share_all = run_case(parts, "plate", "All", "QuadDominant", False, on_plate_edge_inside)
+    check_corners(face, "plate", 6)
     hole_all = face.ring_share(on_plate_hole)
     outer_all = face.ring_share(outer)
     all_elements = len(face.elements)
@@ -284,9 +311,10 @@ def main():
     check(face.ring_share(on_plate_hole) > hole_none, "the hole of the full-quad plate has no row")
     # The curved faces and the thin one, meshed free, without rows and with them
     # A face whose worst corner the rows would lower too far keeps its free mesh and says so
-    for shape, on_curve in [("sphere zone", None), ("wall", on_wall_arc), ("ring segment", None)]:
+    for shape, on_curve, corners in [("sphere zone", None, 0), ("wall", on_wall_arc, 4), ("ring segment", None, 4)]:
         face_none, share_none = run_case(parts, shape, None, "QuadDominant", True, on_curve)
         face, share = run_case(parts, shape, "All", "QuadDominant", True, on_curve, shape in REFUSED)
+        if shape not in REFUSED: check_corners(face, shape, corners)
         if shape in REFUSED:
             check(share is None and len(face.elements) == len(face_none.elements),
                   "the " + shape + " was expected to keep its free mesh")
@@ -300,6 +328,7 @@ def main():
     face, share = run_case(parts, "L", "All", "QuadDominant", True)
     check(share >= MIN_RING_SHARE and share > share_none, "the rows of the L cover " + str(share) + " of its edges, " +
           str(share_none) + " without rows")
+    check_corners(face, "L", 5)
     corner = [node for node, p in face.xyz.items() if abs(p[0] - 4 * SPACING - 30) < 1E-6 and abs(p[1] - 30) < 1E-6]
     around = [element for element in face.elements if corner and corner[0] in element]
     check(len(corner) == 1 and len(around) == 3 and all(len(element) == 4 for element in around),
