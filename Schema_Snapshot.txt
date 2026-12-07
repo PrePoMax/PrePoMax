@@ -1208,6 +1208,7 @@ T 2170 enum CaeMesh.GmshBoundaryLayerEnum
 E 2170.0 member None
 E 2170.1 member Holes
 E 2170.2 member All
+E 2170.3 member Irregular
 T 3000 enum CaeModel.AmplitudeTimeSpanEnum
 E 3000.0 member StepTime
 E 3000.1 member TotalTime

@@ -20,10 +20,12 @@
 #    edge into the face within 25 degrees of square to it), more than without rows unless the free mesh has that
 #    already (the sphere zone); the rows end in quads again under the quad-dominant recombination, every corner of
 #    the faces turning less than 135 degrees lies in one quad, also where the free mesh splits it in two (the ring
-#    segment, the L), and the 270 degree corner of the L lies in three. 'Holes' lays the
-#    rows of the plate along the hole and the inner edge only. 'BlossomFullQuad' lays only the loops with no node
-#    left out and keeps quads only. No face writes that its rows were refused, the elements, the triangles and the
-#    worst corner sine are as recorded, and the item keeps and shows the setting.
+#    segment, the L), and the 270 degree corner of the L lies in three. 'Holes' lays the rows of the plate along the
+#    hole and the inner edge only. 'Irregular' lays them only along the sides between corners where an element of the
+#    free mesh at the side has a node in other than four elements: the plate and the wall get fewer elements than
+#    with 'All', the hole of the plate still its row, and every corner one quad. 'BlossomFullQuad' lays only the loops
+#    with no node left out and keeps quads only. No face writes that its rows were refused, the elements, the
+#    triangles and the worst corner sine are as recorded, and the item keeps and shows the setting.
 #  The model is written by Models/Generators/Make_Boundary_Row_Faces.py.
 #
 #  PrePoMax.com -f boundary_row_faces.brep -u MM_TON_S_C --script Test_Model_Meshing_Boundary_Rows.py -g No -x Yes -w <dir>
@@ -47,6 +49,8 @@ EXPECTED = {("plate", "None", "QuadDominant"): (431, 0, 0.60),
             ("sphere zone", "None", "QuadDominant"): (814, 0, 0.72),
             ("wall", "None", "QuadDominant"): (364, 0, 0.68),
             ("wall", "All", "QuadDominant"): (444, 0, 0.65),
+            ("wall", "Irregular", "QuadDominant"): (407, 0, 0.68),
+            ("plate", "Irregular", "QuadDominant"): (506, 0, 0.57),
             ("ring segment", "None", "QuadDominant"): (80, 0, 0.67),
             ("ring segment", "All", "QuadDominant"): (128, 0, 0.60)}
 # The faces whose rows would lower the worst corner below max(0.45, 80 %) of that of the free mesh
@@ -266,6 +270,9 @@ def check_settings(parts):
               str(settings.get("boundary_layer")))
         item = items.replace_shell_gmsh("PyTest_Rows_Settings", algorithm_2d="FrontalDelaunay")
         check(item.get_settings().get("boundary_layer") == "Holes", "replace_shell_gmsh lost the boundary layer")
+        item = items.replace_shell_gmsh("PyTest_Rows_Settings", boundary_layer="Irregular")
+        check(item.get_settings().get("boundary_layer") == "Irregular", "get_settings shows the boundary layer as " +
+              str(item.get_settings().get("boundary_layer")) + " instead of Irregular")
         refused = False
         try:
             items.replace_shell_gmsh("PyTest_Rows_Settings", boundary_layer="Corners")
@@ -304,6 +311,13 @@ def main():
     check(hole_all > hole_none and hole_holes > hole_none, "the hole of the plate has no more row with rows")
     check(outer_all > outer_none + 0.1, "the outer loop of the plate has no more row with All")
     check(len(face.elements) < all_elements - 40, "the plate with Holes has rows along its outer loop too")
+    # Irregular: the hole gets its row, the sides gmsh meshed regularly keep the free mesh
+    face, _ = run_case(parts, "plate", "Irregular", "QuadDominant", False, on_plate_edge_inside)
+    hole_irregular = face.ring_share(on_plate_hole)
+    print("plate with Irregular: hole ring share %.3f" % hole_irregular)
+    check(hole_irregular > hole_none, "the hole of the plate has no more row with Irregular")
+    check(len(face.elements) < all_elements, "the plate with Irregular has rows along every side")
+    check_corners(face, "plate with Irregular", 6)
     # A full-quad recombination keeps quads only: the outer loop, with the notch, and the inner edge, with its free
     # ends, are left out and the hole gets its row
     face, _ = run_case(parts, "plate", "All", "BlossomFullQuad", False, on_plate_edge_inside)
@@ -322,6 +336,8 @@ def main():
         check(share >= MIN_RING_SHARE and (share > share_none or share_none >= MIN_RING_SHARE),
               "the rows of the " + shape + " cover " + str(share) + " of its edges, " + str(share_none) +
               " without rows")
+    face, _ = run_case(parts, "wall", "Irregular", "QuadDominant", True, on_wall_arc)
+    check_corners(face, "wall with Irregular", 4)
     # The L: its corner turning 270 degrees into the face fans out into three quads, one of them joining the copies
     # on either side of it to an inner node
     _, share_none = run_case(parts, "L", None, "QuadDominant", True)

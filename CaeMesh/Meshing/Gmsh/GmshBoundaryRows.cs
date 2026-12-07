@@ -54,6 +54,9 @@ namespace CaeMesh
         public const double LaidMinScaledJacobian = 0.45;
         private const double LaidWorstCornerShare = 0.8;
         private const int NumOfLeftOutRings = 2;
+        public const double SideCornerTurnDeg = 30;
+        private const double SideTipTurnDeg = 90;
+        private const int RegularValence = 4;
 
 
         /// <summary>
@@ -75,6 +78,7 @@ namespace CaeMesh
             public Dictionary<int, int> NodeLoop;
             public Dictionary<int, int> NodePosition;
             public HashSet<IntPtr> SeamTags;
+            public HashSet<IntPtr> VertexTags;
             public double[][] Normals;
             public double Orientation;
         }
@@ -106,7 +110,8 @@ namespace CaeMesh
         /// when it is lower; otherwise the free mesh is put back, the nodes of the loops within NumOfLeftOutRings rings
         /// of elements of each element whose worst corner is lower get no copy, and the rows are laid again, at most
         /// NumOfLayRounds times. Rows Insert refuses for their worst corners are laid again in the same way without the
-        /// nodes near those. Returns whether the face has rows; reason, when it has none for that, why.
+        /// nodes near those. Under Irregular the nodes of the regular sides of the free mesh (GetRegularSideTags) get
+        /// no copy and are not squared. Returns whether the face has rows; reason, when it has none for that, why.
         /// </summary>
         public static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
                                bool quadDominant, out string reason)
@@ -116,7 +121,9 @@ namespace CaeMesh
             int numOfFolded;
             double originalWorst = GmshQuadSurface.Judge(surfaceId, original.Xyz, original.Uv, original.Elements, null,
                                                          out numOfFolded);
-            HashSet<IntPtr> leftOutTags = new HashSet<IntPtr>();
+            HashSet<IntPtr> regularTags = boundaryLayer == GmshBoundaryLayerEnum.Irregular ?
+                                          GetRegularSideTags(original) : new HashSet<IntPtr>();
+            HashSet<IntPtr> leftOutTags = new HashSet<IntPtr>(regularTags);
             double floor = Math.Min(originalWorst,
                                     Math.Max(LaidMinScaledJacobian, LaidWorstCornerShare * originalWorst));
             double worst = originalWorst;
@@ -148,7 +155,8 @@ namespace CaeMesh
                 try
                 {
                     if (quadDominant) GmshQuadMesher.Mesh(surfaceId, out _, out _);
-                    Straighten(surfaceId, boundaryLayer, quads);
+                    Straighten(surfaceId, boundaryLayer, quads, regularTags);
+                    KeepCornersInOneQuad(surfaceId, boundaryLayer, quads);
                     if (TryReadFace(surfaceId, boundaryLayer, out laid, out reason))
                     {
                         worst = GmshQuadSurface.Judge(surfaceId, laid.Xyz, laid.Uv, laid.Elements, null,
@@ -471,7 +479,8 @@ namespace CaeMesh
         /// worst corner is not below StraightenedShare of the worst one before and below the floor of Insert; otherwise
         /// the face is left as it was. Returns whether its nodes were moved.
         /// </summary>
-        private static bool Straighten(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads)
+        private static bool Straighten(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads,
+                                       HashSet<IntPtr> regularTags)
         {
             RowFace face;
             string reason;
@@ -505,7 +514,8 @@ namespace CaeMesh
                 {
                     int node = loop[i];
                     int partner;
-                    if (!TryGetRowPartner(face, node, loop[(i + count - 1) % count], loop[(i + 1) % count],
+                    if (regularTags.Contains(face.NodeTags[node]) ||
+                        !TryGetRowPartner(face, node, loop[(i + count - 1) % count], loop[(i + 1) % count],
                                           out partner) || partnerUses[partner] > 1) continue;
                     double[] direction;
                     double spread;
@@ -594,6 +604,137 @@ namespace CaeMesh
             return true;
         }
         /// <summary>
+        /// Puts every corner of the loops that get rows turning less than CornerMergeMaxAngleDeg, left by the cleanup
+        /// in two quads that share an edge into the face, back into one quad. The six nodes around the two quads are split
+        /// the other way, along the diagonal that leaves the corner and the nodes beside it in one quad; when the inner
+        /// end of the shared edge lies in only one more quad, which would leave it in two quads sharing two edges, the
+        /// six nodes around all three are split so and that node is dropped. Of the two such diagonals the one giving
+        /// the quad of the corner the better worst corner is taken, only when that is above the worse of the quads
+        /// before or MinScaledJacobian. The inner nodes are then smoothed; the result is kept like that of Straighten.
+        /// Returns whether a corner was put back.
+        /// </summary>
+        private static bool KeepCornersInOneQuad(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads)
+        {
+            RowFace face;
+            string reason;
+            if (!TryReadFace(surfaceId, boundaryLayer, out face, out reason)) return false;
+            int[][] elements = face.Elements.Select(element => (int[])element.Clone()).ToArray();
+            HashSet<int> changed = new HashSet<int>();
+            HashSet<int> droppedElements = new HashSet<int>();
+            HashSet<int> droppedNodes = new HashSet<int>();
+            foreach (var l in face.RowLoops)
+            {
+                foreach (var node in face.Loops[l])
+                {
+                    List<int> nodeElements = face.NodeElements[node];
+                    if (nodeElements.Count != 2 || nodeElements.Any(changed.Contains) ||
+                        nodeElements.Any(e => elements[e].Length != 4) ||
+                        GetFanAngleDeg(node, face) > CornerMergeMaxAngleDeg) continue;
+                    int[] shared = elements[nodeElements[0]].Intersect(elements[nodeElements[1]])
+                                                            .Where(other => other != node).ToArray();
+                    if (shared.Length != 1 || shared[0] < face.NumOfFixedNodes) continue;
+                    // The quads around the corner and, for a shared node in three quads, the third one
+                    List<int> merged = new List<int>(nodeElements);
+                    List<int> sharedElements = face.NodeElements[shared[0]];
+                    bool dropShared = sharedElements.Count == 3;
+                    if (dropShared) merged.AddRange(sharedElements.Where(e => !nodeElements.Contains(e)));
+                    if (merged.Any(changed.Contains) || merged.Any(e => elements[e].Length != 4)) continue;
+                    int[] hexagon = GetBoundaryCycle(merged.Select(e => elements[e]).ToList(), node, (a, b) =>
+                        dropShared ? a == shared[0] || b == shared[0] :
+                                     (a == node && b == shared[0]) || (a == shared[0] && b == node));
+                    if (hexagon == null) continue;
+                    double before = merged.Min(e => GetWorstCorner(elements[e], face.Xyz, face.Normals,
+                                                                   face.Orientation));
+                    int[][] best = null;
+                    double bestWorst = Math.Min(before, MinScaledJacobian);
+                    // The hexagon starts at the corner; the quad of the corner takes the two nodes after it or the two
+                    // before it, and the smoothing then places the inner nodes
+                    foreach (var start in new int[] { 5, 4 })
+                    {
+                        int[] cornerQuad = Enumerable.Range(start, 4).Select(k => hexagon[k % 6]).ToArray();
+                        int[] otherQuad = Enumerable.Range(start + 3, 4).Select(k => hexagon[k % 6]).ToArray();
+                        if (face.NodeElements[otherQuad[0]].Any(e => elements[e].Contains(otherQuad[3])))
+                            continue;
+                        double worst = GetWorstCorner(cornerQuad, face.Xyz, face.Normals, face.Orientation);
+                        if (worst <= bestWorst) continue;
+                        best = new int[][] { cornerQuad, otherQuad };
+                        bestWorst = worst;
+                    }
+                    if (best == null) continue;
+                    elements[merged[0]] = best[0];
+                    elements[merged[1]] = best[1];
+                    if (dropShared)
+                    {
+                        droppedElements.Add(merged[2]);
+                        droppedNodes.Add(shared[0]);
+                    }
+                    changed.UnionWith(merged);
+                }
+            }
+            if (changed.Count == 0) return false;
+            // The dropped node is taken out and the nodes after it move up
+            int[] index = new int[face.NodeTags.Count];
+            int count = 0;
+            for (int node = 0; node < index.Length; node++) index[node] = droppedNodes.Contains(node) ? -1 : count++;
+            int[][] keptElements = Enumerable.Range(0, elements.Length).Where(e => !droppedElements.Contains(e))
+                                             .Select(e => elements[e].Select(node => index[node]).ToArray())
+                                             .ToArray();
+            double[][] xyz = Enumerable.Range(0, index.Length).Where(node => index[node] >= 0)
+                                       .Select(node => (double[])face.Xyz[node].Clone()).ToArray();
+            double[][] uv = Enumerable.Range(0, index.Length).Where(node => index[node] >= 0)
+                                      .Select(node => (double[])face.Uv[node].Clone()).ToArray();
+            int numOfFolded;
+            double faceBefore = GmshQuadSurface.Judge(surfaceId, face.Xyz, face.Uv, face.Elements, null,
+                                                      out numOfFolded);
+            int[] freeNodes = Enumerable.Range(face.NumOfFixedNodes, count - face.NumOfFixedNodes).ToArray();
+            if (freeNodes.Length > 0)
+                GmshQuadSurface.Smooth(surfaceId, xyz, uv, keptElements, freeNodes, null, NumOfSmoothingSweeps,
+                                       SubmapFaceDetector.MinScaledJacobian);
+            double after = GmshQuadSurface.Judge(surfaceId, xyz, uv, keptElements, null, out numOfFolded);
+            double floor = Math.Max(Math.Min(faceBefore, MinScaledJacobian), StraightenedShare * faceBefore);
+            if (numOfFolded > 0 || after < floor) return false;
+            Write(face, keptElements, xyz, uv, quads);
+            return true;
+        }
+        /// <summary>
+        /// The six nodes around the quads, in their order around them, starting at the node: the edges of the quads but
+        /// the skipped ones form one cycle. Null when they do not.
+        /// </summary>
+        private static int[] GetBoundaryCycle(List<int[]> quads, int node, Func<int, int, bool> skip)
+        {
+            Dictionary<int, int> next = new Dictionary<int, int>();
+            foreach (var element in quads)
+            {
+                for (int k = 0; k < element.Length; k++)
+                {
+                    int a = element[k];
+                    int b = element[(k + 1) % element.Length];
+                    if (skip(a, b)) continue;
+                    if (next.ContainsKey(a)) return null;
+                    next[a] = b;
+                }
+            }
+            List<int> cycle = new List<int> { node };
+            while (cycle.Count <= next.Count)
+            {
+                int following;
+                if (!next.TryGetValue(cycle[cycle.Count - 1], out following)) return null;
+                if (following == node) break;
+                cycle.Add(following);
+            }
+            return cycle.Count == 6 && next.Count == 6 && cycle.Distinct().Count() == 6 ? cycle.ToArray() : null;
+        }
+        /// <summary>
+        /// The worst scaled Jacobian of the corners of the element.
+        /// </summary>
+        private static double GetWorstCorner(int[] element, double[][] xyz, double[][] normals, double orientation)
+        {
+            double worst = 1;
+            for (int c = 0; c < element.Length; c++)
+                worst = Math.Min(worst, GmshQuadMesher.GetSpaceScaledJacobian(element, c, xyz, normals, orientation));
+            return worst;
+        }
+        /// <summary>
         /// Reads the mesh of the face from gmsh, cuts it open along the edges inside it and finds the loops of its
         /// boundary and those that get rows: all of them, or for the holes all but the outer loop, the longest one on
         /// the edges of the face. False, with the reason when the face cannot take rows, when it has none to take.
@@ -653,6 +794,7 @@ namespace CaeMesh
             HashSet<IntPtr> seamTags = new HashSet<IntPtr>();
             IntPtr[] tags;
             double[] coor;
+            HashSet<IntPtr> edgeInnerTags = new HashSet<IntPtr>();
             foreach (var edgeId in uniqueEdgeIds)
             {
                 Gmsh.Model.Mesh.GetNodes(out tags, out coor, 1, edgeId, true, false);
@@ -661,6 +803,8 @@ namespace CaeMesh
                     boundaryTags.Add(tag);
                     if (seamEdgeIds.Contains(edgeId)) seamTags.Add(tag);
                 }
+                Gmsh.Model.Mesh.GetNodes(out tags, out coor, 1, edgeId, false, false);
+                edgeInnerTags.UnionWith(tags);
             }
             Gmsh.Model.Mesh.GetNodes(out tags, out coor, 2, surfaceId, false, false);
             HashSet<IntPtr> innerTags = new HashSet<IntPtr>(tags);
@@ -785,7 +929,7 @@ namespace CaeMesh
                     (outerLoop < 0 || loopLengths[l] > loopLengths[outerLoop])) outerLoop = l;
             }
             List<int> rowLoops = Enumerable.Range(0, loops.Count)
-                                           .Where(l => boundaryLayer == GmshBoundaryLayerEnum.All || l != outerLoop)
+                                           .Where(l => boundaryLayer != GmshBoundaryLayerEnum.Holes || l != outerLoop)
                                            .ToList();
             if (rowLoops.Count == 0) return false;
             //
@@ -799,6 +943,7 @@ namespace CaeMesh
             face.Loops = loops;
             face.RowLoops = rowLoops;
             face.SeamTags = seamTags;
+            face.VertexTags = new HashSet<IntPtr>(boundaryTags.Where(tag => !edgeInnerTags.Contains(tag)));
             face.NodeLoop = new Dictionary<int, int>();
             face.NodePosition = new Dictionary<int, int>();
             for (int l = 0; l < loops.Count; l++)
@@ -1135,6 +1280,83 @@ namespace CaeMesh
                 angle += Math.Acos(Math.Max(-1, Math.Min(1, Dot(a, b) / lengths)));
             }
             return angle * 180 / Math.PI;
+        }
+        /// <summary>
+        /// The tags of the nodes of the loops that get rows on a regular side of the free mesh, a corner between a
+        /// regular side and another one included. A side runs along a loop from a corner to the next one, or is the
+        /// whole loop without a corner. It is regular when every node inside it lies in two quads and the elements of
+        /// those nodes, but the ones holding a corner, are quads whose nodes off the loops lie in RegularValence
+        /// elements each: the free mesh meets it as a row would.
+        /// </summary>
+        private static HashSet<IntPtr> GetRegularSideTags(RowFace face)
+        {
+            HashSet<IntPtr> regularTags = new HashSet<IntPtr>();
+            foreach (var l in face.RowLoops)
+            {
+                List<int> loop = face.Loops[l];
+                int count = loop.Count;
+                List<int> corners = Enumerable.Range(0, count).Where(i => IsSideCorner(loop[i], face)).ToList();
+                List<List<int>> sides = new List<List<int>>();
+                if (corners.Count == 0) sides.Add(loop);
+                for (int k = 0; k < corners.Count; k++)
+                {
+                    int end = k + 1 < corners.Count ? corners[k + 1] : corners[0] + count;
+                    sides.Add(Enumerable.Range(corners[k], end - corners[k] + 1).Select(i => loop[i % count])
+                                        .ToList());
+                }
+                bool[] regular = sides.Select(side => IsRegularSide(side, corners.Count == 0, face)).ToArray();
+                for (int k = 0; k < sides.Count; k++)
+                {
+                    if (!regular[k]) continue;
+                    foreach (var node in sides[k]) regularTags.Add(face.NodeTags[node]);
+                    // A row ending at a corner of a regular side ends NumOfLoopNeighbours nodes before it, so that the
+                    // triangle at its end and the quad it is joined into stay off the quad of the free mesh at the
+                    // corner
+                    if (corners.Count == 0) continue;
+                    for (int j = 1; j <= NumOfLoopNeighbours; j++)
+                    {
+                        if (!regular[(k + sides.Count - 1) % sides.Count])
+                            regularTags.Add(face.NodeTags[loop[(corners[k] + count - j) % count]]);
+                        if (!regular[(k + 1) % sides.Count])
+                            regularTags.Add(face.NodeTags[loop[(corners[(k + 1) % corners.Count] + j) % count]]);
+                    }
+                }
+            }
+            return regularTags;
+        }
+        /// <summary>
+        /// Whether a node of a loop is a corner that ends sides: the loop turns there by more than SideCornerTurnDeg at
+        /// a point of the edges of the face, or by more than SideTipTurnDeg anywhere, as at the end of an edge inside
+        /// the face.
+        /// </summary>
+        private static bool IsSideCorner(int node, RowFace face)
+        {
+            double turnDeg = Math.Abs(GetFanAngleDeg(node, face) - 180);
+            return turnDeg > SideTipTurnDeg ||
+                   (turnDeg > SideCornerTurnDeg && face.VertexTags.Contains(face.NodeTags[node]));
+        }
+        /// <summary>
+        /// Whether the side - its nodes in order along the loop, a corner at either end unless it is a closed loop - is
+        /// regular in the sense of GetRegularSideTags.
+        /// </summary>
+        private static bool IsRegularSide(List<int> side, bool closed, RowFace face)
+        {
+            List<int> inside = closed ? side : side.Skip(1).Take(side.Count - 2).ToList();
+            HashSet<int> ends = closed ? new HashSet<int>() : new HashSet<int> { side[0], side[side.Count - 1] };
+            foreach (var node in inside)
+            {
+                List<int> nodeElements = face.NodeElements[node];
+                if (nodeElements.Count != 2) return false;
+                foreach (var e in nodeElements)
+                {
+                    int[] element = face.Elements[e];
+                    if (element.Length != 4) return false;
+                    if (element.Any(ends.Contains)) continue;
+                    if (element.Any(other => !face.NodeLoop.ContainsKey(other) &&
+                                             face.NodeElements[other].Count != RegularValence)) return false;
+                }
+            }
+            return true;
         }
         /// <summary>
         /// Whether the face is one element thin at a node of a loop: an element of the node has a node on a loop that

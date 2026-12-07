@@ -525,9 +525,11 @@ namespace APIs.Python.Model
                    "meshes the faces of one boundary loop whose corners all lie near 90 or 270 degrees, such as L, " +
                    "T and U shaped faces, as structured grids; a face whose grid would fold or be poor is meshed " +
                    "free and the output says why. transfinite_min_angle_deg is also used while transfinite_submapped is " +
-                   "True. boundary_layer is 'None' (default), 'Holes' or 'All': the faces meshed free get one row of " +
-                   "quads along every loop of their boundary but the outer one, with the edges inside them, or along " +
-                   "every edge, and the free mesh fills the rest; the structured faces have such rows already. The " +
+                   "True. boundary_layer is 'None' (default), 'Holes', 'All' or 'Irregular': the faces meshed free " +
+                   "get one row of quads along every loop of their boundary but the outer one, with the edges inside " +
+                   "them, along every edge, or along the sides between their corners where an element of the free " +
+                   "mesh at the side has a node that does not lie in four elements (round edges, mostly), and the " +
+                   "free mesh fills the rest; the structured faces have such rows already. The " +
                    "nodes on the edges and their numbers stay. A corner below 135 degrees in one quad keeps one " +
                    "quad; the row is left out at the free end of an edge inside the face, where a seam leaves a loop " +
                    "and where the face is one element thin; a corner beyond 225 degrees fans out into three quads. " +

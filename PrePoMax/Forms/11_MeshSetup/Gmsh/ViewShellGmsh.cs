@@ -32,8 +32,11 @@ namespace PrePoMax.Forms
         [DescriptionAttribute("One row of quads along the edges of the faces meshed free, so that the elements at an " +
                               "edge follow it; the structured faces have such rows already. Holes puts the row along " +
                               "every boundary loop of a face but the outer one and along the edges inside it; All " +
-                              "edges puts it along every edge. A face keeps its free mesh where the rows would lower " +
-                              "its worst corner below 0.45 and 80 % of the free mesh's.")]
+                              "edges puts it along every edge; Irregular sides puts it along the sides between the " +
+                              "corners of a face where an element of the free mesh at the side has a node that does " +
+                              "not lie in four elements, as along round edges, and leaves the regular sides as they " +
+                              "are. A face keeps its free mesh where the rows would lower its worst corner below " +
+                              "0.45 and 80 % of the free mesh's.")]
         [Id(9, 3)]
         public GmshBoundaryLayerEnum BoundaryLayer
         {
