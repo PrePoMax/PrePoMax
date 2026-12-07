@@ -45,7 +45,6 @@ namespace CaeMesh
         // The ring faces of a shell whose counts are balanced, meshed by RingMapping once gmsh has meshed the surfaces
         private List<RingFace> _ringFaces = new List<RingFace>();
         private List<PatchFace> _patchFaces = new List<PatchFace>();
-        private Dictionary<int, PatchFace> _patchSources = new Dictionary<int, PatchFace>();
         // The count variables of the faces split into patches that are no edges count down from here
         private const int PatchVariableBase = -1000000000;
         // The tube faces of a shell whose counts are balanced, meshed by GmshTubeMesher once gmsh has meshed the surfaces,
@@ -130,7 +129,6 @@ namespace CaeMesh
         private const string _submapRowPrefix = "Submapped Surface ";
         private const string _ringRowPrefix = "Ring Surface ";
         private const string _lensRowPrefix = "Lens Surface ";
-        private const string _patchRowPrefix = "Patch Surface ";
         private bool _graded;
         private double _gradingMaxSize;
         private GmshSizeGrading _sizeGrading;
@@ -1644,8 +1642,7 @@ namespace CaeMesh
                 foreach (var block in _sweepBlocks) _quadWildSourceIds.ExceptWith(block.WallSurfaceIds);
                 // A submapped, ring or plane lens source of a block swept between two ends is meshed by gmsh and
                 // SubmapMapping, RingMapping or GmshLensMesher, as a source QuadWild cannot mesh is meshed by gmsh
-                if (_gmshData.SubmapFaces != null || _gmshData.RingFaces != null || _gmshData.LensFaces != null ||
-                    _gmshData.PatchFaces != null)
+                if (_gmshData.SubmapFaces != null || _gmshData.RingFaces != null || _gmshData.LensFaces != null)
                 {
                     HashSet<int> sweptSourceIds = new HashSet<int>(_sweepBlocks.Where(block => !block.IsRevolved)
                                                                                .SelectMany(block => block.SourceSurfaceIds));
@@ -1654,8 +1651,7 @@ namespace CaeMesh
                     IEnumerable<int> mappedFaceIds = (_gmshData.SubmapFaces ?? new SubmapFace[0]).Select(face => face.FaceId)
                         .Concat((_gmshData.RingFaces ?? new RingFace[0]).Select(face => face.FaceId))
                         .Concat((_gmshData.LensFaces ?? new LensFace[0]).Where(IsLensSweepSourceShape)
-                                                                        .Select(face => face.FaceId))
-                        .Concat((_gmshData.PatchFaces ?? new PatchFace[0]).Select(face => face.FaceId));
+                                                                        .Select(face => face.FaceId));
                     foreach (var faceId in mappedFaceIds)
                     {
                         if (sweptSourceIds.Contains(faceId) && !revolvedSourceIds.Contains(faceId))
@@ -2434,8 +2430,6 @@ namespace CaeMesh
                     _gmshData.CapFaces = RenumberCapFaces(_gmshData.CapFaces, pointIdMap, edgeIdMap, surfaceIdMap);
                 if (_gmshData.LensFaces != null)
                     _gmshData.LensFaces = RenumberLensFaces(_gmshData.LensFaces, pointIdMap, edgeIdMap, surfaceIdMap);
-                if (_gmshData.PatchFaces != null)
-                    _gmshData.PatchFaces = RenumberPatchFaces(_gmshData.PatchFaces, pointIdMap, edgeIdMap, surfaceIdMap);
             }
             // The messages name the entities by the tags they carry now. An error above still names them by the
             // tags they carried before, so the names follow only here
@@ -3337,23 +3331,6 @@ namespace CaeMesh
             foreach (var face in _sources.Rings.Values.ToArray())
             {
                 if (!GmshRingMesher.Mesh(face, sourceQuads, out reason)) FreeRingSource(face.FaceId, reason);
-            }
-            // The patch sources likewise, each keeping the free mesh gmsh laid over it when its patches fold or are poor
-            foreach (var face in _patchSources.Values.OrderBy(face => face.FaceId).ToArray())
-            {
-                bool laid;
-                try
-                {
-                    laid = GmshPatchMesher.Mesh(face, sourceQuads, out reason);
-                }
-                catch (CaeException ex)
-                {
-                    laid = false;
-                    reason = ex.Message;
-                }
-                if (laid) continue;
-                _patchSources.Remove(face.FaceId);
-                WritePatchFreeMessage(face.FaceId, reason);
             }
             foreach (var face in _sources.Lenses.Values.ToArray())
             {
@@ -5068,7 +5045,6 @@ namespace CaeMesh
             IntervalSolution solution = SolveSweepIntervals(intervalProblem);
             if (_intervalConflict == null) solution = CheckSweepElementSizes(intervalProblem, solution);
             Dictionary<int, int> edgeIdNumOfElements = solution.EdgeIdNumOfElements;
-            foreach (var id in edgeIdNumOfElements.Keys.Where(IsPatchVariable).ToArray()) edgeIdNumOfElements.Remove(id);
             // The pieces of the edges split for the mirror planes are counted like edges, under negative ids
             _mirrorPieceCounts = edgeIdNumOfElements.Where(entry => entry.Key < 0)
                                                     .ToDictionary(entry => entry.Key, entry => entry.Value);
@@ -5082,43 +5058,6 @@ namespace CaeMesh
             foreach (var entry in edgeIdNumOfElements) Gmsh.Model.Mesh.SetTransfiniteCurve(entry.Key, entry.Value + 1);
             if (_intervalConflict != null) throw _intervalConflict;
             return directionEdgeIdNumOfElements;
-        }
-        /// <summary>
-        /// The count variables and rows of every patch source (PatchCountLayout), the targets of the variables that are
-        /// no edges added to the given ones: the edges aim at the counts their mesh sizes give them.
-        /// </summary>
-        private List<Tuple<PatchFace, PatchCountLayout>> GetSweepPatchLayouts(Dictionary<int, int> targetCounts)
-        {
-            List<Tuple<PatchFace, PatchCountLayout>> layouts = new List<Tuple<PatchFace, PatchCountLayout>>();
-            int nextVariable = PatchVariableBase;
-            foreach (var face in _patchSources.Values.OrderBy(face => face.FaceId).ToArray())
-            {
-                int[] edgeIds = face.LoopEdgeIds.SelectMany(ids => ids).ToArray();
-                double length = 0;
-                foreach (var edgeId in edgeIds)
-                {
-                    double edgeLength;
-                    Gmsh.Model.OCC.GetMass(1, edgeId, out edgeLength);
-                    length += edgeLength;
-                }
-                double size = length / edgeIds.Sum(edgeId => SweepWallTopology.GetElementCount(edgeId));
-                PatchCountLayout layout;
-                try
-                {
-                    layout = new PatchCountLayout(face, e => edgeIds[e], SweepWallTopology.GetElementCount,
-                                                  face.CutLengths, size, nextVariable);
-                }
-                catch (ArgumentException ex)
-                {
-                    _patchSources.Remove(face.FaceId);
-                    WritePatchFreeMessage(face.FaceId, ex.Message);
-                    continue;
-                }
-                nextVariable = layout.LastVirtualId - 1;
-                foreach (var entry in layout.Targets) targetCounts[entry.Key] = entry.Value;
-                layouts.Add(new Tuple<PatchFace, PatchCountLayout>(face, layout));
-            }
-            return layouts;
         }
         /// <summary>
         /// The counts of the sweep edges solved in one problem. Counts that cannot keep every hard row - the numbers of
@@ -5136,7 +5075,6 @@ namespace CaeMesh
                 List<IntervalRow> refusedRows = solution.ViolatedRows
                     .Where(row => row.Tier == IntervalRowTierEnum.Structured && !row.Name.StartsWith(_submapRowPrefix) &&
                                   !row.Name.StartsWith(_ringRowPrefix) && !row.Name.StartsWith(_lensRowPrefix) &&
-                                  !row.Name.StartsWith(_patchRowPrefix) &&
                                   row.Sides.All(side => side.All(problem.EdgeIdFixedCount.ContainsKey)))
                     .ToList();
                 if (refusedRows.Count == 0) return solution;
@@ -5279,12 +5217,7 @@ namespace CaeMesh
             int ringTargetCount;
             int pieceTargetCount;
             Dictionary<int, int> pieceTargetCounts = new Dictionary<int, int>();
-            // The parts of the edges of a patch source and its cuts are counted under ids below PatchVariableBase
-            Dictionary<int, int> patchTargetCounts = new Dictionary<int, int>();
-            List<Tuple<PatchFace, PatchCountLayout>> patchLayouts = GetSweepPatchLayouts(patchTargetCounts);
-            int patchTargetCount;
             IntervalProblem problem = new IntervalProblem(edgeId =>
-                patchTargetCounts.TryGetValue(edgeId, out patchTargetCount) ? patchTargetCount :
                 pieceTargetCounts.TryGetValue(edgeId, out pieceTargetCount) ? pieceTargetCount :
                 ringTargetCounts.TryGetValue(edgeId, out ringTargetCount) ? ringTargetCount :
                 ringedHoleTargetCounts.TryGetValue(edgeId, out ringTargetCount) ? ringTargetCount :
@@ -5488,20 +5421,6 @@ namespace CaeMesh
                     }
                 }
             }
-            // The patch sources: the parts of an edge add up to it, the sides of every lattice along a direction to those
-            // along the opposite one, and the outer cycle of an annulus to its hole. Given up, a patch source is meshed
-            // free, never refused
-            foreach (var entry in patchLayouts)
-            {
-                foreach (var id in entry.Item2.Targets.Keys)
-                {
-                    problem.AddEdge(id);
-                    problem.SetMinimum(id, 1);
-                }
-                for (int r = 0; r < entry.Item2.Rows.Count; r++)
-                    problem.AddEqualSums(_patchRowPrefix + entry.Item1.FaceId + " row " + r, IntervalRowTierEnum.Structured,
-                                         entry.Item2.Rows[r][0], entry.Item2.Rows[r][1], entry.Item1.FaceId);
-            }
             // The ring sources: every pair of edges that face each other, or the two loops, carry as many elements. Given
             // up, a ring source is meshed free, never refused
             foreach (var face in _sources.Rings.Values)
@@ -5535,8 +5454,7 @@ namespace CaeMesh
                                          sides[0], sides[1], face.FaceId);
             }
             // The recombined sources meshed free, which GmshQuadMesher turns into quads only, ask for an even total around
-            // them at the weakest tier: such a source keeps a triangle rather than move a count anything else holds. A
-            // patch source asks for it too, so that it can still be meshed in quads only when its patches are refused. One
+            // them at the weakest tier: such a source keeps a triangle rather than move a count anything else holds. One
             // with an edge the problem does not count already is left out, so that no edge is pinned for it alone; a seam,
             // which the source meets on both sides, does not count
             if (_sweepRecombine && _sweepBlocks != null)
@@ -5545,10 +5463,8 @@ namespace CaeMesh
                 HashSet<int> sweepTargetSurfaceIds = new HashSet<int>(_sweepBlocks.SelectMany(block => block.TargetSurfaceIds));
                 foreach (var surfaceId in _sweepBlocks.SelectMany(block => block.SourceSurfaceIds).Distinct().OrderBy(id => id))
                 {
-                    bool patchSource = _patchSources.ContainsKey(surfaceId) && !sweepWallSurfaceIds.Contains(surfaceId) &&
-                                       !sweepTargetSurfaceIds.Contains(surfaceId);
                     if (_fullQuadSourceIds.Contains(surfaceId) ||
-                        (!patchSource && !IsFreeSource(surfaceId, sweepWallSurfaceIds, sweepTargetSurfaceIds))) continue;
+                        !IsFreeSource(surfaceId, sweepWallSurfaceIds, sweepTargetSurfaceIds)) continue;
                     Gmsh.Model.GetAdjacencies(2, surfaceId, out _, out edgeIds);
                     int[] loopEdgeIds = GmshQuadMesher.GetParityEdgeIds(surfaceId, edgeIds.Select(id => Math.Abs(id)).ToArray());
                     if (loopEdgeIds == null || loopEdgeIds.Length == 0 ||
@@ -5596,8 +5512,7 @@ namespace CaeMesh
             }
             // The counts that do not move, and the ones QuadWild chose in an earlier round, which the walls follow unless
             // a row makes them move: the group is then meshed again with the edge fixed at the solved count
-            int[] problemEdgeIds = problem.EdgeIds.Where(id => !IsPatchVariable(id)).ToArray();
-            foreach (var edgeId in problemEdgeIds)
+            foreach (var edgeId in problem.EdgeIds.ToArray())
             {
                 if (heldDirectionEdgeIdNumOfElements != null &&
                     heldDirectionEdgeIdNumOfElements.TryGetValue(edgeId, out count)) problem.FixEdge(edgeId, count);
@@ -5614,7 +5529,7 @@ namespace CaeMesh
             double elementsPerTurn = Gmsh.Option.GetNumber("Mesh.MeshSizeFromCurvature");
             if (elementsPerTurn > 0 && _quadWildSourceIds.Count == 0)
             {
-                foreach (var edgeId in problemEdgeIds)
+                foreach (var edgeId in problem.EdgeIds.ToArray())
                 {
                     int minimum = Math.Min((int)Math.Ceiling(GetTurningAngleDeg(edgeId) * elementsPerTurn / 360 - 1E-6),
                                            SweepWallTopology.GetElementCount(edgeId));
@@ -5622,8 +5537,8 @@ namespace CaeMesh
                 }
             }
             // No edge is lowered below the count that keeps its elements within the maximum element size
-            foreach (var entry in GetMaxSizeCounts(problemEdgeIds.ToDictionary(edgeId => edgeId,
-                                                                               SweepWallTopology.GetElementCount)))
+            foreach (var entry in GetMaxSizeCounts(problem.EdgeIds.ToDictionary(edgeId => edgeId,
+                                                                                 SweepWallTopology.GetElementCount)))
                 problem.SetMaxSizeCount(entry.Key, entry.Value);
             AddSweepMirrorRows(problem, pieceTargetCounts);
             return problem;
@@ -5638,7 +5553,7 @@ namespace CaeMesh
         {
             _mirrorPlanes = new List<GmshMirrorPlane>();
             if (!_isOCC || _quadWildSourceIds.Count > 0 || _sweepBlocks == null) return;
-            HashSet<int> edgeIds = new HashSet<int>(problem.EdgeIds.Where(id => !IsPatchVariable(id)));
+            HashSet<int> edgeIds = new HashSet<int>(problem.EdgeIds);
             Dictionary<int, int> counts = edgeIds.ToDictionary(edgeId => edgeId, SweepWallTopology.GetElementCount);
             HashSet<int> pinnedEdgeIds = new HashSet<int>(edgeIds.Where(edgeId =>
                 IsFixedEdgeCount(edgeId) && (_userPinnedEdgeIds == null || _userPinnedEdgeIds.Contains(edgeId))));
@@ -6433,23 +6348,6 @@ namespace CaeMesh
                 ringFaces.TryGetValue(surfaceId, out ringFace);
                 lensFaces.TryGetValue(surfaceId, out lensFace);
                 _sources.Register(surface, structuredFace, submapFace, ringFace, lensFace, IsThinRing);
-            }
-            // A plane source of a block swept between two ends that no other kind takes may be split into patches
-            _patchSources = new Dictionary<int, PatchFace>();
-            if (_gmshData.PatchFaces == null) return;
-            HashSet<int> sweptSourceIds = new HashSet<int>(_sweepBlocks.Where(block => !block.IsRevolved)
-                                                                       .SelectMany(block => block.SourceSurfaceIds));
-            HashSet<int> revolvedSourceIds = new HashSet<int>(_sweepBlocks.Where(block => block.IsRevolved)
-                                                                          .SelectMany(block => block.SourceSurfaceIds));
-            foreach (var face in _gmshData.PatchFaces)
-            {
-                int id = face.FaceId;
-                if (!sweptSourceIds.Contains(id) || revolvedSourceIds.Contains(id) || wallSurfaceIds.Contains(id) ||
-                    _freeMeshedSurfaceIds.Contains(id) || _tetrahedralSurfaceIds.Contains(id) ||
-                    surfaceIdsWithInternalCurves.Contains(id) || !surfaceIdSurface.TryGetValue(id, out surface) ||
-                    surface.Transfinite || _sources.Structured.ContainsKey(id) || _sources.Submaps.ContainsKey(id) ||
-                    _sources.Rings.ContainsKey(id) || _sources.Lenses.ContainsKey(id)) continue;
-                _patchSources[id] = face;
             }
         }
         /// <summary>
@@ -8438,7 +8336,7 @@ namespace CaeMesh
         {
             return !wallSurfaceIds.Contains(surfaceId) && !targetSurfaceIds.Contains(surfaceId) &&
                    !_quadWildSourceIds.Contains(surfaceId) && !_transfiniteSurfaceIds.Contains(surfaceId) &&
-                   !_sources.Contains(surfaceId) && !_patchSources.ContainsKey(surfaceId);
+                   !_sources.Contains(surfaceId);
         }
         private void WriteSubmapFreeMessage(int surfaceId, string reason)
         {

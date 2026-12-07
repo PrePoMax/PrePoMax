@@ -1153,8 +1153,6 @@ edges around it, a concave arc spokes along its normals, two holes a cut across 
 corner a cut along or across its edges. The cuts and the parts of the edges they split take their numbers of elements
 in the balance with the structured faces; a face whose patches the balance cannot keep, or whose mesh would fold or
 have a quad corner of a scaled Jacobian below 0.3, is meshed free ("Patches: Surface N is meshed free - reason"). A
-plane sweep source that no single grid covers is split into patches the same way, its cuts and the parts of its edges
-counted in the interval assignment of the sweep. A
 face of
 `shell_gmsh` closed along exactly one seam
 between exactly two closed rims - a full cylinder, a cone frustum, a pipe bend, a surface of revolution or extrusion of
