@@ -1169,6 +1169,16 @@ namespace PrePoMax
                 //
                 AddInitialCondition(initialVelocity.ToInitialTranslationalVelocity());
             }
+            if (_model != null && _model.Mesh != null)
+            {
+                List<string> initialVelocityElementSetNames = new List<string>();
+                foreach (var entry in _model.Mesh.ElementSets)
+                {
+                    if (entry.Value.Internal && entry.Value.ParentMultiRegion is InitialVelocity)
+                        initialVelocityElementSetNames.Add(entry.Key);
+                }
+                foreach (var name in initialVelocityElementSetNames) _model.Mesh.ElementSets.Remove(name);
+            }
             // Compatibility v2.3.4
             UpdateGeometryPartMassProperties(false);
             // Compatibility v2.6.3

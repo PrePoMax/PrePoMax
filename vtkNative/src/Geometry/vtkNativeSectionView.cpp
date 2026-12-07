@@ -342,6 +342,39 @@ namespace vtkn
             return 0;
         }
 
+        // GetCellsOnVisibleSide: the cells whose centre of points is in front of the plane by more than a tolerance.
+        // Every cell is either kept or removed, so the cells around an axis the plane passes close to are not all
+        // removed together, as they would be if every cell the plane cuts were removed
+        vtkSmartPointer<vtkUnstructuredGrid> GetCellsOnVisibleSide(vtkUnstructuredGrid* grid, vtkPlane* plane)
+        {
+            double tolerance = 1E-6 * std::max(grid->GetLength(), DBL_MIN);
+            std::vector<double> pointValues(grid->GetNumberOfPoints());
+            double point[3];
+            for (vtkIdType i = 0; i < grid->GetNumberOfPoints(); i++)
+            {
+                grid->GetPoint(i, point);
+                pointValues[i] = plane->EvaluateFunction(point);
+            }
+            vtkNew<vtkIdList> cellIds;
+            vtkNew<vtkIdList> pointIds;
+            for (vtkIdType i = 0; i < grid->GetNumberOfCells(); i++)
+            {
+                grid->GetCellPoints(i, pointIds);
+                vtkIdType numOfPoints = pointIds->GetNumberOfIds();
+                if (numOfPoints == 0) continue;
+                double sum = 0;
+                for (vtkIdType j = 0; j < numOfPoints; j++) sum += pointValues[pointIds->GetId(j)];
+                if (sum / numOfPoints > tolerance) cellIds->InsertNextId(i);
+            }
+            if (cellIds->GetNumberOfIds() == 0) return vtkSmartPointer<vtkUnstructuredGrid>::New();
+            vtkNew<vtkExtractCells> extract;
+            extract->SetInputData(grid);
+            extract->SetCellList(cellIds);
+            extract->Update();
+            vtkSmartPointer<vtkUnstructuredGrid> kept = vtkUnstructuredGrid::SafeDownCast(extract->GetOutput());
+            return kept;
+        }
+
         vtkDataArray* GetNodeIds(vtkDataSet* data) { return data->GetPointData()->GetArray(SectionViewNodeIdsName); }
         vtkDataArray* GetElementIds(vtkDataSet* data) { return data->GetCellData()->GetArray(SectionViewElementIdsName); }
 
@@ -952,14 +985,8 @@ namespace vtkn
             return;
         }
         std::set<FaceNodeKey> outerFaces = GetFaceNodeKeys(GetBoundary(grid));
-        // Whole elements on the visible side of the plane
-        vtkNew<vtkExtractGeometry> extract;
-        extract->SetImplicitFunction(SectionPlane);
-        extract->ExtractInsideOff();
-        extract->ExtractBoundaryCellsOff();
-        extract->SetInputData(grid);
-        extract->Update();
-        vtkUnstructuredGrid* kept = vtkUnstructuredGrid::SafeDownCast(extract->GetOutput());
+        // Whole elements whose centre is on the visible side of the plane
+        vtkSmartPointer<vtkUnstructuredGrid> kept = GetCellsOnVisibleSide(grid, SectionPlane);
         std::set<int> keptElementIds;
         vtkDataArray* keptIds = GetElementIds(kept);
         for (vtkIdType i = 0; keptIds != nullptr && i < keptIds->GetNumberOfTuples(); i++)
