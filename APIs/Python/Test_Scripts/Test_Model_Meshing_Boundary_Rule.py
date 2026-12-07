@@ -13,8 +13,8 @@
 #    of their extent:
 #      the faces whose sides break the rule at a fillet the submapping turns in keep their mesh and say why: the turns
 #      that clear the side leave more irregular nodes inside than they put right at the edge;
-#      the rounded rectangle and the stadium, single loops without a corner, clear it with a row all round;
-#      the L with two chamfers of 135 degrees keeps the rule as laid and its mesh;
+#      the rounded rectangle and the stadium, which the submapping lays with rows along their round ends, the L
+#      with two chamfers of 135 degrees and the face with a fillet in a corner keep the rule as laid and their mesh;
 #      the faces whose fillet node the turns cannot move and whose loop has corners keep their mesh and say so.
 #    The faces that are mirror images across their planes stay so.
 #
@@ -31,8 +31,8 @@ DIVISIONS = 25.0
 # By part number: what 'Irregular' does to the face
 CLEARED = []
 TRAILING = [0, 2, 3, 9]
-ROWED = [5, 7]
-KEPT_RULE = [1, 6]
+ROWED = []
+KEPT_RULE = [1, 5, 6, 7]
 REFUSED = [4, 8]
 
 

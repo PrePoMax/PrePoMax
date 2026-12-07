@@ -533,8 +533,9 @@ namespace CaeMesh
         /// face alone: the triangles and NumOfJoinedRings rings of elements around them, the nodes on the edge of the
         /// patch and the fixed nodes of the face held, the free ones moved on the surface. The patch is kept only when
         /// the cleanup joins every triangle and no element folds; the cleanup moves the nodes on the tangent planes of
-        /// the surface and they are put onto it once, after. A face whose triangles are left keeps its free mesh (Lay).
-        /// Returns whether the face has no triangle left.
+        /// the surface and they are put onto it once, after. Otherwise the patch grows to twice the rings and then to
+        /// the whole face. A face whose triangles are left keeps its free mesh (Lay). Returns whether the face has no
+        /// triangle left.
         /// </summary>
         private static bool JoinRowEndTriangles(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads)
         {
@@ -544,17 +545,23 @@ namespace CaeMesh
             List<int> triangles = Enumerable.Range(0, face.Elements.Length).Where(e => face.Elements[e].Length == 3)
                                             .ToList();
             if (triangles.Count == 0) return true;
-            return TryJoinTriangles(surfaceId, face, triangles, quads);
+            // The patch grows when the cleanup cannot join every triangle in it, up to the whole face
+            foreach (var numOfRings in new int[] { NumOfJoinedRings, 2 * NumOfJoinedRings, int.MaxValue })
+            {
+                if (TryJoinTriangles(surfaceId, face, triangles, quads, numOfRings)) return true;
+            }
+            return false;
         }
         /// <summary>
         /// The cleanup of the patch of JoinRowEndTriangles; returns whether every triangle was joined and the face
         /// written.
         /// </summary>
-        private static bool TryJoinTriangles(int surfaceId, RowFace face, List<int> triangles, bool quads)
+        private static bool TryJoinTriangles(int surfaceId, RowFace face, List<int> triangles, bool quads,
+                                             int numOfRings)
         {
             // The patch: the triangles and the rings of elements around them
             HashSet<int> patch = new HashSet<int>(triangles);
-            for (int ring = 0; ring < NumOfJoinedRings; ring++)
+            for (int ring = 0; ring < numOfRings && patch.Count < face.Elements.Length; ring++)
             {
                 foreach (var e in patch.ToArray())
                 {
