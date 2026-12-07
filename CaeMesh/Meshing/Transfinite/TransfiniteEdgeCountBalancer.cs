@@ -185,7 +185,8 @@ namespace CaeMesh
                     maxSizeCounts.TryGetValue(edgeId, out count)) problem.SetMaxSizeCount(edgeId, count);
             }
             foreach (var pair in pairs)
-                problem.AddEqualSums("Surface " + pair.FaceId, IntervalRowTierEnum.Hard, pair.SideA, pair.SideB, pair.FaceId);
+                problem.AddEqualSums("Surface " + pair.FaceId, IntervalRowTierEnum.Hard, pair.SideA, pair.SideB, pair.FaceId,
+                                     pair.Offset);
             foreach (var triple in triples)
                 problem.AddThreeSided("Surface " + triple.FaceId, IntervalRowTierEnum.Hard, triple.Sides, triple.FaceId);
             foreach (var separation in separations)

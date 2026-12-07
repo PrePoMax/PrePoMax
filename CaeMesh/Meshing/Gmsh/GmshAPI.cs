@@ -5357,6 +5357,7 @@ namespace CaeMesh
             // source is meshed free, never refused
             foreach (var face in _sources.Submaps.Values)
             {
+                face.WithoutArcStrips = Gmsh.Model.GetType(2, face.FaceId) != "Plane";
                 int bound = _fullQuadSourceIds.Contains(face.FaceId) ? 2 : 1;
                 SubmapFace[] loops = face.Loops;
                 for (int l = 0; l < loops.Length; l++)
@@ -5382,10 +5383,11 @@ namespace CaeMesh
                                                   loops[l].EdgeIds, SubmapFace.MinNumberOfElementsRound, face.FaceId);
                         continue;
                     }
-                    problem.AddEqualSums(loopName + " along i", IntervalRowTierEnum.Structured, pairs[0].SideA,
-                                         pairs[0].SideB, face.FaceId);
-                    problem.AddEqualSums(loopName + " along j", IntervalRowTierEnum.Structured, pairs[1].SideA,
-                                         pairs[1].SideB, face.FaceId);
+                    for (int p = 0; p < pairs.Length; p++)
+                        problem.AddEqualSums(loopName + (pairs.Length == 1 ? " with the rows along its arc" :
+                                                         p == 0 ? " along i" : " along j"),
+                                             IntervalRowTierEnum.Structured, pairs[p].SideA, pairs[p].SideB,
+                                             face.FaceId, pairs[p].Offset);
                 }
                 double[] lengths = new double[face.EdgeIds.Length];
                 for (int k = 0; k < lengths.Length; k++) Gmsh.Model.OCC.GetMass(1, face.EdgeIds[k], out lengths[k]);
@@ -6941,6 +6943,8 @@ namespace CaeMesh
             HashSet<int> thinFallbackFaceIds =
                 new HashSet<int>(_lensFallbackFaces.Values.Where(face => GmshLensMesher.IsThin(face, naturalCounts))
                                                           .Select(face => face.FaceId));
+            // Only a plane face is laid with the rows along its arcs (GmshArcStrip), and its counts balanced for them
+            foreach (var face in submapped) face.WithoutArcStrips = Gmsh.Model.GetType(2, face.FaceId) != "Plane";
             HashSet<int> trialEdgeIds = new HashSet<int>();
             foreach (var face in submapped.Where(face => _lensFallbackFaces.ContainsKey(face.FaceId)).ToArray())
             {
@@ -7424,6 +7428,20 @@ namespace CaeMesh
                         if (thinFallbackFaceIds.Contains(face.FaceId)) thinLensFaceIds.Add(face.FaceId);
                     }
                     submapped = submapped.Where(face => !refusedFaces.Contains(face)).ToList();
+                    continue;
+                }
+                // A face that cannot take the counts the rows along its arc ask for joins the next balance without them
+                List<SubmapFace> stripFaces = submapped.Where(face => dropped.ContainsKey(face) && face.HasBalancedArcStrip &&
+                                                                      face.GetIndivisibleCountReason(edgeIdCount) == null)
+                                                       .ToList();
+                if (stripFaces.Count > 0)
+                {
+                    foreach (var face in stripFaces)
+                    {
+                        face.WithoutArcStrips = true;
+                        _writeOutput?.Invoke(NameGmshEntities("Submapping: Surface " + face.FaceId + " is laid without " +
+                                                              "the rows along its arc - " + dropped[face] + "."));
+                    }
                     continue;
                 }
                 // A dropped submapped face that is a lens face joins the next balance as one

@@ -325,6 +325,24 @@ namespace CaeMesh
             quads = null;
             innerUv = null;
             innerXyz = null;
+            // A run of edges that turns on a curve is followed by two rows of quads (GmshArcStrip)
+            reason = null;
+            if (face.Loops.Length == 1 && face.GetArcStrips().Count > 0 &&
+                Gmsh.Model.GetType(2, face.FaceId) == "Plane" &&
+                GetLogicalEdgeNodes(face.FaceId, face, out var stripTags, out var stripXyz, out var stripUv, out _) &&
+                GmshArcStrip.TryMap(face, face.LogicalEdgeDirections, stripXyz.ToArray(), stripUv.ToArray(),
+                                    out grid, out quads, out innerUv, out innerXyz, out _, out middleNodes))
+            {
+                loopTags = new List<IntPtr>[][] { stripTags.ToArray() };
+                loopXyz = new double[][][][] { stripXyz.ToArray() };
+                loopUv = new double[][][][] { stripUv.ToArray() };
+                return true;
+            }
+            grid = null;
+            quads = null;
+            innerUv = null;
+            innerXyz = null;
+            middleNodes = null;
             bool placed = TryPlaceHoles(face, out var tags, out var xyz, out var uv, out _, out int[][] holeOffsets, out reason);
             loopTags = tags;
             loopXyz = xyz;

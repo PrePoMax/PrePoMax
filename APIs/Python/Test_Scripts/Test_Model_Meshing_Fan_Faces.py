@@ -35,12 +35,14 @@ MAX_SIZE = 5.0
 SPACING = 150.0
 SHAPES = ["pentagon", "hexagon", "house", "stretched hexagon", "cut square", "short side hexagon"]
 # By shape: the elements, the valences of the inner nodes that are not in four elements and the floor of the worst
-# corner sine; filled from a run of the script with RECORD set to 1
+# corner sine; filled from a run of the script with RECORD set to 1. The cut square follows its quarter circle with
+# two rows of quads (GmshArcStrip), its turn a node of five two rows in (108 elements, a node of three on the arc and
+# a floor of 0.85 before)
 EXPECTED = {"pentagon": (180, [5], 0.94),
             "hexagon": (150, [6], 0.85),
             "house": (117, [5], 0.75),
             "stretched hexagon": (168, [], 0.75),
-            "cut square": (108, [], 0.85),
+            "cut square": (112, [5], 0.7),
             "short side hexagon": (168, [], 0.75)}
 HEPTAGON = (103, [7], 0.6)
 # The heptagon is the eighth shape of quad_dominant_faces.brep along x

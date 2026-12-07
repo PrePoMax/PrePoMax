@@ -30,9 +30,13 @@
 #  - A full-quad recombination meshes the filleted L and the rounded rectangle submapped with even fillets; gmsh
 #    subdivides its full-quad mesh before SubmapMapping replaces it, so the mesher splits the fillets of the full
 #    counts. The rounded rectangle keeps fillets of 2 elements, their odd halves balancing each other along both axes.
-#    6 elements set on the fillet of the L leave halves of 3 that every other edge, even under the full-quad
-#    recombination, cannot balance: the L is meshed free and the message names the fillet. Second order elements keep
-#    the L submapped.
+#    6 elements set on the fillet of the L leave halves of 3, which the rows along the fillet do not split: the L is
+#    laid with them under the full-quad recombination as well (meshed free with a message naming the odd halves of the
+#    fillet before the rows). Second order elements keep the L submapped.
+#  - The filleted L, the filleted chamfered L and the filleted U are laid with two rows of quads along the run of edges
+#    that turns at each fillet, from corner to corner (GmshArcStrip): the counts are balanced for the rows, every node
+#    of the fillet lies in two quads and the turn of the lattice is a node of five quads two rows in (80, 76 and 98
+#    quads, the turn a node of three on the fillet, before).
 #  - submap_fillets_sweep.brep: the filleted L, the chamfered L, an I section with four root fillets and the house,
 #    extruded by 30 mm and swept: hexahedra only, the source a grid with four quads around every inner node, the
 #    hexahedra a multiple of its quads. The source of the house, whose submapped grid is uneven and which a sweep does
@@ -68,8 +72,8 @@ SOLIDS = ["filleted L", "chamfered L", "I section", "house"]
 FILLET_LENGTH = round(math.pi * 5.0 / 2, 3)
 # By shape: the turns of the edges that turn in their middle, how many vertices of 135 degrees are sides, and the quads
 # at the element size 5
-EXPECTED = {"filleted L": ([-1], 0, 80), "chamfered L": ([], 1, 76), "filleted chamfered L": ([-1], 1, 76),
-            "filleted U": ([-1, -1], 0, 98), "rounded rectangle": ([1, 1, 1, 1], 0, 140),
+EXPECTED = {"filleted L": ([-1], 0, 76), "chamfered L": ([], 1, 76), "filleted chamfered L": ([-1], 1, 72),
+            "filleted U": ([-1, -1], 0, 130), "rounded rectangle": ([1, 1, 1, 1], 0, 140),
             "round L": ([1], 0, 72), "cylinder L": ([-1], 0, 45), "slot": ([2, 2], 0, 112)}
 # The quads of the house, laid as five blocks around one inner node (96 of a submapped grid before)
 HOUSE_QUADS = 65
@@ -80,10 +84,13 @@ MIN_LENS_SCALED_JACOBIAN = 0.5
 # that grid lies inside a ring along its outline
 ROUNDED_RECTANGLE_SIZES = [3.5, 2.5]
 ROUNDED_RECTANGLE_RING_SIZES = [2.5]
-# The hexahedra of the swept solids at the element size 5
-EXPECTED_HEXAHEDRA = {"filleted L": 616, "chamfered L": 456, "I section": 532, "house": 480}
+# The hexahedra of the swept solids at the element size 5, the filleted L on its source with the rows along its
+# fillet (616 before)
+EXPECTED_HEXAHEDRA = {"filleted L": 532, "chamfered L": 456, "I section": 532, "house": 480}
 # The swept solids whose source is meshed free (the house: 576 hexahedra on a submapped source before)
 FREE_SOURCES = ["house"]
+# The inner nodes of five quads where the rows along a fillet turn the lattice (GmshArcStrip), by shape
+STRIP_NODES = {"filleted L": 1, "filleted chamfered L": 1, "filleted U": 2}
 
 
 def check(condition, message):
@@ -267,12 +274,13 @@ def unrolled(xyz):
     return (RADIUS * math.atan2(xyz[1], xyz[0] - CYLINDER_AXIS_X), xyz[2])
 
 
-def check_submapped(face, name):
-    """Quadrilaterals only, four quads around every inner node, and no quad corner below the floor or folded."""
+def check_submapped(face, name, irregular_count=0):
+    """Quadrilaterals only, four quads around every inner node but the given number, and no quad corner below the
+    floor or folded."""
     kinds = face.kinds()
     check(list(kinds.keys()) == ["quadrilateral"], name + " must be quadrilaterals only: " + str(kinds))
     irregular = face.irregular_inner_nodes()
-    check(len(irregular) == 0, name + " has " + str(len(irregular)) + " inner nodes without four quads")
+    check(len(irregular) == irregular_count, name + " has " + str(len(irregular)) + " inner nodes without four quads")
     quality = face.min_scaled_jacobian()
     check(quality is not None and quality >= 0.2, name + " has a quad corner of the scaled Jacobian " + str(quality))
     return quality
@@ -367,7 +375,7 @@ def check_shells(parts):
         if name in LENS_GRIDS:
             quality = check_lens_grid(face, "the " + name)
         else:
-            quality = check_submapped(face, "the " + name)
+            quality = check_submapped(face, "the " + name, STRIP_NODES.get(name, 0))
         messages = submapping_messages(part.name)
         check(len(messages) == 0, "the " + kind + " " + name + " wrote: " + str(messages))
         check(len(face.elements) == EXPECTED[name][2], "the " + name + " has " + str(len(face.elements)) +
@@ -448,7 +456,7 @@ def check_pinned_fillet(parts):
     #
     mesh(part, pins=[(edge_id, 6)])
     face = FaceMesh(part.name, plane_xy)
-    quality = check_submapped(face, "the L with 6 elements on its fillet")
+    quality = check_submapped(face, "the L with 6 elements on its fillet", 1)
     check(edge_count(geometry_id) == 6 and len(submapping_messages(part.name)) == 0,
           "the L with 6 elements on its fillet must keep them, submapped")
     print("filleted L with 6 elements on its fillet: submapped", face.kinds(), "worst scaled Jacobian",
@@ -461,7 +469,7 @@ def check_variants(parts):
         part = parts[name]
         mesh(part, recombine="SimpleFullQuad")
         face = FaceMesh(part.name, plane_xy)
-        quality = check_submapped(face, "the " + name + " with the full-quad recombination")
+        quality = check_submapped(face, "the " + name + " with the full-quad recombination", STRIP_NODES.get(name, 0))
         fillets = [edge_count(g) for length, edges in edges_by_length(part).items()
                    if abs(length - FILLET_LENGTH) < 1E-2 for e, g in edges]
         check(len(fillets) > 0 and all(count % 2 == 0 for count in fillets) and
@@ -478,16 +486,15 @@ def check_variants(parts):
     face = FaceMesh(part.name, plane_xy)
     messages = submapping_messages(part.name)
     print("filleted L with the full-quad recombination and 6 elements on its fillet:", face.kinds(), messages)
-    check(is_free(face) and len(messages) == 1 and "full-quad" in messages[0] and
-          "odd halves of Edge " + str(edge_id) in messages[0],
-          "the full-quad L with 6 elements on its fillet must be free with a message naming the odd halves of the " +
-          "fillet: " + str(messages))
+    check_submapped(face, "the full-quad L with 6 elements on its fillet", 1)
+    check(edge_count(geometry_id) == 6 and len(messages) == 0,
+          "the full-quad L with 6 elements on its fillet must keep them, laid with the rows along it: " + str(messages))
     #
     mesh(part, second_order=True)
     face = FaceMesh(part.name, plane_xy)
     check(all(count == 8 for count in face.node_counts), "the second order filleted L has elements of other than 8 " +
           "nodes: " + str(set(face.node_counts)))
-    check_submapped(face, "the second order filleted L")
+    check_submapped(face, "the second order filleted L", 1)
     print("filleted L: second order submapped,", len(face.elements), "quads of 8 nodes")
 
 
@@ -560,8 +567,8 @@ def check_sweeps():
         uv = dict((node, (mesh_.xyz[node][0], mesh_.xyz[node][1])) for quad in source for node in quad)
         irregular = irregular_inner_nodes(source)
         quality = min_scaled_jacobian(source, uv)
-        check((len(irregular) == 0 or name in FREE_SOURCES) and quality >= 0.2, "the source of the swept " + name +
-              " has " +
+        check((len(irregular) == STRIP_NODES.get(name, 0) or name in FREE_SOURCES) and quality >= 0.2,
+              "the source of the swept " + name + " has " +
               str(len(irregular)) + " inner nodes without four quads and a worst scaled Jacobian of " + str(quality))
         check(len(source) > 0 and len(mesh_.elements) % len(source) == 0,
               "the hexahedra of the " + name + " are not a multiple of its " + str(len(source)) + " source quads")
