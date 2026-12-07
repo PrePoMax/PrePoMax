@@ -48,7 +48,7 @@ namespace CaeMesh
         private const int NumOfEvenOutPasses = 2;
         private const double StraightenedShare = 0.9;
         private const double StraightenedMinScaledJacobian = 0.6;
-        private const int NumOfLayRounds = 3;
+        private const int NumOfLayRounds = 4;
         public const double CornerMergeMaxAngleDeg = 135;
         public const double FanMinAngleDeg = 225;
         public const double LaidMinScaledJacobian = 0.45;
@@ -105,7 +105,8 @@ namespace CaeMesh
         /// below LaidMinScaledJacobian and LaidWorstCornerShare of the worst one of the free mesh, or below that one
         /// when it is lower; otherwise the free mesh is put back, the nodes of the loops within NumOfLeftOutRings rings
         /// of elements of each element whose worst corner is lower get no copy, and the rows are laid again, at most
-        /// NumOfLayRounds times. Returns whether the face has rows; reason, when it has none for that, why.
+        /// NumOfLayRounds times. Rows Insert refuses for their worst corners are laid again in the same way without the
+        /// nodes near those. Returns whether the face has rows; reason, when it has none for that, why.
         /// </summary>
         public static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
                                bool quadDominant, out string reason)
@@ -121,18 +122,27 @@ namespace CaeMesh
             double worst = originalWorst;
             bool mergeCorners = true;
             int round = 0;
+            HashSet<IntPtr> badTags = new HashSet<IntPtr>();
             while (round < NumOfLayRounds)
             {
-                if (!Insert(surfaceId, boundaryLayer, quads, triangles, mergeCorners, leftOutTags, out _, out reason))
+                if (!Insert(surfaceId, boundaryLayer, quads, triangles, mergeCorners, leftOutTags, badTags, out _,
+                            out reason))
                 {
+                    if (reason == null)
+                    {
+                        if (round == 0) return false;
+                        break;
+                    }
                     // Rows refused with the corners merged are laid once more without
-                    if (mergeCorners && reason != null)
+                    if (mergeCorners)
                     {
                         mergeCorners = false;
                         continue;
                     }
-                    if (round == 0) return false;
-                    break;
+                    int numOfLeftOutTags = leftOutTags.Count;
+                    leftOutTags.UnionWith(badTags);
+                    if (leftOutTags.Count == numOfLeftOutTags || ++round == NumOfLayRounds) return false;
+                    continue;
                 }
                 RowFace laid = null;
                 try
@@ -164,15 +174,24 @@ namespace CaeMesh
         /// </summary>
         private static bool AddLeftOutTags(RowFace face, double floor, HashSet<IntPtr> leftOutTags)
         {
+            return AddLeftOutTags(face, face.Elements, face.Xyz, face.Normals, null, floor, leftOutTags);
+        }
+        /// <summary>
+        /// Adds the tags as above for the elements laid on the face, each node of them standing for the node of the
+        /// face at the same index of sources, or for itself without sources.
+        /// </summary>
+        private static bool AddLeftOutTags(RowFace face, int[][] elements, double[][] xyz, double[][] normals,
+                                           int[] sources, double floor, HashSet<IntPtr> leftOutTags)
+        {
             HashSet<int> rowNodes = new HashSet<int>(face.RowLoops.SelectMany(l => face.Loops[l]));
             HashSet<int> reached = new HashSet<int>();
-            foreach (var element in face.Elements)
+            foreach (var element in elements)
             {
                 double worst = 1;
                 for (int c = 0; c < element.Length; c++)
-                    worst = Math.Min(worst, GmshQuadMesher.GetSpaceScaledJacobian(element, c, face.Xyz, face.Normals,
+                    worst = Math.Min(worst, GmshQuadMesher.GetSpaceScaledJacobian(element, c, xyz, normals,
                                                                                   face.Orientation));
-                if (worst < floor) reached.UnionWith(element);
+                if (worst < floor) reached.UnionWith(sources == null ? element : element.Select(node => sources[node]));
             }
             for (int ring = 0; ring < NumOfLeftOutRings; ring++)
             {
@@ -189,13 +208,15 @@ namespace CaeMesh
         /// Lays the rows on the face of the gmsh surface, no copy given to the nodes of the left out tags. Without
         /// triangles, as a full-quad mesh needs, a loop gets its row only where every node of it gets a copy. Returns
         /// whether its elements were replaced; numOfRowElements is the number of elements in its rows, and reason, when
-        /// the rows were refused, why.
+        /// the rows were refused, why. Rows refused for folding or for their worst corners give badTags the tags
+        /// AddLeftOutTags would add for them.
         /// </summary>
         private static bool Insert(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
-                                   bool mergeCorners, HashSet<IntPtr> leftOutTags, out int numOfRowElements,
-                                   out string reason)
+                                   bool mergeCorners, HashSet<IntPtr> leftOutTags, HashSet<IntPtr> badTags,
+                                   out int numOfRowElements, out string reason)
         {
             numOfRowElements = 0;
+            badTags.Clear();
             RowFace face;
             if (!TryReadFace(surfaceId, boundaryLayer, out face, out reason)) return false;
             int numOfNodes = face.NodeTags.Count;
@@ -301,6 +322,11 @@ namespace CaeMesh
                 foreach (var e in fan.FirstElements) elementFanCopy[e] = fan.FirstCopy;
                 foreach (var e in fan.SecondElements) elementFanCopy[e] = fan.SecondCopy;
             }
+            int numOfAllNodes = numOfNodes + copiedNodes.Count + cornerNodes.Count + 2 * fanNodes.Count;
+            int[] sources = Enumerable.Range(0, numOfAllNodes).ToArray();
+            for (int k = 0; k < copiedNodes.Count; k++) sources[numOfNodes + k] = copiedNodes[k];
+            for (int k = 0; k < cornerNodes.Count; k++) sources[numOfNodes + copiedNodes.Count + k] = cornerNodes[k];
+            foreach (var node in fanNodes) sources[fans[node].FirstCopy] = sources[fans[node].SecondCopy] = node;
             HashSet<int> cornerElements = new HashSet<int>(corners.Values.Select(corner => corner[2]));
             List<int[]> newElements = new List<int[]>();
             for (int e = 0; e < face.Elements.Length; e++)
@@ -338,7 +364,6 @@ namespace CaeMesh
                 numOfRowElements++;
             }
             int[][] rowElements = newElements.ToArray();
-            int numOfAllNodes = numOfNodes + copiedNodes.Count + cornerNodes.Count + 2 * fanNodes.Count;
             double[][] rowXyz = new double[numOfAllNodes][];
             double[][] rowUv = new double[numOfAllNodes][];
             Array.Copy(face.Xyz, rowXyz, numOfNodes);
@@ -396,10 +421,13 @@ namespace CaeMesh
                 placed = numOfFolded == 0;
             }
             // The shared copies at the corners may fold the elements they take over until the smoothing untangles them
+            double floor = Math.Min(gmshMinScaledJacobian, MinScaledJacobian);
             if (!placed && cornerNodes.Count == 0)
             {
                 reason = "its rows fold however thin they are laid";
                 numOfRowElements = 0;
+                AddLeftOutTags(face, rowElements, rowXyz, GmshQuadMesher.GetNormals(surfaceId, rowUv), sources, floor,
+                               badTags);
                 return false;
             }
             int[] freeNodes = Enumerable.Range(face.NumOfFixedNodes, numOfAllNodes - face.NumOfFixedNodes).ToArray();
@@ -407,13 +435,14 @@ namespace CaeMesh
                                    SubmapFaceDetector.MinScaledJacobian);
             double minScaledJacobian = GmshQuadSurface.Judge(surfaceId, rowXyz, rowUv, rowElements, null,
                                                              out numOfFolded);
-            double floor = Math.Min(gmshMinScaledJacobian, MinScaledJacobian);
             if (numOfFolded > 0 || minScaledJacobian < floor)
             {
                 reason = numOfFolded > 0 ? numOfFolded + " of the elements fold" :
                          "the rows would have a corner of the scaled Jacobian " + Math.Round(minScaledJacobian, 3) +
                          ", below " + Math.Round(floor, 3);
                 numOfRowElements = 0;
+                AddLeftOutTags(face, rowElements, rowXyz, GmshQuadMesher.GetNormals(surfaceId, rowUv), sources, floor,
+                               badTags);
                 return false;
             }
             Write(face, rowElements, rowXyz, rowUv, quads);
