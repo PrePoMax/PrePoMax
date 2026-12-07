@@ -1140,7 +1140,7 @@ none of these kinds takes - one with five right angles, or with corners of 135 d
 with turns found by search: every vertex that is not straight may be an end, lie on a side or be a corner of the
 lattice where that leaves its elements a corner of 0.5 at least, the turns must close the lattice, and the best grid
 is kept when it reaches 0.5 and its elements are evenly sized: the sides of each direction of the lattice may be at
-most 1.5 times as long on one side as on the other, and its largest elements at most 2.5 times as long as its
+most 1.5 times as long on one side as on the other, and its largest elements at most 2 times as long as its
 smallest. Such a face takes the numbers of elements the structured faces beside it carry and is meshed free when it
 cannot. With the submapping on, a face of five, six or seven corners is laid as that many blocks of quads around one
 inner node, as a three-sided face is laid as three, whatever the setting of the three-sided faces: side k carries the

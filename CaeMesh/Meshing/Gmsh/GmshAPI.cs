@@ -7720,9 +7720,10 @@ namespace CaeMesh
             double meanCornerSine;
             double areaRatio;
             string reason;
-            if (!GmshSubmapMesher.Evaluate(face, out minScaledJacobian, out reason, keepOrthogonal, out _,
-                                           out meanCornerSine, out areaRatio)) return null;
             string prefix = "its grid, with the turns found for it, ";
+            if (!GmshSubmapMesher.Evaluate(face, out minScaledJacobian, out reason, keepOrthogonal, out _,
+                                           out meanCornerSine, out areaRatio))
+                return prefix + "can not be laid: " + (reason ?? "it does not map onto the face");
             if (minScaledJacobian < SubmapFaceDetector.MinSearchedGridQuality)
                 return prefix + "has a quad corner of the scaled Jacobian " + Math.Round(minScaledJacobian, 3) +
                        ", below " + SubmapFaceDetector.MinSearchedGridQuality;

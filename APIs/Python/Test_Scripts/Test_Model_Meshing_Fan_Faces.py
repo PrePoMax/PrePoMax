@@ -35,7 +35,7 @@ MAX_SIZE = 5.0
 SPACING = 150.0
 SHAPES = ["pentagon", "hexagon", "house", "stretched hexagon", "cut square", "short side hexagon"]
 # By shape: the elements, the valences of the inner nodes that are not in four elements and the floor of the worst
-# corner sine; filled from a run of the script with RECORD set
+# corner sine; filled from a run of the script with RECORD set to 1
 EXPECTED = {"pentagon": (180, [5], 0.94),
             "hexagon": (150, [6], 0.85),
             "house": (117, [5], 0.75),
@@ -45,7 +45,7 @@ EXPECTED = {"pentagon": (180, [5], 0.94),
 HEPTAGON = (103, [7], 0.6)
 # The heptagon is the eighth shape of quad_dominant_faces.brep along x
 HEPTAGON_INDEX = 7
-RECORD = os.environ.get("PMX_FAN_RECORD") is not None
+RECORD = os.environ.get("PMX_FAN_RECORD") == "1"
 
 
 def check(condition, message):
@@ -173,7 +173,7 @@ def main():
                 int(round(min(c[0] for c in part.get_vertex_data().coordinates) / SPACING)) == HEPTAGON_INDEX]
     check(len(heptagon) == 1, "quad_dominant_faces.brep holds " + str(len(heptagon)) + " heptagons instead of one")
     check_shape("heptagon", measure(heptagon[0], "Mapped"), HEPTAGON)
-    print("TEST PASSED")
+    print("TEST RECORDED" if RECORD else "TEST PASSED")
 
 
 main()

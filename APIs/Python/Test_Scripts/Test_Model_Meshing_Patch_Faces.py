@@ -28,10 +28,10 @@ from System.Windows.Forms import Application
 MAX_SIZE = 3.0
 SPACING = 150.0
 SHAPES = ["rod", "notched square"]
-# By shape: the elements and the floor of the worst corner sine; filled from a run of the script with RECORD set
+# By shape: the elements and the floor of the worst corner sine; filled from a run of the script with RECORD set to 1
 EXPECTED = {"rod": (242, 0.70),
             "notched square": (1084, 0.76)}
-RECORD = os.environ.get("PMX_PATCH_RECORD") is not None
+RECORD = os.environ.get("PMX_PATCH_RECORD") == "1"
 
 
 def check(condition, message):
@@ -143,7 +143,7 @@ def main():
               str(expected[0]))
         check(quality >= expected[1], "the " + name + " has a corner of the sine " + str(quality) + ", below " +
               str(expected[1]))
-    print("TEST PASSED")
+    print("TEST RECORDED" if RECORD else "TEST PASSED")
 
 
 main()

@@ -57,7 +57,6 @@ namespace CaeMesh
             List<double[]>[] edgeXyz = new List<double[]>[numOfEdges];
             double[][] edgeShares = new double[numOfEdges][];
             double[] edgeLengths = new double[numOfEdges];
-            int[] edgeLoops = new int[numOfEdges];
             int first = 0;
             for (int l = 0; l < face.LoopEdgeIds.Length; l++)
             {
@@ -79,7 +78,6 @@ namespace CaeMesh
                     }
                     edgeTags[e] = tags;
                     edgeXyz[e] = xyz;
-                    edgeLoops[e] = l;
                     double[] alongs = new double[xyz.Count];
                     for (int i = 1; i < xyz.Count; i++) alongs[i] = alongs[i - 1] + GetDistance(xyz[i - 1], xyz[i]);
                     edgeLengths[e] = alongs[xyz.Count - 1];

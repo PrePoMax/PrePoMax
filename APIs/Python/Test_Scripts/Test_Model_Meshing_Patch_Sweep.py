@@ -30,7 +30,7 @@ NAMES = ["rod", "notched square"]
 # run of the script with RECORD set
 EXPECTED = {"rod": (250, 0.79),
             "notched square": (1394, 0.70)}
-RECORD = os.environ.get("PMX_PATCH_RECORD") is not None
+RECORD = os.environ.get("PMX_PATCH_RECORD") == "1"
 
 
 def check(condition, message):
@@ -155,7 +155,7 @@ def main():
               " quadrilaterals instead of " + str(expected[0]))
         check(quality >= expected[1], "the " + name + " has a hexahedron of the scaled Jacobian " + str(quality) +
               ", below " + str(expected[1]))
-    print("TEST PASSED")
+    print("TEST RECORDED" if RECORD else "TEST PASSED")
 
 
 main()

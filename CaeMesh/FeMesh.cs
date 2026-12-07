@@ -6107,6 +6107,8 @@ namespace CaeMesh
                 int[] faceIds = Enumerable.Range(0, transfinite.Length).Where(i => !transfinite[i]).ToArray();
                 foreach (var face in SubmapFaceDetector.DetectByTurnSearch(this, part, faceIds))
                     transfinite[face.FaceId] = true;
+                faceIds = Enumerable.Range(0, transfinite.Length).Where(i => !transfinite[i]).ToArray();
+                foreach (var face in PatchFaceDetector.Detect(this, part, faceIds)) transfinite[face.FaceId] = true;
             }
             return transfinite;
         }

@@ -1314,15 +1314,6 @@ namespace CaeMesh
         /// much longer the largest elements are, and the mean scaled Jacobian of all quad corners, which tells a grid
         /// sheared throughout from one sheared only at its worst corner; infinity and zero when the grid is not laid.
         /// </summary>
-        /// <summary>
-        /// The quality of the trial grid of a detected face of one loop, with its ratio of the largest to the smallest
-        /// quad by their areas and the mean scaled Jacobian of its corners (GetGridQuality).
-        /// </summary>
-        internal static double GetTrialGridQuality(FeMesh mesh, VisualizationData vis, SubmapFace face,
-                                                   out double sizeRatio, out double meanQuality)
-        {
-            return GetGridQuality(mesh, vis, face, out sizeRatio, out meanQuality);
-        }
         private static double GetGridQuality(FeMesh mesh, VisualizationData vis, SubmapFace face, out double sizeRatio,
                                              out double meanQuality)
         {

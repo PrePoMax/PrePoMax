@@ -9,7 +9,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using CaeGlobals;
 
@@ -33,7 +32,6 @@ namespace CaeMesh
         private readonly Dictionary<string, PatchSolution> _solutions;
         private readonly HashSet<string> _solving;
         private readonly Dictionary<string, PatchEvaluation> _evaluations;
-        private readonly Stopwatch _stopwatch;
         private int _evaluationsAtStart;
         /// <summary>
         /// The least interior angle of a vertex a cut starts at as at a reflex vertex.
@@ -79,7 +77,6 @@ namespace CaeMesh
         public const double GoodPatchQuality = 0.85;
         public const int MaxDepth = 8;
         public const int MaxNumOfEvaluations = 3000;
-        public const long MaxMilliseconds = 2000;
         public const int MaxNumOfLoopEdges = 64;
         private const double MeanQualityTolerance = 0.01;
         private const double StraightToleranceDeg = 20;
@@ -108,7 +105,6 @@ namespace CaeMesh
             _solutions = new Dictionary<string, PatchSolution>();
             _solving = new HashSet<string>();
             _evaluations = new Dictionary<string, PatchEvaluation>();
-            _stopwatch = Stopwatch.StartNew();
         }
 
 
@@ -188,7 +184,6 @@ namespace CaeMesh
             }
             if (cuts == null)
             {
-                _stopwatch.Restart();
                 _evaluationsAtStart = _evaluations.Count;
                 PatchSolution solution = Solve(graph, regions[0], 0);
                 if (solution == null) return null;
@@ -248,8 +243,7 @@ namespace CaeMesh
         {
             get
             {
-                return _evaluations.Count - _evaluationsAtStart > MaxNumOfEvaluations ||
-                       _stopwatch.ElapsedMilliseconds > MaxMilliseconds;
+                return _evaluations.Count - _evaluationsAtStart > MaxNumOfEvaluations;
             }
         }
         private PatchSolution Solve(PatchGraph graph, PatchRegion region, int depth)
