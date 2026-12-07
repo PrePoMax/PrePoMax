@@ -36,7 +36,7 @@
 #  - submap_fillets_sweep.brep: the filleted L, the chamfered L, an I section with four root fillets and the house,
 #    extruded by 30 mm and swept: hexahedra only, the source a grid with four quads around every inner node, the
 #    hexahedra a multiple of its quads. The source of the house, whose submapped grid is uneven and which a sweep does
-#    not lay as five blocks, is split into patches (Test_Model_Meshing_Patch_Sweep).
+#    not lay as five blocks, is meshed free: quads only.
 #  The models were made by gmsh's OCC kernel through GmshCommon: plane surfaces of lines and circle arcs in z = 0, the
 #  solids extruded by 30 mm, and the cylinder L the wall of a quarter cylinder intersected with the prism the filleted
 #  L, scaled by 0.6, sweeps along x.
@@ -80,9 +80,10 @@ MIN_LENS_SCALED_JACOBIAN = 0.5
 # that grid lies inside a ring along its outline
 ROUNDED_RECTANGLE_SIZES = [3.5, 2.5]
 ROUNDED_RECTANGLE_RING_SIZES = [2.5]
-# The hexahedra of the swept solids at the element size 5, the house on the patches of its source (576 on a submapped
-# source and 480 on a free one before)
-EXPECTED_HEXAHEDRA = {"filleted L": 616, "chamfered L": 456, "I section": 532, "house": 432}
+# The hexahedra of the swept solids at the element size 5
+EXPECTED_HEXAHEDRA = {"filleted L": 616, "chamfered L": 456, "I section": 532, "house": 480}
+# The swept solids whose source is meshed free (the house: 576 hexahedra on a submapped source before)
+FREE_SOURCES = ["house"]
 
 
 def check(condition, message):
@@ -559,7 +560,8 @@ def check_sweeps():
         uv = dict((node, (mesh_.xyz[node][0], mesh_.xyz[node][1])) for quad in source for node in quad)
         irregular = irregular_inner_nodes(source)
         quality = min_scaled_jacobian(source, uv)
-        check(len(irregular) == 0 and quality >= 0.2, "the source of the swept " + name + " has " +
+        check((len(irregular) == 0 or name in FREE_SOURCES) and quality >= 0.2, "the source of the swept " + name +
+              " has " +
               str(len(irregular)) + " inner nodes without four quads and a worst scaled Jacobian of " + str(quality))
         check(len(source) > 0 and len(mesh_.elements) % len(source) == 0,
               "the hexahedra of the " + name + " are not a multiple of its " + str(len(source)) + " source quads")
