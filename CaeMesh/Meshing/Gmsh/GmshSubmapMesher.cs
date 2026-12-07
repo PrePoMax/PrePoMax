@@ -25,9 +25,11 @@ namespace CaeMesh
     /// included, is first smoothed and judged on the surface itself, in space (GmshQuadSurface.SmoothGrid).
     /// On request the grid of a plane face keeps its lattice
     /// lines straight where that gives a good grid (SubmapMapping), and at right angles where it has no round hole
-    /// and its boundary nodes lie on such lines. The straight lines pass through a ring, and only the nodes at the
-    /// ring are then moved: those the ring is laid on and the inner nodes within a quarter of the elements along a
-    /// side of the square of the hole, less one, from that square. If the straight-grid attempt for a ring fails or
+    /// and its boundary nodes lie on such lines. The straight lines pass through the ring of a round hole, and only
+    /// the nodes at the ring are then moved: those the ring is laid on and the inner nodes within a quarter of the
+    /// elements along a side of the square of the hole, less one, from that square. The straight lines end on the
+    /// ring of a hole without corners, which stays where it is laid, as the edges of the face are spaced to face its
+    /// nodes (GmshShellSubmapSpacing). If the straight-grid attempt for a ring fails or
     /// gives straight lines with quality below SubmapMapping.MinStraightGridQuality, the whole grid is also tried
     /// with smoothing. Of the valid grids, the one with the higher minimum scaled Jacobian is kept, with ties
     /// keeping the first grid. An edge that turns in its middle is split at its middle node into the two logical
@@ -394,6 +396,9 @@ namespace CaeMesh
         {
             reason = null;
             int surfaceId = face.FaceId;
+            bool[] fixedRings = ringLoops.Select((ring, l) => ring && l > 0 && !face.Loops[l].IsRound &&
+                                                              IsSmoothLoop(face.Loops[l])).ToArray();
+            bool[] freeLoops = ringLoops.Select((ring, l) => ring && !fixedRings[l]).ToArray();
             SubmapGrid grid;
             try
             {
@@ -401,7 +406,7 @@ namespace CaeMesh
                 {
                     Gmsh.Model.GetValue(2, surfaceId, uv, out double[] coor);
                     return coor;
-                }, keepOrthogonal, keepStraight, ringLoops);
+                }, keepOrthogonal, keepStraight, freeLoops);
             }
             catch (CaeException ex)
             {
@@ -410,8 +415,8 @@ namespace CaeMesh
             }
             int numOfFoldedQuads = grid.NumberOfFoldedQuads;
             double minScaledJacobian = grid.MinScaledJacobian;
-            AddRings(surfaceId, grid, loopXyz, loopUv, gridXyz, gridUv, out int[][] quads, out double[][] innerUv,
-                     out double[][] innerXyz, ref numOfFoldedQuads, ref minScaledJacobian);
+            AddRings(surfaceId, grid, loopXyz, loopUv, gridXyz, gridUv, fixedRings, out int[][] quads,
+                     out double[][] innerUv, out double[][] innerXyz, ref numOfFoldedQuads, ref minScaledJacobian);
             if (!curved && loopUv.Length == 1 && numOfFoldedQuads == 0 && minScaledJacobian < SubmapFaceDetector.MinScaledJacobian)
                 RefineFilletCorners(face, grid, loopUv[0], loopXyz[0], ref quads, ref innerUv, ref innerXyz,
                                     ref minScaledJacobian);
@@ -804,8 +809,8 @@ namespace CaeMesh
         /// along the loop are long in the mean and no thicker than half of the room beside the loop; false where
         /// less than MinRingRoom of that length lies there, or a node cannot be placed on the surface.
         /// </summary>
-        private static bool TryGetOffsetLoop(int surfaceId, double[][][] loopXyz, double[][][] loopUv, double faceSide,
-                                             double room, out double[][][] offsetXyz, out double[][][] offsetUv)
+        internal static bool TryGetOffsetLoop(int surfaceId, double[][][] loopXyz, double[][][] loopUv, double faceSide,
+                                              double room, out double[][][] offsetXyz, out double[][][] offsetUv)
         {
             offsetXyz = null;
             offsetUv = null;
@@ -902,11 +907,11 @@ namespace CaeMesh
         /// descent SubmapMapping ends with, in the frame of the outer loop, so that the five elements at a corner of
         /// the square of a hole share its angle; in a grid of straight lattice lines (SubmapGrid.HasStraightLines)
         /// only the nodes the grid was laid on and the inner nodes near the square of the hole are moved, so the
-        /// lines stay straight away from the hole. The number of folded quads and the worst scaled Jacobian of a quad
+        /// lines stay straight away from the hole, and none at the fixed rings, those of holes without corners. The number of folded quads and the worst scaled Jacobian of a quad
         /// corner are then those of all the quads in that frame; without a ring they are left as given.
         /// </summary>
         private static void AddRings(int surfaceId, SubmapGrid grid, double[][][][] loopXyz, double[][][][] loopUv,
-                                     double[][][][] gridXyz, double[][][][] gridUv, out int[][] quads,
+                                     double[][][][] gridXyz, double[][][][] gridUv, bool[] fixedRings, out int[][] quads,
                                      out double[][] innerUv, out double[][] innerXyz, ref int numOfFoldedQuads,
                                      ref double minScaledJacobian)
         {
@@ -917,6 +922,7 @@ namespace CaeMesh
             List<double[]> allInnerUv = new List<double[]>(innerUv);
             List<double[]> allInnerXyz = new List<double[]>(innerXyz);
             Dictionary<int, int> ringNodeIds = new Dictionary<int, int>();
+            List<bool> fixedRingNodes = new List<bool>();
             List<int[]> ringSides = new List<int[]>();
             int edge = 0;
             for (int l = 0; l < loopUv.Length; l++)
@@ -929,6 +935,7 @@ namespace CaeMesh
                         ringNodeIds.Add(grid.GetBoundaryNodeId(edge, i), grid.NumberOfBoundaryNodes + allInnerUv.Count);
                         allInnerUv.Add(gridUv[l][k][i]);
                         allInnerXyz.Add(gridXyz[l][k][i]);
+                        fixedRingNodes.Add(fixedRings[l]);
                         ringSides.Add(new int[] { grid.GetBoundaryNodeId(edge, i),
                                                   grid.GetBoundaryNodeId(edge, i + 1) });
                     }
@@ -1000,7 +1007,8 @@ namespace CaeMesh
             if (grid.HasStraightLines)
             {
                 bool[] moves = new bool[numOfNodes];
-                for (int n = numOfBoundaryNodes + grid.NumberOfInnerNodes; n < numOfNodes; n++) moves[n] = true;
+                for (int n = numOfBoundaryNodes + grid.NumberOfInnerNodes; n < numOfNodes; n++)
+                    moves[n] = !fixedRingNodes[n - numOfBoundaryNodes - grid.NumberOfInnerNodes];
                 int[][] logical = grid.LogicalCoordinates;
                 edge = 0;
                 for (int l = 0; l < loopUv.Length; l++)
@@ -1017,7 +1025,7 @@ namespace CaeMesh
                         minJ = Math.Min(minJ, corner[1]);
                         maxJ = Math.Max(maxJ, corner[1]);
                     }
-                    if (ReferenceEquals(loopUv[l], gridUv[l])) continue;
+                    if (ReferenceEquals(loopUv[l], gridUv[l]) || fixedRings[l]) continue;
                     int zone = (Math.Max(maxI - minI, maxJ - minJ) - 1) / RingZoneDivisor;
                     for (int n = numOfBoundaryNodes; n < numOfBoundaryNodes + grid.NumberOfInnerNodes; n++)
                         moves[n] |= logical[n][0] >= minI - zone && logical[n][0] <= maxI + zone &&

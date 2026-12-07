@@ -21,6 +21,8 @@ namespace CaeMesh
     /// laid on (those of the circle on the outer side of its ring, or its own without a ring) and a clearance of
     /// RoundHoleClearance of the distance between two of them. The lattice is then centred on the hole, and the
     /// lines beside the hole, which the evening places, pass it clear.
+    /// The lines that end on a hole without corners that its grid is laid a ring thickness outside of
+    /// (GmshSubmapMesher.GetRingLoops) aim at the nodes of that ring rather than at those of the hole.
     /// </summary>
     internal static class GmshShellSubmapSpacing
     {
@@ -70,6 +72,7 @@ namespace CaeMesh
             int[][] offsets = null;
             double[][][] ringUv = new double[loops.Length][][];
             double[][][] ringPoints = new double[loops.Length][][];
+            double[][][] shifts = new double[loops.Length][][];
             if (withRoundHoles ? loops.Length > 1 : counts.Skip(1).Any(count => count != null))
             {
                 double[][][] uv;
@@ -110,7 +113,9 @@ namespace CaeMesh
                         for (int k = 0, n = 0; k < 4; n += counts[1][k], k++) uv[1][n] = corners[k];
                     }
                 }
-                if (!MapHoleOutlines(uv, counts, outlines, ringUv, ringPoints)) return null;
+                double[][][] shiftUv = new double[loops.Length][][];
+                if (withRoundHoles) GetRingShifts(face.FaceId, loops, loopNodes, shiftUv);
+                if (!MapHoleOutlines(uv, counts, outlines, ringUv, ringPoints, shiftUv, shifts)) return null;
             }
             //
             var nodes = new List<(int I, int J, GmshShellSpacingNode X, GmshShellSpacingNode Y)>();
@@ -155,8 +160,11 @@ namespace CaeMesh
                     {
                         if (!positions.Add((i, j))) return null;
                         var node = loopNodes[l][firstNode];
-                        nodes.Add((i, j, new GmshShellSpacingNode(node.Edge, node.Index, a[0] - from * sx, sx),
-                                         new GmshShellSpacingNode(node.Edge, node.Index, a[1] - from * sy, sy)));
+                        double[] shift = shifts[l] != null ? shifts[l][firstNode] : new double[2];
+                        double offsetX = a[0] - from * sx + shift[0];
+                        double offsetY = a[1] - from * sy + shift[1];
+                        nodes.Add((i, j, new GmshShellSpacingNode(node.Edge, node.Index, offsetX, sx),
+                                         new GmshShellSpacingNode(node.Edge, node.Index, offsetY, sy)));
                     }
                 }
                 cornerI[l][numOfSegments] = i;
@@ -264,8 +272,47 @@ namespace CaeMesh
             }
             return sides;
         }
+        /// <summary>
+        /// The step in the parameters from each node of a hole without corners to the node a ring thickness outside it
+        /// that the grid of the face is laid on (GmshSubmapMesher.GetRingLoops), null for a hole without such a ring.
+        /// </summary>
+        private static void GetRingShifts(int surfaceId, SubmapFace[] loops,
+                                          (GmshShellSpacingEdge Edge, int Index, int Step)[][] loopNodes,
+                                          double[][][] shiftUv)
+        {
+            if (loopNodes[0] == null) return;
+            double[][][] xyz = new double[loops.Length][][];
+            double[][][] uv = new double[loops.Length][][];
+            try
+            {
+                for (int l = 0; l < loops.Length; l++)
+                {
+                    if (loopNodes[l] == null || (l > 0 && !GmshSubmapMesher.IsSmoothLoop(loops[l]))) continue;
+                    xyz[l] = loopNodes[l].Select(node => node.Edge.GetPoint(node.Index)).ToArray();
+                    uv[l] = GmshThreeBlockMesher.GetParametricCoordinates(surfaceId, xyz[l].ToList());
+                }
+            }
+            catch (CaeException)
+            {
+                return;
+            }
+            double faceSide = ThreeBlockMapping.GetSignedArea(uv[0], uv[0].Length) < 0 ? -1 : 1;
+            for (int l = 1; l < loops.Length; l++)
+            {
+                if (uv[l] == null) continue;
+                double[][][] closedXyz = new double[][][] { xyz[l].Concat(new[] { xyz[l][0] }).ToArray() };
+                double[][][] closedUv = new double[][][] { uv[l].Concat(new[] { uv[l][0] }).ToArray() };
+                if (!GmshSubmapMesher.TryGetOffsetLoop(surfaceId, closedXyz, closedUv, faceSide,
+                                                       GmshSubmapMesher.GetRingRoom(loops, l), out _,
+                                                       out double[][][] offsetUv))
+                    continue;
+                shiftUv[l] = new double[uv[l].Length][];
+                for (int n = 0; n < uv[l].Length; n++)
+                    shiftUv[l][n] = new double[] { offsetUv[0][n][0] - uv[l][n][0], offsetUv[0][n][1] - uv[l][n][1] };
+            }
+        }
         private static bool MapHoleOutlines(double[][][] uv, int[][] counts, double[][][] outlines, double[][][] ringUv,
-                                            double[][][] ringPoints)
+                                            double[][][] ringPoints, double[][][] shiftUv, double[][][] shifts)
         {
             double[][] outer = outlines[0];
             int count = outer.Length;
@@ -320,6 +367,16 @@ namespace CaeMesh
                     double u = uv[l][n][0] - u0;
                     double v = uv[l][n][1] - v0;
                     outlines[l][k] = new double[] { x0 + xu * u + xv * v, y0 + yu * u + yv * v };
+                }
+                if (shiftUv[l] != null)
+                {
+                    shifts[l] = new double[shiftUv[l].Length][];
+                    for (int n = 0; n < shiftUv[l].Length; n++)
+                    {
+                        double u = shiftUv[l][n][0];
+                        double v = shiftUv[l][n][1];
+                        shifts[l][n] = new double[] { xu * u + xv * v, yu * u + yv * v };
+                    }
                 }
                 if (ringUv[l] == null) continue;
                 ringPoints[l] = new double[ringUv[l].Length][];

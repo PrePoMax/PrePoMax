@@ -117,11 +117,13 @@ namespace CaeMesh
         }
         /// <summary>
         /// Places the round holes of a submapped face in the lattice of its nodes as they lie now and aims the
-        /// lattice lines at them. False for a face without a round hole or one that finds no place.
+        /// lattice lines at them, and aims the lines that end on a hole without corners at the ring around it. False
+        /// for a face without such a hole or one that finds no place.
         /// </summary>
         public bool PlaceRoundHoles(Dictionary<int, GmshShellSpacingEdge> edges)
         {
-            if (_submap == null || !_submap.Loops.Any(loop => loop.IsRound)) return false;
+            if (_submap == null || !(_submap.Loops.Any(loop => loop.IsRound) ||
+                                     _submap.Loops.Skip(1).Any(GmshSubmapMesher.IsSmoothLoop))) return false;
             var pairs = GmshShellSubmapSpacing.GetPairs(_submap, edges, true, out var targets);
             if (pairs == null || pairs.Count == 0) return false;
             _pairs = pairs;
