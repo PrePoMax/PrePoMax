@@ -92,6 +92,13 @@ namespace CaeMesh
             return true;
         }
         /// <summary>
+        /// Whether the time of the budget of the face is up.
+        /// </summary>
+        public static bool IsOutOfTime()
+        {
+            return _watch != null && _watch.ElapsedMilliseconds > _limitMs;
+        }
+        /// <summary>
         /// Clears the budget of the face.
         /// </summary>
         public static void ClearBudget()
@@ -288,19 +295,30 @@ namespace CaeMesh
         {
             if (frozenNodes.Contains(a) || frozenNodes.Contains(b) || frozenNodes.Contains(c) ||
                 frozenNodes.Contains(d)) return double.NegativeInfinity;
-            // The diagonal must not be an edge already
-            if (nodeElements[c].Any(e => elements[e].Contains(d))) return double.NegativeInfinity;
             double gain = 0;
-            foreach (var change in new Tuple<int, int>[] { Tuple.Create(a, -1), Tuple.Create(b, -1),
-                                                            Tuple.Create(c, 1), Tuple.Create(d, 1) })
+            if (!AddGain(a, -1, ideals, weights, nodeElements, boundaryNodes, ref gain) ||
+                !AddGain(b, -1, ideals, weights, nodeElements, boundaryNodes, ref gain) ||
+                !AddGain(c, 1, ideals, weights, nodeElements, boundaryNodes, ref gain) ||
+                !AddGain(d, 1, ideals, weights, nodeElements, boundaryNodes, ref gain)) return double.NegativeInfinity;
+            // The diagonal must not be an edge already
+            foreach (var e in nodeElements[c])
             {
-                int node = change.Item1;
-                int count = nodeElements[node].Count;
-                int changed = count + change.Item2;
-                if (changed < (boundaryNodes.Contains(node) ? 1 : 3)) return double.NegativeInfinity;
-                gain += weights[node] * (Math.Abs(count - ideals[node]) - Math.Abs(changed - ideals[node]));
+                if (Array.IndexOf(elements[e], d) >= 0) return double.NegativeInfinity;
             }
             return gain;
+        }
+        /// <summary>
+        /// Adds to gain the fall of the cost of the node when its number of elements changes by change; false when
+        /// the node would be left in too few.
+        /// </summary>
+        private static bool AddGain(int node, int change, int[] ideals, double[] weights, List<int>[] nodeElements,
+                                    ICollection<int> boundaryNodes, ref double gain)
+        {
+            int count = nodeElements[node].Count;
+            int changed = count + change;
+            if (changed < (boundaryNodes.Contains(node) ? 1 : 3)) return false;
+            gain += weights[node] * (Math.Abs(count - ideals[node]) - Math.Abs(changed - ideals[node]));
+            return true;
         }
         /// <summary>
         /// Splits the two quads of the turn along its diagonal, with no smoothing; returns the turn with the quads it
@@ -409,10 +427,20 @@ namespace CaeMesh
         {
             first = -1;
             second = -1;
-            List<int> both = nodeElements[a].Where(e => elements[e].Contains(b)).ToList();
-            if (both.Count != 2 || both.Any(e => elements[e].Length != 4)) return false;
-            first = both[0];
-            second = both[1];
+            int numOfBoth = 0;
+            foreach (var e in nodeElements[a])
+            {
+                if (Array.IndexOf(elements[e], b) < 0) continue;
+                if (++numOfBoth > 2) break;
+                if (numOfBoth == 1) first = e;
+                else second = e;
+            }
+            if (numOfBoth != 2 || elements[first].Length != 4 || elements[second].Length != 4)
+            {
+                first = -1;
+                second = -1;
+                return false;
+            }
             return true;
         }
         /// <summary>
@@ -421,29 +449,46 @@ namespace CaeMesh
         /// </summary>
         private static int[] GetHexagon(int[] first, int[] second, int a, int b)
         {
-            Dictionary<int, int> next = new Dictionary<int, int>();
-            foreach (var element in new int[][] { first, second })
+            // The edges of the two quads but the shared one, each from its node to the next
+            int[] froms = new int[8];
+            int[] tos = new int[8];
+            int numOfEdges = 0;
+            for (int q = 0; q < 2; q++)
             {
+                int[] element = q == 0 ? first : second;
                 for (int k = 0; k < 4; k++)
                 {
                     int from = element[k];
                     int to = element[(k + 1) % 4];
                     if ((from == a && to == b) || (from == b && to == a)) continue;
-                    if (next.ContainsKey(from)) return null;
-                    next[from] = to;
+                    if (GetNext(froms, tos, numOfEdges, from) != -1) return null;
+                    froms[numOfEdges] = from;
+                    tos[numOfEdges] = to;
+                    numOfEdges++;
                 }
             }
-            List<int> hexagon = new List<int> { a };
-            while (hexagon.Count < 6)
+            int[] hexagon = new int[6];
+            hexagon[0] = a;
+            for (int k = 1; k < 6; k++)
             {
-                int following;
-                if (!next.TryGetValue(hexagon[hexagon.Count - 1], out following) || following == a) return null;
-                hexagon.Add(following);
+                int following = GetNext(froms, tos, numOfEdges, hexagon[k - 1]);
+                if (following == -1 || following == a) return null;
+                for (int j = 0; j < k; j++)
+                {
+                    if (hexagon[j] == following) return null;
+                }
+                hexagon[k] = following;
             }
-            int last;
-            if (!next.TryGetValue(hexagon[5], out last) || last != a || hexagon.Distinct().Count() != 6 ||
-                hexagon[3] != b) return null;
-            return hexagon.ToArray();
+            if (GetNext(froms, tos, numOfEdges, hexagon[5]) != a || hexagon[3] != b) return null;
+            return hexagon;
+        }
+        private static int GetNext(int[] froms, int[] tos, int numOfEdges, int from)
+        {
+            for (int k = 0; k < numOfEdges; k++)
+            {
+                if (froms[k] == from) return tos[k];
+            }
+            return -1;
         }
         /// <summary>
         /// The elements of each node.

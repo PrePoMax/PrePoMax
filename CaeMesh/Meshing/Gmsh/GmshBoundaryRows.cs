@@ -534,8 +534,9 @@ namespace CaeMesh
         /// patch and the fixed nodes of the face held, the free ones moved on the surface. The patch is kept only when
         /// the cleanup joins every triangle and no element folds; the cleanup moves the nodes on the tangent planes of
         /// the surface and they are put onto it once, after. Otherwise the patch grows to twice the rings and then to
-        /// the whole face. A face whose triangles are left keeps its free mesh (Lay). Returns whether the face has no
-        /// triangle left.
+        /// the whole face, while the time of the face is not up (GmshBoundaryValences.IsOutOfTime) and the patch is
+        /// larger than the one before. A face whose triangles are left keeps its free mesh (Lay). Returns whether the
+        /// face has no triangle left.
         /// </summary>
         private static bool JoinRowEndTriangles(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads)
         {
@@ -546,9 +547,12 @@ namespace CaeMesh
                                             .ToList();
             if (triangles.Count == 0) return true;
             // The patch grows when the cleanup cannot join every triangle in it, up to the whole face
+            int numOfTriedElements = 0;
             foreach (var numOfRings in new int[] { NumOfJoinedRings, 2 * NumOfJoinedRings, int.MaxValue })
             {
-                if (TryJoinTriangles(surfaceId, face, triangles, quads, numOfRings)) return true;
+                if (numOfRings > NumOfJoinedRings && GmshBoundaryValences.IsOutOfTime()) return false;
+                if (TryJoinTriangles(surfaceId, face, triangles, quads, numOfRings, ref numOfTriedElements))
+                    return true;
             }
             return false;
         }
@@ -557,7 +561,7 @@ namespace CaeMesh
         /// written.
         /// </summary>
         private static bool TryJoinTriangles(int surfaceId, RowFace face, List<int> triangles, bool quads,
-                                             int numOfRings)
+                                             int numOfRings, ref int numOfTriedElements)
         {
             // The patch: the triangles and the rings of elements around them
             HashSet<int> patch = new HashSet<int>(triangles);
@@ -568,6 +572,9 @@ namespace CaeMesh
                     foreach (var node in face.Elements[e]) patch.UnionWith(face.NodeElements[node]);
                 }
             }
+            // A patch no larger than the one tried before is the same patch
+            if (patch.Count <= numOfTriedElements) return false;
+            numOfTriedElements = patch.Count;
             int[] patchElements = patch.OrderBy(e => e).ToArray();
             int[] nodes = patchElements.SelectMany(e => face.Elements[e]).Distinct().ToArray();
             Dictionary<int, int> local = new Dictionary<int, int>();
