@@ -342,33 +342,29 @@ namespace vtkn
             return 0;
         }
 
-        // GetCellsOnVisibleSide: the cells with no point behind the plane and at least one in front of it, the points
-        // within a tolerance of the plane counting as on it
+        // GetCellsOnVisibleSide: the cells whose centre of points is in front of the plane by more than a tolerance.
+        // Every cell is either kept or removed, so the cells around an axis the plane passes close to are not all
+        // removed together, as they would be if every cell the plane cuts were removed
         vtkSmartPointer<vtkUnstructuredGrid> GetCellsOnVisibleSide(vtkUnstructuredGrid* grid, vtkPlane* plane)
         {
             double tolerance = 1E-6 * std::max(grid->GetLength(), DBL_MIN);
-            std::vector<signed char> pointSides(grid->GetNumberOfPoints());
+            std::vector<double> pointValues(grid->GetNumberOfPoints());
             double point[3];
             for (vtkIdType i = 0; i < grid->GetNumberOfPoints(); i++)
             {
                 grid->GetPoint(i, point);
-                double value = plane->EvaluateFunction(point);
-                pointSides[i] = value > tolerance ? 1 : value < -tolerance ? -1 : 0;
+                pointValues[i] = plane->EvaluateFunction(point);
             }
             vtkNew<vtkIdList> cellIds;
             vtkNew<vtkIdList> pointIds;
             for (vtkIdType i = 0; i < grid->GetNumberOfCells(); i++)
             {
                 grid->GetCellPoints(i, pointIds);
-                bool behind = false;
-                bool inFront = false;
-                for (vtkIdType j = 0; j < pointIds->GetNumberOfIds(); j++)
-                {
-                    signed char pointSide = pointSides[pointIds->GetId(j)];
-                    if (pointSide < 0) behind = true;
-                    else if (pointSide > 0) inFront = true;
-                }
-                if (inFront && !behind) cellIds->InsertNextId(i);
+                vtkIdType numOfPoints = pointIds->GetNumberOfIds();
+                if (numOfPoints == 0) continue;
+                double sum = 0;
+                for (vtkIdType j = 0; j < numOfPoints; j++) sum += pointValues[pointIds->GetId(j)];
+                if (sum / numOfPoints > tolerance) cellIds->InsertNextId(i);
             }
             if (cellIds->GetNumberOfIds() == 0) return vtkSmartPointer<vtkUnstructuredGrid>::New();
             vtkNew<vtkExtractCells> extract;
@@ -989,8 +985,7 @@ namespace vtkn
             return;
         }
         std::set<FaceNodeKey> outerFaces = GetFaceNodeKeys(GetBoundary(grid));
-        // Whole elements on the visible side of the plane; a node on the plane does not cut its elements, so the
-        // elements around an axis the plane contains stay
+        // Whole elements whose centre is on the visible side of the plane
         vtkSmartPointer<vtkUnstructuredGrid> kept = GetCellsOnVisibleSide(grid, SectionPlane);
         std::set<int> keptElementIds;
         vtkDataArray* keptIds = GetElementIds(kept);
