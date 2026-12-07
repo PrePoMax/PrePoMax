@@ -1,4 +1,4 @@
-// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
+﻿// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
 //
 // Licensed under the terms defined in the LICENSE file located in the root directory of this source code.
 //
@@ -27,6 +27,7 @@ namespace CaeMesh
         // Variables                                                                                                    
         private const int NumOfGridSmoothingSweeps = 50;
         private const double ParameterTolerance = 1E-6;
+        private const double ParameterStep = 1E-6;
         private readonly int _surfaceId;
         private readonly double[][] _uv;
         private readonly double _size;
@@ -71,6 +72,132 @@ namespace CaeMesh
                 uv[node] = surface.Uv[node];
             }
             return true;
+        }
+        /// <summary>
+        /// Smooths the free nodes of the elements like Smooth, but the nodes move in the tangent planes of the surface
+        /// at them during the sweeps and are put onto the surface once, in one batch, when the sweeps end: the
+        /// elements are judged again in space after that and the result is kept only when nothing folds and their
+        /// worst scaled Jacobian is not lower than before. Only the nodes of the given elements are looked at, so the
+        /// arrays may hold more. Returns whether the nodes moved.
+        /// </summary>
+        public static bool SmoothOnTangents(int surfaceId, double[][] xyz, double[][] uv, int[][] elements,
+                                            int[] freeNodes, int maxNumOfSweeps, double target)
+        {
+            if (freeNodes.Length == 0 || elements.Length == 0) return false;
+            // The nodes of the elements alone, numbered anew
+            int[] nodes = elements.SelectMany(element => element).Distinct().ToArray();
+            Dictionary<int, int> index = new Dictionary<int, int>();
+            for (int k = 0; k < nodes.Length; k++) index[nodes[k]] = k;
+            double[][] localXyz = nodes.Select(node => (double[])xyz[node].Clone()).ToArray();
+            double[][] localUv = nodes.Select(node => (double[])uv[node].Clone()).ToArray();
+            int[][] localElements = elements.Select(element => element.Select(node => index[node]).ToArray())
+                                            .ToArray();
+            int[] localFree = freeNodes.Where(index.ContainsKey).Select(node => index[node]).ToArray();
+            if (localFree.Length == 0) return false;
+            double orientation;
+            double[][] normals = GetUnitNormals(surfaceId, localXyz, localUv, localElements, null, out orientation);
+            double before = QuadSmoothing.GetSpaceMinScaledJacobian(localXyz, normals, localElements, orientation);
+            double[][] originalXyz = localXyz.Select(point => (double[])point.Clone()).ToArray();
+            QuadSmoothing.SmoothRegionInSpace(localXyz, normals, localElements, localFree, orientation, maxNumOfSweeps,
+                                              target, new GmshTangentSurface());
+            List<int> moved = localFree.Where(k => !localXyz[k].SequenceEqual(originalXyz[k])).ToList();
+            if (moved.Count == 0) return false;
+            List<int> unplaced = PlaceByParameters(surfaceId, localXyz, localUv, normals, moved, originalXyz);
+            GmshQuadSurface surface = new GmshQuadSurface(surfaceId, localUv, GetSize(localXyz));
+            if (unplaced.Count > 0)
+                surface.Project(localXyz, normals, unplaced, unplaced.Select(k => originalXyz[k]).ToArray());
+            double after = QuadSmoothing.GetSpaceMinScaledJacobian(localXyz, normals, localElements, orientation);
+            if (!(after > 0) || !(after >= before)) return false;
+            foreach (var k in moved)
+            {
+                xyz[nodes[k]] = localXyz[k];
+                uv[nodes[k]] = surface.Uv[k];
+            }
+            return true;
+        }
+        /// <summary>
+        /// Puts the nodes moved in the tangent planes back onto the surface by their parameters: the derivatives of the
+        /// surface at the parameters of each node, from its points ParameterStep of the parameter range away, turn its
+        /// move into a step of its parameters, and the surface there gives its new coordinates, parameters and normal.
+        /// The surface is only evaluated, never searched for the closest point. Returns the nodes this cannot place -
+        /// where the derivatives do not span a plane, as at a pole, or the surface gives no point - which are left
+        /// where they are.
+        /// </summary>
+        internal static List<int> PlaceByParameters(int surfaceId, double[][] xyz, double[][] uv, double[][] normals,
+                                                   List<int> nodes, double[][] originalXyz)
+        {
+            double[] low;
+            double[] high;
+            Gmsh.Model.GetParametrizationBounds(2, surfaceId, out low, out high);
+            if (low == null || high == null || low.Length < 2 || high.Length < 2) return nodes;
+            double du = ParameterStep * (high[0] - low[0]);
+            double dv = ParameterStep * (high[1] - low[1]);
+            if (!(du > 0) || !(dv > 0)) return nodes;
+            int count = nodes.Count;
+            double[] shifted = new double[4 * count];
+            for (int i = 0; i < count; i++)
+            {
+                double[] p = uv[nodes[i]];
+                shifted[4 * i] = p[0] + du;
+                shifted[4 * i + 1] = p[1];
+                shifted[4 * i + 2] = p[0];
+                shifted[4 * i + 3] = p[1] + dv;
+            }
+            double[] values;
+            Gmsh.Model.GetValue(2, surfaceId, shifted, out values);
+            if (values == null || values.Length != 6 * count) return nodes;
+            double[] steps = new double[2 * count];
+            bool[] valid = new bool[count];
+            for (int i = 0; i < count; i++)
+            {
+                int node = nodes[i];
+                double[] ju = new double[3];
+                double[] jv = new double[3];
+                double[] move = new double[3];
+                for (int d = 0; d < 3; d++)
+                {
+                    ju[d] = (values[6 * i + d] - originalXyz[node][d]) / du;
+                    jv[d] = (values[6 * i + 3 + d] - originalXyz[node][d]) / dv;
+                    move[d] = xyz[node][d] - originalXyz[node][d];
+                }
+                double a = Dot(ju, ju);
+                double b = Dot(ju, jv);
+                double c = Dot(jv, jv);
+                double determinant = a * c - b * b;
+                if (!(determinant > 1E-12 * a * c)) continue;
+                double ru = Dot(ju, move);
+                double rv = Dot(jv, move);
+                steps[2 * i] = uv[node][0] + (c * ru - b * rv) / determinant;
+                steps[2 * i + 1] = uv[node][1] + (a * rv - b * ru) / determinant;
+                valid[i] = !double.IsNaN(steps[2 * i]) && !double.IsNaN(steps[2 * i + 1]);
+            }
+            double[] placed;
+            double[] flatNormals;
+            Gmsh.Model.GetValue(2, surfaceId, steps, out placed);
+            Gmsh.Model.GetNormal(surfaceId, steps, out flatNormals);
+            List<int> unplaced = new List<int>();
+            for (int i = 0; i < count; i++)
+            {
+                int node = nodes[i];
+                if (!valid[i] || placed == null || placed.Length != 3 * count || flatNormals == null ||
+                    flatNormals.Length != 3 * count)
+                {
+                    unplaced.Add(node);
+                    continue;
+                }
+                double[] point = new double[] { placed[3 * i], placed[3 * i + 1], placed[3 * i + 2] };
+                double[] normal = new double[] { flatNormals[3 * i], flatNormals[3 * i + 1], flatNormals[3 * i + 2] };
+                double length = Math.Sqrt(Dot(normal, normal));
+                if (point.Any(double.IsNaN) || !(length > 0))
+                {
+                    unplaced.Add(node);
+                    continue;
+                }
+                xyz[node] = point;
+                uv[node] = new double[] { steps[2 * i], steps[2 * i + 1] };
+                normals[node] = normal.Select(value => value / length).ToArray();
+            }
+            return unplaced;
         }
         /// <summary>
         /// The unit normals of the surface at the nodes, null at a pole node and where the surface has none, and the
@@ -164,6 +291,10 @@ namespace CaeMesh
                                       boundaryUv.Concat(innerUv).ToArray(), elements, poleNodes,
                                       out numOfFoldedElements);
             return true;
+        }
+        private static double Dot(double[] a, double[] b)
+        {
+            return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         }
         /// <summary>
         /// The length of the diagonal of the box around the nodes.

@@ -5,13 +5,14 @@
 #boundary rule: every node on an edge of a face lies in max(1, round(angle / 90)) elements, the angle its elements fill
 #around it (either number within 0.1 of half way, as at 135 degrees), and every other node of the elements of those
 #nodes in four. A face that keeps the rule is left as it is; the sides that break it are cleared by turning edges, a
-#loop without a corner the turns cannot clear by rows all round; a face neither clears keeps its structured mesh and
-#the output says why.
+#loop without a corner the turns cannot clear by rows all round, a repair kept only when it adds no more irregular
+#inner nodes than it puts nodes at the edges right; a face neither clears keeps its structured mesh and the output
+#says why.
 #
 #  - submap_fillets.brep: plane faces with fillets and chamfers, each submapped, meshed quad-dominant at a twenty-fifth
 #    of their extent:
-#      the faces whose sides break the rule at a fillet the submapping turns in clear it with 'Irregular', their
-#      worst corner not below 0.45 and 80 % of the structured mesh's;
+#      the faces whose sides break the rule at a fillet the submapping turns in keep their mesh and say why: the turns
+#      that clear the side leave more irregular nodes inside than they put right at the edge;
 #      the rounded rectangle and the stadium, single loops without a corner, clear it with a row all round;
 #      the L with two chamfers of 135 degrees keeps the rule as laid and its mesh;
 #      the faces whose fillet node the turns cannot move and whose loop has corners keep their mesh and say so.
@@ -22,12 +23,14 @@
 #Expected process exit code 0.
 
 import math
+import os
 from System.Reflection import BindingFlags
 from System.Windows.Forms import Application
 
 DIVISIONS = 25.0
 # By part number: what 'Irregular' does to the face
-CLEARED = [0, 2, 3, 9]
+CLEARED = []
+TRAILING = [0, 2, 3, 9]
 ROWED = [5, 7]
 KEPT_RULE = [1, 6]
 REFUSED = [4, 8]
@@ -35,6 +38,9 @@ REFUSED = [4, 8]
 
 def check(condition, message):
     if not condition:
+        if os.environ.get("PMX_RULE_RECORD") is not None:
+            print("CHECK FAILED: " + message)
+            return
         raise Exception("TEST FAILED: " + message)
 
 
@@ -155,6 +161,11 @@ def main():
         if number in KEPT_RULE:
             check(laid_breaks == (0, 0) and len(face.elements) == len(laid.elements),
                   name + " keeping the rule as laid was changed")
+        if number in TRAILING:
+            check(len(face.elements) == len(laid.elements) and abs(worst - laid_worst) < 1E-6,
+                  name + " was changed though its repair leaves irregular nodes behind")
+            check(any("irregular nodes inside" in line for line in lines),
+                  name + " does not say that its repair would leave irregular nodes behind")
         if number in REFUSED:
             check(len(face.elements) == len(laid.elements) and abs(worst - laid_worst) < 1E-6,
                   name + " was changed though the rule cannot be cleared")

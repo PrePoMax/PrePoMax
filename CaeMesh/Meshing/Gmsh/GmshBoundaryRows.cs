@@ -61,6 +61,12 @@ namespace CaeMesh
         private const double FirstRowWeight = 10;
         private const double HalfwayTolerance = 0.1;
         private const int NumOfTidyRows = 2;
+        private const int NumOfSmoothedRings = 2;
+        private const int NumOfJoinedRings = 4;
+        public const int MaxFaceTries = 400;
+        public const long FaceTimeMs = 3000;
+        private const int FaceTries = 40;
+        private const int TriesPerBrokenNode = 6;
         private const double MaxLaidAspect = 10;
         private const double LaidAspectShare = 2;
 
@@ -111,18 +117,18 @@ namespace CaeMesh
         /// <summary>
         /// Lays the rows the setting asks for on the face of the gmsh surface (Insert), after turning edges of the free
         /// mesh so that the copies of the boundary nodes come out regular (PrepareValences), joins the triangles at
-        /// their ends into quads again under the quad-dominant recombination (GmshQuadMesher), squares them to the
-        /// boundary (Straighten), puts the corners back into one quad (KeepCornersInOneQuad) and turns edges once more
-        /// to move the irregular nodes the cleanup left at the boundary a row in (PushIrregularNodesInward). The face
-        /// keeps the rows only when nothing folds and its worst corner does not fall below LaidMinScaledJacobian and
-        /// LaidWorstCornerShare of the worst one of the free mesh, or below that one when it is lower; otherwise the
-        /// free mesh is put back, the nodes of the loops within NumOfLeftOutRings rings of elements of each element
-        /// whose worst corner is lower get no copy, and the rows are laid again, at most NumOfLayRounds times. Rows
-        /// Insert refuses for their worst corners are laid again in the same way without the nodes near those. Under
-        /// Irregular the nodes of the regular sides of the free mesh (GetRegularSideTags) get no copy and are not
-        /// squared; when the rows break the boundary rule at a side that kept it, the free mesh is put back and the
-        /// rows are laid again with that side among them. Returns whether the face has rows; reason, when it has none
-        /// for that, why.
+        /// their ends into quads under the quad-dominant recombination on a patch around them (JoinRowEndTriangles),
+        /// squares them to the boundary (Straighten), puts the corners back into one quad (KeepCornersInOneQuad) and
+        /// turns edges once more to move the irregular nodes the cleanup left at the boundary a row in
+        /// (PushIrregularNodesInward). The face keeps the rows only when nothing folds and its worst corner does not
+        /// fall below LaidMinScaledJacobian and LaidWorstCornerShare of the worst one of the free mesh, or below that
+        /// one when it is lower; otherwise the free mesh is put back, the nodes of the loops within NumOfLeftOutRings
+        /// rings of elements of each element whose worst corner is lower get no copy, and the rows are laid again, at
+        /// most NumOfLayRounds times. Rows Insert refuses for their worst corners are laid again in the same way
+        /// without the nodes near those. Under Irregular the nodes of the regular sides of the free mesh
+        /// (GetRegularSideTags) get no copy and are not squared; when the rows break the boundary rule at a side that
+        /// kept it, the free mesh is put back and the rows are laid again with that side among them. Returns whether
+        /// the face has rows; reason, when it has none for that, why.
         /// </summary>
         public static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
                                bool quadDominant, out string reason)
@@ -131,6 +137,7 @@ namespace CaeMesh
                 return Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, null, null, out reason);
             RowFace original;
             if (!TryReadFace(surfaceId, boundaryLayer, out original, out reason)) return false;
+            SetBudget(GetViolationCount(original));
             List<HashSet<IntPtr>> cleanSides = GetCleanSides(original);
             HashSet<IntPtr> rowedTags = new HashSet<IntPtr>();
             for (int attempt = 0; attempt <= cleanSides.Count; attempt++)
@@ -146,15 +153,24 @@ namespace CaeMesh
                                                          .ToList();
                 if (broken.Count == 0)
                 {
-                    // Rows that leave the face breaking the rule more than its free mesh are not kept
+                    // Rows that leave the face breaking the rule more than its free mesh are not kept; they are
+                    // laid once more along every side first
                     if (GetViolationCount(laid) <= GetViolationCount(original)) return true;
                     Write(original, original.Elements, original.Xyz, original.Uv, quads);
-                    reason = "the rows would leave more nodes at its edges off the boundary rule than its free mesh";
-                    return false;
+                    List<HashSet<IntPtr>> unrowed = cleanSides.Where(side => !side.IsSubsetOf(rowedTags)).ToList();
+                    if (unrowed.Count == 0)
+                    {
+                        reason = "the rows would leave more nodes at its edges off the boundary rule than its " +
+                                 "free mesh";
+                        return false;
+                    }
+                    foreach (var side in unrowed) rowedTags.UnionWith(side);
+                    continue;
                 }
                 Write(original, original.Elements, original.Xyz, original.Uv, quads);
                 foreach (var side in broken) rowedTags.UnionWith(side);
             }
+            reason = "the rows break the boundary rule at sides that keep it however they are laid";
             return false;
         }
         /// <summary>
@@ -178,6 +194,7 @@ namespace CaeMesh
                                     Math.Max(LaidMinScaledJacobian, LaidWorstCornerShare * originalWorst));
             double worst = originalWorst;
             double originalAspect = GetWorstAspect(original);
+            int originalTriangles = original.Elements.Count(element => element.Length == 3);
             bool thin = false;
             bool mergeCorners = true;
             int round = 0;
@@ -206,8 +223,7 @@ namespace CaeMesh
                 RowFace laid = null;
                 try
                 {
-                    if (quadDominant && HasTriangles(surfaceId, boundaryLayer))
-                        GmshQuadMesher.Mesh(surfaceId, out _, out _);
+                    if (quadDominant) JoinRowEndTriangles(surfaceId, boundaryLayer, quads);
                     Straighten(surfaceId, boundaryLayer, quads, regularTags);
                     KeepCornersInOneQuad(surfaceId, boundaryLayer, quads);
                     PushIrregularNodesInward(surfaceId, boundaryLayer, quads);
@@ -215,6 +231,9 @@ namespace CaeMesh
                     {
                         worst = GmshQuadSurface.Judge(surfaceId, laid.Xyz, laid.Uv, laid.Elements, null,
                                                       out numOfFolded);
+                        // No triangle the free mesh did not have
+                        if (laid.Elements.Count(element => element.Length == 3) > originalTriangles)
+                            worst = double.NegativeInfinity;
                         if (numOfFolded == 0 && worst >= floor &&
                             GetWorstAspect(laid) <= Math.Max(MaxLaidAspect, LaidAspectShare * originalAspect))
                             return true;
@@ -236,7 +255,9 @@ namespace CaeMesh
                 if (laid == null || !AddLeftOutTags(laid, floor, leftOutTags)) break;
                 round++;
             }
-            reason = "the rows would lower its worst corner from the scaled Jacobian " + Math.Round(originalWorst, 3) +
+            reason = double.IsNegativeInfinity(worst) ?
+                     "the triangles its rows end in cannot all be joined into quads" :
+                     "the rows would lower its worst corner from the scaled Jacobian " + Math.Round(originalWorst, 3) +
                      " to " + Math.Round(worst, 3);
             return false;
         }
@@ -334,7 +355,8 @@ namespace CaeMesh
         /// other node of the elements of the nodes of the loops in four. A face that already keeps the rule is left as
         /// it is. The sides - a loop between two corners (IsSideCorner), or a whole loop without one - with nodes that
         /// break it are treated; the result is kept only when none of them breaks it any more, no other side breaks it
-        /// more than before, nothing folds and the worst corner does not fall below LaidMinScaledJacobian and
+        /// more than before, it adds no more irregular inner nodes than it puts nodes at the edges right
+        /// (AddsIrregularNodes), nothing folds and the worst corner does not fall below LaidMinScaledJacobian and
         /// LaidWorstCornerShare of that as laid, or below that when it is lower. When the turns cannot clear every
         /// treated side, they are made once more with the sides they could not clear left as they are. Returns whether
         /// the mesh changed; reason, when it did not for a side that breaks the rule, why.
@@ -355,6 +377,7 @@ namespace CaeMesh
             List<List<int>> sides = GetSides(face);
             int[] before = GetSideViolations(face, face.Elements, sides, ideals);
             if (before.All(count => count == 0)) return false;
+            SetBudget(before.Sum());
             int numOfFolded;
             double laidWorst = GmshQuadSurface.Judge(surfaceId, face.Xyz, face.Uv, face.Elements, null,
                                                      out numOfFolded);
@@ -398,10 +421,17 @@ namespace CaeMesh
                 double worst = GmshQuadSurface.Judge(surfaceId, xyz, uv, elements, null, out numOfFolded);
                 bool cleared = treated.All(s => after[s] == 0);
                 bool kept = Enumerable.Range(0, sides.Count).All(s => treated.Contains(s) || after[s] <= before[s]);
-                if (cleared && kept && numOfFolded == 0 && worst >= floor)
+                bool trailing = cleared && kept && AddsIrregularNodes(face, face.Elements, face, elements, ideals);
+                if (cleared && kept && numOfFolded == 0 && worst >= floor && !trailing)
                 {
                     Write(face, elements, xyz, uv, quads);
                     return true;
+                }
+                if (trailing)
+                {
+                    reason = "the turns of edges that clear its sides would leave more irregular nodes inside than " +
+                             "nodes at its edges they put right";
+                    return false;
                 }
                 if (numOfFolded > 0 || worst < floor || !kept) break;
                 treated.RemoveWhere(s => after[s] > 0);
@@ -443,7 +473,12 @@ namespace CaeMesh
                         break;
                     }
                     numOfLeft = closed.Sum(s => rowedAfter[s]);
-                    if (numOfLeft == 0) return true;
+                    if (numOfLeft == 0)
+                    {
+                        if (!AddsIrregularNodes(face, face.Elements, laid, laid.Elements, null)) return true;
+                        rowReason = "the rows leave more irregular nodes inside than nodes at its edges they put right";
+                        break;
+                    }
                 }
                 Write(face, face.Elements, face.Xyz, face.Uv, quads);
                 reason = "a loop without a corner keeps nodes off the boundary rule after the turns of edges, and " +
@@ -494,14 +529,175 @@ namespace CaeMesh
                              .Select(s => new HashSet<IntPtr>(sides[s].Select(node => face.NodeTags[node]))).ToList();
         }
         /// <summary>
-        /// Whether the face of the gmsh surface has a triangle.
+        /// Joins the triangles the rows end in into quads by the cleanup of quad meshes (QuadCleanup) on a patch of the
+        /// face alone: the triangles and NumOfJoinedRings rings of elements around them, the nodes on the edge of the
+        /// patch and the fixed nodes of the face held, the free ones moved on the surface. The patch is kept only when
+        /// the cleanup joins every triangle and no element folds; the cleanup moves the nodes on the tangent planes of
+        /// the surface and they are put onto it once, after. A face whose triangles are left keeps its free mesh (Lay).
+        /// Returns whether the face has no triangle left.
         /// </summary>
-        private static bool HasTriangles(int surfaceId, GmshBoundaryLayerEnum boundaryLayer)
+        private static bool JoinRowEndTriangles(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads)
         {
             RowFace face;
             string reason;
-            return TryReadFace(surfaceId, boundaryLayer, out face, out reason) &&
-                   face.Elements.Any(element => element.Length == 3);
+            if (!TryReadFace(surfaceId, boundaryLayer, out face, out reason)) return false;
+            List<int> triangles = Enumerable.Range(0, face.Elements.Length).Where(e => face.Elements[e].Length == 3)
+                                            .ToList();
+            if (triangles.Count == 0) return true;
+            return TryJoinTriangles(surfaceId, face, triangles, quads);
+        }
+        /// <summary>
+        /// The cleanup of the patch of JoinRowEndTriangles; returns whether every triangle was joined and the face
+        /// written.
+        /// </summary>
+        private static bool TryJoinTriangles(int surfaceId, RowFace face, List<int> triangles, bool quads)
+        {
+            // The patch: the triangles and the rings of elements around them
+            HashSet<int> patch = new HashSet<int>(triangles);
+            for (int ring = 0; ring < NumOfJoinedRings; ring++)
+            {
+                foreach (var e in patch.ToArray())
+                {
+                    foreach (var node in face.Elements[e]) patch.UnionWith(face.NodeElements[node]);
+                }
+            }
+            int[] patchElements = patch.OrderBy(e => e).ToArray();
+            int[] nodes = patchElements.SelectMany(e => face.Elements[e]).Distinct().ToArray();
+            Dictionary<int, int> local = new Dictionary<int, int>();
+            for (int k = 0; k < nodes.Length; k++) local[nodes[k]] = k;
+            int[][] elements = patchElements.Select(e => face.Elements[e].Select(node => local[node]).ToArray())
+                                            .ToArray();
+            // Held: the fixed nodes of the face and the nodes on the edge of the patch
+            bool[] fixedNodes = nodes.Select(node => node < face.NumOfFixedNodes ||
+                                                     face.SeamTags.Contains(face.NodeTags[node]) ||
+                                                     face.NodeElements[node].Any(e => !patch.Contains(e)))
+                                     .ToArray();
+            double[][] xyz = nodes.Select(node => (double[])face.Xyz[node].Clone()).ToArray();
+            double[][] normals = nodes.Select(node => face.Normals[node] == null ? null :
+                                                      (double[])face.Normals[node].Clone()).ToArray();
+            QuadCleanupResult result;
+            try
+            {
+                // On the tangent planes; the nodes are put onto the surface once, after
+                result = QuadCleanup.Clean(xyz, normals, face.Orientation, new GmshTangentSurface(), elements,
+                                           fixedNodes, true);
+            }
+            catch (CaeException)
+            {
+                return false;
+            }
+            if (result.NumberOfTriangles > 0 || result.NumberOfFoldedElements > 0) return false;
+            // The nodes of the face: those the cleanup dropped out, those it added after the others
+            List<double[]> addedXyz = new List<double[]>();
+            Dictionary<int, int> added = new Dictionary<int, int>();
+            for (int i = nodes.Length; i < result.Points.Length; i++)
+            {
+                if (!result.IsNodeUsed[i]) continue;
+                added[i] = face.NodeTags.Count + addedXyz.Count;
+                addedXyz.Add(result.Points[i]);
+            }
+            HashSet<int> dropped = new HashSet<int>(Enumerable.Range(0, nodes.Length)
+                                                              .Where(k => !result.IsNodeUsed[k] && !fixedNodes[k])
+                                                              .Select(k => nodes[k]));
+            List<int> moved = Enumerable.Range(0, nodes.Length).Where(k => result.IsNodeUsed[k] && !fixedNodes[k])
+                                        .ToList();
+            // The moved nodes onto the surface by their parameters (GmshQuadSurface.PlaceByParameters), the added
+            // ones and those this cannot place by the parameters of their points
+            double[][] placedXyz = Enumerable.Range(0, nodes.Length).Select(k => result.Points[k]).ToArray();
+            double[][] placedUv = nodes.Select(node => (double[])face.Uv[node].Clone()).ToArray();
+            double[][] placedNormals = nodes.Select(node => face.Normals[node]).ToArray();
+            List<int> unplaced = GmshQuadSurface.PlaceByParameters(surfaceId, placedXyz, placedUv, placedNormals,
+                                                                   moved, face.Xyz.Length == 0 ? null :
+                                                                   nodes.Select(node => face.Xyz[node]).ToArray());
+            List<double[]> searched = unplaced.Select(k => placedXyz[k]).Concat(addedXyz).ToList();
+            double[] flatUv = new double[0];
+            double[] flatXyz = new double[0];
+            if (searched.Count > 0)
+            {
+                Gmsh.Model.GetParametrization(2, surfaceId, searched.SelectMany(point => point).ToArray(),
+                                              out flatUv);
+                if (flatUv == null || flatUv.Length != 2 * searched.Count) return false;
+                Gmsh.Model.GetValue(2, surfaceId, flatUv, out flatXyz);
+                if (flatXyz == null || flatXyz.Length != 3 * searched.Count) return false;
+            }
+            for (int i = 0; i < unplaced.Count; i++)
+            {
+                placedXyz[unplaced[i]] = new double[] { flatXyz[3 * i], flatXyz[3 * i + 1], flatXyz[3 * i + 2] };
+                placedUv[unplaced[i]] = new double[] { flatUv[2 * i], flatUv[2 * i + 1] };
+            }
+            int numOfAll = face.NodeTags.Count + addedXyz.Count;
+            double[][] allXyz = new double[numOfAll][];
+            double[][] allUv = new double[numOfAll][];
+            Array.Copy(face.Xyz, allXyz, face.NodeTags.Count);
+            Array.Copy(face.Uv, allUv, face.NodeTags.Count);
+            foreach (var k in moved)
+            {
+                allXyz[nodes[k]] = placedXyz[k];
+                allUv[nodes[k]] = placedUv[k];
+            }
+            for (int i = 0; i < addedXyz.Count; i++)
+            {
+                int j = unplaced.Count + i;
+                allXyz[face.NodeTags.Count + i] = new double[] { flatXyz[3 * j], flatXyz[3 * j + 1],
+                                                                 flatXyz[3 * j + 2] };
+                allUv[face.NodeTags.Count + i] = new double[] { flatUv[2 * j], flatUv[2 * j + 1] };
+            }
+            Func<int, int> toFace = i => i < nodes.Length ? nodes[i] : added[i];
+            List<int[]> newElements = Enumerable.Range(0, face.Elements.Length).Where(e => !patch.Contains(e))
+                                                .Select(e => face.Elements[e]).ToList();
+            newElements.AddRange(result.Elements.Select(element => element.Select(toFace).ToArray()));
+            // The dropped nodes are taken out and the nodes after them move up
+            int[] index = new int[numOfAll];
+            int count = 0;
+            for (int node = 0; node < numOfAll; node++) index[node] = dropped.Contains(node) ? -1 : count++;
+            int[][] keptElements = newElements.Select(element => element.Select(node => index[node]).ToArray())
+                                              .ToArray();
+            double[][] keptXyz = Enumerable.Range(0, numOfAll).Where(node => index[node] >= 0)
+                                           .Select(node => allXyz[node]).ToArray();
+            double[][] keptUv = Enumerable.Range(0, numOfAll).Where(node => index[node] >= 0)
+                                          .Select(node => allUv[node]).ToArray();
+            Write(face, keptElements, keptXyz, keptUv, quads);
+            return true;
+        }
+        /// <summary>
+        /// Whether a repair of a structured face adds more irregular inner nodes - not in four elements - than it takes
+        /// nodes of the loops in a wrong number of elements away: each of those may become one irregular inner node,
+        /// moved in from the edge, but the repair may make no more of them. The meshes before and after are given as
+        /// faces and elements; ideals, the numbers of elements of the nodes of the loops, are taken from the face after
+        /// when none are given.
+        /// </summary>
+        private static bool AddsIrregularNodes(RowFace before, int[][] beforeElements, RowFace after,
+                                               int[][] afterElements, int[] ideals)
+        {
+            int beforeWrong;
+            int beforeInner;
+            int afterWrong;
+            int afterInner;
+            CountIrregularNodes(before, beforeElements, ideals, out beforeWrong, out beforeInner);
+            CountIrregularNodes(after, afterElements, ideals, out afterWrong, out afterInner);
+            return afterInner - beforeInner > beforeWrong - afterWrong;
+        }
+        /// <summary>
+        /// The nodes of the loops of the face in another number of elements than ideals (GetIdealCount without ideals),
+        /// and its inner nodes not in four elements.
+        /// </summary>
+        private static void CountIrregularNodes(RowFace face, int[][] elements, int[] ideals, out int numOfWrong,
+                                                out int numOfInner)
+        {
+            List<int>[] nodeElements = GmshBoundaryValences.GetNodeElements(elements, face.NodeTags.Count);
+            numOfWrong = 0;
+            numOfInner = 0;
+            for (int node = 0; node < face.NodeTags.Count; node++)
+            {
+                if (nodeElements[node] == null) continue;
+                int count = nodeElements[node].Count;
+                if (face.NodeLoop.ContainsKey(node))
+                {
+                    int ideal = ideals != null && node < ideals.Length ? ideals[node] : GetIdealCount(node, face);
+                    if (count != ideal) numOfWrong++;
+                }
+                else if (node >= face.NumOfFixedNodes && count != RegularValence) numOfInner++;
+            }
         }
         /// <summary>
         /// The sides of the loops: from a corner (IsSideCorner) to the next one, its nodes in order along the loop, or
@@ -551,6 +747,144 @@ namespace CaeMesh
                 counts[s] = broken.Count;
             }
             return counts;
+        }
+        /// <summary>
+        /// Smooths the inner nodes - from numOfFixedNodes on, but the held ones - within NumOfSmoothedRings rings of
+        /// elements of the given nodes, on the tangent planes of the surface with one projection after
+        /// (GmshQuadSurface.SmoothOnTangents), and on the surface itself (GmshQuadSurface.Smooth) when that does not
+        /// hold.
+        /// </summary>
+        private static void SmoothAround(int surfaceId, double[][] xyz, double[][] uv, int[][] elements,
+                                         int numOfFixedNodes, IEnumerable<int> seeds, ICollection<int> held = null)
+        {
+            List<int>[] nodeElements = GmshBoundaryValences.GetNodeElements(elements, xyz.Length);
+            HashSet<int> reached = new HashSet<int>(seeds);
+            for (int ring = 0; ring < NumOfSmoothedRings; ring++)
+            {
+                foreach (var node in reached.ToArray())
+                {
+                    if (nodeElements[node] == null) continue;
+                    foreach (var e in nodeElements[node]) reached.UnionWith(elements[e]);
+                }
+            }
+            int[] freeNodes = reached.Where(node => node >= numOfFixedNodes && (held == null || !held.Contains(node)))
+                                     .ToArray();
+            if (freeNodes.Length == 0) return;
+            int[][] around = freeNodes.SelectMany(node => nodeElements[node] ?? new List<int>()).Distinct()
+                                      .Select(e => elements[e]).ToArray();
+            if (GmshQuadSurface.SmoothOnTangents(surfaceId, xyz, uv, around, freeNodes, NumOfSmoothingSweeps,
+                                                 SubmapFaceDetector.MinScaledJacobian)) return;
+            // The nodes of the elements alone, for the smoothing on the surface
+            int[] nodes = around.SelectMany(element => element).Distinct().ToArray();
+            Dictionary<int, int> index = new Dictionary<int, int>();
+            for (int k = 0; k < nodes.Length; k++) index[nodes[k]] = k;
+            double[][] localXyz = nodes.Select(node => xyz[node]).ToArray();
+            double[][] localUv = nodes.Select(node => uv[node]).ToArray();
+            if (!GmshQuadSurface.Smooth(surfaceId, localXyz, localUv,
+                                        around.Select(element => element.Select(node => index[node]).ToArray())
+                                              .ToArray(),
+                                        freeNodes.Select(node => index[node]).ToArray(), null, NumOfSmoothingSweeps,
+                                        SubmapFaceDetector.MinScaledJacobian)) return;
+            foreach (var node in freeNodes)
+            {
+                xyz[node] = localXyz[index[node]];
+                uv[node] = localUv[index[node]];
+            }
+        }
+        /// <summary>
+        /// Whether the mesh of the face of the gmsh surface keeps the boundary rule, read from the elements and the
+        /// nodes gmsh has, without the parameters or the normals of the surface: every node on an edge of the mesh - an
+        /// edge of one element - in max(1, round(angle / 90 degrees)) elements, the angle its elements fill (either
+        /// number within HalfwayTolerance of half way), and every other node of their elements in four. An edge inside
+        /// the face and a seam have elements on both sides, so their nodes count as inner ones. False as well for a
+        /// face with other elements than linear triangles and quads, or a node gmsh gives no coordinates for.
+        /// </summary>
+        public static bool KeepsRule(int surfaceId)
+        {
+            int[] elementTypes;
+            IntPtr[][] elementTags;
+            IntPtr[][] elementNodeTags;
+            Gmsh.Model.Mesh.GetElements(out elementTypes, out elementTags, out elementNodeTags, 2, surfaceId);
+            List<long[]> elements = new List<long[]>();
+            for (int t = 0; t < elementTypes.Length; t++)
+            {
+                int n = elementTypes[t] == (int)GmshElementType.LinearTriangle ? 3 :
+                        elementTypes[t] == (int)GmshElementType.LinearQuadrilateral ? 4 : 0;
+                if (n == 0) return false;
+                for (int e = 0; e < elementTags[t].Length; e++)
+                    elements.Add(Enumerable.Range(0, n).Select(k => (long)elementNodeTags[t][e * n + k]).ToArray());
+            }
+            if (elements.Count == 0) return true;
+            IntPtr[] tags;
+            double[] coor;
+            Gmsh.Model.Mesh.GetNodes(out tags, out coor, 2, surfaceId, true, false);
+            Dictionary<long, double[]> xyz = new Dictionary<long, double[]>();
+            for (int i = 0; i < tags.Length; i++)
+                xyz[(long)tags[i]] = new double[] { coor[3 * i], coor[3 * i + 1], coor[3 * i + 2] };
+            Dictionary<Tuple<long, long>, int> edgeUses = new Dictionary<Tuple<long, long>, int>();
+            Dictionary<long, int> counts = new Dictionary<long, int>();
+            foreach (var element in elements)
+            {
+                for (int k = 0; k < element.Length; k++)
+                {
+                    long a = element[k];
+                    long b = element[(k + 1) % element.Length];
+                    if (!xyz.ContainsKey(a)) return false;
+                    Tuple<long, long> edge = a < b ? Tuple.Create(a, b) : Tuple.Create(b, a);
+                    int uses;
+                    edgeUses.TryGetValue(edge, out uses);
+                    edgeUses[edge] = uses + 1;
+                    int count;
+                    counts.TryGetValue(a, out count);
+                    counts[a] = count + 1;
+                }
+            }
+            HashSet<long> boundary = new HashSet<long>(edgeUses.Where(entry => entry.Value == 1)
+                                                               .SelectMany(entry => new long[] { entry.Key.Item1,
+                                                                                                 entry.Key.Item2 }));
+            Dictionary<long, double> angles = new Dictionary<long, double>();
+            foreach (var element in elements)
+            {
+                int n = element.Length;
+                for (int k = 0; k < n; k++)
+                {
+                    if (!boundary.Contains(element[k])) continue;
+                    double[] u = Subtract(xyz[element[(k + 1) % n]], xyz[element[k]]);
+                    double[] v = Subtract(xyz[element[(k + n - 1) % n]], xyz[element[k]]);
+                    double lengths = Math.Sqrt(Dot(u, u) * Dot(v, v));
+                    if (!(lengths > 0)) continue;
+                    double angle;
+                    angles.TryGetValue(element[k], out angle);
+                    angles[element[k]] = angle + Math.Acos(Math.Max(-1, Math.Min(1, Dot(u, v) / lengths))) * 180 /
+                                         Math.PI;
+                }
+            }
+            foreach (var node in boundary)
+            {
+                double quarters;
+                angles.TryGetValue(node, out quarters);
+                quarters /= 90;
+                int count = counts[node];
+                bool halfway = Math.Abs(quarters - Math.Floor(quarters) - 0.5) < HalfwayTolerance &&
+                               (count == Math.Max(1, (int)Math.Floor(quarters)) ||
+                                count == (int)Math.Ceiling(quarters));
+                if (!halfway && count != Math.Max(1, (int)Math.Round(quarters))) return false;
+            }
+            foreach (var element in elements)
+            {
+                if (!element.Any(boundary.Contains)) continue;
+                if (element.Any(node => !boundary.Contains(node) && counts[node] != RegularValence)) return false;
+            }
+            return true;
+        }
+        /// <summary>
+        /// Sets the budget of turns of the face (GmshBoundaryValences.SetBudget): FaceTries and TriesPerBrokenNode for
+        /// every node off the boundary rule, at most MaxFaceTries, within FaceTimeMs.
+        /// </summary>
+        private static void SetBudget(int numOfBrokenNodes)
+        {
+            GmshBoundaryValences.SetBudget(Math.Min(MaxFaceTries, FaceTries + TriesPerBrokenNode * numOfBrokenNodes),
+                                           FaceTimeMs);
         }
         /// <summary>
         /// The nodes whose elements the turns of edges keep: the nodes of the loops but the given ones, the nodes of
@@ -857,9 +1191,8 @@ namespace CaeMesh
                                badTags);
                 return false;
             }
-            int[] freeNodes = Enumerable.Range(face.NumOfFixedNodes, numOfAllNodes - face.NumOfFixedNodes).ToArray();
-            GmshQuadSurface.Smooth(surfaceId, rowXyz, rowUv, rowElements, freeNodes, null, NumOfSmoothingSweeps,
-                                   SubmapFaceDetector.MinScaledJacobian);
+            SmoothAround(surfaceId, rowXyz, rowUv, rowElements, face.NumOfFixedNodes,
+                         Enumerable.Range(numOfNodes, numOfAllNodes - numOfNodes));
             double minScaledJacobian = GmshQuadSurface.Judge(surfaceId, rowXyz, rowUv, rowElements, null,
                                                              out numOfFolded);
             if (numOfFolded > 0 || minScaledJacobian < floor)
@@ -997,11 +1330,7 @@ namespace CaeMesh
                 normals[partner] = keptNormal;
             }
             if (held.Count == 0) return false;
-            int[] freeNodes = Enumerable.Range(face.NumOfFixedNodes, numOfNodes - face.NumOfFixedNodes)
-                                        .Where(node => !held.Contains(node)).ToArray();
-            if (freeNodes.Length > 0)
-                GmshQuadSurface.Smooth(surfaceId, xyz, uv, face.Elements, freeNodes, null, NumOfSmoothingSweeps,
-                                       SubmapFaceDetector.MinScaledJacobian);
+            SmoothAround(surfaceId, xyz, uv, face.Elements, face.NumOfFixedNodes, held, held);
             double after = GmshQuadSurface.Judge(surfaceId, xyz, uv, face.Elements, null, out numOfFolded);
             double floor = Math.Max(Math.Min(before, MinScaledJacobian), StraightenedShare * before);
             if (numOfFolded > 0 || after < floor) return false;
@@ -1091,10 +1420,9 @@ namespace CaeMesh
             int numOfFolded;
             double faceBefore = GmshQuadSurface.Judge(surfaceId, face.Xyz, face.Uv, face.Elements, null,
                                                       out numOfFolded);
-            int[] freeNodes = Enumerable.Range(face.NumOfFixedNodes, count - face.NumOfFixedNodes).ToArray();
-            if (freeNodes.Length > 0)
-                GmshQuadSurface.Smooth(surfaceId, xyz, uv, keptElements, freeNodes, null, NumOfSmoothingSweeps,
-                                       SubmapFaceDetector.MinScaledJacobian);
+            SmoothAround(surfaceId, xyz, uv, keptElements, face.NumOfFixedNodes,
+                         changed.Where(e => !droppedElements.Contains(e))
+                                .SelectMany(e => keptElements[e - droppedElements.Count(d => d < e)]));
             double after = GmshQuadSurface.Judge(surfaceId, xyz, uv, keptElements, null, out numOfFolded);
             double floor = Math.Max(Math.Min(faceBefore, MinScaledJacobian), StraightenedShare * faceBefore);
             if (numOfFolded > 0 || after < floor) return false;

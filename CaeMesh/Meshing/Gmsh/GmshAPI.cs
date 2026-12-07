@@ -1109,11 +1109,19 @@ namespace CaeMesh
                 string reason;
                 try
                 {
+                    // A face that keeps the boundary rule needs no row of Irregular
+                    if (boundaryLayer == GmshBoundaryLayerEnum.Irregular && GmshBoundaryRows.KeepsRule(surfaceId))
+                        continue;
+                    GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries, GmshBoundaryRows.FaceTimeMs);
                     GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, out reason);
                 }
                 catch (Exception ex) when (!(ex is OutOfMemoryException))
                 {
                     reason = ex.Message.Trim().TrimEnd('.');
+                }
+                finally
+                {
+                    GmshBoundaryValences.ClearBudget();
                 }
                 if (reason != null)
                     _writeOutput?.Invoke(NameGmshEntities("Boundary rows: Surface " + surfaceId + " gets no row - " +
@@ -1127,11 +1135,17 @@ namespace CaeMesh
                 string reason;
                 try
                 {
+                    if (GmshBoundaryRows.KeepsRule(surfaceId)) continue;
+                    GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries, GmshBoundaryRows.FaceTimeMs);
                     GmshBoundaryRows.Tidy(surfaceId, quads, triangles, quadDominant, out reason);
                 }
                 catch (Exception ex) when (!(ex is OutOfMemoryException))
                 {
                     reason = ex.Message.Trim().TrimEnd('.');
+                }
+                finally
+                {
+                    GmshBoundaryValences.ClearBudget();
                 }
                 if (reason != null)
                     _writeOutput?.Invoke(NameGmshEntities("Boundary rows: Surface " + surfaceId + " keeps its " +

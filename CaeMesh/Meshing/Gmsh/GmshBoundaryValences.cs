@@ -33,7 +33,11 @@ namespace CaeMesh
         private const int NumOfPairStarts = 30;
         private const int MaxNumOfLinkedTurns = 3;
         private const int NumOfBranches = 12;
+        private const int NumOfSeedRings = 2;
         private const int MaxNumOfTriedTurns = 100;
+        [ThreadStatic] private static int _budget;
+        [ThreadStatic] private static System.Diagnostics.Stopwatch _watch;
+        [ThreadStatic] private static long _limitMs;
 
 
         /// <summary>
@@ -68,6 +72,33 @@ namespace CaeMesh
 
         // Methods                                                                                                                  
         /// <summary>
+        /// Sets the budget of a face: the number of turns that may be tried on it in all, smoothing included, and the
+        /// time after which no more are tried. Without a budget set the turns are bound by MaxNumOfTriedTurns alone.
+        /// </summary>
+        public static void SetBudget(int numOfTries, long limitMs)
+        {
+            _budget = numOfTries;
+            _watch = System.Diagnostics.Stopwatch.StartNew();
+            _limitMs = limitMs;
+        }
+        /// <summary>
+        /// Takes one try from the budget of the face; false when it is spent or its time is up.
+        /// </summary>
+        public static bool Spend()
+        {
+            if (_watch == null) return true;
+            if (_budget <= 0 || _watch.ElapsedMilliseconds > _limitMs) return false;
+            _budget--;
+            return true;
+        }
+        /// <summary>
+        /// Clears the budget of the face.
+        /// </summary>
+        public static void ClearBudget()
+        {
+            _watch = null;
+        }
+        /// <summary>
         /// Turns edges of the elements - quads and triangles, numbered into xyz and uv, the nodes below numOfFixedNodes
         /// staying where they are - while the cost falls: for each node weights[node] times the difference between its
         /// number of elements and ideals[node]. When no single turn lowers it, up to MaxNumOfLinkedTurns turns in a row
@@ -92,9 +123,21 @@ namespace CaeMesh
             int maxNumOfTurns = MaxNumOfTurnsPerNode * Math.Max(1, ideals.Count(ideal => ideal > 0));
             Func<int, bool> isIrregular = node => weights[node] > 0 && nodeElements[node] != null &&
                                                   nodeElements[node].Count != ideals[node];
+            // The nodes within NumOfSeedRings rings of elements of the boundary seed the turns
+            HashSet<int> near = new HashSet<int>(boundaryNodes.Where(node => node < numOfNodes &&
+                                                                             nodeElements[node] != null));
+            for (int ring = 0; ring < NumOfSeedRings; ring++)
+            {
+                foreach (var node in near.ToArray())
+                {
+                    foreach (var e in nodeElements[node]) near.UnionWith(elements[e]);
+                }
+            }
             while (numOfTurns < maxNumOfTurns && numOfTried < MaxNumOfTriedTurns)
             {
-                List<int> irregular = Enumerable.Range(0, numOfNodes).Where(isIrregular).ToList();
+                List<int> irregular = Enumerable.Range(0, numOfNodes).Where(node => isIrregular(node) &&
+                                                                                    (weights[node] > 1 ||
+                                                                                     near.Contains(node))).ToList();
                 if (irregular.Count == 0) break;
                 // The single turns around the nodes off their ideals, the best one first
                 List<Turn> turns = GetTurns(irregular, elements, nodeElements, ideals, weights, boundaryNodes,
@@ -103,7 +146,7 @@ namespace CaeMesh
                 foreach (var turn in turns.Where(t => t.Gain > 0 && !refused.Contains(t.Key))
                                           .OrderByDescending(t => t.Gain))
                 {
-                    if (++numOfTried > MaxNumOfTriedTurns) break;
+                    if (++numOfTried > MaxNumOfTriedTurns || !Spend()) break;
                     if (TryTurn(surfaceId, elements, xyz, uv, normals, orientation, numOfFixedNodes, nodeElements,
                                 turn, minKeptScaledJacobian) != null)
                     {
@@ -129,11 +172,12 @@ namespace CaeMesh
                        frozenNodes, refusedPairs, sequences);
                 foreach (var sequence in sequences.OrderByDescending(t => t.Item1).Take(NumOfPairStarts))
                 {
-                    if (numOfTried >= MaxNumOfTriedTurns) break;
+                    if (numOfTried >= MaxNumOfTriedTurns || (_watch != null && _budget <= 0)) break;
                     List<TurnUndo> undos = new List<TurnUndo>();
                     foreach (var turn in sequence.Item2)
                     {
                         numOfTried++;
+                        if (!Spend()) break;
                         TurnUndo undo = TryTurn(surfaceId, elements, xyz, uv, normals, orientation, numOfFixedNodes,
                                                 nodeElements, turn, minKeptScaledJacobian);
                         if (undo == null) break;
@@ -313,24 +357,15 @@ namespace CaeMesh
             undo.Uv = freeNodes.ToDictionary(node => node, node => uv[node]);
             undo.Normals = freeNodes.ToDictionary(node => node, node => normals[node]);
             int[][] local = judged.Select(e => elements[e]).ToArray();
-            if (freeNodes.Length > 0)
+            // The two new quads at the nodes where they are; only a turn that does not hold so is smoothed
+            double floor = Math.Min(before, minKeptScaledJacobian);
+            double fixedWorst = Math.Min(GetWorstCorner(elements[turn.First], xyz, normals, orientation),
+                                         GetWorstCorner(elements[turn.Second], xyz, normals, orientation));
+            if (fixedWorst > 0 && fixedWorst >= floor) return undo;
+            if (freeNodes.Length > 0 &&
+                GmshQuadSurface.SmoothOnTangents(surfaceId, xyz, uv, local, freeNodes, NumOfLocalSmoothingSweeps,
+                                                 SubmapFaceDetector.MinScaledJacobian))
             {
-                // Smoothed on the nodes of the elements around the turn alone
-                int[] localNodes = local.SelectMany(element => element).Distinct().ToArray();
-                Dictionary<int, int> localIndex = new Dictionary<int, int>();
-                for (int k = 0; k < localNodes.Length; k++) localIndex[localNodes[k]] = k;
-                double[][] localXyz = localNodes.Select(node => xyz[node]).ToArray();
-                double[][] localUv = localNodes.Select(node => uv[node]).ToArray();
-                GmshQuadSurface.Smooth(surfaceId, localXyz, localUv,
-                                       local.Select(element => element.Select(node => localIndex[node]).ToArray())
-                                            .ToArray(),
-                                       freeNodes.Select(node => localIndex[node]).ToArray(), null,
-                                       NumOfLocalSmoothingSweeps, SubmapFaceDetector.MinScaledJacobian);
-                foreach (var node in freeNodes)
-                {
-                    xyz[node] = localXyz[localIndex[node]];
-                    uv[node] = localUv[localIndex[node]];
-                }
                 double[][] movedNormals = GmshQuadMesher.GetNormals(surfaceId, freeNodes.Select(node => uv[node])
                                                                                         .ToArray());
                 for (int k = 0; k < freeNodes.Length; k++)
@@ -339,7 +374,7 @@ namespace CaeMesh
                 }
             }
             double after = local.Min(element => GetWorstCorner(element, xyz, normals, orientation));
-            if (after > 0 && after >= Math.Min(before, minKeptScaledJacobian)) return undo;
+            if (after > 0 && after >= floor) return undo;
             Undo(elements, nodeElements, xyz, uv, normals, undo);
             return null;
         }
