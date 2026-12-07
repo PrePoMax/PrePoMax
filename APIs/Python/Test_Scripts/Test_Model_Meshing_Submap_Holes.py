@@ -32,9 +32,9 @@
 #    holes), the L with its square hole and the tube with filleted inner corners, extruded by 30 mm and swept:
 #    hexahedra only, the source a grid with four quads around every inner node, the hexahedra a multiple of its quads;
 #    the thin tube at the element size 5 is one element through its wall.
-#  - The filleted hole and the hole of the filleted tube are loops without corners, so a ring layer runs around each
-#    (rings along smooth loops, Test_Model_Meshing_Submap_Round): the four inner nodes where the ring meets the corners
-#    of the lattice are the only ones without four quads.
+#  - The filleted hole and the hole of the filleted tube are loops without corners, so two ring layers run around
+#    each (rings along smooth loops, Test_Model_Meshing_Submap_Round): the four inner nodes where the outer ring meets
+#    the corners of the lattice are the only ones without four quads.
 #  The models were made by gmsh's OCC kernel through GmshCommon: plane surfaces of lines and circle arcs in z = 0 with
 #  their holes as further curve loops, the solids extruded by 30 mm.
 #  With the environment variable PMX_SUBMAP_PLOT_DIR set, the meshes are written into that folder as PNG images.
@@ -70,11 +70,11 @@ SOLIDS = ["tube", "thin tube", "box section", "L with hole", "filleted tube"]
 # hole started at its vertex lowest in x, then y, then z, the turns of the edges of the holes that turn in their middle,
 # and the quads at the element size 5
 EXPECTED = {"centred hole": (1, [1], [], 72), "off-centre hole": (1, [1], [], 88), "two holes": (2, [1, 1], [], 96),
-            "L-shaped hole": (1, [1], [], 124), "filleted hole": (1, [1], [-1, -1, -1, -1], 86),
+            "L-shaped hole": (1, [1], [], 124), "filleted hole": (1, [1], [-1, -1, -1, -1], 118),
             "L with hole": (1, [1], [], 68), "U with hole": (1, [1], [], 84), "sheared": (1, [1], [], 73),
             "mirrored L with hole": (1, [1], [], 68), "thin border": (1, [1], [], 80)}
 # The hexahedra of the swept solids at the element size 5
-EXPECTED_HEXAHEDRA = {"tube": 384, "thin tube": 240, "box section": 312, "L with hole": 408, "filleted tube": 616}
+EXPECTED_HEXAHEDRA = {"tube": 384, "thin tube": 240, "box section": 312, "L with hole": 408, "filleted tube": 910}
 # By shape: the inner nodes without four quads where the ring around a hole without corners meets the lattice
 RINGED_HOLES = {"filleted hole": 4, "filleted tube": 4}
 

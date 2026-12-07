@@ -83,7 +83,8 @@ namespace CaeMesh
                         return null;
                     double[][][][] gridUv = loopUv;
                     if (withRoundHoles)
-                        GmshSubmapMesher.GetRingLoops(face.FaceId, loops, loopXyz, loopUv, out _, out gridUv);
+                        GmshSubmapMesher.GetRingLoops(face.FaceId, loops, loopXyz, loopUv, out _, out gridUv,
+                                                      out _);
                     for (int l = 1; l < loops.Length; l++)
                     {
                         if (!loops[l].IsRound || !withRoundHoles) continue;
@@ -303,8 +304,8 @@ namespace CaeMesh
                 double[][][] closedXyz = new double[][][] { xyz[l].Concat(new[] { xyz[l][0] }).ToArray() };
                 double[][][] closedUv = new double[][][] { uv[l].Concat(new[] { uv[l][0] }).ToArray() };
                 if (!GmshSubmapMesher.TryGetOffsetLoop(surfaceId, closedXyz, closedUv, faceSide,
-                                                       GmshSubmapMesher.GetRingRoom(loops, l), out _,
-                                                       out double[][][] offsetUv))
+                                                       GmshSubmapMesher.GetRingRoom(loops, l), true, out _,
+                                                       out double[][][] offsetUv, out _))
                     continue;
                 shiftUv[l] = new double[uv[l].Length][];
                 for (int n = 0; n < uv[l].Length; n++)

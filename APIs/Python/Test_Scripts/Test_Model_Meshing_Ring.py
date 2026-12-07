@@ -87,10 +87,10 @@ EXPECTED = {"annulus": (True, False, "ring", 3, 78),
             "thin tube": (True, True, "lattice", 0, 56),
             "thick tube": (True, True, "lattice", 0, 64),
             "plate large bore": (False, True, "ring", 2, 96),
-            "plate small bore": (None, True, "ringed lattice", 1, 144),
+            "plate small bore": (None, True, "ringed lattice", 1, 160),
             "elliptic ring": (True, False, "ring", 1, 32),
-            "L with small hole": (None, True, "ringed lattice", 1, 91),
-            "two holes": (None, True, "ringed lattice", 2, 128),
+            "L with small hole": (None, True, "ringed lattice", 1, 99),
+            "two holes": (None, True, "ringed lattice", 2, 160),
             "small diamond": (None, True, "ringed lattice", 1, 148)}
 EXPECTED_HEXAHEDRA = {"pipe": 312, "thin pipe": 156, "tube with radii": 416, "flange": 576}
 PLOTTED = ["annulus", "turned seam", "thin washer", "eccentric", "tube with radii", "thin tube", "plate large bore",

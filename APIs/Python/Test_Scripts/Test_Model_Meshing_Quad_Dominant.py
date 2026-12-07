@@ -70,10 +70,11 @@ SOLIDS = SHELLS[:8]
 # house and the heptagon are laid as blocks around one inner node since the faces of five to seven sides are (80 and
 # 143 quads of a grid with its turns found by search before)
 # On the three-hole plate the radius-6 hole has 6.865 mm of clearance after sharing the gap with the radius-9
-# hole. Its eight chords need 6.888 mm for a ring. Omitting those eight quads leaves 160.
+# hole. Its eight chords need 6.888 mm for a ring. Omitting those eight quads leaves 184 with two rings of quads
+# around the radius-9 hole (160 with one); the cylinder patch has 156 (140 with one ring).
 EXPECTED_SIMPLE = {"disc": (76, 0), "half disc": (38, 0), "triangle": (56, 23), "house": (58, 0),
-                   "eccentric annulus": (58, 14), "plate with diamond": (148, 0), "three holes": (160, 0),
-                   "heptagon": (103, 0), "thin L": (17, 0), "cylinder patch": (140, 0)}
+                   "eccentric annulus": (58, 14), "plate with diamond": (148, 0), "three holes": (184, 0),
+                   "heptagon": (103, 0), "thin L": (17, 0), "cylinder patch": (156, 0)}
 CYLINDER_RADIUS = 40.0
 
 

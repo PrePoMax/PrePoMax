@@ -1,7 +1,8 @@
 #PrePoMax Python Script
 #Checks the emitted submapped quads of a two-hole OCC plate with prescribed boundary counts.
 #The closest point on its bottom edge lies halfway between two mesh nodes.
-#A second plate has room for both rings, but its graded grid only passes with the smaller hole unringed.
+#A second plate has room for both rings, and its graded grid passes with two rings of quads around both holes (it
+#passed with the smaller hole unringed only, before the rings were two).
 #
 #  PrePoMax.com -u MM_TON_S_C --script Test_Model_Meshing_Submap_Ring_Clearance.py -g No -x Yes -w <dir>
 #
@@ -91,7 +92,7 @@ def midpoint():
     node_room = math.hypot(10 - left, 4.1) - 2
     threshold = GmshSubmapMesher.MinRingRoom * 4 * math.sin(math.pi / 8)
     check(4.1 - 2 < threshold < node_room, "the curve and node measurements must give opposite ring decisions")
-    check_mesh(face, edges, holes, [False, True], 60)
+    check_mesh(face, edges, holes, [False, True], 68)
 
 
 def retry(reverse):
@@ -102,7 +103,7 @@ def retry(reverse):
     if reverse:
         circles.reverse()
     face, edges, holes = plate(40, 24, 8, 9, circles, (1., 0.9, 0.85, 1.1))
-    check_mesh(face, edges, holes, [False, True] if reverse else [True, False], 68)
+    check_mesh(face, edges, holes, [True, True], 100)
 
 
 Gmsh.Initialize()

@@ -544,15 +544,15 @@ def check_refused_patches():
     _, output = mesh(part, ((int(split_edge), 5),), "QuadDominant", False, "Automatic",
                      max_size=0.0361, min_size=0.00361)
     grid = FaceMesh(part, planar(4200))
-    # Both frames are submapped inside rings along their two loops; refused for a quad corner of 0.112 and meshed free
-    # with 549 and 547 quads before the rings
+    # Both frames are submapped inside rings along their two loops, two rings along each (528 quads with one);
+    # refused for a quad corner of 0.112 and meshed free with 549 and 547 quads before the rings
     baseline = {9: "ef2680cd3e5ab8638159db84acd8d2a52fb3491013ebd18cf94ff45d5f4569ef",
                 12: "b640f6179590ccbf5f28aa5b06e6009a456dc9caea28402dc459d49a29045cac"}
     for face_id, expected in baseline.items():
         elements = face_elements(part, grid, face_id)
         check(not any("Surface %d " % face_id in line for line in output),
               "the frame inside its rings wrote: " + str(output))
-        check(len(elements) == 528 and grid.node_counts == {4},
+        check(len(elements) == 704 and grid.node_counts == {4},
               "the frame inside its rings lost its quads: " + str(len(elements)))
         check(boundary_fingerprint(grid, elements) == expected, "the frame inside its rings changed its boundary")
     wall = face_elements(part, grid, 3)
@@ -620,7 +620,7 @@ def check_round_strip(pin, total, plate_count, expected_quality):
     away = [grid.uv[n] for element in plate for n in element if abs(grid.uv[n][1] - 70) > 25]
     check(len(away) > 0 and all(min(abs(x - u) for u in top) < EPS for x, y in away),
           "the lines of the round-hole plate are not straight away from the hole")
-    check_round_rim(grid, 50, 70, 12, 16, "519f76c546585d3b0b94ed61768b53269edd9ff341c5b2887ed4d45f29c1a610")
+    check_round_rim(grid, 50, 70, 12, 24, "c0c8b6521df58c8e160217da0223bdf74c85207013c7144279f0bea8a4d6f7a5")
     print("round strip pin %d lean %.6f, worst %.6f; round plate lean %.6f, worst %.6f" %
           (pin, strip_lean, grid.worst_corner(strip), plate_lean, quality))
 
@@ -629,10 +629,10 @@ def check_mixed_holes():
     part = parts[4650]
     _, output = mesh(part, (), "Simple", False, "Automatic")
     grid = FaceMesh(part, planar(4650))
-    check(len(grid.elements) == 280 and grid.node_counts == {4} and not output,
+    check(len(grid.elements) == 292 and grid.node_counts == {4} and not output,
           "the mixed-hole plate lost its grid: " + str(len(grid.elements)))
     quality = grid.worst_corner()
-    check(abs(quality - 0.854443) < EPS, "the mixed-hole grid changed quality: " + str(quality))
+    check(abs(quality - 0.895266) < EPS, "the mixed-hole grid changed quality: " + str(quality))
 
     def column(x):
         return sorted(y for u, y in grid.uv.values() if abs(u - x) < EPS)
@@ -651,12 +651,14 @@ def check_mixed_holes():
         match = intervals(edge, 23, 57)
         check(len(hole) == 9 and len(match) == 9 and max(abs(a - b) for a, b in zip(match, hole)) < EPS,
               "a vertical edge of the cornered hole did not align with the outer edge it faces")
-    check_round_rim(grid, 25, 40, 10, 16, "33cfbad06ae4eb52eb1ee6409029ac18bfdd539580c83dbab9d126437cff9bc2")
-    print("mixed holes: 264 quads, worst %.6f" % quality)
+    check_round_rim(grid, 25, 40, 10, 24, "c24d18c003322ee3ea05222d5c12ea00151fa2ec963d4bcae25c5798724361ad")
+    print("mixed holes: 292 quads, worst %.6f" % quality)
 
 
-check_round_strip(12, 26, 312, 0.857690)
-check_round_strip(7, 21, 252, 0.857690)
+# Two rings of quads around the round hole, on 24 nodes: 312 and 252 quads of a worst corner of 0.857690 with one
+# ring on 16
+check_round_strip(12, 26, 324, 0.871184)
+check_round_strip(7, 21, 264, 0.906047)
 check_mixed_holes()
 
 print("TEST PASSED")
