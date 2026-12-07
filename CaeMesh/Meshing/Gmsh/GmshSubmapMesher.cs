@@ -110,6 +110,8 @@ namespace CaeMesh
             double[][] innerXyz;
             if (!Map(face, keepOrthogonal, out grid, out loopTags, out loopXyz, out loopUv, out gridQuads, out innerUv,
                      out innerXyz, out reason)) return false;
+            double[][] mappedUv = innerUv;
+            double[][] mappedXyz = innerXyz;
             if (!grid.HasStraightLines && Gmsh.Model.GetType(2, face.FaceId) == "Plane")
                 RaiseWorstCorners(face.FaceId, grid, loopUv, gridQuads, ref innerUv, ref innerXyz);
             // The tags of the boundary nodes of all loops in loop order, and the parameters of the outer loop, which
@@ -129,8 +131,22 @@ namespace CaeMesh
                     }
                 }
             }
-            if (!GmshInternalEdgeGrid.TryFollow(face.FaceId, ref boundaryNodeTags, ref gridQuads, ref innerUv,
-                                                ref innerXyz, out reason)) return false;
+            // A grid whose raised corners do not follow the curves inside the face is tried as it was mapped
+            IntPtr[] followedTags = boundaryNodeTags;
+            int[][] followedQuads = gridQuads;
+            if (!GmshInternalEdgeGrid.TryFollow(face.FaceId, ref followedTags, ref followedQuads, ref innerUv,
+                                                ref innerXyz, out reason))
+            {
+                if (ReferenceEquals(innerUv, mappedUv)) return false;
+                innerUv = mappedUv;
+                innerXyz = mappedXyz;
+                followedTags = boundaryNodeTags;
+                followedQuads = gridQuads;
+                if (!GmshInternalEdgeGrid.TryFollow(face.FaceId, ref followedTags, ref followedQuads, ref innerUv,
+                                                    ref innerXyz, out reason)) return false;
+            }
+            boundaryNodeTags = followedTags;
+            gridQuads = followedQuads;
             GmshThreeBlockMesher.ReplaceSurfaceMesh(face.FaceId, boundaryNodeTags, outerUv, gridQuads, innerUv,
                                                     innerXyz, quads);
             return true;
