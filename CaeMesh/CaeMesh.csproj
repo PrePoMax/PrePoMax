@@ -192,7 +192,6 @@
     <Compile Include="Meshing\Gmsh\GmshShellSpacingNode.cs" />
     <Compile Include="Meshing\Gmsh\GmshShellSpacingPatch.cs" />
     <Compile Include="Meshing\Gmsh\GmshShellSpacingRelaxation.cs" />
-    <Compile Include="Meshing\Gmsh\GmshBrepHealing.cs" />
     <Compile Include="Meshing\Gmsh\GmshShellSubmapSpacing.cs" />
     <Compile Include="Meshing\Gmsh\GmshShellSpacingSide.cs" />
     <Compile Include="Meshing\Gmsh\GmshPatchMesher.cs" />

@@ -2930,7 +2930,6 @@ namespace PrePoMax
                 Exception[] visualizationExceptions;
                 FeMesh[] visualizationMeshes = CreateVisualizationMeshes(partFileNames.ToArray(),
                                                                          out visualizationExceptions);
-                HealHoleWires(partFileNames, visualizationMeshes, visualizationExceptions);
                 int partFileIndex = 0;
                 // Which elements share a node is found again over the whole geometry, so it is found once, after the
                 // parts are added, instead of once for every part
@@ -2983,29 +2982,6 @@ namespace PrePoMax
             }
             //
             return allAddedPartNames.ToArray();
-        }
-        // A face whose hole runs the way its outer boundary does is turned before the part is read, so that the
-        // visualization, the structured detectors and gmsh see the same face; its visualization is made again
-        private void HealHoleWires(List<string> partFileNames, FeMesh[] visualizationMeshes, Exception[] exceptions)
-        {
-            for (int i = 0; i < partFileNames.Count; i++)
-            {
-                if (exceptions[i] != null || !GmshBrepHealing.HasUncoveredFace(visualizationMeshes[i])) continue;
-                try
-                {
-                    if (!GmshBrepHealing.HealHoleWires(partFileNames[i])) continue;
-                }
-                catch (Exception ex)
-                {
-                    _form.WriteDataToOutput("Import: the hole wires could not be checked: " + ex.Message);
-                    continue;
-                }
-                FeMesh[] healed = CreateVisualizationMeshes(new string[] { partFileNames[i] },
-                                                            out Exception[] healedExceptions);
-                visualizationMeshes[i] = healed[0];
-                exceptions[i] = healedExceptions[0];
-                _form.WriteDataToOutput("Import: a face whose hole ran the way of its outer boundary was healed.");
-            }
         }
         //
         public string[] SplitAssembly(string assemblyFileName, string splitCommand,
