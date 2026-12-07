@@ -9,7 +9,12 @@
 #    three steps, a rectangle and a rectangle with a round hole. With transfinite_submapped=True every shape but the
 #    hole plate is quadrilaterals only, every node inside it has four quads, its boundary carries as many element edges
 #    along +x as along -x and along +y as along -y, and its quads are as many as the cells of the lattice outline its
-#    edge counts draw. The rectangle is the transfinite grid it was, and the hole plate the free mesh it was.
+#    edge counts draw. The rectangle is the transfinite grid it was. The hole wire of the hole plate runs in the file
+#    the way its outer wire runs, so OCC takes the face as the plate and the disc together (2601.06 mm2) and
+#    triangulates only the disc; the import heals the wire (GmshBrepHealing), the face is the plate less the disc,
+#    2198.94 mm2, and it is submapped as quadrilaterals only with two rings of quads around the hole, the four inner
+#    nodes of five quads where the outer ring meets the lattice the only ones without four (the free mesh it was
+#    before the healing).
 #  - Off: transfinite_submapped=False meshes every plate as the free mesh it gets with no structured face at all.
 #  - A number of elements set on one edge of the L is kept, and the opposite sides take it up through their sums.
 #  - Numbers of elements set on the U that make its notch as deep as its sides leave no valid outline: the U is meshed
@@ -57,6 +62,8 @@ from System.Windows.Forms import Application
 
 MODELS = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "Models")
 PLOT_DIR = os.environ.get("PMX_SUBMAP_PLOT_DIR")
+# The quads of the hole plate once its hole wire is healed: two rings of quads around the hole of r 8
+HOLE_PLATE_QUADS = 112
 MAX_SIZE = 5.0
 RADIUS = 50.0
 
@@ -324,12 +331,14 @@ def check_submapped(face, name, lattice=True):
 # Checks ---------------------------------------------------------------------------------------------------------------
 def plate_names():
     """The plates by shape: the number of boundary edges and, among the rectangles and the shapes of eight edges, the
-    edge lengths."""
+    edge lengths. The hole plate has six edges as the L does, two of them half circles of r 8."""
     names = {}
     for part in pmx.model.geometry.parts:
         lengths = sorted(round(float(l), 3) for l in part.get_edge_data().lengths)
         count = len(lengths)
-        if count == 6:
+        if count == 6 and round(8 * math.pi, 3) in lengths:
+            names["hole"] = part.name
+        elif count == 6:
             names["L"] = part.name
         elif count == 12:
             names["plus"] = part.name
@@ -361,11 +370,21 @@ def check_plates(names):
         on = FaceMesh(part.name, plane_xy)
         times[shape] = (free_time, on_time)
         if shape == "hole":
-            check(on.kinds() == off.kinds() and len(on.uv) == len(off.uv) and on.kinds() == free.kinds(),
-                  "the hole plate must keep its free mesh: " + str(on.kinds()) + " against " + str(off.kinds()))
-            check("triangle" in on.kinds(), "the hole plate was not meshed free: " + str(on.kinds()))
-            print("hole plate: free", on.kinds())
-            on.plot("plate_hole", "Plate with a hole: free")
+            areas = [float(a) for a in part.get_face_data().areas]
+            check(len(areas) == 1 and abs(areas[0] - (60 * 40 - math.pi * 8 ** 2)) < 1E-6 * areas[0],
+                  "the hole wire of the hole plate was not healed: the face area is " + str(areas) +
+                  " instead of the plate less the disc")
+            check(off.kinds() == free.kinds() and len(off.uv) == len(free.uv),
+                  "the hole plate meshed with transfinite_submapped=False is not the free mesh")
+            irregular = on.irregular_inner_nodes()
+            quality = on.min_scaled_jacobian()
+            check(list(on.kinds().keys()) == ["quadrilateral"] and len(on.elements) == HOLE_PLATE_QUADS and
+                  len(irregular) == 4 and quality is not None and quality >= 0.2 and
+                  len(submapping_messages(part.name)) == 0,
+                  "the hole plate must be submapped with rings around its hole: " + str(on.kinds()) + ", " +
+                  str(len(irregular)) + " inner nodes without four quads, worst scaled Jacobian " + str(quality))
+            print("hole plate: submapped", on.kinds(), "worst scaled Jacobian", round(quality, 3))
+            on.plot("plate_hole", "Plate with a hole: submapped (" + str(len(on.elements)) + " quads)")
             continue
         if shape != "rectangle":
             check(off.kinds() == free.kinds() and len(off.uv) == len(free.uv),
