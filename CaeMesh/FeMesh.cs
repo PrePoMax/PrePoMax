@@ -5155,6 +5155,8 @@ namespace CaeMesh
                                                                  sourceSurfaceIds);
                     gmshData.RingFaces = GetRingFacesForGmsh(partNames, gmshData.TransfiniteFaces, sourceSurfaceIds);
                     gmshData.LensFaces = GetLensFacesForGmsh(partNames, sweepMesh, sourceSurfaceIds);
+                    // and a source of none of them may be split into patches
+                    gmshData.PatchFaces = GetPatchFacesForGmsh(partNames, gmshData, sourceSurfaceIds);
                 }
             }
         }
@@ -5233,9 +5235,10 @@ namespace CaeMesh
         }
         /// <summary>
         /// The faces of the shells that none of the detectors found a grid for and that are split into submapped patches
-        /// (PatchFaceDetector), with gmsh topology ids.
+        /// (PatchFaceDetector), with gmsh topology ids; where faceTopologyIds is given, those faces of any part.
         /// </summary>
-        private PatchFace[] GetPatchFacesForGmsh(string[] partNames, GmshData gmshData)
+        private PatchFace[] GetPatchFacesForGmsh(string[] partNames, GmshData gmshData,
+                                                 HashSet<int> faceTopologyIds = null)
         {
             HashSet<int> foundFaceIds = new HashSet<int>();
             if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
@@ -5248,10 +5251,13 @@ namespace CaeMesh
             foreach (var partName in partNames)
             {
                 BasePart part = _parts[partName];
-                if (part.PartType != PartType.Shell || part.Visualization == null) continue;
+                if ((faceTopologyIds == null && part.PartType != PartType.Shell) || part.Visualization == null) continue;
                 //
                 int[] faceIds = Enumerable.Range(0, part.Visualization.FaceCount)
-                                          .Where(i => !foundFaceIds.Contains(GmshTopologyId(i, part.PartId))).ToArray();
+                                          .Where(i => !foundFaceIds.Contains(GmshTopologyId(i, part.PartId)) &&
+                                                      (faceTopologyIds == null ||
+                                                       faceTopologyIds.Contains(GmshTopologyId(i, part.PartId))))
+                                          .ToArray();
                 foreach (var face in PatchFaceDetector.Detect(this, part, faceIds))
                 {
                     patchFaces.Add(face.WithIds(GmshTopologyId(face.FaceId, part.PartId),

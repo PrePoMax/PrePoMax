@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CaeGlobals;
+using CaeMesh.Sweep;
 using GmshCommon;
 
 namespace CaeMesh
@@ -47,7 +48,8 @@ namespace CaeMesh
         }
 
         // Methods
-        public static bool Mesh(PatchFace face, bool quads, out string reason)
+        public static bool Mesh(PatchFace face, bool quads, out string reason,
+                                double minScaledJacobian = MinScaledJacobian)
         {
             reason = null;
             int surfaceId = face.FaceId;
@@ -175,10 +177,10 @@ namespace CaeMesh
                 reason = "its patches do not join along " + laid.NumOfRepeatedEdges + " edges";
                 return false;
             }
-            if (!(laid.MinScaledJacobian >= MinScaledJacobian))
+            if (!(laid.MinScaledJacobian >= minScaledJacobian))
             {
                 reason = "its patches have a quad corner of the scaled Jacobian " +
-                         laid.MinScaledJacobian.ToString("0.###") + ", below " + MinScaledJacobian;
+                         laid.MinScaledJacobian.ToString("0.###") + ", below " + minScaledJacobian.ToString("0.###");
                 return false;
             }
             double[][] pointArray = laid.Points;
@@ -195,6 +197,40 @@ namespace CaeMesh
             GmshThreeBlockMesher.ReplaceSurfaceMesh(surfaceId, boundaryTags.ToArray(), outerUv, quadArray, innerUv,
                                                     innerXyz.ToArray(), quads);
             return true;
+        }
+        /// <summary>
+        /// The worst scaled Jacobian of the mesh the face carries, in its plane, and whether it has triangles.
+        /// </summary>
+        public static double GetMeshMinScaledJacobian(PatchFace face, out bool hasTriangles)
+        {
+            int[] elementTypes;
+            IntPtr[][] elementTags;
+            IntPtr[][] elementNodeTags;
+            Gmsh.Model.Mesh.GetElements(out elementTypes, out elementTags, out elementNodeTags, 2, face.FaceId);
+            IntPtr[] tags;
+            double[] coor;
+            Gmsh.Model.Mesh.GetNodes(out tags, out coor, 2, face.FaceId, true, false);
+            Dictionary<IntPtr, int> tagIndex = new Dictionary<IntPtr, int>();
+            double[][] points = new double[tags.Length][];
+            for (int i = 0; i < tags.Length; i++)
+            {
+                tagIndex[tags[i]] = i;
+                points[i] = face.ToPlane(new double[] { coor[3 * i], coor[3 * i + 1], coor[3 * i + 2] });
+            }
+            hasTriangles = false;
+            List<int[]> elements = new List<int[]>();
+            for (int t = 0; t < elementTypes.Length; t++)
+            {
+                int n = elementTypes[t] == (int)GmshElementType.LinearTriangle ? 3 :
+                        elementTypes[t] == (int)GmshElementType.LinearQuadrilateral ? 4 : 0;
+                if (n == 0) continue;
+                if (n == 3 && elementTags[t].Length > 0) hasTriangles = true;
+                for (int e = 0; e < elementTags[t].Length; e++)
+                    elements.Add(Enumerable.Range(0, n).Select(k => tagIndex[elementNodeTags[t][e * n + k]]).ToArray());
+            }
+            int[][] elementArray = elements.ToArray();
+            return Math.Max(QuadSmoothing.GetMinScaledJacobian(points, elementArray, 1),
+                            QuadSmoothing.GetMinScaledJacobian(points, elementArray, -1));
         }
         /// <summary>
         /// The numbers of elements of the parts of the edges and of the cuts, the edges held.

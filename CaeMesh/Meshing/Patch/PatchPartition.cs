@@ -9,7 +9,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text;
 using CaeGlobals;
 
 namespace CaeMesh
@@ -76,7 +78,14 @@ namespace CaeMesh
         /// </summary>
         public const double GoodPatchQuality = 0.85;
         public const int MaxDepth = 8;
-        public const int MaxNumOfEvaluations = 3000;
+        /// <summary>
+        /// The most regions tried for the halves of a face split along a mirror line, and again for the face as a
+        /// whole. Over the model corpus 300 keeps every plan a face is meshed by but two of seven loops and a worst
+        /// corner of 0.54, which took 3000 and three quarters of a minute.
+        /// </summary>
+        public const int MaxNumOfEvaluations = 300;
+        private const int MaxNumOfKnownPlans = 512;
+        private static readonly Dictionary<string, PatchPlan> _knownPlans = new Dictionary<string, PatchPlan>();
         public const int MaxNumOfLoopEdges = 64;
         private const double MeanQualityTolerance = 0.01;
         private const double StraightToleranceDeg = 20;
@@ -124,7 +133,38 @@ namespace CaeMesh
                 }
             }
             if (DoLoopsTouch(loops)) return null;
-            return new PatchPartition(loops).Run();
+            // A face is asked about more than once - for its mesh type, as a shell face and as a sweep source - and
+            // its plan depends on its loops alone
+            string key = GetLoopsKey(loops);
+            PatchPlan known;
+            lock (_knownPlans)
+            {
+                if (_knownPlans.TryGetValue(key, out known)) return known;
+            }
+            PatchPartition partition = new PatchPartition(loops);
+            PatchPlan plan = partition.Run();
+            lock (_knownPlans)
+            {
+                if (_knownPlans.Count >= MaxNumOfKnownPlans) _knownPlans.Clear();
+                _knownPlans[key] = plan;
+            }
+            return plan;
+        }
+        private static string GetLoopsKey(double[][][][] loops)
+        {
+            StringBuilder key = new StringBuilder();
+            foreach (var loop in loops)
+            {
+                key.Append('L');
+                foreach (var polyline in loop)
+                {
+                    key.Append('E');
+                    foreach (var point in polyline)
+                        key.Append(point[0].ToString("R", CultureInfo.InvariantCulture)).Append(' ')
+                           .Append(point[1].ToString("R", CultureInfo.InvariantCulture)).Append(' ');
+                }
+            }
+            return key.ToString();
         }
         /// <summary>
         /// Whether a hole comes nearer to another loop than a thousandth of the size of the face, as a circle touching
