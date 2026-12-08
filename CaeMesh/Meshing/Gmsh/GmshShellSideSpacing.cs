@@ -131,6 +131,14 @@ namespace CaeMesh
             //
             GmshShellSpacingPatch[] matched = chains.SelectMany(chain => chain).ToArray();
             HashSet<int> matchedSurfaceIds = new HashSet<int>(matched.Select(patch => patch.FaceId));
+            // A wall paired edge by edge moves only the edges of its pairs that take part; its other edges stay as
+            // held as they were while it took no part, the edges along the sweep, which carry the layers of its block,
+            // among them
+            Dictionary<int, HashSet<int>> splitWallEdgeIds = patches.Where(patch => patch.IsWallEdgePair)
+                .Select(patch => patch.FaceId).Distinct()
+                .ToDictionary(id => id, id => new HashSet<int>(matched.Where(patch => patch.IsWallEdgePair &&
+                                                                                      patch.FaceId == id)
+                                                                      .SelectMany(patch => patch.EdgeIds)));
             fixedSurfaceIds.ExceptWith(matched.Where(patch => patch.Submap != null).Select(patch => patch.FaceId));
             fixedSurfaceIds.UnionWith(transfiniteSurfaceIds.Where(id => !matchedSurfaceIds.Contains(id)));
             var turnOwners = matched.Where(patch => patch.Submap != null)
@@ -155,7 +163,9 @@ namespace CaeMesh
                 }
                 Gmsh.Model.GetAdjacencies(1, edgeId, out int[] adjacent, out _);
                 double room = FreeFaceDepth * edge.Length * edge.Length / (edge.NumOfNodes - 1);
-                edge.SetMovable(!adjacent.Any(id => fixedSurfaceIds.Contains(id) || protectedFaces.Contains(id)) &&
+                edge.SetMovable(!adjacent.Any(id => fixedSurfaceIds.Contains(id) || protectedFaces.Contains(id) ||
+                                                    (splitWallEdgeIds.ContainsKey(id) &&
+                                                     !splitWallEdgeIds[id].Contains(edgeId))) &&
                                adjacent.Where(id => !matchedSurfaceIds.Contains(id) &&
                                                     (followingSurfaceIds == null || !followingSurfaceIds.Contains(id)))
                                        .All(id => !keepFreeFaces && getSurfaceArea(id) >= room));

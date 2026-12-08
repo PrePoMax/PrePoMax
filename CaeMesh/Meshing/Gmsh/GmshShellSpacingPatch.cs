@@ -26,6 +26,7 @@ namespace CaeMesh
         private readonly int _wallId;
         private readonly int[][] _wallSideEdgeIds;
         private readonly int[][] _wallSideVertexIds;
+        private readonly bool _isWallEdgePair;
         private readonly int[] _edgeIds;
         private GmshShellSpacingSide _first;
         private GmshShellSpacingSide _second;
@@ -41,6 +42,11 @@ namespace CaeMesh
         public SubmapFace Submap { get { return _submap; } }
         public int[] EdgeIds { get { return _edgeIds; } }
         public bool IsSeed { get { return _submap != null || (_face != null && _edgeIds.Length > 2); } }
+        /// <summary>
+        /// Whether the patch pairs one edge of the source side of a wall with the edge across from it, the wall being
+        /// paired edge by edge.
+        /// </summary>
+        public bool IsWallEdgePair { get { return _isWallEdgePair; } }
         public List<(GmshShellSpacingNode First, GmshShellSpacingNode Second)> Pairs { get { return _pairs; } }
         /// <summary>
         /// The nodes with a coordinate to aim at where their pairs leave them free, null without any.
@@ -62,11 +68,13 @@ namespace CaeMesh
         }
         /// <summary>
         /// The source and the target side of a sweep wall, each an ordered chain of edges between its two vertices,
-        /// the target side running back from the vertex across from the end of the source side.
+        /// the target side running back from the vertex across from the end of the source side, or one edge of each
+        /// side of a wall paired edge by edge.
         /// </summary>
-        public GmshShellSpacingPatch(int wallId, int[][] sideEdgeIds, int[][] sideVertexIds)
+        public GmshShellSpacingPatch(int wallId, int[][] sideEdgeIds, int[][] sideVertexIds, bool isWallEdgePair)
         {
             _wallId = wallId;
+            _isWallEdgePair = isWallEdgePair;
             _wallSideEdgeIds = sideEdgeIds;
             _wallSideVertexIds = sideVertexIds;
             _edgeIds = sideEdgeIds[0].Concat(sideEdgeIds[1]).ToArray();

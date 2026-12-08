@@ -254,6 +254,7 @@
     <Compile Include="Meshing\Gmsh\Sweep\SweepMeshData.cs" />
     <Compile Include="Meshing\Gmsh\Sweep\SweepLaplacian.cs" />
     <Compile Include="Meshing\Gmsh\Sweep\SweepLayerMorph.cs" />
+    <Compile Include="Meshing\Gmsh\Sweep\SweepLocalFits.cs" />
     <Compile Include="Meshing\Gmsh\Sweep\SweepProjector.cs" />
     <Compile Include="Meshing\Gmsh\Sweep\SweepQuality.cs" />
     <Compile Include="Meshing\Gmsh\Sweep\SweepSourceRepair.cs" />

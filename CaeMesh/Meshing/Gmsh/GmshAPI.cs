@@ -4355,8 +4355,7 @@ namespace CaeMesh
             HashSet<int> transfiniteSurfaceIds = new HashSet<int>(sourceFaces.Select(face => face.FaceId));
             foreach (var wall in walls)
             {
-                GmshShellSpacingPatch patch = GetWallSpacingPatch(wall);
-                if (patch != null) wallPatches.Add(patch);
+                wallPatches.AddRange(GetWallSpacingPatches(wall));
                 transfiniteSurfaceIds.Add(wall.SurfaceId);
             }
             HashSet<int> followingSurfaceIds =
@@ -4378,24 +4377,80 @@ namespace CaeMesh
         }
         /// <summary>
         /// The source and the target side of a wall for the spacing chains of the sources, the target side running
-        /// back from the vertex the edges along the sweep join to the end of the source side. Null for a wall whose
+        /// back from the vertex the edges along the sweep join to the end of the source side. None for a wall whose
         /// edges along the sweep are not two chains, or whose sides are no chains between two vertices.
+        /// Sides of as many edges, each meshed with as many nodes as the edge across from it, are paired edge by edge,
+        /// as the grid of the wall pairs their nodes: two sides of a different shape, as a fillet of one radius on the
+        /// source side and of another on the target side makes them, are not alike as a whole, and the wall would be
+        /// left out of the chains, holding the edges of its source side as they were meshed.
         /// </summary>
-        private static GmshShellSpacingPatch GetWallSpacingPatch(SweepWall wall)
+        private static List<GmshShellSpacingPatch> GetWallSpacingPatches(SweepWall wall)
         {
+            List<GmshShellSpacingPatch> patches = new List<GmshShellSpacingPatch>();
+            int[][] sideEdgeIds;
+            int[][] sideVertexIds;
+            if (!TryGetWallSpacingSides(wall, out sideEdgeIds, out sideVertexIds)) return patches;
+            int[] sourceEdgeIds = sideEdgeIds[0];
+            int[] targetEdgeIds = sideEdgeIds[1];
+            int numOfEdges = sourceEdgeIds.Length;
+            int[] sourceVertexIds = GetChainVertexIds(sourceEdgeIds, sideVertexIds[0][0]);
+            int[] targetVertexIds = GetChainVertexIds(targetEdgeIds, sideVertexIds[1][0]);
+            IntPtr[] sourceTags;
+            IntPtr[] targetTags;
+            bool byEdge = numOfEdges > 1 && targetEdgeIds.Length == numOfEdges;
+            for (int k = 0; byEdge && k < numOfEdges; k++)
+            {
+                Gmsh.Model.Mesh.GetNodes(out sourceTags, out _, 1, sourceEdgeIds[k], false, false);
+                Gmsh.Model.Mesh.GetNodes(out targetTags, out _, 1, targetEdgeIds[numOfEdges - 1 - k], false, false);
+                byEdge = sourceTags.Length == targetTags.Length;
+            }
+            if (!byEdge)
+            {
+                patches.Add(new GmshShellSpacingPatch(wall.SurfaceId, sideEdgeIds, sideVertexIds, false));
+                return patches;
+            }
+            for (int k = 0; k < numOfEdges; k++)
+            {
+                int across = numOfEdges - 1 - k;
+                patches.Add(new GmshShellSpacingPatch(wall.SurfaceId,
+                    new int[][] { new int[] { sourceEdgeIds[k] }, new int[] { targetEdgeIds[across] } },
+                    new int[][] { new int[] { sourceVertexIds[k], sourceVertexIds[k + 1] },
+                                  new int[] { targetVertexIds[across], targetVertexIds[across + 1] } }, true));
+            }
+            return patches;
+        }
+        /// <summary>
+        /// The vertices of an ordered chain of edges, from its first vertex on.
+        /// </summary>
+        private static int[] GetChainVertexIds(int[] orderedEdgeIds, int firstVertexId)
+        {
+            int[] vertexIds;
+            int[] chainVertexIds = new int[orderedEdgeIds.Length + 1];
+            chainVertexIds[0] = firstVertexId;
+            for (int k = 0; k < orderedEdgeIds.Length; k++)
+            {
+                Gmsh.Model.GetAdjacencies(1, orderedEdgeIds[k], out _, out vertexIds);
+                chainVertexIds[k + 1] = vertexIds[0] == chainVertexIds[k] ? vertexIds[1] : vertexIds[0];
+            }
+            return chainVertexIds;
+        }
+        private static bool TryGetWallSpacingSides(SweepWall wall, out int[][] sideEdgeIds, out int[][] sideVertexIds)
+        {
+            sideEdgeIds = null;
+            sideVertexIds = null;
             List<int[]> directionSides = GetEdgeChains(wall.DirectionEdgeIds);
-            if (directionSides.Count != 2) return null;
+            if (directionSides.Count != 2) return false;
             int[] sourceEdgeIds;
             int[] sourceVertexIds;
             int[] targetEdgeIds;
             int[] targetVertexIds;
             int[] directionVertexIds;
             if (!TryOrderEdgeChain(wall.SourceEdgeIds, out sourceEdgeIds, out sourceVertexIds) ||
-                !TryOrderEdgeChain(wall.TargetEdgeIds, out targetEdgeIds, out targetVertexIds)) return null;
+                !TryOrderEdgeChain(wall.TargetEdgeIds, out targetEdgeIds, out targetVertexIds)) return false;
             int facingVertexId = 0;
             foreach (var directionSide in directionSides)
             {
-                if (!TryOrderEdgeChain(directionSide, out _, out directionVertexIds)) return null;
+                if (!TryOrderEdgeChain(directionSide, out _, out directionVertexIds)) return false;
                 if (directionVertexIds[0] == sourceVertexIds[1]) facingVertexId = directionVertexIds[1];
                 else if (directionVertexIds[1] == sourceVertexIds[1]) facingVertexId = directionVertexIds[0];
             }
@@ -4404,9 +4459,10 @@ namespace CaeMesh
                 Array.Reverse(targetEdgeIds);
                 Array.Reverse(targetVertexIds);
             }
-            else if (facingVertexId != targetVertexIds[0]) return null;
-            return new GmshShellSpacingPatch(wall.SurfaceId, new int[][] { sourceEdgeIds, targetEdgeIds },
-                                             new int[][] { sourceVertexIds, targetVertexIds });
+            else if (facingVertexId != targetVertexIds[0]) return false;
+            sideEdgeIds = new int[][] { sourceEdgeIds, targetEdgeIds };
+            sideVertexIds = new int[][] { sourceVertexIds, targetVertexIds };
+            return true;
         }
         /// <summary>
         /// The edges in the order they follow each other from one end vertex of their chain to the other, with the two
