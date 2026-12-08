@@ -44,7 +44,7 @@
 #  - submap_fillets_sweep.brep: the filleted L, the chamfered L, an I section with four root fillets and the house,
 #    extruded by 30 mm and swept: hexahedra only, the source a grid with four quads around every inner node, the
 #    hexahedra a multiple of its quads. The source of the house, whose submapped grid is uneven and which a sweep does
-#    not lay as five blocks, is meshed free: quads only.
+#    not lay as five blocks, is split into patches (Test_Model_Meshing_Patch_Sweep).
 #  The models were made by gmsh's OCC kernel through GmshCommon: plane surfaces of lines and circle arcs in z = 0, the
 #  solids extruded by 30 mm, and the cylinder L the wall of a quarter cylinder intersected with the prism the filleted
 #  L, scaled by 0.6, sweeps along x.
@@ -90,9 +90,10 @@ ROUNDED_RECTANGLE_SIZES = [3.5, 2.5]
 ROUNDED_RECTANGLE_RING_SIZES = [2.5]
 # The hexahedra of the swept solids at the element size 5, the filleted L on its source with the rows along its
 # fillet (616 before)
-EXPECTED_HEXAHEDRA = {"filleted L": 532, "chamfered L": 456, "I section": 532, "house": 480}
-# The swept solids whose source is meshed free (the house: 576 hexahedra on a submapped source before)
-FREE_SOURCES = ["house"]
+EXPECTED_HEXAHEDRA = {"filleted L": 532, "chamfered L": 456, "I section": 532, "house": 432}
+# The swept solids whose source is meshed free: none since the source of the house is split into patches (576
+# hexahedra on a submapped source and 480 on a free one before)
+FREE_SOURCES = []
 # The inner nodes of five quads where the rows along a fillet turn the lattice (GmshArcStrip), by shape
 STRIP_NODES = {"filleted L": 1, "filleted chamfered L": 1, "filleted U": 2, "round L": 1}
 
