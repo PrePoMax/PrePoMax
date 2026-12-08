@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CaeGlobals;
 
 namespace CaeMesh
@@ -52,6 +53,13 @@ namespace CaeMesh
         [PmxKey(7)] private bool _isRound;
         [PmxKey(8)] private bool _hasUnequalRoundEdges;
         [PmxKey(9)] private bool _hasSearchedTurns;
+        [NonSerialized] private bool _withoutArcStrips;
+        /// <summary>
+        /// How far from a right angle a corner a strip of rows ends at may lie, and from a straight one a vertex along
+        /// the strip.
+        /// </summary>
+        private const double StripCornerToleranceDeg = 30;
+        private const double StripSmoothToleranceDeg = 10;
         private const double SeparationTolerance = 1E-3;
         /// <summary>
         /// The fewest elements around a round hole: a square of four elements on each side in the lattice, so that the
@@ -255,6 +263,19 @@ namespace CaeMesh
         }
 
 
+        /// <summary>
+        /// Whether the face is laid without the rows along its arcs (GetArcStrips), as when the counts of its edges
+        /// cannot take them; the balance of the counts sets it.
+        /// </summary>
+        public bool WithoutArcStrips { get { return _withoutArcStrips; } set { _withoutArcStrips = value; } }
+        /// <summary>
+        /// Whether the counts of the face are balanced for the rows along an arc that turns once (GetArcStrips):
+        /// such a strip takes two elements from the edge at either end of it, so its sides no longer balance as those
+        /// of the face without it.
+        /// </summary>
+        public bool HasBalancedArcStrip { get { return !_withoutArcStrips && GetBalancedArcStrip() != null; } }
+
+
         // Constructors                                                                                                             
         public SubmapFace(int faceId, int[] vertexNodeIds, int[] edgeIds, int[] edgeDirections, double[] vertexAnglesDeg,
                           int[] edgeTurns)
@@ -345,6 +366,171 @@ namespace CaeMesh
             return denominator;
         }
         /// <summary>
+        /// The runs of logical edges of a face of one loop that two rows of quads follow (GmshArcStrip), each by its
+        /// first and its last logical edge: from a corner of about 90 degrees to the next along vertices of about 180
+        /// degrees, so that every turn of the run lands on a curve, turning once, against the loop as the inner fillet of
+        /// an L does or with it as a rounded corner does, or twice against it between two ends that run the same way, as
+        /// a notch does. Every run leaves room for the edges at its ends.
+        /// </summary>
+        public List<int[]> GetArcStrips()
+        {
+            List<int[]> strips = new List<int[]>();
+            if (_isRound || HasHoles || _edgeTurns == null || _vertexAnglesDeg == null) return strips;
+            int[] directions = LogicalEdgeDirections;
+            int n = directions.Length;
+            // The kind of the vertex at the start of every logical edge: 1 a corner, 0 a straight one, -1 another
+            int[] kinds = new int[n];
+            for (int k = 0, e = 0; k < _edgeIds.Length; k++)
+            {
+                for (int piece = 0; piece < GetNumberOfPieces(k); piece++, e++)
+                {
+                    if (piece > 0) kinds[e] = 0;
+                    else if (Math.Abs(_vertexAnglesDeg[k] - 90) <= StripCornerToleranceDeg) kinds[e] = 1;
+                    else if (Math.Abs(_vertexAnglesDeg[k] - 180) <= StripSmoothToleranceDeg) kinds[e] = 0;
+                    else kinds[e] = -1;
+                }
+            }
+            for (int first = 0; first < n; first++)
+            {
+                if (kinds[first] != 1) continue;
+                int length = 1;
+                while (length < n && kinds[(first + length) % n] == 0) length++;
+                if (length > n - 2 || kinds[(first + length) % n] != 1) continue;
+                int last = (first + length - 1) % n;
+                List<int> groups = GetStripGroupDirections(directions, first, last);
+                bool turnsRight = true;
+                bool turnsLeft = true;
+                for (int g = 1; g < groups.Count; g++)
+                {
+                    turnsRight &= (groups[g] + 1) % 4 == groups[g - 1];
+                    turnsLeft &= (groups[g - 1] + 1) % 4 == groups[g];
+                }
+                // A rounded corner that is a whole run, its arc meeting the corners, leaves its core no straight side
+                if (groups.Count == 2 && turnsLeft && length < 3) continue;
+                if ((groups.Count == 2 && (turnsRight || turnsLeft)) ||
+                    (groups.Count == 3 && turnsRight && directions[(first + n - 1) % n] == directions[(last + 1) % n]))
+                    strips.Add(new int[] { first, last });
+            }
+            return strips;
+        }
+        /// <summary>
+        /// The single strip that turns once (GetArcStrips), the one whose rows the counts of the face must make room for,
+        /// or null when there is none or more than one.
+        /// </summary>
+        private int[] GetBalancedArcStrip()
+        {
+            int[] directions = LogicalEdgeDirections;
+            List<int[]> turningOnce = GetArcStrips().Where(strip =>
+                GetStripGroupDirections(directions, strip[0], strip[1]).Count == 2).ToList();
+            return turningOnce.Count == 1 ? turningOnce[0] : null;
+        }
+        /// <summary>
+        /// The edges of the strip that turns once (GetBalancedArcStrip) that turn with the loop, the rounded corners whose
+        /// rows lie inside their curve; none without such a strip.
+        /// </summary>
+        public int[] GetBalancedArcStripRoundedEdgeIds()
+        {
+            int[] strip = _withoutArcStrips ? null : GetBalancedArcStrip();
+            if (strip == null) return new int[0];
+            int[] logicalEdgeIds = LogicalEdgeIds;
+            int n = logicalEdgeIds.Length;
+            HashSet<int> runEdgeIds = new HashSet<int>();
+            for (int e = strip[0]; ; e = (e + 1) % n)
+            {
+                runEdgeIds.Add(logicalEdgeIds[e]);
+                if (e == strip[1]) break;
+            }
+            List<int> rounded = new List<int>();
+            for (int k = 0; k < _edgeIds.Length; k++)
+                if (GetEdgeTurn(k) > 0 && runEdgeIds.Contains(_edgeIds[k])) rounded.Add(_edgeIds[k]);
+            return rounded.ToArray();
+        }
+        private static List<int> GetStripGroupDirections(int[] directions, int first, int last)
+        {
+            int n = directions.Length;
+            List<int> groups = new List<int>();
+            for (int e = first; ; e = (e + 1) % n)
+            {
+                if (groups.Count == 0 || groups[groups.Count - 1] != directions[e]) groups.Add(directions[e]);
+                if (e == last) break;
+            }
+            return groups;
+        }
+        /// <summary>
+        /// The counts of the logical edges of the core a strip of two rows leaves (GmshArcStrip), its run of logical
+        /// edges replaced by one logical edge for every direction it runs in, the edges at either end two elements
+        /// shorter. Along a strip that turns once the counts close the core by themselves; along one that turns twice the
+        /// middle one does, and of the two that run back, the first loses the two elements of the rows. Null where the
+        /// counts leave a logical edge of the core without an element or the strip without the total of its run.
+        /// </summary>
+        public static int[] GetStripCoreGroupCounts(int[] directions, int[] counts, int first, int last)
+        {
+            int n = directions.Length;
+            List<int> groups = GetStripGroupDirections(directions, first, last);
+            int before = (first + n - 1) % n;
+            int after = (last + 1) % n;
+            if (counts[before] < 3 || counts[after] < 3) return null;
+            long rx = 0;
+            long ry = 0;
+            int total = 0;
+            int[] groupOriginal = new int[groups.Count];
+            for (int e = 0; e < n; e++)
+            {
+                int offset = (e - first + n) % n;
+                if (offset <= (last - first + n) % n)
+                {
+                    total += counts[e];
+                    groupOriginal[groups.IndexOf(directions[e])] += counts[e];
+                    continue;
+                }
+                int count = counts[e] - (e == before ? 2 : 0) - (e == after ? 2 : 0);
+                rx += count * DirectionX[directions[e]];
+                ry += count * DirectionY[directions[e]];
+            }
+            int[] result = new int[groups.Count];
+            if (groups.Count == 2)
+            {
+                for (int g = 0; g < 2; g++)
+                    result[g] = (int)-(rx * DirectionX[groups[g]] + ry * DirectionY[groups[g]]);
+            }
+            else
+            {
+                result[1] = (int)-(rx * DirectionX[groups[1]] + ry * DirectionY[groups[1]]);
+                result[0] = groupOriginal[0] - 2;
+                result[2] = total - result[1] - result[0];
+            }
+            if (result.Any(count => count < 1) || result.Sum() != total) return null;
+            return result;
+        }
+        /// <summary>
+        /// The directions and the counts of the logical edges of the core of the face with its strip that turns once
+        /// (GetBalancedArcStrip), in loop order from the edge after the strip; null without such a strip or where the
+        /// counts give no core.
+        /// </summary>
+        private int[][] GetStripCore(Dictionary<int, int> edgeIdCount)
+        {
+            int[] strip = GetBalancedArcStrip();
+            if (strip == null) return null;
+            int[] directions = LogicalEdgeDirections;
+            int[] counts = GetLogicalEdgeCounts(edgeIdCount);
+            int n = directions.Length;
+            int[] groupCounts = GetStripCoreGroupCounts(directions, counts, strip[0], strip[1]);
+            if (groupCounts == null) return null;
+            List<int> groups = GetStripGroupDirections(directions, strip[0], strip[1]);
+            List<int> coreDirections = new List<int>();
+            List<int> coreCounts = new List<int>();
+            int before = (strip[0] + n - 1) % n;
+            int after = (strip[1] + 1) % n;
+            for (int e = after; e != strip[0]; e = (e + 1) % n)
+            {
+                coreDirections.Add(directions[e]);
+                coreCounts.Add(counts[e] - (e == before ? 2 : 0) - (e == after ? 2 : 0));
+            }
+            coreDirections.AddRange(groups);
+            coreCounts.AddRange(groupCounts);
+            return new int[][] { coreDirections.ToArray(), coreCounts.ToArray() };
+        }
+        /// <summary>
         /// The two pairs of sides whose numbers of elements must be equal for the logical outline to close: the edges
         /// along +i against those along -i, and the edges along +j against those along -j. Every logical edge is listed
         /// in its side as many times as its share of the denominator of the loop (GetDenominator): without turn edges
@@ -355,6 +541,8 @@ namespace CaeMesh
         /// </summary>
         public TransfiniteSidePair[] GetSidePairs()
         {
+            int[] strip = _withoutArcStrips ? null : GetBalancedArcStrip();
+            if (strip != null) return new TransfiniteSidePair[] { GetStripSidePair(strip) };
             if (_isRound)
             {
                 if (_hasUnequalRoundEdges) return new TransfiniteSidePair[0];
@@ -382,6 +570,41 @@ namespace CaeMesh
                 pairs[axis] = new TransfiniteSidePair(_faceId, forward.ToArray(), backward.ToArray());
             }
             return pairs;
+        }
+        /// <summary>
+        /// The one pair of sides of a face with a strip that turns once (GetBalancedArcStrip), from directions a and b
+        /// between the edges E1 and E2 at its ends: the core keeps the run of the strip as many elements as it has and
+        /// closes on its own with E1 and E2 two elements shorter, which leaves one sum. Every logical edge outside the
+        /// run counts by the projection -D.(Da + Db) of its direction, every edge of the run against them, and the first
+        /// side carries 2 (DE1 + DE2).(Da + Db) less than the second, all as many times as the denominator asks.
+        /// </summary>
+        private TransfiniteSidePair GetStripSidePair(int[] strip)
+        {
+            int[] directions = LogicalEdgeDirections;
+            int[] edgeIds = LogicalEdgeIds;
+            int denominator = GetDenominator();
+            int[] multiplicities = GetLogicalMultiplicities(denominator);
+            int n = directions.Length;
+            List<int> groups = GetStripGroupDirections(directions, strip[0], strip[1]);
+            int sx = DirectionX[groups[0]] + DirectionX[groups[1]];
+            int sy = DirectionY[groups[0]] + DirectionY[groups[1]];
+            int before = (strip[0] + n - 1) % n;
+            int after = (strip[1] + 1) % n;
+            int ends = 2 * ((DirectionX[directions[before]] + DirectionX[directions[after]]) * sx +
+                            (DirectionY[directions[before]] + DirectionY[directions[after]]) * sy);
+            List<int> sideA = new List<int>();
+            List<int> sideB = new List<int>();
+            for (int e = 0; e < n; e++)
+            {
+                bool inRun = (e - strip[0] + n) % n <= (strip[1] - strip[0] + n) % n;
+                int projection = inRun ? -1 : -(DirectionX[directions[e]] * sx + DirectionY[directions[e]] * sy);
+                for (int m = 0; m < multiplicities[e]; m++)
+                {
+                    if (projection > 0) sideA.Add(edgeIds[e]);
+                    else if (projection < 0) sideB.Add(edgeIds[e]);
+                }
+            }
+            return new TransfiniteSidePair(_faceId, sideA.ToArray(), sideB.ToArray(), -denominator * ends);
         }
         /// <summary>
         /// The pairs of GetSidePairs of every loop, each loop closing on its own: those of the outer loop first.
@@ -548,6 +771,13 @@ namespace CaeMesh
         /// </summary>
         public bool AreCountsValid(Dictionary<int, int> edgeIdCount, out string reason)
         {
+            if (HasBalancedArcStrip)
+            {
+                int[][] core = GetStripCore(edgeIdCount);
+                if (core != null)
+                    return SubmapMapping.AreCountsValid(new int[][] { core[0] }, new int[][] { core[1] }, null,
+                                                        out reason);
+            }
             return SubmapMapping.AreCountsValid(LoopLogicalEdgeDirections, GetLoopLogicalEdgeCounts(edgeIdCount), null,
                                                 out reason);
         }

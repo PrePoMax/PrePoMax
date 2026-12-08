@@ -155,9 +155,14 @@ namespace CaeMesh
             double weight;
             return _edgeIdDownWeight.TryGetValue(edgeId, out weight) ? weight : 1;
         }
-        public void AddEqualSums(string name, IntervalRowTierEnum tier, int[] sideA, int[] sideB, int surfaceId = 0)
+        /// <summary>
+        /// The first side carries as many elements as the second, or the given difference more.
+        /// </summary>
+        public void AddEqualSums(string name, IntervalRowTierEnum tier, int[] sideA, int[] sideB, int surfaceId = 0,
+                                 int difference = 0)
         {
-            AddRow(new IntervalRow(name, tier, IntervalRowKindEnum.EqualSums, new int[][] { sideA, sideB }, surfaceId));
+            AddRow(new IntervalRow(name, tier, IntervalRowKindEnum.EqualSums, new int[][] { sideA, sideB }, surfaceId,
+                                   difference));
         }
         /// <summary>
         /// The side carries a total that is a multiple of the given number, an even one unless set.
@@ -603,7 +608,8 @@ namespace CaeMesh
                         coefficients.Add(addColumn("minus" + r + "_" + i, 0, Highs.Infinity, false, penalty), -1);
                     }
                     lpRows.Add(new Tuple<Dictionary<int, double>, double, double>(
-                        coefficients, atLeast ? row.Bound : 0, atLeast ? Highs.Infinity : 0));
+                        coefficients, row.Kind == IntervalRowKindEnum.EvenSum ? 0 : row.Bound,
+                        atLeast ? Highs.Infinity : row.Kind == IntervalRowKindEnum.EvenSum ? 0 : row.Bound));
                     rowNames.Add("row" + r + (rowCoefficients.Count > 1 ? "_" + i : ""));
                 }
             }

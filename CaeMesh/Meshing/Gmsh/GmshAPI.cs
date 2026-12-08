@@ -127,6 +127,11 @@ namespace CaeMesh
         private const int _numLayerEdgeSamples = 256;
         private const double _cornerAngleToleranceDeg = 0.1;
         private const string _submapRowPrefix = "Submapped Surface ";
+        /// <summary>
+        /// The fewest elements along a rounded corner the two rows of a strip are laid inside (GmshArcStrip): two rows
+        /// of the element size fit inside the curve of a quarter circle that carries four.
+        /// </summary>
+        private const int MinRoundedStripCount = 4;
         private const string _ringRowPrefix = "Ring Surface ";
         private const string _lensRowPrefix = "Lens Surface ";
         private bool _graded;
@@ -5423,6 +5428,8 @@ namespace CaeMesh
             // source is meshed free, never refused
             foreach (var face in _sources.Submaps.Values)
             {
+                face.WithoutArcStrips = Gmsh.Model.GetType(2, face.FaceId) != "Plane" ||
+                                        face.GetBalancedArcStripRoundedEdgeIds().Length > 0;
                 int bound = _fullQuadSourceIds.Contains(face.FaceId) ? 2 : 1;
                 SubmapFace[] loops = face.Loops;
                 for (int l = 0; l < loops.Length; l++)
@@ -5448,10 +5455,11 @@ namespace CaeMesh
                                                   loops[l].EdgeIds, SubmapFace.MinNumberOfElementsRound, face.FaceId);
                         continue;
                     }
-                    problem.AddEqualSums(loopName + " along i", IntervalRowTierEnum.Structured, pairs[0].SideA,
-                                         pairs[0].SideB, face.FaceId);
-                    problem.AddEqualSums(loopName + " along j", IntervalRowTierEnum.Structured, pairs[1].SideA,
-                                         pairs[1].SideB, face.FaceId);
+                    for (int p = 0; p < pairs.Length; p++)
+                        problem.AddEqualSums(loopName + (pairs.Length == 1 ? " with the rows along its arc" :
+                                                         p == 0 ? " along i" : " along j"),
+                                             IntervalRowTierEnum.Structured, pairs[p].SideA, pairs[p].SideB,
+                                             face.FaceId, pairs[p].Offset);
                 }
                 double[] lengths = new double[face.EdgeIds.Length];
                 for (int k = 0; k < lengths.Length; k++) Gmsh.Model.OCC.GetMass(1, face.EdgeIds[k], out lengths[k]);
@@ -7007,6 +7015,17 @@ namespace CaeMesh
             HashSet<int> thinFallbackFaceIds =
                 new HashSet<int>(_lensFallbackFaces.Values.Where(face => GmshLensMesher.IsThin(face, naturalCounts))
                                                           .Select(face => face.FaceId));
+            // Only a plane face is laid with the rows along its arcs (GmshArcStrip), and its counts balanced for them
+            foreach (var face in submapped)
+            {
+                face.WithoutArcStrips = Gmsh.Model.GetType(2, face.FaceId) != "Plane";
+                // A rounded corner leaves room for the two rows inside its curve only with MinRoundedStripCount elements
+                // along it
+                if (face.GetBalancedArcStripRoundedEdgeIds().Any(edgeId => naturalCounts[edgeId] < MinRoundedStripCount))
+                    face.WithoutArcStrips = true;
+                // A face whose turns were found by search takes the counts the others carry, which leave its rows no room
+                if (face.HasSearchedTurns) face.WithoutArcStrips = true;
+            }
             HashSet<int> trialEdgeIds = new HashSet<int>();
             foreach (var face in submapped.Where(face => _lensFallbackFaces.ContainsKey(face.FaceId)).ToArray())
             {
@@ -7447,6 +7466,20 @@ namespace CaeMesh
                 if (dropped.Count == 0 && droppedRings.Count == 0 && droppedTubes.Count == 0 && droppedCaps.Count == 0 &&
                     droppedLenses.Count == 0 && droppedPatches.Count == 0)
                 {
+                    // A face whose rows the balanced counts do not lay, as a rounded corner too tight for them, joins one more
+                    // balance without them (GmshArcStrip), which the counts made for them would otherwise be laid on
+                    List<SubmapFace> refusedStripFaces = submapped.Where(face => face.HasBalancedArcStrip &&
+                        !IsSubmapGridKept(face, edgeIdCount, trialEdgeIds)).ToList();
+                    if (refusedStripFaces.Count > 0)
+                    {
+                        foreach (var face in refusedStripFaces)
+                        {
+                            face.WithoutArcStrips = true;
+                            _writeOutput?.Invoke(NameGmshEntities("Submapping: Surface " + face.FaceId + " is laid without " +
+                                                                  "the rows along its arc - its grid with them is not kept."));
+                        }
+                        continue;
+                    }
                     // A submapped face that is a lens face and whose grid the balanced counts refuse joins one more
                     // balance as a lens face, which the submapping's counts would otherwise be laid on
                     if (refusedSubmapLensFacesRebalanced)
@@ -7490,6 +7523,20 @@ namespace CaeMesh
                         if (thinFallbackFaceIds.Contains(face.FaceId)) thinLensFaceIds.Add(face.FaceId);
                     }
                     submapped = submapped.Where(face => !refusedFaces.Contains(face)).ToList();
+                    continue;
+                }
+                // A face that cannot take the counts the rows along its arc ask for joins the next balance without them
+                List<SubmapFace> stripFaces = submapped.Where(face => dropped.ContainsKey(face) && face.HasBalancedArcStrip &&
+                                                                      face.GetIndivisibleCountReason(edgeIdCount) == null)
+                                                       .ToList();
+                if (stripFaces.Count > 0)
+                {
+                    foreach (var face in stripFaces)
+                    {
+                        face.WithoutArcStrips = true;
+                        _writeOutput?.Invoke(NameGmshEntities("Submapping: Surface " + face.FaceId + " is laid without " +
+                                                              "the rows along its arc - " + dropped[face] + "."));
+                    }
                     continue;
                 }
                 // A dropped submapped face that is a lens face joins the next balance as one

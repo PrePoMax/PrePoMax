@@ -30,7 +30,11 @@ SPACING = 150.0
 SHAPES = ["rod", "notched square"]
 # By shape: the elements and the floor of the worst corner sine; filled from a run of the script with RECORD set to 1
 EXPECTED = {"rod": (242, 0.70),
-            "notched square": (1084, 0.76)}
+            "notched square": (1140, 0.76)}
+# By shape: the valences of the inner nodes that are not in four elements. The notch is followed by two rows of quads
+# from lip to lip (GmshArcStrip), its two turns nodes of five on their outer side (1084 elements, both turns nodes of
+# three on the arc, before)
+IRREGULAR = {"notched square": [5, 5]}
 RECORD = os.environ.get("PMX_PATCH_RECORD") == "1"
 
 
@@ -134,7 +138,7 @@ def main():
         print(name + ":", elements, "elements,", triangles, "triangles, irregular inner nodes", irregular,
               "worst corner sine", quality, "messages", written)
         check(triangles == 0 and not written, "the " + name + " has triangles or wrote: " + str(written))
-        check(irregular == [], "the " + name + " has the irregular inner nodes " + str(irregular))
+        check(irregular == IRREGULAR.get(name, []), "the " + name + " has the irregular inner nodes " + str(irregular))
         expected = EXPECTED[name]
         if expected is None:
             check(False, "no values are recorded for the " + name)
