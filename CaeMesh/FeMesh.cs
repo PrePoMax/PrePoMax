@@ -5235,7 +5235,8 @@ namespace CaeMesh
         }
         /// <summary>
         /// The faces of the shells that none of the detectors found a grid for and that are split into submapped patches
-        /// (PatchFaceDetector), with gmsh topology ids; where faceTopologyIds is given, those faces of any part.
+        /// (PatchFaceDetector), with gmsh topology ids; where faceTopologyIds is given, those faces of any part, with
+        /// no rings round their holes.
         /// </summary>
         private PatchFace[] GetPatchFacesForGmsh(string[] partNames, GmshData gmshData,
                                                  HashSet<int> faceTopologyIds = null)
@@ -5258,7 +5259,7 @@ namespace CaeMesh
                                                       (faceTopologyIds == null ||
                                                        faceTopologyIds.Contains(GmshTopologyId(i, part.PartId))))
                                           .ToArray();
-                foreach (var face in PatchFaceDetector.Detect(this, part, faceIds))
+                foreach (var face in PatchFaceDetector.Detect(this, part, faceIds, faceTopologyIds == null))
                 {
                     patchFaces.Add(face.WithIds(GmshTopologyId(face.FaceId, part.PartId),
                                                 edgeId => GmshTopologyId(edgeId, part.PartId)));

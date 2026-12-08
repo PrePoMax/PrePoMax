@@ -217,10 +217,13 @@ namespace CaeMesh
             // A face that is its own mirror image is split along its mirror line first, and the cuts of one half are
             // mirrored onto the other
             List<PatchCut> cuts = null;
+            double[][] mirrorLine = null;
             foreach (var line in PatchSymmetry.FindLines(_loops).Take(2))
             {
                 cuts = GetSymmetricCuts(graph, line);
-                if (cuts != null) break;
+                if (cuts == null) continue;
+                mirrorLine = line;
+                break;
             }
             if (cuts == null)
             {
@@ -243,7 +246,7 @@ namespace CaeMesh
             double meanQuality = 0;
             for (int i = 0; i < finalRegions.Length; i++)
                 meanQuality += evaluations[i].MeanQuality * finalRegions[i].Area / area;
-            return new PatchPlan(final, finalRegions, evaluations, minQuality, meanQuality);
+            return new PatchPlan(final, finalRegions, evaluations, minQuality, meanQuality, mirrorLine);
         }
         /// <summary>
         /// The cuts along the mirror line, of the regions on one side of it and their mirror images; null when a

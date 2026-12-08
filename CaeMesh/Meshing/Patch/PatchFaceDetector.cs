@@ -15,15 +15,23 @@ using CaeGlobals;
 namespace CaeMesh
 {
     /// <summary>
-    /// Finds the plane faces of one loop that PatchPartition splits by cuts into patches.
+    /// Finds the plane faces of one loop that PatchPartition splits by cuts into patches. A round hole a cut ends on
+    /// may be replaced by its circle moved out into the face before the face is split, which leaves a ring round the
+    /// hole for rows of quads: no patch then turns on the hole itself.
     /// </summary>
     public static class PatchFaceDetector
     {
         // Variables
+        public const double RoundHoleTolerance = 1E-3;
+        public const double MaxRingGapShare = 0.5;
+        public const double MinRingRadiusShare = 0.25;
+        public const double MaxRingQualityLoss = 0.01;
+        public const double RingGapShareBetweenRings = 1.0 / 3;
+        private const double EdgeImageTolerance = 2E-3;
 
 
         // Methods
-        public static PatchFace[] Detect(FeMesh mesh, BasePart part, IEnumerable<int> faceIds)
+        public static PatchFace[] Detect(FeMesh mesh, BasePart part, IEnumerable<int> faceIds, bool holeRings)
         {
             VisualizationData vis = part.Visualization;
             if (vis == null || vis.FaceCount == 0 || vis.FaceEdgeIds == null || vis.CellIdsByFace == null ||
@@ -33,13 +41,13 @@ namespace CaeMesh
             List<PatchFace> patchFaces = new List<PatchFace>();
             foreach (var faceId in faceIds)
             {
-                PatchFace patchFace = DetectFace(mesh, vis, faceId, edgeIdVertexIds);
+                PatchFace patchFace = DetectFace(mesh, vis, faceId, edgeIdVertexIds, holeRings);
                 if (patchFace != null) patchFaces.Add(patchFace);
             }
             return patchFaces.ToArray();
         }
         private static PatchFace DetectFace(FeMesh mesh, VisualizationData vis, int faceId,
-                                            Dictionary<int, int[]> edgeIdVertexIds)
+                                            Dictionary<int, int[]> edgeIdVertexIds, bool holeRings)
         {
             if (faceId >= vis.FaceTypes.Length || vis.FaceTypes[faceId] != GeomFaceType.Plane) return null;
             if (vis.FaceEdgeIds[faceId] == null || faceId >= vis.CellIdsByFace.Length) return null;
@@ -53,10 +61,173 @@ namespace CaeMesh
             PatchPlan plan = PatchPartition.Partition(loops);
             // A face its own lattice covers without a cut is left to the detectors of such faces
             if (plan == null || plan.Cuts.Length == 0) return null;
-            return GetPatchFace(faceId, loopsEdgeIds, loopsVertexIds, frame, mirrored, plan);
+            // The face with its round holes widened is split instead where that costs no quality: the scaling keeps
+            // the shares along the edges, so the plan holds for the edges of the face
+            double[] ringDistances = holeRings ? GetRingDistances(loops, plan) : null;
+            if (ringDistances != null)
+            {
+                PatchPlan reducedPlan = PatchPartition.Partition(GetReducedLoops(loops, ringDistances));
+                if (reducedPlan != null && reducedPlan.Cuts.Length > 0 &&
+                    reducedPlan.MinQuality >= plan.MinQuality - MaxRingQualityLoss) plan = reducedPlan;
+                else ringDistances = null;
+            }
+            int[] edgeImages = plan.MirrorLine != null ? GetEdgeImages(loops, plan.MirrorLine) : null;
+            return GetPatchFace(faceId, loopsEdgeIds, loopsVertexIds, frame, mirrored, plan, ringDistances, edgeImages);
+        }
+        /// <summary>
+        /// The index over all loops of the image of every edge across the mirror line: the edge that starts where the
+        /// image of its end lies, ends where that of its start lies and passes the image of its middle. Null when an
+        /// edge has no image.
+        /// </summary>
+        private static int[] GetEdgeImages(double[][][][] loops, double[][] line)
+        {
+            double[][][] polylines = loops.SelectMany(loop => loop).ToArray();
+            double[][] points = polylines.SelectMany(polyline => polyline).ToArray();
+            double size = Math.Max(points.Max(point => point[0]) - points.Min(point => point[0]),
+                                   points.Max(point => point[1]) - points.Min(point => point[1]));
+            double tolerance = EdgeImageTolerance * size;
+            int numOfEdges = polylines.Length;
+            double[][] middles = polylines.Select(polyline => PatchPiece.PointAt(polyline,
+                                                              0.5 * PatchPiece.GetLength(polyline))).ToArray();
+            int[] images = new int[numOfEdges];
+            for (int e = 0; e < numOfEdges; e++)
+            {
+                double[] start = PatchSymmetry.Reflect(line, polylines[e][0]);
+                double[] end = PatchSymmetry.Reflect(line, polylines[e][polylines[e].Length - 1]);
+                double[] middle = PatchSymmetry.Reflect(line, middles[e]);
+                images[e] = -1;
+                for (int i = 0; i < numOfEdges && images[e] < 0; i++)
+                {
+                    if (PatchPiece.GetDistance(polylines[i][0], end) <= tolerance &&
+                        PatchPiece.GetDistance(polylines[i][polylines[i].Length - 1], start) <= tolerance &&
+                        PatchPiece.GetDistance(middles[i], middle) <= tolerance) images[e] = i;
+                }
+                if (images[e] < 0) return null;
+            }
+            return images;
+        }
+        /// <summary>
+        /// The width of the ring of every loop: of a round hole a cut of the plan ends on, half the gap to the nearest
+        /// other loop, a third of the gap to another such hole, whose ring takes another third, and no more than its
+        /// radius; 0 for the other loops and for a ring narrower than MinRingRadiusShare of the radius. Null when no
+        /// loop gets a ring.
+        /// </summary>
+        private static double[] GetRingDistances(double[][][][] loops, PatchPlan plan)
+        {
+            int numOfLoops = loops.Length;
+            List<int> edgeLoops = new List<int>();
+            for (int l = 0; l < numOfLoops; l++)
+            {
+                for (int k = 0; k < loops[l].Length; k++) edgeLoops.Add(l);
+            }
+            bool[] cutLoops = new bool[numOfLoops];
+            foreach (var cut in plan.Cuts)
+            {
+                cutLoops[edgeLoops[cut.Start.IsVertex ? cut.Start.Vertex : cut.Start.CadEdge]] = true;
+                cutLoops[edgeLoops[cut.End.IsVertex ? cut.End.Vertex : cut.End.CadEdge]] = true;
+            }
+            double[][] centres = new double[numOfLoops][];
+            double[] radii = new double[numOfLoops];
+            bool[] ringLoops = new bool[numOfLoops];
+            for (int h = 1; h < numOfLoops; h++)
+                ringLoops[h] = cutLoops[h] && TryGetCircle(loops[h].SelectMany(polyline => polyline).ToArray(),
+                                                           out centres[h], out radii[h]);
+            double[] distances = new double[numOfLoops];
+            bool any = false;
+            for (int h = 1; h < numOfLoops; h++)
+            {
+                if (!ringLoops[h]) continue;
+                double distance = radii[h];
+                for (int l = 0; l < numOfLoops; l++)
+                {
+                    if (l == h) continue;
+                    double gap = double.MaxValue;
+                    foreach (var polyline in loops[l])
+                    {
+                        for (int i = 1; i < polyline.Length; i++)
+                            gap = Math.Min(gap, GetSegmentDistance(polyline[i - 1], polyline[i], centres[h]) - radii[h]);
+                    }
+                    distance = Math.Min(distance, (ringLoops[l] ? RingGapShareBetweenRings : MaxRingGapShare) * gap);
+                }
+                if (distance < MinRingRadiusShare * radii[h]) continue;
+                distances[h] = distance;
+                any = true;
+            }
+            return any ? distances : null;
+        }
+        /// <summary>
+        /// The loops with every hole of a ring scaled about its centre to its radius and the width of its ring.
+        /// </summary>
+        private static double[][][][] GetReducedLoops(double[][][][] loops, double[] ringDistances)
+        {
+            double[][][][] reducedLoops = new double[loops.Length][][][];
+            for (int l = 0; l < loops.Length; l++)
+            {
+                reducedLoops[l] = loops[l];
+                if (!(ringDistances[l] > 0)) continue;
+                double[] centre;
+                double radius;
+                TryGetCircle(loops[l].SelectMany(polyline => polyline).ToArray(), out centre, out radius);
+                double scale = (radius + ringDistances[l]) / radius;
+                double[] loopCentre = centre;
+                reducedLoops[l] = loops[l].Select(polyline => polyline.Select(point => new double[] {
+                                      loopCentre[0] + scale * (point[0] - loopCentre[0]),
+                                      loopCentre[1] + scale * (point[1] - loopCentre[1]) }).ToArray()).ToArray();
+            }
+            return reducedLoops;
+        }
+        /// <summary>
+        /// The circle fitted to the points by least squares; false when a point lies off it by more than
+        /// RoundHoleTolerance of its radius.
+        /// </summary>
+        public static bool TryGetCircle(double[][] points, out double[] centre, out double radius)
+        {
+            centre = null;
+            radius = 0;
+            int n = points.Length;
+            if (n < 3) return false;
+            double meanX = points.Sum(point => point[0]) / n;
+            double meanY = points.Sum(point => point[1]) / n;
+            double suu = 0;
+            double suv = 0;
+            double svv = 0;
+            double suw = 0;
+            double svw = 0;
+            foreach (var point in points)
+            {
+                double u = point[0] - meanX;
+                double v = point[1] - meanY;
+                double w = u * u + v * v;
+                suu += u * u;
+                suv += u * v;
+                svv += v * v;
+                suw += u * w;
+                svw += v * w;
+            }
+            double determinant = suu * svv - suv * suv;
+            if (!(Math.Abs(determinant) > 1E-12 * (suu + svv) * (suu + svv))) return false;
+            double a = 0.5 * (suw * svv - svw * suv) / determinant;
+            double b = 0.5 * (svw * suu - suw * suv) / determinant;
+            centre = new double[] { meanX + a, meanY + b };
+            radius = Math.Sqrt(a * a + b * b + (suu + svv) / n);
+            foreach (var point in points)
+            {
+                if (Math.Abs(PatchPiece.GetDistance(centre, point) - radius) > RoundHoleTolerance * radius) return false;
+            }
+            return true;
+        }
+        private static double GetSegmentDistance(double[] a, double[] b, double[] point)
+        {
+            double x = b[0] - a[0];
+            double y = b[1] - a[1];
+            double lengthSquared = x * x + y * y;
+            double t = lengthSquared > 0 ? ((point[0] - a[0]) * x + (point[1] - a[1]) * y) / lengthSquared : 0;
+            t = Math.Max(0, Math.Min(1, t));
+            return PatchPiece.GetDistance(new double[] { a[0] + t * x, a[1] + t * y }, point);
         }
         private static PatchFace GetPatchFace(int faceId, int[][] loopsEdgeIds, int[][] loopsVertexIds,
-                                              double[][] frame, bool mirrored, PatchPlan plan)
+                                              double[][] frame, bool mirrored, PatchPlan plan, double[] ringDistances,
+                                              int[] edgeImages)
         {
             PatchGraph graph = plan.Graph;
             double[] lengths = graph.CadLengths;
@@ -114,7 +285,7 @@ namespace CaeMesh
                                                                                  graph.GetPoint(cut.End))).ToArray();
             return new PatchFace(faceId, loopsEdgeIds, loopsVertexIds, frameValues, mirrored, startVertices,
                                  startEdges, startShares, endVertices, endEdges, endShares, cutLengths, annuli, kinds,
-                                 ids, fromShares, toShares, directions, edgeTurns, cycles);
+                                 ids, fromShares, toShares, directions, edgeTurns, cycles, ringDistances, edgeImages);
         }
         /// <summary>
         /// The loops of the face in the plane of its outer loop, each a list of the polylines of its edges, the outer

@@ -4,15 +4,17 @@
 #Checks the plane shell faces that no single grid covers and that are split by straight cuts into patches, each laid
 #as a lattice or as an annulus around one hole: a face that is its own mirror image is cut along its mirror line
 #first and its halves are split alike; a hole gets spokes to the edges around it, a concave arc spokes along its
-#normals. The cuts and the parts of the edges they split get their numbers of elements in the one balance of the
-#counts of the shell.
+#normals. A round hole a cut ends on is widened by a ring first, the face is split around the wider circle and rows
+#of quads fill the ring, so that no patch turns on the hole. The cuts and the parts of the edges they split get their
+#numbers of elements in the one balance of the counts of the shell.
 #
 #  - patch_faces.brep: plane faces side by side, one part each, meshed by the shell item with the quad-dominant
 #    recombination at the element size 3:
 #      a rod of a shaft 20 wide and an eye of the radius 15 with a hole of the radius 7, and a square of 100 with a
 #      semicircular notch of the radius 20 in its top side.
 #    Every face is quadrilaterals only, as many as recorded, every inner node in four of them, with a worst corner
-#    sine as recorded and no message.
+#    sine as recorded and no message. The mesh of the rod is its own mirror image across the axis of the rod: the
+#    parts of its edges and its cuts carry the same numbers of elements on both sides of it.
 #  The model is written by Models/Generators/Make_Patch_Faces.py.
 #
 #  PrePoMax.com -f patch_faces.brep -u MM_TON_S_C --script Test_Model_Meshing_Patch_Faces.py -g No -x Yes -w <dir>
@@ -29,12 +31,17 @@ MAX_SIZE = 3.0
 SPACING = 150.0
 SHAPES = ["rod", "notched square"]
 # By shape: the elements and the floor of the worst corner sine; filled from a run of the script with RECORD set to 1
-EXPECTED = {"rod": (242, 0.70),
+EXPECTED = {"rod": (346, 0.70),
             "notched square": (1140, 0.76)}
-# By shape: the valences of the inner nodes that are not in four elements. The notch is followed by two rows of quads
+# By shape: the valences of the inner nodes that are not in four elements. The hole of the rod carries a ring of rows
+# of quads (242 elements with two nodes of the hole in three of them, before). The notch is followed by two rows of quads
 # from lip to lip (GmshArcStrip), its two turns nodes of five on their outer side (1084 elements, both turns nodes of
 # three on the arc, before)
 IRREGULAR = {"notched square": [5, 5]}
+# The shapes whose mesh is its own mirror image across the line x = the middle of the part, and how far a node may lie
+# from the image of another one
+MIRRORED = ["rod"]
+MIRROR_TOLERANCE = 1e-3
 RECORD = os.environ.get("PMX_PATCH_RECORD") == "1"
 
 
@@ -110,6 +117,16 @@ class FaceMesh(object):
         boundary = set(node for edge, count in uses.items() if count == 1 for node in edge)
         return sorted(valence[node] for node in valence if node not in boundary and valence[node] != 4)
 
+    def mirror_deviation(self):
+        """The largest distance of the image of a node across the line x = the middle of the part to the nearest node."""
+        points = list(self.xyz.values())
+        middle = 0.5 * (min(p[0] for p in points) + max(p[0] for p in points))
+        worst = 0.0
+        for p in points:
+            image = (2 * middle - p[0], p[1], p[2])
+            worst = max(worst, min(sum((q[i] - image[i]) ** 2 for i in range(3)) for q in points))
+        return math.sqrt(worst)
+
     def min_corner_sine(self):
         worst = 1.0
         for element in self.elements:
@@ -139,6 +156,11 @@ def main():
               "worst corner sine", quality, "messages", written)
         check(triangles == 0 and not written, "the " + name + " has triangles or wrote: " + str(written))
         check(irregular == IRREGULAR.get(name, []), "the " + name + " has the irregular inner nodes " + str(irregular))
+        if name in MIRRORED:
+            deviation = face.mirror_deviation()
+            print(name + ": largest mirror deviation", round(deviation, 6))
+            check(deviation <= MIRROR_TOLERANCE, "the mesh of the " + name + " is no mirror image of itself: a node " +
+                  "lies " + str(round(deviation, 4)) + " from the image of the nearest one")
         expected = EXPECTED[name]
         if expected is None:
             check(False, "no values are recorded for the " + name)

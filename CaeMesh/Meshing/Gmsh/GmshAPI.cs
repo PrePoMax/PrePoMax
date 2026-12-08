@@ -7406,7 +7406,11 @@ namespace CaeMesh
                 Dictionary<TransfiniteSidePair, PatchFace> patchPairFaces = new Dictionary<TransfiniteSidePair, PatchFace>();
                 foreach (var face in patchFaces)
                 {
-                    foreach (var row in patchLayouts[face].Rows)
+                    // A face split along its own mirror line that a mirror plane of the part maps onto itself the
+                    // same way takes equal counts on the two sides of the line as well
+                    IEnumerable<int[][]> rows = patchLayouts[face].Rows;
+                    if (IsPatchFaceMirrored(face)) rows = rows.Concat(patchLayouts[face].MirrorRows);
+                    foreach (var row in rows)
                     {
                         TransfiniteSidePair pair = new TransfiniteSidePair(face.FaceId, row[0], row[1]);
                         patchPairFaces.Add(pair, face);
@@ -8876,6 +8880,25 @@ namespace CaeMesh
         private static string GetSideNumberWord(int numOfSides)
         {
             return numOfSides == 3 ? "three" : numOfSides.ToString();
+        }
+        /// <summary>
+        /// Whether a mirror plane of the part maps every edge of the face split along its own mirror line onto the
+        /// image the face names for it, each edge one piece.
+        /// </summary>
+        private bool IsPatchFaceMirrored(PatchFace face)
+        {
+            if (face.EdgeImages == null) return false;
+            int[] edgeIds = face.LoopEdgeIds.SelectMany(ids => ids).ToArray();
+            int imageId;
+            foreach (var plane in _mirrorPlanes)
+            {
+                bool mapped = true;
+                for (int e = 0; e < edgeIds.Length && mapped; e++)
+                    mapped = plane.PieceIdImageId != null && plane.PieceIdImageId.TryGetValue(edgeIds[e], out imageId) &&
+                             imageId == edgeIds[face.EdgeImages[e]];
+                if (mapped) return true;
+            }
+            return false;
         }
         private static bool IsPatchVariable(int id)
         {
