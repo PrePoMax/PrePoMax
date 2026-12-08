@@ -106,6 +106,8 @@ namespace CaeMesh
         private double _cornerFloor;
         private readonly bool _extendedPairing;
         private readonly bool _lastPasses;
+        private readonly bool _quadsOnly;
+        private int _numOfTrianglesLeft;
         private bool _pairBoundaryTriangles;
         private double _acceptance;
         private readonly List<int[]> _elements;
@@ -125,6 +127,12 @@ namespace CaeMesh
         private readonly List<int> _movedNodes;
         private readonly List<double[]> _oldPositions;
         private readonly List<double[]> _oldNormals;
+        // The state of the mesh, renewed by every change and put back with the operation, and the pairs tried on it in
+        // vain
+        private int _revision;
+        private int _revisionAtStart;
+        private int _numOfRevisions;
+        private readonly HashSet<string> _failedTrials;
         //
         private int _numOfPairs;
         private int _numOfDoublets;
@@ -136,12 +144,13 @@ namespace CaeMesh
 
         // Constructors                                                                                                             
         private QuadCleanup(double[][] points, double[][] normals, double orientation, IQuadSurface surface,
-                            int[][] elements, bool[] fixedNodes, bool extendedPairing, bool lastPasses)
+                            int[][] elements, bool[] fixedNodes, bool extendedPairing, bool lastPasses, bool quadsOnly)
         {
             _surface = surface;
             _dimension = normals == null ? 2 : 3;
             _extendedPairing = extendedPairing;
             _lastPasses = lastPasses;
+            _quadsOnly = quadsOnly;
             // Room for the nodes the splits of hexagons add, one for every two triangles at most
             int numOfInputTriangles = 0;
             foreach (var element in elements)
@@ -177,6 +186,7 @@ namespace CaeMesh
             _movedNodes = new List<int>();
             _oldPositions = new List<double[]>();
             _oldNormals = new List<double[]>();
+            _failedTrials = new HashSet<string>();
             double area = 0;
             foreach (var element in elements)
             {
@@ -218,21 +228,34 @@ namespace CaeMesh
                                               IQuadSurface surface, int[][] elements, bool[] fixedNodes,
                                               bool lastPasses)
         {
+            return Clean(points, normals, orientation, surface, elements, fixedNodes, lastPasses, false);
+        }
+        /// <summary>
+        /// The cleanup in space as above; with quadsOnly, for a mesh that is of use only when every triangle is joined,
+        /// null as soon as a run of the cleanup leaves a triangle after the pairs, without improving or smoothing that
+        /// run, which cannot join one. A mesh the cleanup joins into quads is the same as without quadsOnly.
+        /// </summary>
+        public static QuadCleanupResult Clean(double[][] points, double[][] normals, double orientation,
+                                              IQuadSurface surface, int[][] elements, bool[] fixedNodes,
+                                              bool lastPasses, bool quadsOnly)
+        {
             if (points == null || elements == null || fixedNodes == null || fixedNodes.Length != points.Length)
                 throw new CaeException("The cleanup needs the positions of the nodes, the elements and which nodes are fixed.");
             if (normals != null && (normals.Length != points.Length || surface == null))
                 throw new CaeException("The cleanup in space needs the normal at every node and the surface.");
             Stopwatch watch = Stopwatch.StartNew();
-            QuadCleanupResult result = new QuadCleanup(points, normals, orientation, surface, elements, fixedNodes, false,
-                                                       false).Run(watch);
+            QuadCleanup cleanup = new QuadCleanup(points, normals, orientation, surface, elements, fixedNodes, false,
+                                                  false, quadsOnly);
+            QuadCleanupResult result = cleanup.Run(watch);
+            int numOfTriangles = result != null ? result.NumberOfTriangles : cleanup._numOfTrianglesLeft;
             // Triangles that could not be paired are tried again from the start with the pairs of triangles on the
             // boundary and the other choices of the splits, which are kept only when they leave fewer
-            if (result.NumberOfTriangles > 1)
+            if (numOfTriangles > 1)
             {
                 QuadCleanupResult extended = new QuadCleanup(points, normals, orientation, surface, elements, fixedNodes,
-                                                             true, lastPasses).Run(watch);
-                if (extended.NumberOfTriangles < result.NumberOfTriangles && extended.NumberOfFoldedElements == 0)
-                    result = extended;
+                                                             true, lastPasses, quadsOnly).Run(watch);
+                if (extended != null && extended.NumberOfTriangles < numOfTriangles &&
+                    extended.NumberOfFoldedElements == 0) result = extended;
             }
             return result;
         }
@@ -258,6 +281,9 @@ namespace CaeMesh
                 }
                 if (_lastPasses && CountTriangles() > 1) PairLeftoverTriangles();
             }
+            // Improving and smoothing join no triangle
+            _numOfTrianglesLeft = CountTriangles();
+            if (_quadsOnly && _numOfTrianglesLeft > 0) return null;
             // A mesh of quads only keeps its worst corner
             _acceptance = numOfTrianglesBefore == 0 ? Math.Max(GoodQuality, minScaledJacobianBefore) : GoodQuality;
             ImproveTopology();
@@ -345,6 +371,7 @@ namespace CaeMesh
         /// </summary>
         private void PlaceNode(int node, double[] position)
         {
+            Renew();
             Array.Copy(position, _points[node], _dimension);
             if (_surface != null) _surface.Project(_points, _normals, new int[] { node }, null);
         }
@@ -399,6 +426,7 @@ namespace CaeMesh
         }
         private void SmoothRegion(int[][] elements, int[] freeNodes, int numOfSweeps)
         {
+            Renew();
             if (_normals == null)
                 QuadSmoothing.SmoothRegion(_points, elements, freeNodes, _orientation, numOfSweeps, _floor);
             else
@@ -437,6 +465,7 @@ namespace CaeMesh
         }
         private int AddElement(int[] nodes)
         {
+            Renew();
             int id = _elements.Count;
             _elements.Add(nodes);
             Register(id, nodes);
@@ -475,6 +504,7 @@ namespace CaeMesh
         }
         private void RemoveElement(int id)
         {
+            Renew();
             int[] nodes = _elements[id];
             Unregister(id, nodes);
             _elements[id] = null;
@@ -612,8 +642,16 @@ namespace CaeMesh
             for (int c = 0; c < nodes.Length; c++) min = Math.Min(min, GetCornerQuality(nodes, c));
             return min;
         }
+        /// <summary>
+        /// Marks a change of the mesh: a new state that no pair has been tried on.
+        /// </summary>
+        private void Renew()
+        {
+            _revision = ++_numOfRevisions;
+        }
         private void Begin()
         {
+            _revisionAtStart = _revision;
             _numOfElementsAtStart = _elements.Count;
             _numOfUsedNodesAtStart = _numOfUsedNodes;
             _removedIds.Clear();
@@ -651,6 +689,7 @@ namespace CaeMesh
                 if (_normals != null) _normals[node] = null;
             }
             _numOfUsedNodes = _numOfUsedNodesAtStart;
+            _revision = _revisionAtStart;
             _removedIds.Clear();
             _removedElements.Clear();
             _movedNodes.Clear();
@@ -659,6 +698,7 @@ namespace CaeMesh
         }
         private void SaveNode(int node)
         {
+            Renew();
             _movedNodes.Add(node);
             _oldPositions.Add((double[])_points[node].Clone());
             _oldNormals.Add(_normals == null ? null : _normals[node]);
@@ -857,7 +897,9 @@ namespace CaeMesh
         }
         /// <summary>
         /// Pairs the triangles round by round, the shortest paths first, the regions of the pairs smoothed over the given
-        /// number of rings. A path that cannot be kept is tried from its other end.
+        /// number of rings. A path that cannot be kept is tried from its other end. A path tried in vain is not tried
+        /// the same way again while the mesh is as it was then: the state of the mesh is renewed by every change that
+        /// is kept (Renew) and put back with every one that is undone.
         /// </summary>
         private void PairTriangles(int numOfRings)
         {
@@ -903,7 +945,7 @@ namespace CaeMesh
                     // The path from either end, and over more rings also the path the walk finds with the edges taken
                     // the other way round; then the same with every other choice of the splits along a short path
                     bool paired = false;
-                    for (int pass = 0; pass < 2 && !paired; pass++)
+                    for (int pass = 0; pass < (_extendedPairing ? 2 : 1) && !paired; pass++)
                     {
                         for (int option = 0; option < (numOfRings > 1 ? 4 : 2) && !paired; option++)
                         {
@@ -911,6 +953,13 @@ namespace CaeMesh
                             if (optionPath == null) break;
                             // The triangle on the boundary stays, the other one moves to it
                             if ((option % 2 == 1) != IsOnBoundary(optionPath[0])) optionPath.Reverse();
+                            if (pass == 1 && (optionPath.Count < 3 || optionPath.Count - 2 > MaxNumOfChosenSteps))
+                                continue;
+                            // A pair tried in vain the same way on the same state fails again
+                            string trial = _revision + "/" + pass + "/" + numOfRings + "/" +
+                                           BitConverter.DoubleToInt64Bits(_acceptance) + "/" +
+                                           string.Join(",", optionPath);
+                            if (_failedTrials.Contains(trial)) continue;
                             List<int> seedNodes = new List<int>();
                             foreach (var id in optionPath) seedNodes.AddRange(_elements[id]);
                             double before = GetRegionQuality(seedNodes, numOfRings);
@@ -922,6 +971,7 @@ namespace CaeMesh
                             }
                             else if (_extendedPairing)
                                 paired = MoveTriangleByChoices(optionPath, seedNodes, before, numOfRings);
+                            if (!paired) _failedTrials.Add(trial);
                         }
                     }
                     if (paired) _numOfPairs++;

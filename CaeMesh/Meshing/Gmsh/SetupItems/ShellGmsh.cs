@@ -23,9 +23,11 @@ namespace CaeMesh
     public class ShellGmsh : GmshSetupItem
     {
         // Variables                                                                                                                
-        
+        [PmxKey(0)] private GmshBoundaryLayerEnum _boundaryLayer;                   // ISerializable
+
 
         // Properties                                                                                                               
+        public GmshBoundaryLayerEnum BoundaryLayer { get { return _boundaryLayer; } set { _boundaryLayer = value; } }
 
 
         // Constructors                                                                                                             
@@ -42,10 +44,13 @@ namespace CaeMesh
         public ShellGmsh(SerializationInfo info, StreamingContext context)
             : base(info, context)
         {
+            _boundaryLayer = GmshBoundaryLayerEnum.None;
             foreach (SerializationEntry entry in info)
             {
                 switch (entry.Name)
                 {
+                    case "_boundaryLayer":
+                        _boundaryLayer = (GmshBoundaryLayerEnum)entry.Value; break;
                     default:
                         break;
                 }
@@ -57,10 +62,12 @@ namespace CaeMesh
         public override void Reset()
         {
             base.Reset();
+            _boundaryLayer = GmshBoundaryLayerEnum.None;
         }
         public void CopyFrom(ShellGmsh shellGmsh)
         {
             base.CopyFrom(shellGmsh);
+            _boundaryLayer = shellGmsh._boundaryLayer;
         }
     }
 }

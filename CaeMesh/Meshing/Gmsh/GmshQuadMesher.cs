@@ -472,13 +472,13 @@ namespace CaeMesh
             }
             return singleEdgeIds.ToArray();
         }
-        private static double GetFaceSize(int surfaceId)
+        internal static double GetFaceSize(int surfaceId)
         {
             double area;
             Gmsh.Model.OCC.GetMass(2, surfaceId, out area);
             return area > 0 ? Math.Sqrt(area) : 0;
         }
-        private static bool IsDegenerateEdge(int edgeId, double faceSize)
+        internal static bool IsDegenerateEdge(int edgeId, double faceSize)
         {
             double length;
             Gmsh.Model.OCC.GetMass(1, edgeId, out length);
@@ -645,8 +645,8 @@ namespace CaeMesh
         /// The edges of the mesh of the face, by the ids of their nodes, that lie on a curve inside it: the segments of
         /// a curve that does not bound the face and whose every segment is an edge of the mesh.
         /// </summary>
-        private static HashSet<long> GetEmbeddedEdges(List<int> boundaryEdgeIds, int[][] elements,
-                                                      Dictionary<IntPtr, int> tagIndex)
+        internal static HashSet<long> GetEmbeddedEdges(List<int> boundaryEdgeIds, int[][] elements,
+                                                       Dictionary<IntPtr, int> tagIndex)
         {
             HashSet<long> meshEdges = new HashSet<long>();
             foreach (var element in elements)
@@ -721,9 +721,9 @@ namespace CaeMesh
         /// stays one node. The copies follow the fixed nodes, before the inner ones, and are written back as the one
         /// node gmsh placed.
         /// </summary>
-        private static void CutAlongEmbeddedEdges(HashSet<long> embeddedEdges, ref int numOfFixedNodes,
-                                                  List<IntPtr> nodeTags, ref double[][] xyz, ref double[][] uv,
-                                                  int[][] elements)
+        internal static void CutAlongEmbeddedEdges(HashSet<long> embeddedEdges, ref int numOfFixedNodes,
+                                                   List<IntPtr> nodeTags, ref double[][] xyz, ref double[][] uv,
+                                                   int[][] elements)
         {
             Dictionary<long, List<int>> edgeElements = new Dictionary<long, List<int>>();
             SortedDictionary<int, List<int>> nodeElements = new SortedDictionary<int, List<int>>();
@@ -1000,7 +1000,7 @@ namespace CaeMesh
         /// <summary>
         /// The edges of the mesh that only one element has, in the order of the elements.
         /// </summary>
-        private static List<int[]> GetBoundarySegments(int[][] elements)
+        internal static List<int[]> GetBoundarySegments(int[][] elements)
         {
             Dictionary<long, int> edgeCount = new Dictionary<long, int>();
             foreach (var element in elements)
@@ -1025,7 +1025,7 @@ namespace CaeMesh
             }
             return segments;
         }
-        private static long GetEdgeKey(int a, int b)
+        internal static long GetEdgeKey(int a, int b)
         {
             return a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
         }
@@ -1051,7 +1051,7 @@ namespace CaeMesh
         /// <summary>
         /// 1 when the elements gmsh meshed turn with the normal of the surface, -1 when against it.
         /// </summary>
-        private static double GetSpaceOrientation(int surfaceId, int[][] elements, double[][] xyz, double[][] uv)
+        internal static double GetSpaceOrientation(int surfaceId, int[][] elements, double[][] xyz, double[][] uv)
         {
             double[][] normals = GetNormals(surfaceId, uv);
             double sum = 0;
@@ -1078,8 +1078,8 @@ namespace CaeMesh
         /// The worst shape of the elements in space: the scaled Jacobian of a corner times 2 |a| |b| / (|a|^2 + |b|^2),
         /// a and b the edges at the corner, as QuadCleanup.GetMinShape measures it in the plane.
         /// </summary>
-        private static double GetSpaceMinShape(int surfaceId, int[][] elements, double[][] xyz, double[][] uv,
-                                               double orientation, HashSet<int> poleNodes)
+        internal static double GetSpaceMinShape(int surfaceId, int[][] elements, double[][] xyz, double[][] uv,
+                                                double orientation, HashSet<int> poleNodes)
         {
             double[][] normals = GetNormals(surfaceId, uv);
             SetPoleNormals(normals, elements, xyz, poleNodes, orientation);

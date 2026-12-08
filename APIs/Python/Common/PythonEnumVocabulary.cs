@@ -292,6 +292,8 @@ namespace APIs.Python
             types.Add("triangulation_mesher", typeof(QuadWildTriangulationMesherEnum));
             types.Add("flow_profile", typeof(QuadWildFlowProfileEnum));
             types.Add("boundary_layer", typeof(QuadWildBoundaryLayerEnum));
+            types.Add("add_shell_gmsh.boundary_layer", typeof(GmshBoundaryLayerEnum));
+            types.Add("replace_shell_gmsh.boundary_layer", typeof(GmshBoundaryLayerEnum));
             types.Add("add_sweep_mesh.algorithm_2d", typeof(SweepAlgorithmMesh2DEnum));
             types.Add("replace_sweep_mesh.algorithm_2d", typeof(SweepAlgorithmMesh2DEnum));
             types.Add("quad_wild_flow_profile", typeof(QuadWildFlowProfileEnum));

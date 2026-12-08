@@ -156,6 +156,7 @@ namespace PrePoMax.Python.Journal
                 AddSurfaceGmshValues(arguments, shellGmsh);
                 arguments.Add("optimize_first_order_shell=" +
                               PythonValueFormatter.Text(shellGmsh.OptimizeFirstOrderShell.ToString()));
+                arguments.Add("boundary_layer=" + PythonValueFormatter.Text(shellGmsh.BoundaryLayer.ToString()));
                 return "shell_gmsh";
             }
             if (item is NetgenMesh netgenMesh)

@@ -139,6 +139,7 @@ namespace APIs.Python.Model
                 // A shell has no volume, and its dialog no 3D algorithm
                 names.Add("algorithm_2d", new string[] { "algorithm_mesh2_d" });
                 AddGmshArguments(names, (GmshSetupItem)item, true, "optimize_first_order_shell");
+                ModelItemValueReader.AddArguments(names, "boundary_layer");
             }
             else if (item is ShellQuadWild)
             {
@@ -524,11 +525,28 @@ namespace APIs.Python.Model
                    "meshes the faces of one boundary loop whose corners all lie near 90 or 270 degrees, such as L, " +
                    "T and U shaped faces, as structured grids; a face whose grid would fold or be poor is meshed " +
                    "free and the output says why. transfinite_min_angle_deg is also used while transfinite_submapped is " +
-                   "True. " + GmshValueRanges + " " + GmshUnusedValues,
+                   "True. boundary_layer is 'None' (default), 'Holes', 'All' or 'Irregular': the faces meshed free " +
+                   "get one row of quads along every loop of their boundary but the outer one, with the edges inside " +
+                   "them, along every edge, or along the sides between their corners that break the rule below " +
+                   "or that the rows beside them would break, and the free mesh fills the rest; the structured " +
+                   "faces have such rows already, and with 'Irregular' their edges are turned, or a loop without a " +
+                   "corner gets rows all round, until they keep the rule, a face that cannot keeping its mesh as " +
+                   "laid. The " +
+                   "nodes on the edges and their numbers stay. A corner below 135 degrees in one quad keeps one " +
+                   "quad; the row is left out at the free end of an edge inside the face, where a seam leaves a loop " +
+                   "and where the face is one element thin; a corner beyond 225 degrees fans out into three quads. " +
+                   "Edges are turned before and after the rows, up to three at a time, so that every node of an " +
+                   "edge with rows lies in max(1, round(angle / 90)) elements (either number within 0.1 of half " +
+                   "way) and the other nodes of the elements at it in four. " +
+                   "Rows that fold or would lower the worst corner of the face below 0.45 and 80 % of that of its " +
+                   "free mesh are left out around the worst elements and laid again; a face that still does keeps " +
+                   "the free mesh and the output says why. " +
+                   GmshValueRanges + " " + GmshUnusedValues,
                    Arguments = "name: str, selection: Selection, algorithm_2d: str = None, " +
                                "recombine_min_quality: float = None, " +
                                GmshRecombineArguments + ", transfinite_submapped: bool = None, " +
-                               "transfinite_min_angle_deg: float = None, optimize_first_order_shell: str = None",
+                               "transfinite_min_angle_deg: float = None, optimize_first_order_shell: str = None, " +
+                               "boundary_layer: str = None",
                    Returns = "MeshSetupItem")]
         public MeshSetupItemAPI add_shell_gmsh(object name, object selection, object algorithm_2d = null,
                                                object recombine_min_quality = null,
@@ -537,7 +555,8 @@ namespace APIs.Python.Model
                                                object transfinite_four_sided = null,
                                                object transfinite_submapped = null,
                                                object transfinite_min_angle_deg = null,
-                                               object optimize_first_order_shell = null)
+                                               object optimize_first_order_shell = null,
+                                               object boundary_layer = null)
         {
             string nameText = PythonValueConverter.ToText(name, "name", false);
             SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", false);
@@ -547,11 +566,12 @@ namespace APIs.Python.Model
                 PythonValueConverter.ToText(transfinite_three_sided, "transfinite_three_sided", true);
             string optimizeFirstOrderShell =
                 PythonValueConverter.ToText(optimize_first_order_shell, "optimize_first_order_shell", true);
+            string boundaryLayer = PythonValueConverter.ToText(boundary_layer, "boundary_layer", true);
             _service.ValidateNewName(nameText);
             ShellGmsh item = new ShellGmsh(nameText);
             ApplyShellGmsh(item, algorithm2d, recombine_min_quality, algorithmRecombine,
                            transfiniteThreeSided, transfinite_four_sided, transfinite_submapped, transfinite_min_angle_deg,
-                           optimizeFirstOrderShell);
+                           optimizeFirstOrderShell, boundaryLayer);
             _service.Add(item, nameText, selectionValue);
             return this[nameText];
         }
@@ -567,7 +587,8 @@ namespace APIs.Python.Model
                                                    object transfinite_four_sided = null,
                                                    object transfinite_submapped = null,
                                                    object transfinite_min_angle_deg = null,
-                                                   object optimize_first_order_shell = null)
+                                                   object optimize_first_order_shell = null,
+                                                   object boundary_layer = null)
         {
             string oldName = PythonValueConverter.ToText(old_name, "old_name", false);
             string nameText = PythonValueConverter.ToText(name, "name", true);
@@ -578,10 +599,11 @@ namespace APIs.Python.Model
                 PythonValueConverter.ToText(transfinite_three_sided, "transfinite_three_sided", true);
             string optimizeFirstOrderShell =
                 PythonValueConverter.ToText(optimize_first_order_shell, "optimize_first_order_shell", true);
+            string boundaryLayer = PythonValueConverter.ToText(boundary_layer, "boundary_layer", true);
             ShellGmsh item = _service.CloneItem<ShellGmsh>(oldName);
             ApplyShellGmsh(item, algorithm2d, recombine_min_quality, algorithmRecombine,
                            transfiniteThreeSided, transfinite_four_sided, transfinite_submapped, transfinite_min_angle_deg,
-                           optimizeFirstOrderShell);
+                           optimizeFirstOrderShell, boundaryLayer);
             return Replace(oldName, nameText, item, selectionValue);
         }
 
@@ -1184,12 +1206,15 @@ namespace APIs.Python.Model
         private static void ApplyShellGmsh(ShellGmsh item, string algorithm2D, object recombineMinQuality,
                                            string algorithmRecombine, string transfiniteThreeSided,
                                            object transfiniteFourSided, object transfiniteSubmapped,
-                                           object transfiniteAngle, string optimizeFirstOrderShell)
+                                           object transfiniteAngle, string optimizeFirstOrderShell,
+                                           string boundaryLayer)
         {
             ApplyAlgorithms(item, algorithm2D, null);
             ApplyRecombination(item, recombineMinQuality, algorithmRecombine, transfiniteThreeSided,
                                transfiniteFourSided, transfiniteAngle, true, transfiniteSubmapped);
             ApplyOptimizeFirstOrderShell(item, optimizeFirstOrderShell);
+            if (boundaryLayer != null)
+                item.BoundaryLayer = PythonValueConverter.ToEnum<GmshBoundaryLayerEnum>(boundaryLayer, "boundary_layer");
         }
         private static void ApplyTransfiniteMesh(TransfiniteMesh item, string algorithm2D, string algorithm3D,
                                                  object recombine, object transfiniteAngle,

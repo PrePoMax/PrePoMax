@@ -913,6 +913,7 @@ F 2117.15 System.Int32 _numberOfThreads
 F 2117.16 System.Boolean _transfiniteSubmapped
 T 2118 class CaeMesh.RevolveMesh
 T 2119 class CaeMesh.ShellGmsh
+F 2119.0 #2170 _boundaryLayer
 T 2120 class CaeMesh.SweepMesh
 F 2120.0 #2114 _sourceType
 F 2120.1 System.Int32 _numberOfGlobalSmoothSteps
@@ -1203,6 +1204,11 @@ F 2156.16 System.Int32[][] _pieceDirections
 F 2156.17 System.Int32[][] _pieceEdgeTurns
 F 2156.18 System.Int32[][] _pieceCycles
 F 2156.19 System.Double[] _cutLengths
+T 2170 enum CaeMesh.GmshBoundaryLayerEnum
+E 2170.0 member None
+E 2170.1 member Holes
+E 2170.2 member All
+E 2170.3 member Irregular
 T 3000 enum CaeModel.AmplitudeTimeSpanEnum
 E 3000.0 member StepTime
 E 3000.1 member TotalTime
