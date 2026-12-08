@@ -279,14 +279,19 @@ namespace UserControls
         public string[] IntersectSelectionWithList(NamedClass[] list)
         {
             List<string> selected = new List<string>();
-
+            List<TreeNode> nodes = new List<TreeNode>();
+            HashSet<TreeNode> addedNodes = new HashSet<TreeNode>();
+            //
             CodersLabTreeView tree = GetActiveTree();
-            foreach (TreeNode node in tree.SelectedNodes)
+            foreach (TreeNode selectedNode in tree.SelectedNodes)
+                AddSelectedNodeIncludingGroupItems(selectedNode, nodes, addedNodes);
+            //
+            foreach (TreeNode node in nodes)
             {
-                if (node.Tag != null && list.Contains(node.Tag))
-                    selected.Add(node.Text);
+                if (node.Tag is NamedClass item && list.Contains(item))
+                    selected.Add(item.Name);
             }
-
+            //
             return selected.ToArray();
         }
         public bool EditModeActive { get { return GetActiveTree().EditModeActive; } }
