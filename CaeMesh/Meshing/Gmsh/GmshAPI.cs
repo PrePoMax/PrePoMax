@@ -3346,7 +3346,10 @@ namespace CaeMesh
                 GenerateMesh(1);
                 if (_mirrorPlanes.Count > 0 && _mirrorPlanes[0].Splits.NumberOfSplitEdges > 0)
                     GmshMirrorNodes.PlaceSplitNodes(_mirrorPlanes[0].Splits, _mirrorPieceCounts);
-                MatchOppositeSideSpacing(walls, MatchSourceSpacing(blocks, walls, targetSurfaceIds));
+                HashSet<int> matchedEdgeIds = MatchSourceSpacing(blocks, walls, targetSurfaceIds);
+                MatchOppositeSideSpacing(walls, matchedEdgeIds);
+                GmshRingLoopSpacing.Match(blocks.SelectMany(block => block.SourceSurfaceIds.Concat(block.TargetSurfaceIds)),
+                                          walls, _mirrorPlanes, matchedEdgeIds);
                 CheckRevolvedEdgeCounts();
             }
             // A transfinite surface set a second time would add its corners to the ones gmsh holds, so a
