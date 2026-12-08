@@ -33,7 +33,7 @@ namespace CaeMesh.Sweep
         // Variables                                                                                                    
         private const int NumOfNeighbours = 16;
         private const double SofteningEdgeFraction = 0.25;
-        private const double Regularization = 1E-3;
+        private const double Regularization = 1E-6;
         private readonly int[][] _neighbours;
         private readonly double[][] _weights;
         private readonly double[][] _sourceCenters;

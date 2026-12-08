@@ -42,6 +42,7 @@ namespace CaeMesh
         private const double _solverTolerance = 1E-8;
         private const double _relaxation = 0.5;
         private const double _qualityTolerance = 1E-6;
+        private const double _closerShare = 0.9;
 
 
         // Methods
@@ -92,7 +93,8 @@ namespace CaeMesh
             // The nodes are laid twice: by the transform fitted to the whole boundary of every layer, and by the
             // transforms fitted around every node, which follow a layer that moves differently from place to place
             // but can fold one whose boundary is far from any affine image of the source. The second is kept only when
-            // it inverts fewer elements or, inverting as many, raises the worst one
+            // it inverts fewer elements or, inverting as many, raises the worst one, or keeps it and ends clearly closer
+            // to the target surfaces: the worst element of a block often lies where the two agree
             SweepMeshData data = null;
             TargetProjection projection = null;
             double maxDistance = 0;
@@ -112,7 +114,9 @@ namespace CaeMesh
                 LayNodes(trial, block, localFits, numGlobalSmoothSteps, capNodeOrigins, out trialProjection,
                          out trialDistance, out trialFlip, out trialMinimum, out trialMaximum, out trialInverted);
                 if (data == null || trialInverted < numInverted ||
-                    (trialInverted == numInverted && trialMinimum > minimum + _qualityTolerance))
+                    (trialInverted == numInverted &&
+                     (trialMinimum > minimum + _qualityTolerance ||
+                      (trialMinimum >= minimum - _qualityTolerance && trialDistance < _closerShare * maxDistance))))
                 {
                     data = trial;
                     projection = trialProjection;

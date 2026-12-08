@@ -5205,6 +5205,14 @@ namespace CaeMesh
                                                                       directionEdgeIdNumOfElements);
             IntervalSolution solution = SolveSweepIntervals(intervalProblem);
             if (_intervalConflict == null) solution = CheckSweepElementSizes(intervalProblem, solution);
+            // A submapped source that its counts leave a poor grid is meshed free, and the counts are settled again
+            // without its rows, which would otherwise hold its edges to a lattice it does not get
+            if (_intervalConflict == null && FreePoorSubmapSources(solution.EdgeIdNumOfElements))
+            {
+                intervalProblem = GetSweepIntervalProblem(walls, chains, chainBlockIndices, directionEdgeIdNumOfElements);
+                solution = SolveSweepIntervals(intervalProblem);
+                if (_intervalConflict == null) solution = CheckSweepElementSizes(intervalProblem, solution);
+            }
             Dictionary<int, int> edgeIdNumOfElements = solution.EdgeIdNumOfElements;
             // The pieces of the edges split for the mirror planes are counted like edges, under negative ids
             _mirrorPieceCounts = edgeIdNumOfElements.Where(entry => entry.Key < 0)
@@ -5590,6 +5598,11 @@ namespace CaeMesh
                                            loop.GetEdgeMultiple(k));
                     }
                 }
+                // A straight edge of a hole and the straight edge of the outer loop across from it ask for as many
+                // elements at the weakest tier, so that the rows between them run straight (GetFacingHoleEdgeIds)
+                foreach (var facing in GetFacingHoleEdgeIds(new SubmapFace[] { face }))
+                    problem.AddEqualSums(_submapRowPrefix + face.FaceId + " Edge " + facing[0][0] + " facing Edge " +
+                                         facing[1][0], IntervalRowTierEnum.Preferred, facing[0], facing[1], face.FaceId);
             }
             // The ring sources: every pair of edges that face each other, or the two loops, carry as many elements. Given
             // up, a ring source is meshed free, never refused
@@ -6624,6 +6637,36 @@ namespace CaeMesh
             _writeOutput?.Invoke(NameGmshEntities(message));
         }
         /// <summary>
+        /// Meshes free, by FreeSubmapSource, every submapped source whose grid on the solved counts would be refused, as
+        /// GmshSubmapMesher refuses it when the source is meshed. The edges of the trials are meshed again with the
+        /// counts they had. Returns whether any source was freed.
+        /// </summary>
+        private bool FreePoorSubmapSources(Dictionary<int, int> edgeIdNumOfElements)
+        {
+            SubmapFace[] faces = _sources.Submaps.Values.Where(face => face.AllEdgeIds.All(edgeIdNumOfElements.ContainsKey))
+                                                          .OrderBy(face => face.FaceId).ToArray();
+            if (faces.Length == 0) return false;
+            //
+            Dictionary<int, int> naturalCounts = new Dictionary<int, int>();
+            foreach (var edgeId in faces.SelectMany(face => face.AllEdgeIds).Distinct())
+                naturalCounts[edgeId] = SweepWallTopology.GetElementCount(edgeId);
+            HashSet<int> trialEdgeIds = new HashSet<int>();
+            Dictionary<int, string> reasons = new Dictionary<int, string>();
+            foreach (var face in faces)
+            {
+                MeshTrialEdges(face.AllEdgeIds.Distinct().ToDictionary(edgeId => edgeId,
+                                                                        edgeId => edgeIdNumOfElements[edgeId]),
+                               trialEdgeIds);
+                double minScaledJacobian;
+                string reason;
+                if (!GmshSubmapMesher.Evaluate(face, out minScaledJacobian, out reason)) reasons.Add(face.FaceId, reason);
+            }
+            MeshTrialEdges(trialEdgeIds.ToDictionary(edgeId => edgeId, edgeId => naturalCounts[edgeId]),
+                           new HashSet<int>());
+            foreach (var entry in reasons) FreeSubmapSource(entry.Key, entry.Value);
+            return reasons.Count > 0;
+        }
+        /// <summary>
         /// Meshes a submapped sweep source free: it keeps the free mesh gmsh lays over it, recombined as every source is.
         /// </summary>
         private void FreeSubmapSource(int surfaceId, string reason)
@@ -7371,7 +7414,8 @@ namespace CaeMesh
                                                                   lenses.SelectMany(face => face.SideEdgeIds).ToList(),
                                                                   LensFace.MinNumberOfElementsPerSide,
                                                                   lenses.Where(face => thinLensFaceIds.Contains(face.FaceId))
-                                                                        .Select(face => face.SideEdgeIds).ToList(),
+                                                                        .Select(face => face.SideEdgeIds)
+                                                                        .Concat(GetFacingHoleEdgeIds(submapped)).ToList(),
                                                                   lenses.Where(face => face.NumberOfSides != 2)
                                                                         .Select(face => face.AllEdgeIds).ToList(),
                                                                   LensFace.MinNumberOfElementsInLoop, mirrorRows,
@@ -8278,6 +8322,70 @@ namespace CaeMesh
                 }
             }
             return expectedCounts;
+        }
+        /// <summary>
+        /// The straight edges of the holes of the submapped faces, each with the straight edge of the outer loop of its
+        /// face that faces it: parallel to it, as long, and across from it along the normal of the two, as the side of a
+        /// slot faces the side of the plate beside it. The rows of the lattice between two such edges run straight when
+        /// the two carry as many elements, which the balance asks for at the preferred tier; with fewer on the outer edge
+        /// the rows the hole has more of end on the edges beside it and lean towards them.
+        /// </summary>
+        private static List<int[][]> GetFacingHoleEdgeIds(IEnumerable<SubmapFace> faces)
+        {
+            List<int[][]> facingEdgeIds = new List<int[][]>();
+            foreach (var face in faces)
+            {
+                if (!face.HasHoles) continue;
+                List<Tuple<int, double[], double[]>> outerEdges = face.EdgeIds.Distinct().Select(GetStraightEdgeEnds)
+                                                                      .Where(edge => edge != null).ToList();
+                foreach (var hole in face.Holes)
+                {
+                    foreach (var holeEdge in hole.EdgeIds.Distinct().Select(GetStraightEdgeEnds).Where(edge => edge != null))
+                    {
+                        foreach (var outerEdge in outerEdges)
+                        {
+                            if (AreFacingEdges(holeEdge.Item2, holeEdge.Item3, outerEdge.Item2, outerEdge.Item3))
+                                facingEdgeIds.Add(new int[][] { new int[] { holeEdge.Item1 }, new int[] { outerEdge.Item1 } });
+                        }
+                    }
+                }
+            }
+            return facingEdgeIds;
+        }
+        /// <summary>
+        /// The edge with its two end points, or null for an edge that is not straight.
+        /// </summary>
+        private static Tuple<int, double[], double[]> GetStraightEdgeEnds(int edgeId)
+        {
+            int[] vertexIds;
+            Gmsh.Model.GetAdjacencies(1, edgeId, out _, out vertexIds);
+            if (vertexIds.Length != 2 || vertexIds[0] == vertexIds[1]) return null;
+            double[] start = GetVertexCoor(vertexIds[0]);
+            double[] end = GetVertexCoor(vertexIds[1]);
+            Vec3D chord = new Vec3D(end) - new Vec3D(start);
+            if (!(chord.Len > 0)) return null;
+            if (Gmsh.Model.GetType(1, edgeId) != "Line" && !IsStraightEdge(edgeId, start, chord)) return null;
+            return new Tuple<int, double[], double[]>(edgeId, start, end);
+        }
+        /// <summary>
+        /// Whether two straight edges are parallel, as long, and across from each other: the ends of each project onto
+        /// the line of the other at the ends of the other, within a thousandth of their length.
+        /// </summary>
+        private static bool AreFacingEdges(double[] start1, double[] end1, double[] start2, double[] end2)
+        {
+            Vec3D a = new Vec3D(end1) - new Vec3D(start1);
+            Vec3D b = new Vec3D(end2) - new Vec3D(start2);
+            double length = a.Len;
+            double tolerance = 1E-3 * length;
+            if (Math.Abs(b.Len - length) > tolerance) return false;
+            Vec3D direction = a * (1 / length);
+            double s = Vec3D.DotProduct(new Vec3D(start2) - new Vec3D(start1), direction);
+            double e = Vec3D.DotProduct(new Vec3D(end2) - new Vec3D(start1), direction);
+            if (Math.Abs(Math.Abs(e - s) - length) > tolerance) return false;
+            if (Math.Abs(Math.Min(s, e)) > tolerance || Math.Abs(Math.Max(s, e) - length) > tolerance) return false;
+            // Across from each other, not on one line
+            Vec3D offset = new Vec3D(start2) - new Vec3D(start1);
+            return (offset - direction * Vec3D.DotProduct(offset, direction)).Len > tolerance;
         }
         private static List<int[]> GetRoundHoleEdgeIds(IEnumerable<SubmapFace> faces)
         {
