@@ -136,7 +136,7 @@ def mesh(part, recombine, size, second_order=False, pins=(), submapped=False):
                                                                     {part.id: [edge_id]}), number_of_elements=count)
         names.append(name)
     items.add_shell_gmsh("PyTest_Seam", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
-                         algorithm_recombine=recombine, transfinite_submapped=submapped)
+                         algorithm_recombine=recombine, transfinite_submapped=submapped, boundary_layer="None")
     names.append("PyTest_Seam")
     start = time.time()
     try:

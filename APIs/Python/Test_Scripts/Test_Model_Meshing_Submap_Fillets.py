@@ -21,8 +21,9 @@
 #    inside a ring of quads along its outline, four inner nodes of three quads and a worst scaled Jacobian of 0.5 at
 #    least (its submapped grid had 0.383 and its lens grid 60 quads before the ring); the rounded rectangle keeps its
 #    submapped grid, also under QuadDominant at the sizes 3.5 and 2.5, where that grid has 0.383 and its lens grid,
-#    better in its worst corner, stretches elements to twice the size across it; at 2.5 the grid lies inside a ring
-#    along its outline, four inner nodes of three quads.
+#    better in its worst corner, stretches elements to twice the size across it; at both the grid lies inside a ring
+#    along its outline, four inner nodes of three quads (at 3.5 since 'Irregular' is the boundary layer of a new item:
+#    247 quads of a worst scaled Jacobian of 0.383 without the ring before).
 #  - The L with its outer corner rounded by r 15 is laid with two rows of quads along the run of edges that turns at
 #    its rounded corner (GmshArcStrip), the turn of the lattice a node of three quads two rows in: 84 quads at the size
 #    5, and at the sizes 2 and 1 466 and 1796 quads on the boundary nodes recorded, all quads and a minimum scaled
@@ -87,7 +88,7 @@ MIN_LENS_SCALED_JACOBIAN = 0.5
 # The sizes under QuadDominant at which the rounded rectangle keeps its submapped grid as well, and those at which
 # that grid lies inside a ring along its outline
 ROUNDED_RECTANGLE_SIZES = [3.5, 2.5]
-ROUNDED_RECTANGLE_RING_SIZES = [2.5]
+ROUNDED_RECTANGLE_RING_SIZES = [3.5, 2.5]
 # The hexahedra of the swept solids at the element size 5, the filleted L on its source with the rows along its
 # fillet (616 before)
 EXPECTED_HEXAHEDRA = {"filleted L": 532, "chamfered L": 456, "I section": 532, "house": 432}

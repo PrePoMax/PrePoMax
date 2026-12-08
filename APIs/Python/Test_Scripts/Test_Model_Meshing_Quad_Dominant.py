@@ -137,7 +137,7 @@ def mesh(part, recombine, second_order=False, pins=()):
                                                                     {part.id: [edge_id]}), number_of_elements=count)
         names.append(name)
     items.add_shell_gmsh("PyTest_Quad", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
-                         algorithm_recombine=recombine, transfinite_three_sided="No")
+                         algorithm_recombine=recombine, transfinite_three_sided="No", boundary_layer="None")
     names.append("PyTest_Quad")
     start = time.time()
     try:

@@ -320,7 +320,7 @@ for recombine in ("Simple", "QuadDominant"):
 pins = ((0, 30, 4), (0, 170, 4), (40, 170, 4), (40, 30, 4))
 grid, rows, lean, worst, output = case("wide QuadDominant", 1350, recombine="QuadDominant", edge_pins=pins)
 check(any("is meshed free" in line and "lean its grid" in line for line in output), "the wide free mesh was not kept")
-check(grid.node_counts == {4} and len(grid.elements) == 45 and abs(worst - 0.508083) < EPS,
+check(grid.node_counts == {4} and len(grid.elements) == 59 and abs(worst - 0.518765) < EPS,
       "the wide plate did not retain the expected free quads")
 check(worst > math.cos(math.radians(lean)) and lean > 60, "the wide plate has a worse corner than its grid")
 

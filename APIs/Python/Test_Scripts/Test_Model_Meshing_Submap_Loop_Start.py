@@ -119,7 +119,7 @@ def mesh(part, recombine, size):
                                  pmx.create.selection_by_ids('geometry', 'parts', 'parts', [part.id]),
                                  relative_size=False, max_size=size, min_size=size / 10)
     items.add_shell_gmsh("PyTest_Loop", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
-                         algorithm_recombine=recombine)
+                         algorithm_recombine=recombine, boundary_layer="None")
     try:
         report = pmx.model.mesh.generate(part.name)
     finally:

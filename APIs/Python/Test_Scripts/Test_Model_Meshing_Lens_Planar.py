@@ -184,10 +184,10 @@ def mesh(part, recombine, size, pins=(), submapped=True, second_order=False, alg
     selection = pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id])
     if algorithm_2d is None:
         items.add_shell_gmsh("PyTest_Lens", selection, algorithm_recombine=recombine, transfinite_submapped=submapped,
-                             transfinite_min_angle_deg=45.0)
+                             transfinite_min_angle_deg=45.0, boundary_layer="None")
     else:
         items.add_shell_gmsh("PyTest_Lens", selection, algorithm_2d=algorithm_2d, algorithm_recombine=recombine,
-                             transfinite_submapped=submapped, transfinite_min_angle_deg=45.0)
+                             transfinite_submapped=submapped, transfinite_min_angle_deg=45.0, boundary_layer="None")
     names.append("PyTest_Lens")
     start = time.time()
     try:

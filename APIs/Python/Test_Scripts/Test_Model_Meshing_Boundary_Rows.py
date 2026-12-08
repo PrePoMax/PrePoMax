@@ -28,7 +28,7 @@
 #    with no node left out and keeps quads only. The edges are turned so that the faces keep the rule but for a node at
 #    a corner, four at the corners of the wall, and a node at the seam of the sphere zone. No face but the wall with
 #    'Irregular' writes that its rows were refused, the elements, the triangles and the worst corner sine are as
-#    recorded, and the item keeps and shows the setting.
+#    recorded, and the item keeps and shows the setting; a new item has 'Irregular'.
 #  The model is written by Models/Generators/Make_Boundary_Row_Faces.py.
 #
 #  PrePoMax.com -f boundary_row_faces.brep -u MM_TON_S_C --script Test_Model_Meshing_Boundary_Rows.py -g No -x Yes -w <dir>
@@ -93,7 +93,7 @@ def mesh(part, layer, recombine, free):
                                                                                 [part.id]),
                                  relative_size=False, max_size=MAX_SIZE, min_size=MAX_SIZE / 10)
     arguments = dict(FREE) if free else {}
-    if layer is not None: arguments["boundary_layer"] = layer
+    arguments["boundary_layer"] = "None" if layer is None else layer
     items.add_shell_gmsh("PyTest_Rows", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
                          algorithm_recombine=recombine, **arguments)
     try:
@@ -316,8 +316,11 @@ def check_settings(parts):
             refused = "boundary_layer" in str(e)
         check(refused, "an unknown boundary layer was not refused naming boundary_layer")
         default = items.add_shell_gmsh("PyTest_Rows_Default", selection)
-        check(default.get_settings().get("boundary_layer") == "None", "a new item has the boundary layer " +
-              str(default.get_settings().get("boundary_layer")))
+        check(default.get_settings().get("boundary_layer") == "Irregular", "a new item has the boundary layer " +
+              str(default.get_settings().get("boundary_layer")) + " instead of Irregular")
+        item = items.replace_shell_gmsh("PyTest_Rows_Default", boundary_layer="None")
+        check(item.get_settings().get("boundary_layer") == "None", "get_settings shows the boundary layer as " +
+              str(item.get_settings().get("boundary_layer")) + " instead of None")
     finally:
         items.remove([name for name in ["PyTest_Rows_Settings", "PyTest_Rows_Default"]
                       if name in [i.name for i in items]])
