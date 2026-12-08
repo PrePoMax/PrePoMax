@@ -857,6 +857,17 @@ namespace UserControls
             }
             else if (addedNodes.Add(node)) nodes.Add(node);
         }
+        private bool SelectedGroupsContainItems(TreeNode[] selectedNodes)
+        {
+            List<TreeNode> groupItemNodes = new List<TreeNode>();
+            HashSet<TreeNode> addedNodes = new HashSet<TreeNode>();
+            foreach (TreeNode selectedNode in selectedNodes)
+            {
+                if (_orderedDictionaryGroups.ContainsKey(selectedNode))
+                    AddSelectedNodeIncludingGroupItems(selectedNode, groupItemNodes, addedNodes);
+            }
+            return groupItemNodes.Count > 0;
+        }
         private string[] GetOrderedDictionaryItemNames(IEnumerable<TreeNode> nodes,
                                                        OrderedDictionaryTreeContext context)
         {
@@ -3426,7 +3437,7 @@ namespace UserControls
                 TreeNode[] selectedNodes = tree.SelectedNodes.Cast<TreeNode>().ToArray();
                 bool groupSelected = selectedNodes.Any(node => _orderedDictionaryGroups.ContainsKey(node));
                 bool deleteGroupContent = false;
-                if (groupSelected)
+                if (groupSelected && SelectedGroupsContainItems(selectedNodes))
                 {
                     DialogResult result = MessageBoxes.ShowWarningQuestionYesNoCancel(
                         "Delete also all items in the selected groups?" + Environment.NewLine +
