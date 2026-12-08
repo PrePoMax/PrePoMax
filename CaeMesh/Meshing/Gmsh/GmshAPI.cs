@@ -938,7 +938,7 @@ namespace CaeMesh
                     }
                     else if (recombine && !unrecombinedSurfaceIds.Contains(surfaceId))
                         Gmsh.Model.Mesh.SetRecombine(2, surfaceId);
-                }, getFreeQuality, mirrorSplits?.SplitEdgeIds);
+                }, getFreeQuality, mirrorSplits);
                 if (switchToFaceRecombination) SetShellRecombination(unrecombinedSurfaceIds);
             }
             if (meshEdgesFirst)
@@ -4356,7 +4356,7 @@ namespace CaeMesh
             GmshShellSideSpacing.MatchSweepSources(sourceFaces, submapSources, wallPatches, transfiniteSurfaceIds,
                                                    fixedSurfaceIds, followingSurfaceIds, getSurfaceArea,
                                                    matchedEdgeIds,
-                                                   _mirrorPlanes.Count > 0 ? _mirrorPlanes[0].Splits.SplitEdgeIds : null);
+                                                   _mirrorPlanes.Count > 0 ? _mirrorPlanes[0].Splits : null);
             return matchedEdgeIds.Count > 0 ? matchedEdgeIds : null;
         }
         /// <summary>
@@ -4445,7 +4445,8 @@ namespace CaeMesh
         /// cannot move - a vertex, or a node of an edge another wall uses as well - fixes the position of its
         /// partner on the other side, less the mismatch two fixed partners leave, which is spread evenly between
         /// such pairs. The source and target sides are matched, and so are the two sides along the sweep, but
-        /// only on a wall whose one side is the other moved.
+        /// only on a wall whose one side is the other moved. The edges that split a source and a target inside their
+        /// boundaries alike (SweepBlock.ImprintEdgeCopyIds) are matched in the same way.
         /// </summary>
         private void MatchOppositeSideSpacing(List<SweepWall> walls, HashSet<int> fixedEdgeIds)
         {
@@ -4491,6 +4492,22 @@ namespace CaeMesh
                 List<int[]> directionSides = GetEdgeChains(wall.DirectionEdgeIds);
                 if (directionSides.Count == 2)
                     MatchSideSpacing(directionSides[0], directionSides[1], false, edgeIdNumOfUses, fixedEdgeIds);
+            }
+            // An edge that splits the target inside its boundary and the edge of the source it is paired with bound no
+            // wall of their block, and their nodes are the two ends of sweep lines all the same: they are matched as
+            // the two sides of a wall are, an edge a wall uses as well keeping its nodes
+            if (_sweepBlocks == null) return;
+            foreach (var block in _sweepBlocks)
+            {
+                if (block.ImprintEdgeCopyIds == null) continue;
+                foreach (var entry in block.ImprintEdgeCopyIds)
+                {
+                    Dictionary<int, int> pairNumOfUses = new Dictionary<int, int>();
+                    foreach (var edgeId in new int[] { entry.Value, entry.Key })
+                        pairNumOfUses[edgeId] = edgeIdNumOfUses.TryGetValue(edgeId, out count) ? count + 1 : 1;
+                    MatchSideSpacing(new int[] { entry.Value }, new int[] { entry.Key }, true, pairNumOfUses,
+                                     fixedEdgeIds);
+                }
             }
         }
         /// <summary>
