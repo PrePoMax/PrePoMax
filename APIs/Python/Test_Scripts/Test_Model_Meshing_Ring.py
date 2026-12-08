@@ -157,8 +157,8 @@ def edge_nodes(geometry_id):
     return pmx.create.selection_by_ids('femodel', 'nodes', 'geometry', [geometry_id]).preview().count
 
 
-def mesh(part, recombine="Simple", second_order=False, max_size=MAX_SIZE, pins=()):
-    """Meshes the part by a shell item; pins are (edge id, number of elements)."""
+def mesh(part, recombine="Simple", second_order=False, max_size=MAX_SIZE, pins=(), **shell):
+    """Meshes the part by a shell item with the given arguments; pins are (edge id, number of elements)."""
     items = pmx.model.mesh.setup_items
     items.add_meshing_parameters("PyTest_Ring_Size", pmx.create.selection_by_ids('geometry', 'parts', 'parts',
                                                                                  [part.id]),
@@ -171,7 +171,7 @@ def mesh(part, recombine="Simple", second_order=False, max_size=MAX_SIZE, pins=(
                                                                     {part.id: [edge_id]}), number_of_elements=count)
         names.append(name)
     items.add_shell_gmsh("PyTest_Ring", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
-                         algorithm_recombine=recombine)
+                         algorithm_recombine=recombine, **shell)
     names.append("PyTest_Ring")
     try:
         report = pmx.model.mesh.generate(part.name)
@@ -456,7 +456,7 @@ def check_pins(parts):
             expected = {(round(cx + radius * math.cos(2 * math.pi * i / count), 6),
                          round(30 + radius * math.sin(2 * math.pi * i / count), 6))
                         for cx, radius, count in [(630, 20, counts[0]), (634, 8, counts[1])] for i in range(count)}
-            check(actual == expected and len(face.elements) == 66, "the eccentric transition changed the fixture boundary or topology")
+            check(actual == expected and len(face.elements) == 110, "the eccentric transition changed the fixture boundary or topology")
     # An odd interval difference or insufficient room for the transition leaves the original surface mesh.
     for name, radius, count, reason in [("annulus", 10, 23, "must be equal"),
                                         ("thin washer", 17, 24, "minimum scaled Jacobian")]:
@@ -665,7 +665,7 @@ def check_long_face():
     check(len(parts) == 1, "ring_long_face.brep holds " + str(len(parts)) + " parts instead of one")
     part = parts[0]
     rings = detected_rings(part)
-    mesh(part, recombine="QuadDominant", max_size=LONG_FACE_SIZE)
+    mesh(part, recombine="QuadDominant", max_size=LONG_FACE_SIZE, boundary_layer="None")
     face = FaceMesh(part.name)
     messages = mapping_messages(part.name)
     mapping, layers = mapping_of(face.elements)

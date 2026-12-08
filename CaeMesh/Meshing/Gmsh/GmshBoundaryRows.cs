@@ -32,7 +32,9 @@ namespace CaeMesh
     /// its loop. A segment with one node left out gets a triangle, one with both none. Straighten then squares the rows
     /// of the final mesh to the boundary, and Lay keeps them only where the worst corner of the face stays above
     /// LaidMinScaledJacobian and LaidWorstCornerShare of that of the free mesh, or above that of the free mesh when it
-    /// is lower.
+    /// is lower. Under Irregular a changed mesh must earn its place against the original one of the face
+    /// (EarnsItsPlace). The elements are read turned one way round (TurnOneWay), so that the rows do not follow the
+    /// way the loop of the face is listed.
     /// </summary>
     public static class GmshBoundaryRows
     {
@@ -53,6 +55,8 @@ namespace CaeMesh
         public const double FanMinAngleDeg = 225;
         public const double LaidMinScaledJacobian = 0.45;
         private const double LaidWorstCornerShare = 0.8;
+        private const double EarnedMinScaledJacobian = 0.5;
+        private const double EarnedWorstCornerShare = 0.9;
         private const int NumOfLeftOutRings = 2;
         public const double SideCornerTurnDeg = 30;
         private const double SideTipTurnDeg = 90;
@@ -69,6 +73,8 @@ namespace CaeMesh
         private const int TriesPerBrokenNode = 6;
         private const double MaxLaidAspect = 10;
         private const double LaidAspectShare = 2;
+        private const double WindingMinAreaShare = 1E-6;
+        private const double WindingAxisShare = 1E-3;
 
 
         /// <summary>
@@ -84,6 +90,7 @@ namespace CaeMesh
             public double[][] Xyz;
             public double[][] Uv;
             public int[][] Elements;
+            public bool Reversed;
             public List<int>[] NodeElements;
             public List<List<int>> Loops;
             public List<int> RowLoops;
@@ -127,43 +134,64 @@ namespace CaeMesh
         /// most NumOfLayRounds times. Rows Insert refuses for their worst corners are laid again in the same way
         /// without the nodes near those. Under Irregular the nodes of the regular sides of the free mesh
         /// (GetRegularSideTags) get no copy and are not squared; when the rows break the boundary rule at a side that
-        /// kept it, the free mesh is put back and the rows are laid again with that side among them. Returns whether
-        /// the face has rows; reason, when it has none for that, why.
+        /// kept it, the free mesh is put back and the rows are laid again with that side among them; the rows are
+        /// kept only when the mesh earns its place against the free one (EarnsItsPlace), whose floor of the worst
+        /// corner (GetEarnedFloor) then stands for the one above, and are otherwise laid once more along every side.
+        /// Returns whether the face has rows; reason, when it has none for that, why.
         /// </summary>
         public static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
                                bool quadDominant, out string reason)
         {
             if (boundaryLayer != GmshBoundaryLayerEnum.Irregular)
-                return Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, null, null, out reason);
+                return Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, null, null, null, out reason);
             RowFace original;
             if (!TryReadFace(surfaceId, boundaryLayer, out original, out reason)) return false;
+            try
+            {
+                return LayIrregular(original, quads, triangles, quadDominant, out reason);
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                Write(original, original.Elements, original.Xyz, original.Uv, quads);
+                throw;
+            }
+        }
+        /// <summary>
+        /// Lays the rows of Irregular on the face read as original, which is put back whenever they are not kept.
+        /// </summary>
+        private static bool LayIrregular(RowFace original, bool quads, bool triangles, bool quadDominant,
+                                         out string reason)
+        {
+            int surfaceId = original.SurfaceId;
+            GmshBoundaryLayerEnum boundaryLayer = GmshBoundaryLayerEnum.Irregular;
             SetBudget(GetViolationCount(original));
+            int numOfFolded;
+            double floor = GetEarnedFloor(GmshQuadSurface.Judge(surfaceId, original.Xyz, original.Uv,
+                                                                original.Elements, null, out numOfFolded));
             List<HashSet<IntPtr>> cleanSides = GetCleanSides(original);
             HashSet<IntPtr> rowedTags = new HashSet<IntPtr>();
             for (int attempt = 0; attempt <= cleanSides.Count; attempt++)
             {
-                if (!Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, null, rowedTags, out reason))
+                if (!Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, null, rowedTags, floor, out reason))
                     return false;
                 RowFace laid;
-                string laidReason;
-                if (!TryReadFace(surfaceId, boundaryLayer, out laid, out laidReason)) return true;
+                if (!TryReadFace(surfaceId, boundaryLayer, out laid, out reason))
+                {
+                    Write(original, original.Elements, original.Xyz, original.Uv, quads);
+                    reason = "its mesh with the rows cannot be read back" + (reason == null ? "" : " - " + reason);
+                    return false;
+                }
                 List<HashSet<IntPtr>> laidCleanSides = GetCleanSides(laid);
                 List<HashSet<IntPtr>> broken = cleanSides.Where(side => !side.IsSubsetOf(rowedTags) &&
                                                                          !laidCleanSides.Any(side.SetEquals))
                                                          .ToList();
                 if (broken.Count == 0)
                 {
-                    // Rows that leave the face breaking the rule more than its free mesh are not kept; they are
-                    // laid once more along every side first
-                    if (GetViolationCount(laid) <= GetViolationCount(original)) return true;
+                    // Rows that do not earn their place are not kept; they are laid once more along every side first
+                    if (EarnsItsPlace(original, laid, out reason)) return true;
                     Write(original, original.Elements, original.Xyz, original.Uv, quads);
                     List<HashSet<IntPtr>> unrowed = cleanSides.Where(side => !side.IsSubsetOf(rowedTags)).ToList();
-                    if (unrowed.Count == 0)
-                    {
-                        reason = "the rows would leave more nodes at its edges off the boundary rule than its " +
-                                 "free mesh";
-                        return false;
-                    }
+                    if (unrowed.Count == 0) return false;
                     foreach (var side in unrowed) rowedTags.UnionWith(side);
                     continue;
                 }
@@ -174,12 +202,74 @@ namespace CaeMesh
             return false;
         }
         /// <summary>
+        /// The lowest worst corner the mesh of a face Irregular changed may have: EarnedWorstCornerShare of that of
+        /// its original mesh and EarnedMinScaledJacobian, or that of its original mesh when it is lower.
+        /// </summary>
+        private static double GetEarnedFloor(double originalWorst)
+        {
+            return Math.Min(originalWorst,
+                            Math.Max(EarnedMinScaledJacobian, EarnedWorstCornerShare * originalWorst));
+        }
+        /// <summary>
+        /// Whether the mesh Irregular changed a face to may take the place of its original one, as gmsh or the
+        /// structured mesher left it, however many times it was changed in between: nothing folds, its worst corner
+        /// (GmshQuadSurface.Judge) is not below the floor of the original one (GetEarnedFloor) and, when that corner is
+        /// lower than the original one or elements were added, fewer of its nodes break the boundary rule
+        /// (GetViolationCount) than did. A mesh that cannot be judged does not; reason says what failed.
+        /// </summary>
+        private static bool EarnsItsPlace(RowFace original, RowFace changed, out string reason)
+        {
+            reason = null;
+            int numOfFolded;
+            double originalWorst = GmshQuadSurface.Judge(original.SurfaceId, original.Xyz, original.Uv,
+                                                         original.Elements, null, out numOfFolded);
+            double worst = GmshQuadSurface.Judge(changed.SurfaceId, changed.Xyz, changed.Uv, changed.Elements, null,
+                                                 out numOfFolded);
+            double floor = GetEarnedFloor(originalWorst);
+            if (numOfFolded > 0 || double.IsNaN(worst) || double.IsNaN(originalWorst))
+            {
+                reason = numOfFolded > 0 ? numOfFolded + " of its elements would fold" :
+                                           "its worst corner cannot be measured";
+                return false;
+            }
+            if (worst < floor)
+            {
+                reason = "its worst corner would fall from the scaled Jacobian " + GetFallText(originalWorst, worst) +
+                         ", below the " + Math.Round(floor, 3) + " it may fall to";
+                return false;
+            }
+            int numOfOriginalBreaks = GetViolationCount(original);
+            int numOfBreaks = GetViolationCount(changed);
+            bool added = changed.Elements.Length > original.Elements.Length;
+            if ((worst < originalWorst || added) && numOfBreaks >= numOfOriginalBreaks)
+            {
+                reason = numOfBreaks + " of its nodes would break the boundary rule, no fewer than the " +
+                         numOfOriginalBreaks + " that do, " +
+                         (added ? "with " + (changed.Elements.Length - original.Elements.Length) + " elements more" :
+                                  "with its worst corner falling from the scaled Jacobian " +
+                                  GetFallText(originalWorst, worst));
+                return false;
+            }
+            return true;
+        }
+        /// <summary>
+        /// The two values as 'from to', rounded to three digits or to as many more as tell them apart.
+        /// </summary>
+        private static string GetFallText(double from, double to)
+        {
+            int digits = 3;
+            while (digits < 15 && from != to && Math.Round(from, digits) == Math.Round(to, digits)) digits++;
+            return Math.Round(from, digits) + " to " + Math.Round(to, digits);
+        }
+        /// <summary>
         /// Lays the rows as above, the nodes of keptTags getting no copy and kept as they are, like the regular sides
-        /// under Irregular, and the sides whose nodes are all among rowedTags counted as irregular.
+        /// under Irregular, and the sides whose nodes are all among rowedTags counted as irregular. The worst corner
+        /// may fall to earnedFloor, when given, in place of the floor of LaidMinScaledJacobian and
+        /// LaidWorstCornerShare.
         /// </summary>
         private static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
                                 bool quadDominant, IEnumerable<IntPtr> keptTags, HashSet<IntPtr> rowedTags,
-                                out string reason)
+                                double? earnedFloor, out string reason)
         {
             RowFace original;
             if (!TryReadFace(surfaceId, boundaryLayer, out original, out reason)) return false;
@@ -190,9 +280,10 @@ namespace CaeMesh
                                           GetRegularSideTags(original, rowedTags) : new HashSet<IntPtr>();
             if (keptTags != null) regularTags.UnionWith(keptTags);
             HashSet<IntPtr> leftOutTags = new HashSet<IntPtr>(regularTags);
-            double floor = Math.Min(originalWorst,
-                                    Math.Max(LaidMinScaledJacobian, LaidWorstCornerShare * originalWorst));
+            double floor = earnedFloor ?? Math.Min(originalWorst, Math.Max(LaidMinScaledJacobian,
+                                                                           LaidWorstCornerShare * originalWorst));
             double worst = originalWorst;
+            string refusal = null;
             double originalAspect = GetWorstAspect(original);
             int originalTriangles = original.Elements.Count(element => element.Length == 3);
             bool thin = false;
@@ -238,7 +329,14 @@ namespace CaeMesh
                             GetWorstAspect(laid) <= Math.Max(MaxLaidAspect, LaidAspectShare * originalAspect))
                             return true;
                         if (numOfFolded == 0 && worst >= floor) thin = true;
+                        refusal = double.IsNegativeInfinity(worst) ?
+                                  "the triangles its rows end in cannot all be joined into quads" :
+                                  numOfFolded > 0 ? numOfFolded + " of its elements fold with the rows" :
+                                  "the rows would lower its worst corner from the scaled Jacobian " +
+                                  GetFallText(originalWorst, worst) + ", below the " + Math.Round(floor, 3) +
+                                  " it may fall to";
                     }
+                    else refusal = "its mesh with the rows cannot be read back" + (reason == null ? "" : " - " + reason);
                 }
                 finally
                 {
@@ -255,10 +353,7 @@ namespace CaeMesh
                 if (laid == null || !AddLeftOutTags(laid, floor, leftOutTags)) break;
                 round++;
             }
-            reason = double.IsNegativeInfinity(worst) ?
-                     "the triangles its rows end in cannot all be joined into quads" :
-                     "the rows would lower its worst corner from the scaled Jacobian " + Math.Round(originalWorst, 3) +
-                     " to " + Math.Round(worst, 3);
+            reason = refusal;
             return false;
         }
         /// <summary>
@@ -356,10 +451,10 @@ namespace CaeMesh
         /// it is. The sides - a loop between two corners (IsSideCorner), or a whole loop without one - with nodes that
         /// break it are treated; the result is kept only when none of them breaks it any more, no other side breaks it
         /// more than before, it adds no more irregular inner nodes than it puts nodes at the edges right
-        /// (AddsIrregularNodes), nothing folds and the worst corner does not fall below LaidMinScaledJacobian and
-        /// LaidWorstCornerShare of that as laid, or below that when it is lower. When the turns cannot clear every
-        /// treated side, they are made once more with the sides they could not clear left as they are. Returns whether
-        /// the mesh changed; reason, when it did not for a side that breaks the rule, why.
+        /// (AddsIrregularNodes) and the mesh earns its place against the one as laid (EarnsItsPlace), which is put back
+        /// otherwise. When the turns cannot clear every treated side, they are made once more with the sides they
+        /// could not clear left as they are. Returns whether the mesh changed; reason, when it did not for a side that
+        /// breaks the rule, why.
         /// </summary>
         public static bool Tidy(int surfaceId, bool quads, bool triangles, bool quadDominant, out string reason)
         {
@@ -370,6 +465,23 @@ namespace CaeMesh
                 reason = null;
                 return false;
             }
+            try
+            {
+                return Tidy(face, quads, triangles, quadDominant, out reason);
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                Write(face, face.Elements, face.Xyz, face.Uv, quads);
+                throw;
+            }
+        }
+        /// <summary>
+        /// Tidy on the face as read.
+        /// </summary>
+        private static bool Tidy(RowFace face, bool quads, bool triangles, bool quadDominant, out string reason)
+        {
+            reason = null;
+            int surfaceId = face.SurfaceId;
             int numOfNodes = face.NodeTags.Count;
             HashSet<int> loopNodes = new HashSet<int>(face.NodeLoop.Keys);
             int[] ideals = Enumerable.Repeat(RegularValence, numOfNodes).ToArray();
@@ -381,7 +493,7 @@ namespace CaeMesh
             int numOfFolded;
             double laidWorst = GmshQuadSurface.Judge(surfaceId, face.Xyz, face.Uv, face.Elements, null,
                                                      out numOfFolded);
-            double floor = Math.Min(laidWorst, Math.Max(LaidMinScaledJacobian, LaidWorstCornerShare * laidWorst));
+            double floor = GetEarnedFloor(laidWorst);
             HashSet<int> treated = new HashSet<int>(Enumerable.Range(0, sides.Count).Where(s => before[s] > 0));
             int[] after = null;
             for (int attempt = 0; attempt < 2 && treated.Count > 0; attempt++)
@@ -425,7 +537,7 @@ namespace CaeMesh
                 if (cleared && kept && numOfFolded == 0 && worst >= floor && !trailing)
                 {
                     Write(face, elements, xyz, uv, quads);
-                    return true;
+                    return KeepsEarnedOrRestores(face, quads, out reason);
                 }
                 if (trailing)
                 {
@@ -453,14 +565,18 @@ namespace CaeMesh
                 for (int row = 0; row < NumOfTidyRows; row++)
                 {
                     if (!Lay(surfaceId, GmshBoundaryLayerEnum.All, quads, triangles, quadDominant, keptTags, null,
-                             out rowReason))
+                             floor, out rowReason))
                     {
                         rowReason = rowReason ?? "it gets none";
                         break;
                     }
                     RowFace laid;
                     string laidReason;
-                    if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out laid, out laidReason)) break;
+                    if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out laid, out laidReason))
+                    {
+                        rowReason = "its mesh with the rows cannot be read back";
+                        break;
+                    }
                     int[] laidIdeals = Enumerable.Repeat(RegularValence, laid.NodeTags.Count).ToArray();
                     foreach (var node in laid.NodeLoop.Keys) laidIdeals[node] = GetIdealCount(node, laid);
                     List<List<int>> laidSides = GetSides(laid);
@@ -475,8 +591,10 @@ namespace CaeMesh
                     numOfLeft = closed.Sum(s => rowedAfter[s]);
                     if (numOfLeft == 0)
                     {
-                        if (!AddsIrregularNodes(face, face.Elements, laid, laid.Elements, null)) return true;
-                        rowReason = "the rows leave more irregular nodes inside than nodes at its edges they put right";
+                        if (AddsIrregularNodes(face, face.Elements, laid, laid.Elements, null))
+                            rowReason = "the rows leave more irregular nodes inside than nodes at its edges they put " +
+                                        "right";
+                        else if (EarnsItsPlace(face, laid, out rowReason)) return true;
                         break;
                     }
                 }
@@ -490,6 +608,26 @@ namespace CaeMesh
                      Enumerable.Range(0, sides.Count).Count(s => before[s] > 0 && left[s] > 0) + " of its " +
                      before.Count(count => count > 0) + " sides with nodes off the boundary rule";
             return false;
+        }
+        /// <summary>
+        /// Whether the mesh the face has now, read back from gmsh, earns its place against the original one
+        /// (EarnsItsPlace), which is put back when it does not or cannot be read.
+        /// </summary>
+        private static bool KeepsEarnedOrRestores(RowFace original, bool quads, out string reason)
+        {
+            bool earned = false;
+            try
+            {
+                RowFace changed;
+                if (TryReadFace(original.SurfaceId, GmshBoundaryLayerEnum.All, out changed, out reason))
+                    earned = EarnsItsPlace(original, changed, out reason);
+                else reason = "its changed mesh cannot be read back" + (reason == null ? "" : " - " + reason);
+            }
+            finally
+            {
+                if (!earned) Write(original, original.Elements, original.Xyz, original.Uv, quads);
+            }
+            return earned;
         }
         /// <summary>
         /// The number of nodes of the face that break the boundary rule (GetSideViolations), each counted once.
@@ -1662,6 +1800,7 @@ namespace CaeMesh
                 GmshQuadMesher.CutAlongEmbeddedEdges(embeddedEdges, ref numOfFixedNodes, nodeTags, ref xyz, ref uv,
                                                      elements);
             }
+            bool reversed = TurnOneWay(numOfFixedNodes, nodeTags, ref xyz, ref uv, ref elements);
             int numOfNodes = nodeTags.Count;
             // The loops of the boundary, each segment in the order of its element, so that the face lies on the left
             List<int[]> segments = GmshQuadMesher.GetBoundarySegments(elements);
@@ -1723,6 +1862,7 @@ namespace CaeMesh
             face.Xyz = xyz;
             face.Uv = uv;
             face.Elements = elements;
+            face.Reversed = reversed;
             face.Loops = loops;
             face.RowLoops = rowLoops;
             face.SeamTags = seamTags;
@@ -1990,7 +2130,58 @@ namespace CaeMesh
             double[][] innerUv = uv.Skip(face.NumOfFixedNodes).ToArray();
             double[][] innerXyz = xyz.Skip(face.NumOfFixedNodes).ToArray();
             GmshThreeBlockMesher.ReplaceSurfaceElements(face.SurfaceId, fixedNodeTags, elements, innerUv, innerXyz,
-                                                        false, quads);
+                                                        face.Reversed, quads);
+        }
+        /// <summary>
+        /// Turns the elements read from gmsh one way round whatever the way the loop of the face is listed, which
+        /// turns the normal of its surface and with it the elements a structured mesher lays: when the sum of their
+        /// area vectors points against the first axis it has a share of above WindingAxisShare, every element is
+        /// listed backwards and the nodes are numbered again in the order the elements then meet them, the fixed ones
+        /// first, so that the mesh reads as that of the face listed the other way. A mesh whose area vectors cancel,
+        /// as on a closed face, is left as it is. Returns whether the elements were turned, for Write to turn them
+        /// back.
+        /// </summary>
+        private static bool TurnOneWay(int numOfFixedNodes, List<IntPtr> nodeTags, ref double[][] xyz,
+                                       ref double[][] uv, ref int[][] elements)
+        {
+            int numOfNodes = nodeTags.Count;
+            double[][] points = xyz;
+            double[] area = new double[3];
+            double absoluteArea = 0;
+            foreach (var element in elements)
+            {
+                double[] elementArea = new double[3];
+                for (int c = 1; c + 1 < element.Length; c++)
+                    elementArea = Add(elementArea, Cross(Subtract(points[element[c]], points[element[0]]),
+                                                         Subtract(points[element[c + 1]], points[element[0]])));
+                area = Add(area, elementArea);
+                absoluteArea += Math.Sqrt(Dot(elementArea, elementArea));
+            }
+            double areaLength = Math.Sqrt(Dot(area, area));
+            if (!(areaLength > WindingMinAreaShare * absoluteArea)) return false;
+            if (area[Enumerable.Range(0, 3).First(d => Math.Abs(area[d]) > WindingAxisShare * areaLength)] >= 0)
+                return false;
+            int[][] turned = elements.Select(element => element.Reverse().ToArray()).ToArray();
+            int[] index = Enumerable.Repeat(-1, numOfNodes).ToArray();
+            List<int> order = new List<int>();
+            for (int pass = 0; pass < 2; pass++)
+            {
+                foreach (var node in turned.SelectMany(element => element))
+                {
+                    if (index[node] >= 0 || (node < numOfFixedNodes) != (pass == 0)) continue;
+                    index[node] = order.Count;
+                    order.Add(node);
+                }
+            }
+            if (order.Count != numOfNodes) return false;
+            IntPtr[] orderedTags = order.Select(node => nodeTags[node]).ToArray();
+            nodeTags.Clear();
+            nodeTags.AddRange(orderedTags);
+            double[][] parameters = uv;
+            xyz = order.Select(node => points[node]).ToArray();
+            uv = order.Select(node => parameters[node]).ToArray();
+            elements = turned.Select(element => element.Select(node => index[node]).ToArray()).ToArray();
+            return true;
         }
         /// <summary>
         /// Places the copies of the nodes their steps into the face along their ways, on the surface, from index
