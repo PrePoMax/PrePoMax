@@ -81,7 +81,6 @@ namespace CaeMesh.Sweep
             _angleRad = block.RevolveAxis[6] * Math.PI / 180;
             if (!(_angleRad > 0) || _angleRad >= 2 * Math.PI - 1E-9)
                 throw new CaeException("The angle of " + GetDescription() + " must be larger than 0° and smaller than 360°.");
-            _angleTolerance = 1E-6;
             //
             int[] upward;
             int[] downward;
@@ -121,7 +120,9 @@ namespace CaeMesh.Sweep
             }
             _wallVertexIds = new HashSet<int>(_wallEdgeIds.SelectMany(id => edgeVertexIds[id]));
             _targetVertexIds = new HashSet<int>(_targetEdgeIds.SelectMany(id => edgeVertexIds[id]));
-            // The tolerance follows the size of the block
+            // The tolerance follows the size of the block, and the gaps of a model built to a coarse tolerance, whose
+            // vertices lie off the curves of their edges, so that a turned point lands on an edge as close as the edge
+            // ends on its own vertex
             BoundingBox box = new BoundingBox();
             _vertexCoor = new Dictionary<int, double[]>();
             foreach (var vertexId in _sourceVertexIds.Concat(_wallVertexIds).Concat(_targetVertexIds).Distinct())
@@ -129,7 +130,11 @@ namespace CaeMesh.Sweep
                 _vertexCoor.Add(vertexId, GetVertexCoor(vertexId));
                 box.IncludeCoor(_vertexCoor[vertexId]);
             }
-            _tolerance = 1E-6 * Math.Max(box.GetDiagonal(), 1E-6);
+            double diagonal = Math.Max(box.GetDiagonal(), 1E-6);
+            double gap = GetVertexGap(_sourceEdgeIds.Concat(_wallEdgeIds).Concat(_targetEdgeIds).Distinct(), edgeVertexIds);
+            _tolerance = Math.Max(1E-6 * diagonal, Math.Min(gap / 50, 1E-4 * diagonal));
+            double radius = _vertexCoor.Values.Max(coor => DistanceFromAxis(coor, _center, _direction));
+            _angleTolerance = radius > 0 ? Math.Max(1E-6, Math.Min(2 * gap / radius, 1E-2)) : 1E-6;
             // The boundary of the source off the axis
             _boundaryEdgeIds = new HashSet<int>(_sourceEdgeIds.Where(id => edgeUseCount[id] == 1 &&
                                                                            !IsAxisEdge(id, edgeVertexIds[id])));
@@ -149,6 +154,9 @@ namespace CaeMesh.Sweep
                 if (!levels.Any(level => Math.Abs(level - angle) <= _angleTolerance)) levels.Add(angle);
             }
             _levels = levels.OrderBy(level => level).ToArray();
+            // A vertex stands at the level it was taken into, so that the arcs and the walls end on the levels
+            foreach (var vertexId in vertexAngles.Keys.ToArray())
+                vertexAngles[vertexId] = _levels.OrderBy(level => Math.Abs(level - vertexAngles[vertexId])).First();
             // The angles a wall spans, from its vertices off the axis
             _wallSpans = new Dictionary<int, double[]>();
             foreach (var surfaceId in block.WallSurfaceIds)
@@ -877,6 +885,33 @@ namespace CaeMesh.Sweep
                    Math.Abs(Dot(Subtract(middle, _center), _direction) - height) <= 100 * _tolerance &&
                    Distance(first, second) > 100 * _tolerance;
         }
+        /// <summary>
+        /// The largest distance of a vertex from the curve of an edge it ends.
+        /// </summary>
+        private double GetVertexGap(IEnumerable<int> edgeIds, Dictionary<int, int[]> edgeVertexIds)
+        {
+            double gap = 0;
+            double[] closest;
+            double[] parametric;
+            foreach (var edgeId in edgeIds)
+            {
+                if (edgeVertexIds[edgeId].Length != 2) continue;
+                foreach (var vertexId in edgeVertexIds[edgeId])
+                {
+                    // An edge OpenCASCADE keeps no curve of has nothing to project onto
+                    try
+                    {
+                        Gmsh.Model.GetClosestPoint(1, edgeId, _vertexCoor[vertexId], out closest, out parametric);
+                    }
+                    catch
+                    {
+                        break;
+                    }
+                    if (closest != null && closest.Length == 3) gap = Math.Max(gap, Distance(closest, _vertexCoor[vertexId]));
+                }
+            }
+            return gap;
+        }
         private bool IsOnAxis(double[] point)
         {
             return DistanceFromAxis(point, _center, _direction) <= _tolerance;
@@ -891,7 +926,7 @@ namespace CaeMesh.Sweep
         }
         private bool IsDegenerateEdge(int edgeId, int[] vertexIds)
         {
-            return vertexIds.Length == 1 && Distance(GetEdgeMiddle(edgeId), _vertexCoor[vertexIds[0]]) <= _tolerance;
+            return vertexIds.Length == 1 && Distance(GetEdgeMiddle(edgeId), _vertexCoor[vertexIds[0]]) <= 100 * _tolerance;
         }
         /// <summary>
         /// Whether a point lies on an edge between its ends, not only on the curve the edge is cut from.

@@ -3610,13 +3610,15 @@ namespace CaeModel
                                    kept.Select(i => blocks.RevolveAxes[i]).ToArray());
         }
         /// <summary>
-        /// The swept blocks of the cells of a compound, every block that ends on the target of a revolved cell turned
-        /// round to start from it. A swept block may end on the source of a revolved block, which then reads what the
-        /// sweep leaves there, but two targets cannot meet, since both blocks build theirs. The sweep of a block
+        /// The swept blocks of the cells of a compound, every block that ends on the target or on a wall of a revolved
+        /// cell turned round to start from it. A swept block may end on the source of a revolved block, which then reads
+        /// what the sweep leaves there, but two targets cannot meet, since both blocks build theirs, and neither can
+        /// the target of a swept block and a wall of a revolved one, which it meshes again. The sweep of a block
         /// between two ends finds its source on its own and may run either way, as two straight pipes swept from their
         /// free ends towards the elbow between them do. A block is turned only when it runs from one surface to one
-        /// other in one layer and its source, which becomes its target, is shared with nothing or with the source of
-        /// a revolved cell, as in a ring of swept and revolved cells all turned one way round.
+        /// other in one layer and its source, which becomes its target, is shared with nothing, with the source of
+        /// a revolved cell, as in a ring of swept and revolved cells all turned one way round, or with the source of
+        /// another swept block, which it then feeds, as a corner of a plate under a wall swept up from the plate.
         /// </summary>
         private SweepBlocks GetSweptBlocksTurnedToRevolvedCells(GeometryPart[] cells, SweepBlocks blocks,
                                                                 Dictionary<int, SweepBlocks> followerBlocks)
@@ -3630,6 +3632,7 @@ namespace CaeModel
                                                                                    revolved.TargetSurfaceIds[0]));
             HashSet<int> revolvedSourceIds = new HashSet<int>(alignedBlocks.Values.SelectMany(revolved =>
                                                                                    revolved.SourceSurfaceIds[0]));
+            revolvedTargetIds.UnionWith(alignedBlocks.Values.SelectMany(revolved => revolved.SideSurfaceIds[0]));
             if (revolvedTargetIds.Count == 0) return blocks;
             //
             int twinId;
@@ -3643,7 +3646,9 @@ namespace CaeModel
             {
                 if (blocks.RevolveAxes[i] != null) continue;
                 if (sourceSurfaceIds[i].Length != 1 || targetSurfaceIds[i].Length != 1) continue;
-                if (twinSurfaceIds.TryGetValue(sourceSurfaceIds[i][0], out twinId) && !revolvedSourceIds.Contains(twinId))
+                if (twinSurfaceIds.TryGetValue(sourceSurfaceIds[i][0], out twinId) && !revolvedSourceIds.Contains(twinId) &&
+                    !sourceSurfaceIds.Where((surfaceIds, j) => j != i && blocks.RevolveAxes[j] == null)
+                                     .Any(surfaceIds => surfaceIds.Contains(twinId)))
                     continue;
                 if (!twinSurfaceIds.TryGetValue(targetSurfaceIds[i][0], out twinId) ||
                     !revolvedTargetIds.Contains(twinId)) continue;
@@ -7218,7 +7223,7 @@ namespace CaeModel
             int maxNumDirectionEdges = -1;
             foreach (var edgeId in allConnectedEdgeIds)
             {
-                if (!TryGetRevolveMeshArcData(vis, new HashSet<int>() { edgeId }, surfaceVertices,
+                if (!TryGetRevolveMeshArcData(part, new HashSet<int>() { edgeId }, surfaceVertices,
                                               out _, out _, out double[] candidateAxisCenter,
                                               out double[] candidateAxisDirection))
                     continue;
@@ -7237,7 +7242,7 @@ namespace CaeModel
                 candidateNonAxisVertexIds.ExceptWith(candidateAxisNodeIds);
                 // Follow each revolved (direction) edge through the vertices where a revolved/side surface
                 // is split, so that the full swept angle is measured instead of only the first segment.
-                if (TryGetRevolveMeshArcDataAlongChains(vis, candidateNonAxisVertexIds,
+                if (TryGetRevolveMeshArcDataAlongChains(part, candidateNonAxisVertexIds,
                                               vertexIdConnectedEdgeIds, surfaceEdgeIds, surfaceVertices,
                                               vertexIdEdgeId, axisTolerance,
                                               out double candidateR, out double candidateArcAngleDeg,
@@ -7265,7 +7270,7 @@ namespace CaeModel
             {
                 directionEdgeIds = allConnectedEdgeIds;
                 axisNodeIds = new HashSet<int>();
-                arcEdges = TryGetRevolveMeshArcData(vis, directionEdgeIds, surfaceVertices,
+                arcEdges = TryGetRevolveMeshArcData(part, directionEdgeIds, surfaceVertices,
                                                     out r, out arcAngleDeg, out axisCenter, out axisDirection);
             }
             else arcEdges = true;
@@ -7760,7 +7765,7 @@ namespace CaeModel
                                 out radius, out height);
             return radius <= tolerance;
         }
-        private bool TryGetRevolveMeshArcData(VisualizationData vis, HashSet<int> edgeIds,
+        private bool TryGetRevolveMeshArcData(GeometryPart part, HashSet<int> edgeIds,
                                                HashSet<int> surfaceVertices, out double r, out double arcAngleDeg,
                                                out double[] axisCenter, out double[] axisDirection)
         {
@@ -7769,6 +7774,7 @@ namespace CaeModel
             axisCenter = null;
             axisDirection = null;
             //
+            VisualizationData vis = part.Visualization;
             bool arcEdges = false;
             if (vis.EdgeTypes != null)
             {
@@ -7782,9 +7788,55 @@ namespace CaeModel
             //
             vis.GetArcEdgeDataForEdgeIds(edgeIds, surfaceVertices, _geometry.Nodes,
                                          out r, out arcAngleDeg, out axisCenter, out axisDirection);
+            if (edgeIds.Count == 1) SnapArcToCadCircle(part, edgeIds.First(), r, ref axisCenter, ref axisDirection);
             return r > 0 && arcAngleDeg > 0;
         }
-        private bool TryGetRevolveMeshArcDataAlongChains(VisualizationData vis,
+        /// <summary>
+        /// The arc of an edge measured on its polyline, as VisualizationData measures it, with the axis of a circular
+        /// edge taken from its CAD curve.
+        /// </summary>
+        private void GetRevolveEdgeArcData(GeometryPart part, int edgeId, int startVertexId, out double r,
+                                           out double arcAngleDeg, out double[] axisCenter, out double[] axisDirection)
+        {
+            part.Visualization.GetArcEdgeDataForEdgeId(edgeId, new HashSet<int>() { startVertexId }, _geometry.Nodes,
+                                                       out r, out arcAngleDeg, out axisCenter, out axisDirection);
+            SnapArcToCadCircle(part, edgeId, r, ref axisCenter, ref axisDirection);
+        }
+        /// <summary>
+        /// Moves the axis measured on the polyline of a circular edge onto the axis of its CAD circle. The circle through
+        /// the ends and the middle of the polyline leaves the axis as far as a vertex lies off the curve it ends, which
+        /// in a model built to a coarse tolerance is more than the vertices on the axis are allowed to miss it by.
+        /// </summary>
+        private static void SnapArcToCadCircle(GeometryPart part, int edgeId, double r, ref double[] axisCenter,
+                                               ref double[] axisDirection)
+        {
+            if (axisCenter == null || axisDirection == null || !(r > 0) || double.IsInfinity(r)) return;
+            VisualizationData vis = part.Visualization;
+            if (part.GeometryMetadata == null || vis.EdgeTypes == null || edgeId < 0 || edgeId >= vis.EdgeTypes.Length ||
+                vis.EdgeTypes[edgeId] != GeomCurveType.Circle) return;
+            //
+            double[] values;
+            GeometryMetadataEntity edge = part.GeometryMetadata.GetEntity("edge", edgeId + 1);
+            if (edge == null || !edge.TryGetNumbers("axis", out values) || values.Length != 6) return;
+            Vec3D direction = new Vec3D(values[3], values[4], values[5]);
+            Vec3D measuredDirection = new Vec3D(axisDirection);
+            if (direction.Len == 0 || measuredDirection.Len == 0) return;
+            direction.Normalize();
+            measuredDirection.Normalize();
+            // The CAD circle has to be the one measured, to within the deviation of a polyline
+            double cos = Vec3D.DotProduct(direction, measuredDirection);
+            if (Math.Abs(cos) < 1 - 1E-4) return;
+            double[] offset = part.Offset != null ? part.Offset : new double[3];
+            Vec3D center = new Vec3D(values[0] + offset[0], values[1] + offset[1], values[2] + offset[2]);
+            Vec3D shift = center - new Vec3D(axisCenter);
+            if (shift.Len > 1E-3 * r) return;
+            // The axis point is the center of the circle, in its plane
+            center = center - Vec3D.DotProduct(shift, direction) * direction;
+            if (cos < 0) direction = -1 * direction;
+            axisCenter = center.Coor;
+            axisDirection = direction.Coor;
+        }
+        private bool TryGetRevolveMeshArcDataAlongChains(GeometryPart part,
                                                          HashSet<int> nonAxisSourceVertexIds,
                                                          Dictionary<int, HashSet<int>> vertexIdConnectedEdgeIds,
                                                          HashSet<int> surfaceEdgeIds, HashSet<int> surfaceVertices,
@@ -7813,7 +7865,7 @@ namespace CaeModel
                 foreach (int startEdgeId in vertexIdConnectedEdgeIds[vertexId])
                 {
                     if (chainEdgeIds.Contains(startEdgeId)) continue;
-                    if (!TryGetRevolvedEdgeChain(vis, startEdgeId, vertexId, surfaceEdgeIds, surfaceVertices,
+                    if (!TryGetRevolvedEdgeChain(part, startEdgeId, vertexId, surfaceEdgeIds, surfaceVertices,
                                                  vertexIdEdgeIds, tolerance, out HashSet<int> oneChainEdgeIds,
                                                  out double chainAngleDeg, out double chainR,
                                                  out double[] chainCenter, out double[] chainDirection))
@@ -7843,7 +7895,7 @@ namespace CaeModel
             axisDirection = bbDirection.GetCenter();
             return true;
         }
-        private bool TryGetRevolvedEdgeChain(VisualizationData vis, int startEdgeId, int startVertexId,
+        private bool TryGetRevolvedEdgeChain(GeometryPart part, int startEdgeId, int startVertexId,
                                              HashSet<int> surfaceEdgeIds, HashSet<int> surfaceVertices,
                                              Dictionary<int, HashSet<int>> vertexIdEdgeIds, double tolerance,
                                              out HashSet<int> chainEdgeIds, out double totalArcAngleDeg,
@@ -7855,13 +7907,13 @@ namespace CaeModel
             axisCenter = null;
             axisDirection = null;
             //
+            VisualizationData vis = part.Visualization;
             int currentEdgeId = startEdgeId;
             int fromVertexId = startVertexId;
             while (true)
             {
-                vis.GetArcEdgeDataForEdgeId(currentEdgeId, new HashSet<int>() { fromVertexId }, _geometry.Nodes,
-                                            out double edgeR, out double edgeAngleDeg,
-                                            out double[] edgeCenter, out double[] edgeDirection);
+                GetRevolveEdgeArcData(part, currentEdgeId, fromVertexId, out double edgeR, out double edgeAngleDeg,
+                                      out double[] edgeCenter, out double[] edgeDirection);
                 if (edgeCenter == null || edgeR <= 0 || double.IsInfinity(edgeR) || edgeAngleDeg <= 0)
                 {
                     // The direction edge is a line or could not be evaluated as an arc.
@@ -7893,9 +7945,8 @@ namespace CaeModel
                     {
                         if (candidateEdgeId == currentEdgeId || surfaceEdgeIds.Contains(candidateEdgeId) ||
                             chainEdgeIds.Contains(candidateEdgeId)) continue;
-                        vis.GetArcEdgeDataForEdgeId(candidateEdgeId, new HashSet<int>() { farVertexId },
-                                                    _geometry.Nodes, out double candR, out double candAngleDeg,
-                                                    out double[] candCenter, out double[] candDirection);
+                        GetRevolveEdgeArcData(part, candidateEdgeId, farVertexId, out double candR,
+                                              out double candAngleDeg, out double[] candCenter, out double[] candDirection);
                         if (candCenter == null || candR <= 0 || double.IsInfinity(candR) || candAngleDeg <= 0)
                             continue;
                         if (RevolveArcsMatch(candR, candCenter, candDirection, r, axisCenter, axisDirection, tolerance))

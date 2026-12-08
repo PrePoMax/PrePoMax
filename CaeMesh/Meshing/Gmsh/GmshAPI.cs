@@ -3888,7 +3888,10 @@ namespace CaeMesh
         private static bool IsBuiltBefore(SweepBlock first, SweepBlock second)
         {
             if (!first.ClosesRing && first.TargetSurfaceIds.Overlaps(second.SourceSurfaceIds)) return true;
-            return first.IsRevolved && !second.IsRevolved && first.WallSurfaceIds.Overlaps(second.WallSurfaceIds);
+            // A revolved block meshes its walls again, which gmsh cannot clear once the volume of a swept block uses
+            // them, so a swept block standing on a wall of a revolved block reads it as the revolved block leaves it
+            return first.IsRevolved && !second.IsRevolved && (first.WallSurfaceIds.Overlaps(second.WallSurfaceIds) ||
+                                                              first.WallSurfaceIds.Overlaps(second.SourceSurfaceIds));
         }
         private List<SweepRevolvedBlock> GetRevolvedBuildOrder()
         {
