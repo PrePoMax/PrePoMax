@@ -454,8 +454,8 @@ namespace CaeMesh
             AddRings(surfaceId, grid, loopXyz, loopUv, gridXyz, gridUv, fixedRings, ringSplits, out int[][] quads,
                      out double[][] innerUv, out double[][] innerXyz, out int[] middleNodes, ref numOfFoldedQuads,
                      ref minScaledJacobian);
-            if (!curved && loopUv.Length == 1 && numOfFoldedQuads == 0 && minScaledJacobian < SubmapFaceDetector.MinScaledJacobian)
-                RefineFilletCorners(face, grid, loopUv[0], loopXyz[0], ref quads, ref innerUv, ref innerXyz,
+            if (!curved && numOfFoldedQuads == 0 && minScaledJacobian < SubmapFaceDetector.MinScaledJacobian)
+                RefineFilletCorners(face, grid, loopUv, loopXyz, ref quads, ref innerUv, ref innerXyz,
                                     ref minScaledJacobian);
             // The grid of a curved surface, with its rings, is smoothed and judged on the surface itself; a pole of the
             // surface at a corner has no normal there
@@ -542,10 +542,11 @@ namespace CaeMesh
             innerXyz = movedXyz;
         }
         // A fine convex arc turns at its middle in the lattice. Both boundary chords there belong to one quad.
-        // Insert a four-sided patch inside that cell so the two chords each have their own adjacent quad.
-        private static void RefineFilletCorners(SubmapFace face, SubmapGrid grid, double[][][] edgeUv, double[][][] edgeXyz,
-                                                ref int[][] quads, ref double[][] innerUv, ref double[][] innerXyz,
-                                                ref double quality)
+        // Insert a four-sided patch inside that cell so the two chords each have their own adjacent quad. The arc may
+        // be one of the outer loop of a face with holes, as the end of an eye around its slot
+        private static void RefineFilletCorners(SubmapFace face, SubmapGrid grid, double[][][][] loopUv,
+                                                double[][][][] loopXyz, ref int[][] quads, ref double[][] innerUv,
+                                                ref double[][] innerXyz, ref double quality)
         {
             HashSet<int> corners = new HashSet<int>();
             int side = 0;
@@ -556,9 +557,14 @@ namespace CaeMesh
                 side += 1 + Math.Abs(turn);
             }
             if (corners.Count == 0) return;
-            double[][] uv = edgeUv.SelectMany(edge => edge.Take(edge.Length - 1)).Concat(innerUv).ToArray();
-            double[][] xyz = edgeXyz.SelectMany(edge => edge.Take(edge.Length - 1)).Concat(innerXyz).ToArray();
-            double[] frame = ThreeBlockMapping.GetMetricFrame(edgeUv, edgeXyz);
+            // The boundary nodes are numbered loop by loop, the outer loop first, each edge without its last node
+            double[][] boundaryUv = loopUv.SelectMany(loop => loop).SelectMany(edge => edge.Take(edge.Length - 1)).ToArray();
+            double[][] boundaryXyz = loopXyz.SelectMany(loop => loop).SelectMany(edge => edge.Take(edge.Length - 1))
+                                            .ToArray();
+            if (boundaryUv.Length != grid.NumberOfBoundaryNodes) return;
+            double[][] uv = boundaryUv.Concat(innerUv).ToArray();
+            double[][] xyz = boundaryXyz.Concat(innerXyz).ToArray();
+            double[] frame = ThreeBlockMapping.GetMetricFrame(loopUv[0], loopXyz[0]);
             double[][] points = Array.ConvertAll(uv, point => ThreeBlockMapping.ToFrame(frame, point));
             double orientation = Math.Sign(ThreeBlockMapping.GetSignedArea(points, grid.NumberOfOuterBoundaryNodes));
             List<int[]> cells = new List<int[]>();

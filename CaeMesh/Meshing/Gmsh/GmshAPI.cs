@@ -5205,14 +5205,6 @@ namespace CaeMesh
                                                                       directionEdgeIdNumOfElements);
             IntervalSolution solution = SolveSweepIntervals(intervalProblem);
             if (_intervalConflict == null) solution = CheckSweepElementSizes(intervalProblem, solution);
-            // A submapped source that its counts leave a poor grid is meshed free, and the counts are settled again
-            // without its rows, which would otherwise hold its edges to a lattice it does not get
-            if (_intervalConflict == null && FreePoorSubmapSources(solution.EdgeIdNumOfElements))
-            {
-                intervalProblem = GetSweepIntervalProblem(walls, chains, chainBlockIndices, directionEdgeIdNumOfElements);
-                solution = SolveSweepIntervals(intervalProblem);
-                if (_intervalConflict == null) solution = CheckSweepElementSizes(intervalProblem, solution);
-            }
             Dictionary<int, int> edgeIdNumOfElements = solution.EdgeIdNumOfElements;
             // The pieces of the edges split for the mirror planes are counted like edges, under negative ids
             _mirrorPieceCounts = edgeIdNumOfElements.Where(entry => entry.Key < 0)
@@ -6635,36 +6627,6 @@ namespace CaeMesh
             _sources.RemoveStructured(surfaceId);
             if (_sweepRecombine) Gmsh.Model.Mesh.SetRecombine(2, surfaceId);
             _writeOutput?.Invoke(NameGmshEntities(message));
-        }
-        /// <summary>
-        /// Meshes free, by FreeSubmapSource, every submapped source whose grid on the solved counts would be refused, as
-        /// GmshSubmapMesher refuses it when the source is meshed. The edges of the trials are meshed again with the
-        /// counts they had. Returns whether any source was freed.
-        /// </summary>
-        private bool FreePoorSubmapSources(Dictionary<int, int> edgeIdNumOfElements)
-        {
-            SubmapFace[] faces = _sources.Submaps.Values.Where(face => face.AllEdgeIds.All(edgeIdNumOfElements.ContainsKey))
-                                                          .OrderBy(face => face.FaceId).ToArray();
-            if (faces.Length == 0) return false;
-            //
-            Dictionary<int, int> naturalCounts = new Dictionary<int, int>();
-            foreach (var edgeId in faces.SelectMany(face => face.AllEdgeIds).Distinct())
-                naturalCounts[edgeId] = SweepWallTopology.GetElementCount(edgeId);
-            HashSet<int> trialEdgeIds = new HashSet<int>();
-            Dictionary<int, string> reasons = new Dictionary<int, string>();
-            foreach (var face in faces)
-            {
-                MeshTrialEdges(face.AllEdgeIds.Distinct().ToDictionary(edgeId => edgeId,
-                                                                        edgeId => edgeIdNumOfElements[edgeId]),
-                               trialEdgeIds);
-                double minScaledJacobian;
-                string reason;
-                if (!GmshSubmapMesher.Evaluate(face, out minScaledJacobian, out reason)) reasons.Add(face.FaceId, reason);
-            }
-            MeshTrialEdges(trialEdgeIds.ToDictionary(edgeId => edgeId, edgeId => naturalCounts[edgeId]),
-                           new HashSet<int>());
-            foreach (var entry in reasons) FreeSubmapSource(entry.Key, entry.Value);
-            return reasons.Count > 0;
         }
         /// <summary>
         /// Meshes a submapped sweep source free: it keeps the free mesh gmsh lays over it, recombined as every source is.
