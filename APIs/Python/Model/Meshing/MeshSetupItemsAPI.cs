@@ -541,7 +541,10 @@ namespace APIs.Python.Model
                    "way) and the other nodes of the elements at it in four. " +
                    "Rows that fold or would lower the worst corner of the face below 0.45 and 80 % of that of its " +
                    "free mesh are left out around the worst elements and laid again; a face that still does keeps " +
-                   "the free mesh and the output says why. " +
+                   "the free mesh and the output says why. With 'Irregular' a face keeps its mesh as gmsh or the " +
+                   "structured mesher left it unless the changed one holds 0.5 and 90 % of its worst corner and, " +
+                   "where it adds elements or lowers that corner, leaves fewer nodes off the rule, and the output " +
+                   "has one line for the part: how many faces were changed and how many keep their mesh. " +
                    GmshValueRanges + " " + GmshUnusedValues,
                    Arguments = "name: str, selection: Selection, algorithm_2d: str = None, " +
                                "recombine_min_quality: float = None, " +

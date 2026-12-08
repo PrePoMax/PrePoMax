@@ -372,7 +372,7 @@ def check_shells(parts):
         rings = detected_rings(part)
         submaps = detected_submaps(part)
         paired = rings[0].IsPaired if len(rings) == 1 else None
-        mesh(part, **({"boundary_layer": "None"} if name == "small diamond" else {}))
+        mesh(part)
         face = FaceMesh(part.name)
         messages = mapping_messages(part.name)
         mapping, layers = mapping_of(face.elements)

@@ -23,11 +23,16 @@
 #    the L), and the 270 degree corner of the L lies in three. 'Holes' lays the rows of the plate along the hole and the
 #    inner edge only. 'Irregular' lays them only along the sides between corners that break the boundary rule - every
 #    node of the side in max(1, round(angle / 90)) elements, every other node of their elements in four - and along a
-#    side the rows would break: on these free faces every side breaks it, so the plate gets the rows of 'All'; the rows
-#    of the wall would leave more nodes off the rule, so it keeps its free mesh. 'BlossomFullQuad' lays only the loops
+#    side the rows would break, and keeps them only when the mesh earns its place against the free one: a worst
+#    scaled Jacobian of 0.5 and 90 % of the free mesh's at least (or the free mesh's when that is lower) and, with
+#    elements added or that corner lowered, fewer nodes off the rule. The L gets its rows so (256 quads, worst corner
+#    sine 0.664 from 0.71); the plate, whose rows are those of 'All' and would lower its worst corner from 0.602 to
+#    0.526, and the wall, whose rows would leave more nodes off the rule, keep their free mesh (the plate had the 551
+#    elements of 'All' while 0.45 and 80 % were the floor). 'Irregular' writes one line for the part, that its face
+#    was changed or keeps its mesh, and nothing about a single face. 'BlossomFullQuad' lays only the loops
 #    with no node left out and keeps quads only. The edges are turned so that the faces keep the rule but for a node at
-#    a corner, four at the corners of the wall, and a node at the seam of the sphere zone. No face but the wall with
-#    'Irregular' writes that its rows were refused, the elements, the triangles and the worst corner sine are as
+#    a corner, four at the corners of the wall, and a node at the seam of the sphere zone. No face writes with 'All'
+#    or 'Holes' that its rows were refused, the elements, the triangles and the worst corner sine are as
 #    recorded, and the item keeps and shows the setting; a new item has 'Irregular'.
 #  The model is written by Models/Generators/Make_Boundary_Row_Faces.py.
 #
@@ -52,12 +57,12 @@ EXPECTED = {("plate", "None", "QuadDominant"): (431, 0, 0.60),
             ("sphere zone", "None", "QuadDominant"): (814, 0, 0.72),
             ("wall", "None", "QuadDominant"): (364, 0, 0.68),
             ("wall", "All", "QuadDominant"): (444, 0, 0.62),
-            ("plate", "Irregular", "QuadDominant"): (551, 0, 0.52),
+            ("L", "Irregular", "QuadDominant"): (256, 0, 0.66),
             ("ring segment", "None", "QuadDominant"): (80, 0, 0.67),
             ("ring segment", "All", "QuadDominant"): (127, 0, 0.58)}
 # By case: the most irregular nodes on the boundary and in the first row of elements at it; those left are a node at
 # a corner and the ends of the rows of the sphere zone at its seam
-VALENCES = {("plate", "All"): (0, 1), ("plate", "Irregular"): (0, 1), ("sphere zone", "All"): (0, 1),
+VALENCES = {("plate", "All"): (0, 1), ("sphere zone", "All"): (0, 1),
             ("wall", "All"): (0, 4), ("ring segment", "All"): (0, 0), ("L", "All"): (0, 1)}
 # The faces whose rows would lower the worst corner below max(0.45, 80 %) of that of the free mesh
 REFUSED = []
@@ -264,8 +269,16 @@ def run_case(parts, shape, layer, recombine, free, on_curve=None, refusable=Fals
     share = round(face.ring_share(None, on_curve), 3)
     print(shape, layer, recombine + ":", elements, "elements,", triangles, "triangles, worst corner sine", quality,
           "ring share", share, "messages", written)
-    refused = refusable and len(written) == 1 and "gets no row" in written[0]
-    check(not written or refused, "the " + shape + " wrote: " + str(written))
+    # Irregular writes one line for the part: whether its face was changed or keeps its mesh
+    if layer == "Irregular":
+        check(len(written) == 1 and written[0].endswith(("Boundary rows: 1 face changed.",
+                                                         "Boundary rows: 1 face keeps its mesh.")),
+              "the " + shape + " with Irregular wrote: " + str(written))
+        refused = len(written) == 1 and "keeps its mesh" in written[0]
+        check(refused == refusable, "the " + shape + " with Irregular wrote: " + str(written))
+    else:
+        refused = refusable and len(written) == 1 and "gets no row" in written[0]
+        check(not written or refused, "the " + shape + " wrote: " + str(written))
     if refused: return face, None
     expected = EXPECTED.get((shape, layer or "None", recombine))
     if expected is not None:
@@ -333,6 +346,7 @@ def main():
     # The plate: without rows, with all of them, and with those of the hole and the inner edge only
     outer = lambda p: not on_plate_hole(p)
     face, share_none = run_case(parts, "plate", None, "QuadDominant", False, on_plate_edge_inside)
+    none_elements = len(face.elements)
     hole_none = face.ring_share(on_plate_hole)
     outer_none = face.ring_share(outer)
     face, share_all = run_case(parts, "plate", "All", "QuadDominant", False, on_plate_edge_inside)
@@ -351,14 +365,12 @@ def main():
     check(hole_all > hole_none and hole_holes > hole_none, "the hole of the plate has no more row with rows")
     check(outer_all > outer_none + 0.1, "the outer loop of the plate has no more row with All")
     check(len(face.elements) < all_elements - 40, "the plate with Holes has rows along its outer loop too")
-    # Irregular: the hole gets its row; every side of this free mesh breaks the boundary rule
-    face, _ = run_case(parts, "plate", "Irregular", "QuadDominant", False, on_plate_edge_inside)
-    hole_irregular = face.ring_share(on_plate_hole)
-    print("plate with Irregular: hole ring share %.3f" % hole_irregular)
-    check(hole_irregular > hole_none, "the hole of the plate has no more row with Irregular")
-    check(len(face.elements) <= all_elements, "the plate with Irregular has more elements than with All")
+    # Irregular: every side of this free mesh breaks the boundary rule, so its rows are those of All, which lower
+    # the worst corner by more than a tenth: the plate keeps its free mesh and the line says so
+    face, share = run_case(parts, "plate", "Irregular", "QuadDominant", False, on_plate_edge_inside, True)
+    check(share is None and len(face.elements) == none_elements,
+          "the plate with Irregular was expected to keep its free mesh")
     check_corners(face, "plate with Irregular", 6)
-    check_valences(face, "plate", "Irregular")
     # A full-quad recombination keeps quads only: the outer loop, with the notch, and the inner edge, with its free
     # ends, are left out and the hole gets its row
     face, _ = run_case(parts, "plate", "All", "BlossomFullQuad", False, on_plate_edge_inside)
@@ -396,6 +408,12 @@ def main():
     around = [element for element in face.elements if corner and corner[0] in element]
     check(len(corner) == 1 and len(around) == 3 and all(len(element) == 4 for element in around),
           "the corner of the L lies in " + str([len(element) for element in around]) + " elements, not three quads")
+    # Irregular: the rows of the L earn their place and are kept, fewer of them than with All
+    all_elements = len(face.elements)
+    face, share = run_case(parts, "L", "Irregular", "QuadDominant", True)
+    check(share is not None and all_elements >= len(face.elements) > 212,
+          "the L with Irregular was expected to get rows, no more than with All: " + str(len(face.elements)))
+    check_corners(face, "L with Irregular", 5)
     print("TEST PASSED")
 
 

@@ -37,7 +37,10 @@ namespace PrePoMax.Forms
                               "element per 90 degrees of its angle, or another node of their elements not in four - " +
                               "and leaves the sides that keep it as they are; it also turns edges of the structured " +
                               "faces until they keep the rule. A face keeps its free mesh where the rows would lower " +
-                              "its worst corner below 0.45 and 80 % of the free mesh's.")]
+                              "its worst corner below 0.45 and 80 % of the free mesh's. With Irregular sides a face " +
+                              "keeps its mesh unless the changed one holds 0.5 and 90 % of its worst corner and, " +
+                              "where it adds elements or lowers that corner, leaves fewer nodes off the rule; the " +
+                              "output says how many faces were changed and how many keep their mesh.")]
         [Id(9, 3)]
         public GmshBoundaryLayerEnum BoundaryLayer
         {

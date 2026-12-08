@@ -159,19 +159,21 @@ def main():
             check(worst >= min(laid_worst, max(0.45, 0.8 * laid_worst)) - 1E-3,
                   name + " has a worst corner sine of " + str(worst) + " from " + str(laid_worst))
             if number in ROWED: check(len(face.elements) > len(laid.elements), name + " got no row")
+        check(not any("Surface" in line for line in lines if line.startswith("Boundary rows:")),
+              name + " writes about a single face: " + str(lines))
         if number in KEPT_RULE:
+            check(not any(line.startswith("Boundary rows:") for line in lines),
+                  name + " keeping the rule writes: " + str(lines))
             check(laid_breaks == (0, 0) and len(face.elements) == len(laid.elements),
                   name + " keeping the rule as laid was changed")
         if number in TRAILING:
             check(len(face.elements) == len(laid.elements) and abs(worst - laid_worst) < 1E-6,
                   name + " was changed though its repair leaves irregular nodes behind")
-            check(any("irregular nodes inside" in line for line in lines),
-                  name + " does not say that its repair would leave irregular nodes behind")
+            check("Boundary rows: 1 face keeps its mesh." in lines, name + " does not say that it keeps its mesh")
         if number in REFUSED:
             check(len(face.elements) == len(laid.elements) and abs(worst - laid_worst) < 1E-6,
                   name + " was changed though the rule cannot be cleared")
-            check(any("keeps its structured mesh" in line for line in lines),
-                  name + " does not say why it keeps its mesh")
+            check("Boundary rows: 1 face keeps its mesh." in lines, name + " does not say that it keeps its mesh")
         mirrors = [line for line in lines if line.startswith("Mirror:")]
         check(number not in (3, 5, 6, 7) or len(mirrors) == 1, name + " is not mirrored")
         check([line for line in none_lines if line.startswith("Mirror:")] == mirrors,

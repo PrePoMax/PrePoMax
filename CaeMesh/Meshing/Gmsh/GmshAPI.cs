@@ -1107,24 +1107,30 @@ namespace CaeMesh
         }
         /// <summary>
         /// Lays a row of quads along the loops the setting asks for on every face that is not structured
-        /// (GmshBoundaryRows.Lay), and writes why a face keeps its free mesh.
+        /// (GmshBoundaryRows.Lay), and writes why a face keeps its free mesh. Irregular, the default, also turns the
+        /// edges of the structured faces (GmshBoundaryRows.Tidy) and writes one line instead: how many of the faces
+        /// that break the boundary rule it changed and how many keep their mesh.
         /// </summary>
         private void InsertBoundaryRows(GmshBoundaryLayerEnum boundaryLayer, HashSet<int> structuredSurfaceIds,
                                         bool quads, bool triangles, bool quadDominant)
         {
+            bool irregular = boundaryLayer == GmshBoundaryLayerEnum.Irregular;
+            int numOfChanged = 0;
+            int numOfKept = 0;
             Tuple<int, int>[] surfaceDimTags;
             Gmsh.Model.GetEntities(out surfaceDimTags, 2);
             foreach (var surfaceId in surfaceDimTags.Select(dimTag => dimTag.Item2)
                                                     .Where(surfaceId => !structuredSurfaceIds.Contains(surfaceId)))
             {
                 string reason;
+                bool changed = false;
                 try
                 {
                     // A face that keeps the boundary rule needs no row of Irregular
-                    if (boundaryLayer == GmshBoundaryLayerEnum.Irregular && GmshBoundaryRows.KeepsRule(surfaceId))
-                        continue;
+                    if (irregular && GmshBoundaryRows.KeepsRule(surfaceId)) continue;
                     GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries, GmshBoundaryRows.FaceTimeMs);
-                    GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, out reason);
+                    changed = GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant,
+                                                   out reason);
                 }
                 catch (Exception ex) when (!(ex is OutOfMemoryException))
                 {
@@ -1134,34 +1140,46 @@ namespace CaeMesh
                 {
                     GmshBoundaryValences.ClearBudget();
                 }
-                if (reason != null)
+                if (irregular)
+                {
+                    if (changed) numOfChanged++;
+                    else numOfKept++;
+                }
+                else if (reason != null)
                     _writeOutput?.Invoke(NameGmshEntities("Boundary rows: Surface " + surfaceId + " gets no row - " +
                                                           reason + "."));
             }
             // The structured faces are brought to the boundary rule by turning edges
-            if (boundaryLayer != GmshBoundaryLayerEnum.Irregular) return;
+            if (!irregular) return;
             foreach (var surfaceId in surfaceDimTags.Select(dimTag => dimTag.Item2)
                                                     .Where(surfaceId => structuredSurfaceIds.Contains(surfaceId)))
             {
-                string reason;
+                bool changed = false;
                 try
                 {
                     if (GmshBoundaryRows.KeepsRule(surfaceId)) continue;
                     GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries, GmshBoundaryRows.FaceTimeMs);
-                    GmshBoundaryRows.Tidy(surfaceId, quads, triangles, quadDominant, out reason);
+                    changed = GmshBoundaryRows.Tidy(surfaceId, quads, triangles, quadDominant, out _);
                 }
                 catch (Exception ex) when (!(ex is OutOfMemoryException))
                 {
-                    reason = ex.Message.Trim().TrimEnd('.');
+                    // The face keeps its mesh
                 }
                 finally
                 {
                     GmshBoundaryValences.ClearBudget();
                 }
-                if (reason != null)
-                    _writeOutput?.Invoke(NameGmshEntities("Boundary rows: Surface " + surfaceId + " keeps its " +
-                                                          "structured mesh - " + reason + "."));
+                if (changed) numOfChanged++;
+                else numOfKept++;
             }
+            if (numOfChanged + numOfKept == 0) return;
+            string changedText = numOfChanged + (numOfChanged == 1 ? " face changed" : " faces changed");
+            string keptText = numOfKept == 1 ? "1 keeps its mesh" : numOfKept + " keep their mesh";
+            _writeOutput?.Invoke("Boundary rows: " +
+                                 (numOfKept == 0 ? changedText :
+                                  numOfChanged == 0 ? (numOfKept == 1 ? "1 face keeps its mesh" :
+                                                                        numOfKept + " faces keep their mesh") :
+                                  changedText + ", " + keptText) + ".");
         }
         private double? TrialFreeShellSurface(int surfaceId, bool quadDominant)
         {
