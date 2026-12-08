@@ -18,13 +18,14 @@ namespace CaeMesh
     /// <summary>
     /// The grid of a plane face of one loop with two rows of quads along every run of its edges that turns on a curve
     /// (SubmapFace.GetArcStrips): a concave arc that turns twice between two shoulders running the same way, as a
-    /// notch does, or a run from corner to corner that turns once against the loop, as the side of an L with a filleted
-    /// inner corner does. Laid on the face alone, the lattice turns at nodes of the curve, which lie in three quads on a
-    /// smooth boundary. Here the rows run from corner to corner: their ends are the first two intervals of the edges at
+    /// notch does, or a run from corner to corner that turns once, against the loop as the side of an L with a filleted
+    /// inner corner does or with it as a rounded corner does. Laid on the face alone, the lattice turns at nodes of the
+    /// curve, which lie in three quads, or in one at a rounded corner, on a smooth boundary. Here the rows run from corner to corner: their ends are the first two intervals of the edges at
     /// either end, so a corner lies in one quad and the node after it in two, and every node of the run in two. The core
     /// is mapped on the face less the rows: the edges at the ends two intervals shorter and the run one logical edge for
     /// every direction it runs in (SubmapFace.GetStripCoreGroupCounts), so that its turns lie on the outer side of the
-    /// rows, where three quads of the core and two of the rows make five. A run that turns twice keeps the counts of the
+    /// rows, where three quads of the core and two of the rows make five, or one of the core and two of the rows three
+    /// at a rounded corner. A run that turns twice keeps the counts of the
     /// face; one that turns once needs counts balanced for its rows (SubmapFace.GetSidePairs), and with other counts
     /// the face is laid without the rows. The rows are as thick as the two end intervals at either end, the thickness
     /// passing from one to the other along the run, and each is MinLayerShare of the length of the elements along the

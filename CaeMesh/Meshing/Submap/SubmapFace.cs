@@ -368,8 +368,9 @@ namespace CaeMesh
         /// <summary>
         /// The runs of logical edges of a face of one loop that two rows of quads follow (GmshArcStrip), each by its
         /// first and its last logical edge: from a corner of about 90 degrees to the next along vertices of about 180
-        /// degrees, so that every turn of the run lands on a curve, turning once against the loop, or twice between two
-        /// ends that run the same way, as a notch does. Every run leaves room for the edges at its ends.
+        /// degrees, so that every turn of the run lands on a curve, turning once, against the loop as the inner fillet of
+        /// an L does or with it as a rounded corner does, or twice against it between two ends that run the same way, as
+        /// a notch does. Every run leaves room for the edges at its ends.
         /// </summary>
         public List<int[]> GetArcStrips()
         {
@@ -398,10 +399,16 @@ namespace CaeMesh
                 int last = (first + length - 1) % n;
                 List<int> groups = GetStripGroupDirections(directions, first, last);
                 bool turnsRight = true;
-                for (int g = 1; g < groups.Count; g++) turnsRight &= (groups[g] + 1) % 4 == groups[g - 1];
-                if (!turnsRight) continue;
-                if (groups.Count == 2 ||
-                    (groups.Count == 3 && directions[(first + n - 1) % n] == directions[(last + 1) % n]))
+                bool turnsLeft = true;
+                for (int g = 1; g < groups.Count; g++)
+                {
+                    turnsRight &= (groups[g] + 1) % 4 == groups[g - 1];
+                    turnsLeft &= (groups[g - 1] + 1) % 4 == groups[g];
+                }
+                // A rounded corner that is a whole run, its arc meeting the corners, leaves its core no straight side
+                if (groups.Count == 2 && turnsLeft && length < 3) continue;
+                if ((groups.Count == 2 && (turnsRight || turnsLeft)) ||
+                    (groups.Count == 3 && turnsRight && directions[(first + n - 1) % n] == directions[(last + 1) % n]))
                     strips.Add(new int[] { first, last });
             }
             return strips;
@@ -416,6 +423,27 @@ namespace CaeMesh
             List<int[]> turningOnce = GetArcStrips().Where(strip =>
                 GetStripGroupDirections(directions, strip[0], strip[1]).Count == 2).ToList();
             return turningOnce.Count == 1 ? turningOnce[0] : null;
+        }
+        /// <summary>
+        /// The edges of the strip that turns once (GetBalancedArcStrip) that turn with the loop, the rounded corners whose
+        /// rows lie inside their curve; none without such a strip.
+        /// </summary>
+        public int[] GetBalancedArcStripRoundedEdgeIds()
+        {
+            int[] strip = _withoutArcStrips ? null : GetBalancedArcStrip();
+            if (strip == null) return new int[0];
+            int[] logicalEdgeIds = LogicalEdgeIds;
+            int n = logicalEdgeIds.Length;
+            HashSet<int> runEdgeIds = new HashSet<int>();
+            for (int e = strip[0]; ; e = (e + 1) % n)
+            {
+                runEdgeIds.Add(logicalEdgeIds[e]);
+                if (e == strip[1]) break;
+            }
+            List<int> rounded = new List<int>();
+            for (int k = 0; k < _edgeIds.Length; k++)
+                if (GetEdgeTurn(k) > 0 && runEdgeIds.Contains(_edgeIds[k])) rounded.Add(_edgeIds[k]);
+            return rounded.ToArray();
         }
         private static List<int> GetStripGroupDirections(int[] directions, int first, int last)
         {

@@ -23,8 +23,12 @@
 #    submapped grid, also under QuadDominant at the sizes 3.5 and 2.5, where that grid has 0.383 and its lens grid,
 #    better in its worst corner, stretches elements to twice the size across it; at 2.5 the grid lies inside a ring
 #    along its outline, four inner nodes of three quads.
-#  - The L with its outer corner rounded by r 15 at sizes 2 and 1 keeps every boundary node and is submapped
-#    with an inset patch at the middle of the arc, all quads and a minimum scaled Jacobian of at least 0.2.
+#  - The L with its outer corner rounded by r 15 is laid with two rows of quads along the run of edges that turns at
+#    its rounded corner (GmshArcStrip), the turn of the lattice a node of three quads two rows in: 84 quads at the size
+#    5, and at the sizes 2 and 1 466 and 1796 quads on the boundary nodes recorded, all quads and a minimum scaled
+#    Jacobian of at least 0.2 (72 quads, and an inset patch at the middle of the arc on the boundary of the counts the
+#    face had without the rows, before). The rounded corner of the rectangle with one rounded corner is tried with the
+#    rows, whose grid is not kept there, and the face is laid without them, which the output says.
 #  - An odd number of elements set on the fillet of the L leaves it free with a message naming the edge; an even one is
 #    kept and the L stays submapped.
 #  - A full-quad recombination meshes the filleted L and the rounded rectangle submapped with even fillets; gmsh
@@ -74,7 +78,7 @@ FILLET_LENGTH = round(math.pi * 5.0 / 2, 3)
 # at the element size 5
 EXPECTED = {"filleted L": ([-1], 0, 76), "chamfered L": ([], 1, 76), "filleted chamfered L": ([-1], 1, 72),
             "filleted U": ([-1, -1], 0, 130), "rounded rectangle": ([1, 1, 1, 1], 0, 140),
-            "round L": ([1], 0, 72), "cylinder L": ([-1], 0, 45), "slot": ([2, 2], 0, 112)}
+            "round L": ([1], 0, 84), "cylinder L": ([-1], 0, 45), "slot": ([2, 2], 0, 112)}
 # The quads of the house, laid as five blocks around one inner node (96 of a submapped grid before)
 HOUSE_QUADS = 65
 # The shapes meshed as lens faces, a lens grid of four inner nodes of three quads, and the worst corner it reaches
@@ -90,7 +94,7 @@ EXPECTED_HEXAHEDRA = {"filleted L": 532, "chamfered L": 456, "I section": 532, "
 # The swept solids whose source is meshed free (the house: 576 hexahedra on a submapped source before)
 FREE_SOURCES = ["house"]
 # The inner nodes of five quads where the rows along a fillet turn the lattice (GmshArcStrip), by shape
-STRIP_NODES = {"filleted L": 1, "filleted chamfered L": 1, "filleted U": 2}
+STRIP_NODES = {"filleted L": 1, "filleted chamfered L": 1, "filleted U": 2, "round L": 1}
 
 
 def check(condition, message):
@@ -344,7 +348,8 @@ def check_shells(parts):
             mesh(part, transfinite_three_sided="No")
             face = FaceMesh(part.name, plane_xy)
             quality = check_submapped(face, "the rectangle with one rounded corner without the 3-sided mapping")
-            check(len(submapping_messages(part.name)) == 0, "the submapped one round wrote a message")
+            messages = [m for m in submapping_messages(part.name) if "laid without the rows along its arc" not in m]
+            check(len(messages) == 0, "the submapped one round wrote a message: " + str(messages))
             print("one round without the 3-sided mapping: submapped", face.kinds(), "worst scaled Jacobian",
                   round(quality, 3))
             face.plot("fillets_one_round", "Rectangle with one rounded corner, no 3-sided mapping: " +
@@ -413,13 +418,14 @@ def check_refined_fillet(parts):
     part = parts["round L"]
     check(len(detected_faces(part)) == 1, "the refined R15 L must be detected as one submapped face")
     # Baseline for the bundled gmsh 1D mesher before patching, independent of node numbering.
-    for size, count, digest in [(2, 110, "41f6157d5966a541722679020026e14e85de780d286d23239484664e07f0f243"),
-                                (1, 220, "391f9361369fce6ab683ecbc4c411547976c3e57a2eebd8b7583429497db0814")]:
+    for size, count, digest in [(2, 110, "cbd9315a28de0c083271f0b6bebb82c45c1faf4bc7e3035ddeed975c7248b05c"),
+                                (1, 216, "973600bf61923767bf3830136cd22eb337171bd737c98ee2a89c6ec849b9a77b")]:
         mesh(part, max_size=size)
         face = FaceMesh(part.name, plane_xy)
         check(set(face.kinds()) == {"quadrilateral"} and not submapping_messages(part.name),
               "the refined R15 fillet must be submapped at size %d" % size)
-        check(len(face.elements) == (454 if size == 2 else 1804), "the refinement must replace exactly one quad on the R15 L")
+        check(len(face.elements) == (466 if size == 2 else 1796) and len(face.irregular_inner_nodes()) == 1,
+              "the R15 L must be laid with the rows along its rounded corner, one inner node of three quads")
         uses = {}
         for quad in face.elements:
             for i in range(4):
