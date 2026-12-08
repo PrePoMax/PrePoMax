@@ -1,4 +1,4 @@
-// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
+﻿// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
 //
 // Licensed under the terms defined in the LICENSE file located in the root directory of this source code.
 //
@@ -55,6 +55,7 @@ namespace CaeMesh
         private const double EveningTolerance = 1E-7;
         private const double TargetWeight = 0.01;
         private const long MaxSteppedWork = 1L << 30;
+        private const double SplitNodeTolerance = 1E-6;
 
 
         // Methods                                                                                                      
@@ -62,10 +63,10 @@ namespace CaeMesh
                                  HashSet<int> transfiniteSurfaceIds, HashSet<int> fixedSurfaceIds,
                                  Func<int, double> getSurfaceArea, Action meshEdges, bool recombine,
                                  Action<GmshShellGridQuality> tryFree, Func<int, double?> getFreeQuality,
-                                 IEnumerable<int> fixedEdgeIds)
+                                 GmshMirrorSplits mirrorSplits)
         {
             return Match(shellFaces, submapFaces, null, transfiniteSurfaceIds, fixedSurfaceIds, null, getSurfaceArea,
-                         meshEdges, recombine, tryFree, getFreeQuality, null, fixedEdgeIds);
+                         meshEdges, recombine, tryFree, getFreeQuality, null, mirrorSplits);
         }
         /// <summary>
         /// The four-sided and submapped sources of a sweep, whose edges are meshed, with its walls. A wall carries the
@@ -78,17 +79,17 @@ namespace CaeMesh
                                              IEnumerable<GmshShellSpacingPatch> wallPatches,
                                              HashSet<int> transfiniteSurfaceIds, HashSet<int> fixedSurfaceIds,
                                              HashSet<int> followingSurfaceIds, Func<int, double> getSurfaceArea,
-                                             HashSet<int> matchedEdgeIds, IEnumerable<int> fixedEdgeIds)
+                                             HashSet<int> matchedEdgeIds, GmshMirrorSplits mirrorSplits)
         {
             return Match(sourceFaces, submapSources, wallPatches, transfiniteSurfaceIds, fixedSurfaceIds,
-                         followingSurfaceIds, getSurfaceArea, null, false, null, null, matchedEdgeIds, fixedEdgeIds);
+                         followingSurfaceIds, getSurfaceArea, null, false, null, null, matchedEdgeIds, mirrorSplits);
         }
         private static bool Match(IEnumerable<TransfiniteFace> shellFaces, IEnumerable<SubmapFace> submapFaces,
                                   IEnumerable<GmshShellSpacingPatch> wallPatches, HashSet<int> transfiniteSurfaceIds,
                                   HashSet<int> fixedSurfaceIds, HashSet<int> followingSurfaceIds,
                                   Func<int, double> getSurfaceArea, Action meshEdges, bool recombine,
                                   Action<GmshShellGridQuality> tryFree, Func<int, double?> getFreeQuality,
-                                  HashSet<int> matchedEdgeIds, IEnumerable<int> fixedEdgeIds)
+                                  HashSet<int> matchedEdgeIds, GmshMirrorSplits mirrorSplits)
         {
             List<GmshShellSpacingPatch> patches = new List<GmshShellSpacingPatch>();
             foreach (TransfiniteFace face in shellFaces.OrderBy(face => face.FaceId))
@@ -99,7 +100,6 @@ namespace CaeMesh
                 patches.Add(new GmshShellSpacingPatch(face, 1));
             }
             HashSet<int> roundEdges = new HashSet<int>();
-            if (fixedEdgeIds != null) roundEdges.UnionWith(fixedEdgeIds);
             foreach (SubmapFace face in submapFaces.OrderBy(face => face.FaceId))
             {
                 foreach (SubmapFace loop in face.Loops)
@@ -141,6 +141,14 @@ namespace CaeMesh
             {
                 GmshShellSpacingEdge edge = edges[edgeId];
                 if (roundEdges.Contains(edgeId) || turnOwners[edgeId].Any(matchedSurfaceIds.Contains))
+                {
+                    edge.SetMovable(false);
+                    return;
+                }
+                // An edge split for a mirror plane keeps the node at every split, where a mirrored mesh has one, and
+                // stays as it is when it has no node there
+                if (mirrorSplits != null && mirrorSplits.IsSplit(edgeId) &&
+                    !edge.HoldNodesAt(mirrorSplits.GetSplitPoints(edgeId), SplitNodeTolerance * edge.Length))
                 {
                     edge.SetMovable(false);
                     return;

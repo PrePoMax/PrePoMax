@@ -224,7 +224,7 @@ namespace CaeMesh
             List<int[]> segments = GetBoundarySegments(elements);
             // A face of a curved surface is cleaned on the surface itself, in space, a plane one in the frame of its
             // parameters
-            bool curved = Gmsh.Model.GetType(2, surfaceId) != "Plane";
+            bool curved = !GmshQuadSurface.IsPlane(surfaceId);
             double[] w = null;
             double[][] points = null;
             if (!curved)
@@ -903,9 +903,8 @@ namespace CaeMesh
             return valences.Count(entry => entry.Value != 4 && !rimTags.Contains(new IntPtr(entry.Key)));
         }
         /// <summary>
-        /// The frame of ThreeBlockMapping.GetMetricFrame fitted over the boundary segments. When every segment runs along
-        /// one parameter, as around a face cut along its seam, the fit leaves the shear open and gives the identity; the
-        /// scales of the two parameters are then fitted alone.
+        /// The frame of ThreeBlockMapping.GetMetricFrame fitted over the boundary segments. Where that gives the
+        /// identity, the scales of the two parameters are fitted alone.
         /// </summary>
         internal static double[] GetFrame(double[][][] segmentUv, double[][][] segmentXyz)
         {

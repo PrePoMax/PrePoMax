@@ -17,7 +17,9 @@ namespace CaeMesh
     /// belongs to add where they would have each node, each with a weight, and a step moves the nodes towards the
     /// weighted mean of that,
     /// kept in order and no closer than a third of the even spacing. Another step evens the nodes out among the
-    /// intervals the edge was meshed with. An edge that is not movable only answers.
+    /// intervals the edge was meshed with. An edge that is not movable only answers. A node held inside the edge, as
+    /// the one at a split for a mirror plane (HoldNodesAt), stays where it is like the two ends, and the nodes on each
+    /// side of it are moved and evened between it and the next node that stays.
     /// </summary>
     internal class GmshShellSpacingEdge
     {
@@ -34,6 +36,7 @@ namespace CaeMesh
         private readonly double _minimumInterval;
         private bool _hasRequests;
         private bool _movable;
+        private bool[] _held;
         private double[][] _proposedPoints;
         private double[] _proposedParameters;
 
@@ -83,6 +86,50 @@ namespace CaeMesh
         {
             _movable = movable && _errors != null;
         }
+        public bool IsHeld(int node)
+        {
+            return _held != null && _held[node];
+        }
+        /// <summary>
+        /// Holds the nodes inside the edge that lie at the given points, within the tolerance. False, with no node
+        /// held, when a point has no node at it or the nodes between two nodes that stay have no room to keep the
+        /// minimum spacing.
+        /// </summary>
+        public bool HoldNodesAt(double[][] points, double tolerance)
+        {
+            _held = null;
+            int last = _fractions.Length - 1;
+            bool[] held = new bool[_fractions.Length];
+            foreach (var point in points)
+            {
+                int node = -1;
+                for (int k = 1; k < last && node < 0; k++)
+                {
+                    double[] nodePoint = _nodes.GetShellPoint(k);
+                    double distance = Math.Sqrt((nodePoint[0] - point[0]) * (nodePoint[0] - point[0]) +
+                                                (nodePoint[1] - point[1]) * (nodePoint[1] - point[1]) +
+                                                (nodePoint[2] - point[2]) * (nodePoint[2] - point[2]));
+                    if (distance <= tolerance) node = k;
+                }
+                if (node < 0) return false;
+                held[node] = true;
+            }
+            for (int a = 0, b; a < last; a = b)
+            {
+                b = a + 1;
+                while (b < last && !held[b]) b++;
+                if (_nodes.GetFraction(b) - _nodes.GetFraction(a) < (b - a) * _minimumInterval) return false;
+            }
+            _held = held;
+            return true;
+        }
+        private int GetSegmentEnd(int start)
+        {
+            int last = _fractions.Length - 1;
+            int end = start + 1;
+            while (end < last && !IsHeld(end)) end++;
+            return end;
+        }
         public double[] GetPoint(int node)
         {
             return _proposedPoints?[node] ?? _nodes.GetShellPoint(node);
@@ -93,7 +140,7 @@ namespace CaeMesh
         }
         public void AddError(int node, double scale, double error, double weight = 1)
         {
-            if (!_movable || scale == 0 || node == 0 || node == _fractions.Length - 1) return;
+            if (!_movable || scale == 0 || node == 0 || node == _fractions.Length - 1 || IsHeld(node)) return;
             _errors[node] += weight * scale * error;
             _weights[node] += weight * scale * scale;
             _hasRequests = true;
@@ -104,15 +151,21 @@ namespace CaeMesh
             _hasRequests = false;
             //
             int last = _fractions.Length - 1;
-            int blocks = 0;
-            for (int k = 1; k < last; k++)
+            double maxChange = 0;
+            for (int a = 0, b; a < last; a = b)
             {
-                double correction = _weights[k] > 0 ? step * _errors[k] / _weights[k] : 0;
-                blocks = AddLevel(blocks, k, _fractions[k] + correction);
-                _errors[k] = 0;
-                _weights[k] = 0;
+                b = GetSegmentEnd(a);
+                int blocks = 0;
+                for (int k = a + 1; k < b; k++)
+                {
+                    double correction = _weights[k] > 0 ? step * _errors[k] / _weights[k] : 0;
+                    blocks = AddLevel(blocks, k, _fractions[k] + correction);
+                    _errors[k] = 0;
+                    _weights[k] = 0;
+                }
+                maxChange = Math.Max(maxChange, SetLevels(blocks, a, b));
             }
-            return SetLevels(blocks);
+            return maxChange;
         }
         /// <summary>
         /// Moves every node of a movable edge half the way to the middle of its two neighbours as they lie, counted in
@@ -124,16 +177,20 @@ namespace CaeMesh
             if (!_movable) return;
             int last = _fractions.Length - 1;
             for (int k = 0; k <= last; k++) _indices[k] = GetIndex(_fractions[k]);
-            int blocks = 0;
             int interval = 0;
-            for (int k = 1; k < last; k++)
+            for (int a = 0, b; a < last; a = b)
             {
-                double index = 0.5 * _indices[k] + 0.25 * (_indices[k - 1] + _indices[k + 1]);
-                while (interval < last - 1 && index > interval + 1) interval++;
-                double start = _nodes.GetFraction(interval);
-                blocks = AddLevel(blocks, k, start + (index - interval) * (_nodes.GetFraction(interval + 1) - start));
+                b = GetSegmentEnd(a);
+                int blocks = 0;
+                for (int k = a + 1; k < b; k++)
+                {
+                    double index = 0.5 * _indices[k] + 0.25 * (_indices[k - 1] + _indices[k + 1]);
+                    while (interval < last - 1 && index > interval + 1) interval++;
+                    double start = _nodes.GetFraction(interval);
+                    blocks = AddLevel(blocks, k, start + (index - interval) * (_nodes.GetFraction(interval + 1) - start));
+                }
+                SetLevels(blocks, a, b);
             }
-            SetLevels(blocks);
         }
         /// <summary>
         /// Where a fraction of the length lies among the nodes the edge was meshed with, node k being k.
@@ -165,15 +222,15 @@ namespace CaeMesh
             }
             return blocks;
         }
-        private double SetLevels(int blocks)
+        private double SetLevels(int blocks, int first, int end)
         {
-            int last = _fractions.Length - 1;
             double maxChange = 0;
-            double upper = 1 - last * _minimumInterval;
-            int node = 1;
+            double lower = _fractions[first] - first * _minimumInterval;
+            double upper = _fractions[end] - end * _minimumInterval;
+            int node = first + 1;
             for (int b = 0; b < blocks; b++)
             {
-                double level = Math.Max(0, Math.Min(upper, _levels[b]));
+                double level = Math.Max(lower, Math.Min(upper, _levels[b]));
                 for (int n = 0; n < _blockSizes[b]; n++, node++)
                 {
                     double fraction = level + node * _minimumInterval;

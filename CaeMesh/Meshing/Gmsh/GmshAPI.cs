@@ -938,7 +938,7 @@ namespace CaeMesh
                     }
                     else if (recombine && !unrecombinedSurfaceIds.Contains(surfaceId))
                         Gmsh.Model.Mesh.SetRecombine(2, surfaceId);
-                }, getFreeQuality, mirrorSplits?.SplitEdgeIds);
+                }, getFreeQuality, mirrorSplits);
                 if (switchToFaceRecombination) SetShellRecombination(unrecombinedSurfaceIds);
             }
             if (meshEdgesFirst)
@@ -3242,7 +3242,7 @@ namespace CaeMesh
             translation = null;
             foreach (var id in block.SourceSurfaceIds.Concat(block.TargetSurfaceIds))
             {
-                if (Gmsh.Model.GetType(2, id) != "Plane") return false;
+                if (!GmshQuadSurface.IsPlane(id)) return false;
             }
             // The vertices on the source side, to orient every direction edge from the target to the source
             int[] vertexIds;
@@ -4367,7 +4367,7 @@ namespace CaeMesh
             GmshShellSideSpacing.MatchSweepSources(sourceFaces, submapSources, wallPatches, transfiniteSurfaceIds,
                                                    fixedSurfaceIds, followingSurfaceIds, getSurfaceArea,
                                                    matchedEdgeIds,
-                                                   _mirrorPlanes.Count > 0 ? _mirrorPlanes[0].Splits.SplitEdgeIds : null);
+                                                   _mirrorPlanes.Count > 0 ? _mirrorPlanes[0].Splits : null);
             return matchedEdgeIds.Count > 0 ? matchedEdgeIds : null;
         }
         /// <summary>
@@ -4456,7 +4456,8 @@ namespace CaeMesh
         /// cannot move - a vertex, or a node of an edge another wall uses as well - fixes the position of its
         /// partner on the other side, less the mismatch two fixed partners leave, which is spread evenly between
         /// such pairs. The source and target sides are matched, and so are the two sides along the sweep, but
-        /// only on a wall whose one side is the other moved.
+        /// only on a wall whose one side is the other moved. The edges that split a source and a target inside their
+        /// boundaries alike (SweepBlock.ImprintEdgeCopyIds) are matched in the same way.
         /// </summary>
         private void MatchOppositeSideSpacing(List<SweepWall> walls, HashSet<int> fixedEdgeIds)
         {
@@ -4502,6 +4503,22 @@ namespace CaeMesh
                 List<int[]> directionSides = GetEdgeChains(wall.DirectionEdgeIds);
                 if (directionSides.Count == 2)
                     MatchSideSpacing(directionSides[0], directionSides[1], false, edgeIdNumOfUses, fixedEdgeIds);
+            }
+            // An edge that splits the target inside its boundary and the edge of the source it is paired with bound no
+            // wall of their block, and their nodes are the two ends of sweep lines all the same: they are matched as
+            // the two sides of a wall are, an edge a wall uses as well keeping its nodes
+            if (_sweepBlocks == null) return;
+            foreach (var block in _sweepBlocks)
+            {
+                if (block.ImprintEdgeCopyIds == null) continue;
+                foreach (var entry in block.ImprintEdgeCopyIds)
+                {
+                    Dictionary<int, int> pairNumOfUses = new Dictionary<int, int>();
+                    foreach (var edgeId in new int[] { entry.Value, entry.Key })
+                        pairNumOfUses[edgeId] = edgeIdNumOfUses.TryGetValue(edgeId, out count) ? count + 1 : 1;
+                    MatchSideSpacing(new int[] { entry.Value }, new int[] { entry.Key }, true, pairNumOfUses,
+                                     fixedEdgeIds);
+                }
             }
         }
         /// <summary>
@@ -5290,12 +5307,18 @@ namespace CaeMesh
                                                         Dictionary<int, int> heldDirectionEdgeIdNumOfElements)
         {
             int count;
-            // The edges of a ring source that is not paired aim at their shares of the total of its other loop
-            Dictionary<int, int> ringTargetCounts = GetRingTargetCounts(_sources.Rings.Values,
-                                                                        SweepWallTopology.GetElementCount);
             // The edges of a round hole of a submapped source aim at the count of the ring around it
             Dictionary<int, int> ringedHoleTargetCounts = GetRingedHoleTargetCounts(_sources.Submaps.Values,
                                                                                     SweepWallTopology.GetElementCount);
+            // The edges of a ring source that is not paired aim at their shares of the total of its other loop, which
+            // is the multiple of four a round hole of a submapped source beside it will carry
+            Dictionary<int, int> roundHoleCounts = GetExpectedRoundHoleCounts(_sources.Submaps.Values,
+                                                                              ringedHoleTargetCounts,
+                                                                              SweepWallTopology.GetElementCount);
+            int roundHoleCount;
+            Dictionary<int, int> ringTargetCounts = GetRingTargetCounts(_sources.Rings.Values, edgeId =>
+                roundHoleCounts.TryGetValue(edgeId, out roundHoleCount) ? roundHoleCount :
+                                                                          SweepWallTopology.GetElementCount(edgeId));
             int ringTargetCount;
             int pieceTargetCount;
             Dictionary<int, int> pieceTargetCounts = new Dictionary<int, int>();
@@ -5439,7 +5462,7 @@ namespace CaeMesh
             // source is meshed free, never refused
             foreach (var face in _sources.Submaps.Values)
             {
-                face.WithoutArcStrips = Gmsh.Model.GetType(2, face.FaceId) != "Plane" ||
+                face.WithoutArcStrips = !GmshQuadSurface.IsPlane(face.FaceId) ||
                                         face.GetBalancedArcStripRoundedEdgeIds().Length > 0;
                 int bound = _fullQuadSourceIds.Contains(face.FaceId) ? 2 : 1;
                 SubmapFace[] loops = face.Loops;
@@ -7029,7 +7052,7 @@ namespace CaeMesh
             // Only a plane face is laid with the rows along its arcs (GmshArcStrip), and its counts balanced for them
             foreach (var face in submapped)
             {
-                face.WithoutArcStrips = Gmsh.Model.GetType(2, face.FaceId) != "Plane";
+                face.WithoutArcStrips = !GmshQuadSurface.IsPlane(face.FaceId);
                 // A rounded corner leaves room for the two rows inside its curve only with MinRoundedStripCount elements
                 // along it
                 if (face.GetBalancedArcStripRoundedEdgeIds().Any(edgeId => naturalCounts[edgeId] < MinRoundedStripCount))
@@ -8057,8 +8080,9 @@ namespace CaeMesh
         /// The counts the edges of the round holes of the submapped faces aim at where a ring of quads is laid around
         /// the hole (GmshSubmapMesher.GetRingedNumberOfElements): the count each edge is meshed with, raised so that
         /// the elements of the circle around the ring are of the maximum element size. Ring construction and sizing
-        /// use the same clearance between the boundary curves. A hole with a number of elements or an element size
-        /// set on one of its edges keeps its counts.
+        /// use the same clearance between the boundary curves. A hole of arcs of unequal length aims at that count, or
+        /// the one it has, made a multiple of four and shared over its arcs by their lengths. A hole with a number of
+        /// elements or an element size set on one of its edges keeps its counts.
         /// </summary>
         private Dictionary<int, int> GetRingedHoleTargetCounts(IEnumerable<SubmapFace> faces, Func<int, int> getCount)
         {
@@ -8085,12 +8109,62 @@ namespace CaeMesh
                     int numOfElements = edgeIds.Sum(getCount);
                     double ringed = GmshSubmapMesher.GetRingedNumberOfElements(numOfElements, radius, room,
                                                                                GetMaxElementSize());
+                    // The arcs of a circle of unequal arcs share its elements by their lengths, so that its nodes lie
+                    // evenly around it whatever number each arc was meshed with
+                    if (loops[l].HasUnequalRoundEdges)
+                    {
+                        int[] counts = GetProportionalRoundCounts(edgeIds, Math.Max(ringed, numOfElements));
+                        for (int k = 0; k < edgeIds.Length; k++) targetCounts[edgeIds[k]] = counts[k];
+                        continue;
+                    }
                     if (!(ringed > numOfElements)) continue;
                     foreach (var edgeId in edgeIds)
                         targetCounts[edgeId] = (int)Math.Round(getCount(edgeId) * ringed / numOfElements);
                 }
             }
             return targetCounts;
+        }
+        /// <summary>
+        /// The number of elements around a round hole, made the nearest multiple of four, at least four, shared over
+        /// its edges in proportion to their lengths.
+        /// </summary>
+        private static int[] GetProportionalRoundCounts(int[] edgeIds, double numOfElements)
+        {
+            double[] lengths = new double[edgeIds.Length];
+            for (int k = 0; k < edgeIds.Length; k++) Gmsh.Model.OCC.GetMass(1, edgeIds[k], out lengths[k]);
+            int total = Math.Max(4, 4 * (int)Math.Round(numOfElements / 4, MidpointRounding.AwayFromZero));
+            return RingFaceDetector.GetProportionalCounts(lengths, total);
+        }
+        /// <summary>
+        /// The counts the edges of the round holes of the submapped faces are expected to end with, as near as can be
+        /// told before the balance: what they aim at (GetRingedHoleTargetCounts), or are meshed with, made up to a
+        /// multiple of four around the hole and shared over its edges by their lengths. A ring face inside such a hole
+        /// aims the edges of its other loop at these (GetRingTargetCounts), so that the nodes of its two loops face
+        /// each other all round. A hole with a number of elements or an element size set on one of its edges is left
+        /// out.
+        /// </summary>
+        private Dictionary<int, int> GetExpectedRoundHoleCounts(IEnumerable<SubmapFace> faces,
+                                                                Dictionary<int, int> ringedHoleTargetCounts,
+                                                                Func<int, int> getCount)
+        {
+            int target;
+            Dictionary<int, int> expectedCounts = new Dictionary<int, int>();
+            foreach (var face in faces)
+            {
+                if (!face.HasHoles) continue;
+                foreach (var hole in face.Holes)
+                {
+                    int[] edgeIds = hole.EdgeIds.Distinct().ToArray();
+                    if (!hole.IsRound || edgeIds.Any(edgeId => _gmshData.EdgeIdNumElements.ContainsKey(edgeId)))
+                        continue;
+                    int numOfElements = 0;
+                    foreach (var edgeId in edgeIds)
+                        numOfElements += ringedHoleTargetCounts.TryGetValue(edgeId, out target) ? target : getCount(edgeId);
+                    int[] counts = GetProportionalRoundCounts(edgeIds, numOfElements);
+                    for (int k = 0; k < edgeIds.Length; k++) expectedCounts[edgeIds[k]] = counts[k];
+                }
+            }
+            return expectedCounts;
         }
         private static List<int[]> GetRoundHoleEdgeIds(IEnumerable<SubmapFace> faces)
         {

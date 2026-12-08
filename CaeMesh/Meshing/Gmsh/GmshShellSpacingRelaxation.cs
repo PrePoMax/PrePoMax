@@ -130,7 +130,7 @@ namespace CaeMesh
                 {
                     int node = _edgeStarts[e] + k;
                     _nodeEdges[node] = e;
-                    _nodeMovable[node] = edge.IsMovable && k > 0 && k < last;
+                    _nodeMovable[node] = edge.IsMovable && k > 0 && k < last && !edge.IsHeld(k);
                     _fractions[node] = edge.GetFraction(k);
                     _meshedFractions[node] = edge.GetMeshedFraction(k);
                 }
@@ -318,7 +318,7 @@ namespace CaeMesh
                 _edgeHasRequests[e] = true;
                 for (int node = _edgeStarts[e] + 1; node < _edgeStarts[e + 1] - 1; node++)
                 {
-                    if (!(_weights[node] > 0)) _weights[node] = sum / count;
+                    if (_nodeMovable[node] && !(_weights[node] > 0)) _weights[node] = sum / count;
                 }
             }
             //
@@ -574,11 +574,24 @@ namespace CaeMesh
                 int start = _edgeStarts[e];
                 int last = _edgeStarts[e + 1] - start - 1;
                 double minimumInterval = GmshShellSpacingEdge.MinimumIntervalFactor / last;
-                int blocks = 0;
-                for (int k = 1; k < last; k++)
-                    blocks = AddLevel(blocks, k, _fractions[start + k] + _moves[start + k], minimumInterval);
-                SetLevels(blocks, start, last, minimumInterval);
+                for (int a = 0, b; a < last; a = b)
+                {
+                    b = GetSegmentEnd(e, a, last);
+                    int blocks = 0;
+                    for (int k = a + 1; k < b; k++)
+                        blocks = AddLevel(blocks, k, _fractions[start + k] + _moves[start + k], minimumInterval);
+                    SetLevels(blocks, start, a, b, minimumInterval);
+                }
             }
+        }
+        /// <summary>
+        /// The next node of the edge after the given one that stays where it is: one held inside it or its last.
+        /// </summary>
+        private int GetSegmentEnd(int e, int first, int last)
+        {
+            int end = first + 1;
+            while (end < last && !_edges[e].IsHeld(end)) end++;
+            return end;
         }
         private static double GetLargestProduct(double[] matrix, double[] vector, int n)
         {
@@ -857,18 +870,22 @@ namespace CaeMesh
                     _indices[k] = interval + (fraction - intervalStart) /
                                              (_meshedFractions[start + interval + 1] - intervalStart);
                 }
-                int blocks = 0;
                 interval = 0;
-                for (int k = 1; k < last; k++)
+                for (int a = 0, b; a < last; a = b)
                 {
-                    double index = 0.5 * _indices[k] + 0.25 * (_indices[k - 1] + _indices[k + 1]);
-                    while (interval < last - 1 && index > interval + 1) interval++;
-                    double intervalStart = _meshedFractions[start + interval];
-                    blocks = AddLevel(blocks, k, intervalStart + (index - interval) *
-                                                 (_meshedFractions[start + interval + 1] - intervalStart),
-                                      minimumInterval);
+                    b = GetSegmentEnd(e, a, last);
+                    int blocks = 0;
+                    for (int k = a + 1; k < b; k++)
+                    {
+                        double index = 0.5 * _indices[k] + 0.25 * (_indices[k - 1] + _indices[k + 1]);
+                        while (interval < last - 1 && index > interval + 1) interval++;
+                        double intervalStart = _meshedFractions[start + interval];
+                        blocks = AddLevel(blocks, k, intervalStart + (index - interval) *
+                                                     (_meshedFractions[start + interval + 1] - intervalStart),
+                                          minimumInterval);
+                    }
+                    SetLevels(blocks, start, a, b, minimumInterval);
                 }
-                SetLevels(blocks, start, last, minimumInterval);
                 Array.Copy(_fractions, start, _evenedFractions, start, last + 1);
                 _edgeEvened[e] = true;
             }
@@ -888,13 +905,14 @@ namespace CaeMesh
             }
             return blocks;
         }
-        private void SetLevels(int blocks, int start, int last, double minimumInterval)
+        private void SetLevels(int blocks, int start, int first, int end, double minimumInterval)
         {
-            double upper = 1 - last * minimumInterval;
-            int node = 1;
+            double lower = _fractions[start + first] - first * minimumInterval;
+            double upper = _fractions[start + end] - end * minimumInterval;
+            int node = first + 1;
             for (int b = 0; b < blocks; b++)
             {
-                double level = Math.Max(0, Math.Min(upper, _levels[b]));
+                double level = Math.Max(lower, Math.Min(upper, _levels[b]));
                 for (int n = 0; n < _blockSizes[b]; n++, node++) _fractions[start + node] = level + node * minimumInterval;
             }
         }
