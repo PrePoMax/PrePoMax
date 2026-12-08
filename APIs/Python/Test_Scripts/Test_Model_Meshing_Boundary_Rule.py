@@ -11,11 +11,12 @@
 #
 #  - submap_fillets.brep: plane faces with fillets and chamfers, each submapped, meshed quad-dominant at a twenty-fifth
 #    of their extent:
-#      the faces whose sides break the rule at a fillet the submapping turns in keep their mesh and say why: the turns
-#      that clear the side leave more irregular nodes inside than they put right at the edge;
-#      the rounded rectangle and the stadium, which the submapping lays with rows along their round ends, the L
-#      with two chamfers of 135 degrees and the face with a fillet in a corner keep the rule as laid and their mesh;
-#      the faces whose fillet node the turns cannot move and whose loop has corners keep their mesh and say so.
+#      the faces the submapping lays with two rows along their fillets (GmshArcStrip), the rounded rectangle and the
+#      stadium, which it lays with rows along their round ends, the L with two chamfers of 135 degrees and the face
+#      with a fillet in a corner keep the rule as laid and their mesh;
+#      the face whose side still breaks the rule at a fillet the submapping turns in keeps its mesh and says why: the
+#      turns that clear the side leave more irregular nodes inside than they put right at the edge;
+#      the face whose fillet node the turns cannot move and whose loop has corners keeps its mesh and says so.
 #    The faces that are mirror images across their planes stay so.
 #
 #  PrePoMax.com -f submap_fillets.brep -u MM_TON_S_C --script Test_Model_Meshing_Boundary_Rule.py -g No -x Yes -w <dir>
@@ -30,10 +31,10 @@ from System.Windows.Forms import Application
 DIVISIONS = 25.0
 # By part number: what 'Irregular' does to the face
 CLEARED = []
-TRAILING = [0, 2, 3, 9]
+TRAILING = [9]
 ROWED = []
-KEPT_RULE = [1, 5, 6, 7]
-REFUSED = [4, 8]
+KEPT_RULE = [0, 1, 2, 3, 5, 6, 7, 8]
+REFUSED = [4]
 
 
 def check(condition, message):
