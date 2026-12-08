@@ -184,6 +184,7 @@
     <Compile Include="Meshing\Gmsh\GmshQuadMesher.cs" />
     <Compile Include="Meshing\Gmsh\GmshQuadSurface.cs" />
     <Compile Include="Meshing\Gmsh\GmshRingMesher.cs" />
+    <Compile Include="Meshing\Gmsh\GmshRingLoopSpacing.cs" />
     <Compile Include="Meshing\Gmsh\GmshRingTransition.cs" />
     <Compile Include="Meshing\Gmsh\GmshSeamGridMesher.cs" />
     <Compile Include="Meshing\Gmsh\GmshShellGridQuality.cs" />
