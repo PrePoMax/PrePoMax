@@ -1792,7 +1792,13 @@ namespace CaeMesh
         /// one side only. A wall with a single edge on the chains takes the edges the model recorded on it as
         /// following the sweep direction, those on the source and the target of the block excepted; without them
         /// its other edge along the sweep would be taken for a side of it, and a wall it shares with another block
-        /// would be sided wrongly whenever this block is meshed first. A wall no chain reaches is sorted by its
+        /// would be sided wrongly whenever this block is meshed first.
+        ///
+        /// A chain stops where the next edge turns by the swallowed wall angle or more, so a band of walls that
+        /// leans away from the band before it - a 45 degree chamfer above the walls - is not reached at all. A
+        /// layer the model recorded whose edges all lie on the walls of the block, off its source and its target,
+        /// is the block's own and is taken whole, as the model sorts the walls by every recorded edge; a layer that
+        /// runs on into a neighbouring block is left to the chains. A wall still not reached is sorted by its
         /// source and target edges as before.
         /// </summary>
         private HashSet<int> GetBlockDirectionEdgeIds(SweepBlock block, Dictionary<int, int[]> surfaceIdEdgeIds,
@@ -1826,6 +1832,11 @@ namespace CaeMesh
             foreach (var id in block.TargetSurfaceIds)
             {
                 if (surfaceIdEdgeIds.TryGetValue(id, out edgeIds)) capEdgeIds.UnionWith(edgeIds);
+            }
+            foreach (var layer in _gmshData.EdgeIdsBySweepLayer)
+            {
+                if (layer.Count > 0 && layer.All(edgeId => wallEdgeIds.Contains(edgeId) && !capEdgeIds.Contains(edgeId)))
+                    directionEdgeIds.UnionWith(layer);
             }
             foreach (var id in block.WallSurfaceIds)
             {
