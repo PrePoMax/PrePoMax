@@ -1096,9 +1096,11 @@ namespace CaeMesh
                         _writeOutput?.Invoke(trialQuadMessages[grid.FaceId]);
                 }
             }
-            // The faces meshed free get a row of quads along their edges
+            // The faces meshed free get a row of quads along their edges; Irregular, the default, is a rule of quads
+            // and leaves a mesh of triangles as it is
             ShellGmsh shellGmsh = gmshSetupItem as ShellGmsh;
-            if (shellGmsh != null && shellGmsh.BoundaryLayer != GmshBoundaryLayerEnum.None)
+            if (shellGmsh != null && shellGmsh.BoundaryLayer != GmshBoundaryLayerEnum.None &&
+                (recombine || shellGmsh.BoundaryLayer != GmshBoundaryLayerEnum.Irregular))
                 InsertBoundaryRows(shellGmsh.BoundaryLayer, structuredSurfaceIds, recombine, !fullQuad,
                                    gmshSetupItem.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant);
             MirrorSurfaceNodes(null);

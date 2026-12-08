@@ -62,7 +62,7 @@ namespace CaeMesh
         public override void Reset()
         {
             base.Reset();
-            _boundaryLayer = GmshBoundaryLayerEnum.None;
+            _boundaryLayer = GmshBoundaryLayerEnum.Irregular;
         }
         public void CopyFrom(ShellGmsh shellGmsh)
         {
