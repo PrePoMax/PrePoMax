@@ -7098,6 +7098,13 @@ namespace CaeMesh
             submapped = submapped.Except(searchedFaces).ToList();
             Dictionary<int, int> heldCounts = null;
             HashSet<int> userPinnedEdgeIds = null;
+            List<SubmapFace> allBeforeLeavingOut = null;
+            List<SubmapFace> leaveOutCandidates = null;
+            SubmapFace leftOutFace = null;
+            bool leavingOutExhausted = false;
+            const int maxNumOfLeftOutFaces = 6;
+            const string cannotAgreeReason = "its numbers of elements cannot agree with those of the structured " +
+                                             "faces beside it";
             while (true)
             {
                 pairs = new List<TransfiniteSidePair>();
@@ -7441,6 +7448,36 @@ namespace CaeMesh
                                                                     !ringPairFaces.ContainsKey(pair) &&
                                                                     !tubePairFaces.ContainsKey(pair) &&
                                                                     !patchPairFaces.ContainsKey(pair));
+                // A submapped face left out on trial is the one meshed free when the others agree without it and none
+                // of them is given up; otherwise the next one is left out, and after the last all join again
+                if (leftOutFace != null)
+                {
+                    if (!transfiniteUnbalanced && dropped.Count == 0 && droppedRings.Count == 0 &&
+                        droppedTubes.Count == 0 && droppedCaps.Count == 0 && droppedLenses.Count == 0 &&
+                        droppedPatches.Count == 0)
+                    {
+                        LensFace leftOutLensFace;
+                        SubmapFace agreedWithoutFace = leftOutFace;
+                        leftOutFace = null;
+                        if (_lensFallbackFaces.TryGetValue(agreedWithoutFace.FaceId, out leftOutLensFace))
+                        {
+                            _lensFallbackFaces.Remove(agreedWithoutFace.FaceId);
+                            lenses.Add(leftOutLensFace);
+                            if (thinFallbackFaceIds.Contains(agreedWithoutFace.FaceId))
+                                thinLensFaceIds.Add(agreedWithoutFace.FaceId);
+                            continue;
+                        }
+                        WriteSubmapFreeMessage(agreedWithoutFace.FaceId, cannotAgreeReason);
+                    }
+                    else
+                    {
+                        int nextIndex = leaveOutCandidates.IndexOf(leftOutFace) + 1;
+                        leftOutFace = nextIndex < leaveOutCandidates.Count ? leaveOutCandidates[nextIndex] : null;
+                        leavingOutExhausted = leftOutFace == null;
+                        submapped = allBeforeLeavingOut.Where(face => face != leftOutFace).ToList();
+                        continue;
+                    }
+                }
                 // Transfinite faces linked so that no counts balance them, whatever numbers are set, are meshed free
                 if (transfiniteUnbalanced)
                 {
@@ -7481,12 +7518,25 @@ namespace CaeMesh
                     (submapped.Count > 0 || rings.Count > 0 || tubes.Count > 0 || caps.Count > 0 || lenses.Count > 0 ||
                      patchFaces.Count > 0))
                 {
+                    // One submapped face alone may stand in the way: the ones on the edges of the sides left unequal
+                    // first, a few are left out in turn before all the faces are given up
+                    if (!leavingOutExhausted && submapped.Count > 1)
+                    {
+                        HashSet<int> unequalEdgeIds =
+                            new HashSet<int>(unbalanced.SelectMany(pair => pair.SideA.Concat(pair.SideB)));
+                        allBeforeLeavingOut = submapped;
+                        leaveOutCandidates =
+                            submapped.OrderBy(face => face.AllEdgeIds.Any(unequalEdgeIds.Contains) ? 0 : 1)
+                                     .ThenBy(face => face.FaceId).Take(maxNumOfLeftOutFaces).ToList();
+                        leftOutFace = leaveOutCandidates[0];
+                        submapped = allBeforeLeavingOut.Where(face => face != leftOutFace).ToList();
+                        continue;
+                    }
+                    leavingOutExhausted = false;
                     foreach (var face in patchFaces)
-                        droppedPatches.Add(face, "its numbers of elements cannot agree with those of the structured " +
-                                                 "faces beside it");
+                        droppedPatches.Add(face, cannotAgreeReason);
                     foreach (var face in submapped)
-                        dropped.Add(face, "its numbers of elements cannot agree with those of the structured faces " +
-                                          "beside it");
+                        dropped.Add(face, cannotAgreeReason);
                     foreach (var face in rings)
                         droppedRings.Add(face, "its numbers of elements cannot agree with those of the structured faces " +
                                                "beside it");
@@ -7613,6 +7663,7 @@ namespace CaeMesh
                 caps = caps.Where(face => !droppedCaps.ContainsKey(face)).ToList();
                 lenses = lenses.Where(face => !droppedLenses.ContainsKey(face)).ToList();
             }
+            if (leftOutFace != null) WriteSubmapFreeMessage(leftOutFace.FaceId, cannotAgreeReason);
             if (userPinnedEdgeIds != null) pinnedEdgeIds = userPinnedEdgeIds;
             if (unbalanced.Count > 0 || unbalancedTriples.Count > 0)
                 throw new CaeException(GetUnbalancedSidesMessage(unbalanced, unbalancedTriples, edgeIdCount,

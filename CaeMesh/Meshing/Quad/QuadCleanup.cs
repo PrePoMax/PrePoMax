@@ -1087,7 +1087,8 @@ namespace CaeMesh
         /// <summary>
         /// Meshes the region of two triangles again with quads only, on the nodes around it: the path between them, the
         /// path with one element beside it, and the path with every element beside it, as long as the region is a disc
-        /// of at most MaxNumOfCavityNodes nodes around it whose inner nodes are free. Every way to split the polygon
+        /// of an even number of at most MaxNumOfCavityNodes nodes around it whose inner nodes are free; an odd number,
+        /// which a third triangle beside the path gives, cannot be closed with quads. Every way to split the polygon
         /// around the region into quads by its diagonals is tried, and the quads around one new node joined to every
         /// second corner; the ones of the better worst corner first, MaxNumOfCavityTrials of them at most, each kept
         /// under the rule of the pairs with two rings of elements smoothed around the region.
@@ -1113,7 +1114,7 @@ namespace CaeMesh
             for (int r = 0; r < regions.Count; r++)
             {
                 List<int> polygon = GetRegionPolygon(regions[r]);
-                if (polygon == null || polygon.Count > MaxNumOfCavityNodes) continue;
+                if (polygon == null || polygon.Count > MaxNumOfCavityNodes || polygon.Count % 2 != 0) continue;
                 HashSet<long> innerEdges = GetInnerEdges(regions[r]);
                 foreach (var quads in GetQuadrangulations(polygon, innerEdges))
                 {
