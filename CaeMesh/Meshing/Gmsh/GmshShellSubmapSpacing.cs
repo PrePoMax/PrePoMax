@@ -38,7 +38,7 @@ namespace CaeMesh
                      out List<(GmshShellSpacingNode Node, double Target)> targets)
         {
             targets = new List<(GmshShellSpacingNode Node, double Target)>();
-            if (withRoundHoles && GmshCommon.Gmsh.Model.GetType(2, face.FaceId) != "Plane") return null;
+            if (withRoundHoles && !GmshQuadSurface.IsPlane(face.FaceId)) return null;
             SubmapFace[] loops = face.Loops;
             Dictionary<int, int> edgeCounts = new Dictionary<int, int>();
             int[][] counts = new int[loops.Length][];

@@ -57,11 +57,13 @@ namespace CaeMesh
     /// The face is then judged like a face of one loop, all loops snapped with one lattice step that the outer loop
     /// sets, the holes placed by SubmapHolePlacement.
     /// A hole whose loop is a circle is round, which is decided before the rules above: every vertex a side by its
-    /// angle, its edges of the same length within MaxRoundLengthDeviation, and every point of their polylines as far
-    /// from the centre of the circle fitted through them in the plane as its radius within MaxRoundRadiusDeviation.
-    /// A single closed edge, two half circles and four quarters are round; an ellipse is not. A round hole needs no
-    /// directions: in the lattice it is a square whose corners SubmapHolePlacement puts where the lattice wants them.
-    /// An outer loop that is round, a disc or an annulus, leaves the face free.
+    /// angle, and every point of the polylines of its edges as far from the centre of the circle fitted through them
+    /// in the plane as its radius within MaxRoundRadiusDeviation. A single closed edge, two half circles and four
+    /// quarters are round, and so is a circle of arcs of unequal length (SubmapFace.HasUnequalRoundEdges), whose arcs
+    /// each carry their own number of elements; an ellipse is not. A round hole needs no directions: in the lattice
+    /// it is a square whose corners SubmapHolePlacement puts where the lattice wants them.
+    /// An outer loop that is round, a disc or an annulus of edges of the same length within MaxRoundLengthDeviation,
+    /// leaves the face free.
     /// Where the edges of a face start its loops and which way they run them changes nothing on a shell (Detect with
     /// anyLoopStart): a face of one loop starts it at its vertex lowest in x, then y, then z (GetFirstVertexIndex) and
     /// runs it along the lower of the two edges there (TurnLoop), so that the alternatives and their ties come in one
@@ -536,7 +538,9 @@ namespace CaeMesh
                 for (int i = 0; i < polylines[k].Count - 1; i++) points.Add(polylines[k][i]);
             }
             double[][] frame = GetPlaneFrame(points);
-            return frame != null && IsRoundLoop(anglesDeg, polylines, frame, transfiniteAngleDeg);
+            bool hasUnequalEdges;
+            return frame != null && IsRoundLoop(anglesDeg, polylines, frame, transfiniteAngleDeg, out hasUnequalEdges) &&
+                   !hasUnequalEdges;
         }
         /// <summary>
         /// Classifies the vertices and the edges of the loop by their turns, starting from the assignments of the
@@ -773,10 +777,12 @@ namespace CaeMesh
             // a round outer loop leaves the face free
             List<int[][]>[] assignments = new List<int[][]>[numOfLoops];
             bool[] round = new bool[numOfLoops];
+            bool[] unequalRound = new bool[numOfLoops];
             for (int o = 0; o < numOfLoops; o++)
             {
                 int l = order[o];
-                round[o] = IsRoundLoop(anglesDeg[l], polylines[o], frame, transfiniteAngleDeg);
+                round[o] = IsRoundLoop(anglesDeg[l], polylines[o], frame, transfiniteAngleDeg, out unequalRound[o]);
+                if (o == 0 && unequalRound[o]) round[o] = false;
                 if (round[o] && o == 0) return null;
                 if (round[o])
                 {
@@ -802,7 +808,7 @@ namespace CaeMesh
                     if (round[o])
                     {
                         holes[o - 1] = new SubmapFace(faceId, loopsVertexIds[l], loopsEdgeIds[l], assignment[0], anglesDeg[l],
-                                                      null, null, true);
+                                                      null, null, true, unequalRound[o]);
                         continue;
                     }
                     double angle = GetFrameAngle(polylines[o], assignment[0], assignment[1], frame);
@@ -892,14 +898,16 @@ namespace CaeMesh
             return assignments;
         }
         /// <summary>
-        /// Whether a loop is a circle: every vertex a side by its angle, the polylines of its edges of the same length
-        /// within MaxRoundLengthDeviation, and every point of them as far from the centre of the circle fitted through
-        /// them in the plane of the frame as its radius within MaxRoundRadiusDeviation. The circle is the algebraic
-        /// least squares fit, exact for points on a circle however they are spread.
+        /// Whether a loop is a circle: every vertex a side by its angle, and every point of the polylines of its edges as
+        /// far from the centre of the circle fitted through them in the plane of the frame as its radius within
+        /// MaxRoundRadiusDeviation. The circle is the algebraic least squares fit, exact for points on a circle however
+        /// they are spread. hasUnequalEdges tells a circle whose edges differ in length by more than
+        /// MaxRoundLengthDeviation, as one a vertex of a neighbouring solid splits off its quarters.
         /// </summary>
         private static bool IsRoundLoop(double[] anglesDeg, List<double[]>[] polylines, double[][] frame,
-                                        double transfiniteAngleDeg)
+                                        double transfiniteAngleDeg, out bool hasUnequalEdges)
         {
+            hasUnequalEdges = false;
             for (int k = 0; k < anglesDeg.Length; k++)
             {
                 int? turn = GetTurn(anglesDeg[k], transfiniteAngleDeg);
@@ -916,8 +924,8 @@ namespace CaeMesh
                 maxLength = Math.Max(maxLength, length);
                 for (int i = 0; i < polyline.Count - 1; i++) points.Add(ToPlane(frame, polyline[i]));
             }
-            if (!(maxLength > 0) || maxLength - minLength > MaxRoundLengthDeviation * maxLength || points.Count < 3)
-                return false;
+            if (!(maxLength > 0) || !(minLength > 0) || points.Count < 3) return false;
+            hasUnequalEdges = maxLength - minLength > MaxRoundLengthDeviation * maxLength;
             // The circle x² + y² + d x + e y + f = 0 through the points taken about their mean
             double[] mean = new double[2];
             foreach (var point in points)

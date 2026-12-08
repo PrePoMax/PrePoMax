@@ -27,7 +27,9 @@ namespace CaeMesh
     /// lines straight where that gives a good grid (SubmapMapping), and at right angles where it has no round hole
     /// and its boundary nodes lie on such lines. The straight lines pass through the ring of a round hole, and only
     /// the nodes at the ring are then moved: those the ring is laid on and the inner nodes within a quarter of the
-    /// elements along a side of the square of the hole, less one, from that square. The straight lines end on the
+    /// elements along a side of the square of the hole, less one, from that square. A circle the ring is laid on that
+    /// starts across the lines passing beside the hole is first pulled towards the hole until no quad folds
+    /// (PullRingsInsideLines). The straight lines end on the
     /// ring of a hole without corners, which stays where it is laid, as the edges of the face are spaced to face its
     /// nodes (GmshShellSubmapSpacing). If the straight-grid attempt for a ring fails or
     /// gives straight lines with quality below SubmapMapping.MinStraightGridQuality, the whole grid is also tried
@@ -63,6 +65,7 @@ namespace CaeMesh
         /// </summary>
         public const double MinRingRoom = 1.5;
         private const int RingZoneDivisor = 4;
+        private static readonly double[] RingPullShares = new double[] { 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3 };
         /// <summary>
         /// The worst corner of the smoothed grid of a plane face below which its inner nodes are moved to raise it.
         /// </summary>
@@ -125,7 +128,7 @@ namespace CaeMesh
                      out innerXyz, out int[] middleNodes, out reason)) return false;
             double[][] mappedUv = innerUv;
             double[][] mappedXyz = innerXyz;
-            if (!grid.HasStraightLines && Gmsh.Model.GetType(2, face.FaceId) == "Plane")
+            if (!grid.HasStraightLines && GmshQuadSurface.IsPlane(face.FaceId))
                 RaiseWorstCorners(face.FaceId, grid, loopUv, gridQuads, middleNodes, ref innerUv, ref innerXyz);
             // The tags of the boundary nodes of all loops in loop order, and the parameters of the outer loop, which
             // tell the way the grid turns
@@ -328,7 +331,7 @@ namespace CaeMesh
             // A run of edges that turns on a curve is followed by two rows of quads (GmshArcStrip)
             reason = null;
             if (face.Loops.Length == 1 && face.GetArcStrips().Count > 0 &&
-                Gmsh.Model.GetType(2, face.FaceId) == "Plane" &&
+                GmshQuadSurface.IsPlane(face.FaceId) &&
                 GetLogicalEdgeNodes(face.FaceId, face, out var stripTags, out var stripXyz, out var stripUv, out _) &&
                 GmshArcStrip.TryMap(face, face.LogicalEdgeDirections, stripXyz.ToArray(), stripUv.ToArray(),
                                     out grid, out quads, out innerUv, out innerXyz, out _, out middleNodes))
@@ -350,7 +353,7 @@ namespace CaeMesh
             if (!placed) return false;
             SubmapFace[] loops = face.Loops;
             int[][] loopDirections = face.LoopLogicalEdgeDirections;
-            bool curved = Gmsh.Model.GetType(2, face.FaceId) != "Plane";
+            bool curved = !GmshQuadSurface.IsPlane(face.FaceId);
             bool keepStraight = keepOrthogonal && !curved;
             keepOrthogonal = keepStraight && loops.All(loop => !loop.IsRound);
             GetRingLoops(face.FaceId, loops, xyz, uv, out var ringXyz, out var ringUv, out double[] ringSplits);
@@ -711,7 +714,7 @@ namespace CaeMesh
         {
             corners = null;
             cornerUv = null;
-            if (Gmsh.Model.GetType(2, surfaceId) != "Plane" ||
+            if (!GmshQuadSurface.IsPlane(surfaceId) ||
                 !SubmapSquareHole.TryGetPatch(outer, hole, loops[0].EdgeDirections[0], loops[1].EdgeDirections[0], out corners))
                 return false;
             try
@@ -992,6 +995,39 @@ namespace CaeMesh
         /// rings, those of holes without corners. The number of folded quads and the worst scaled Jacobian of a quad
         /// corner are then those of all the quads in that frame; without a ring they are left as given.
         /// </summary>
+        /// <summary>
+        /// The straight lattice lines that pass beside a round hole are placed by the spacing of the edges and may lie
+        /// nearer to the hole than the circle its grid is laid on, which then starts across them with folded quads.
+        /// The nodes of the circle and the middle nodes are pulled towards the hole, all by the same share of their
+        /// way from it, the largest of RingPullShares that leaves no quad folded, so that the descent starts from a
+        /// valid grid and only evens it out. Nothing moves where the grid does not fold or no share unfolds it.
+        /// </summary>
+        private static void PullRingsInsideLines(double[][] points, int[][] quads, double orientation,
+                                                 Dictionary<int, int> ringNodeIds, Dictionary<int, int> middleNodeIds,
+                                                 List<bool> fixedRingNodes, int firstRingNode)
+        {
+            if (QuadSmoothing.CountFoldedElements(points, quads, orientation) == 0) return;
+            List<int[]> pulled = new List<int[]>();
+            foreach (var entry in ringNodeIds)
+            {
+                if (fixedRingNodes[entry.Value - firstRingNode]) continue;
+                pulled.Add(new int[] { entry.Key, entry.Value });
+                if (middleNodeIds.TryGetValue(entry.Key, out int middle)) pulled.Add(new int[] { entry.Key, middle });
+            }
+            if (pulled.Count == 0) return;
+            double[][] start = pulled.Select(pair => points[pair[1]]).ToArray();
+            foreach (double share in RingPullShares)
+            {
+                for (int n = 0; n < pulled.Count; n++)
+                {
+                    double[] hole = points[pulled[n][0]];
+                    points[pulled[n][1]] = new double[] { hole[0] + share * (start[n][0] - hole[0]),
+                                                          hole[1] + share * (start[n][1] - hole[1]) };
+                }
+                if (QuadSmoothing.CountFoldedElements(points, quads, orientation) == 0) return;
+            }
+            for (int n = 0; n < pulled.Count; n++) points[pulled[n][1]] = start[n];
+        }
         private static void AddRings(int surfaceId, SubmapGrid grid, double[][][][] loopXyz, double[][][][] loopUv,
                                      double[][][][] gridXyz, double[][][][] gridUv, bool[] fixedRings,
                                      double[] ringSplits, out int[][] quads,
@@ -1121,6 +1157,8 @@ namespace CaeMesh
             int[][] movedQuads = quads;
             if (grid.HasStraightLines)
             {
+                PullRingsInsideLines(points, quads, orientation, ringNodeIds, middleNodeIds, fixedRingNodes,
+                                     numOfBoundaryNodes + grid.NumberOfInnerNodes);
                 bool[] moves = new bool[numOfNodes];
                 for (int n = numOfBoundaryNodes + grid.NumberOfInnerNodes; n < numOfNodes; n++)
                     moves[n] = !fixedRingNodes[n - numOfBoundaryNodes - grid.NumberOfInnerNodes];

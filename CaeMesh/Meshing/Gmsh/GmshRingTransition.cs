@@ -27,7 +27,7 @@ namespace CaeMesh
         {
             outerCentre = innerCentre = null;
             if (!CanTransition(outerCount, innerCount) ||
-                face.OuterEdgeIds.Length != 1 || face.InnerEdgeIds.Length != 1 || Gmsh.Model.GetType(2, face.FaceId) != "Plane")
+                face.OuterEdgeIds.Length != 1 || face.InnerEdgeIds.Length != 1 || !GmshQuadSurface.IsPlane(face.FaceId))
                 return false;
             int outer = face.OuterEdgeIds[0];
             int inner = face.InnerEdgeIds[0];

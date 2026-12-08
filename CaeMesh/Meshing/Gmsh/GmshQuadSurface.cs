@@ -28,6 +28,8 @@ namespace CaeMesh
         private const int NumOfGridSmoothingSweeps = 50;
         private const double ParameterTolerance = 1E-6;
         private const double ParameterStep = 1E-6;
+        private const int NumOfPlaneSamples = 5;
+        private const double PlaneTolerance = 1E-9;
         private readonly int _surfaceId;
         private readonly double[][] _uv;
         private readonly double _size;
@@ -47,6 +49,60 @@ namespace CaeMesh
 
 
         // Methods                                                                                                      
+        /// <summary>
+        /// Whether the surface is a plane with parameters that keep straight lines straight: a plane of the CAD kernel,
+        /// or a surface of another kind - a spline surface of the first degree over four poles, as a split leaves the
+        /// end of a plate - whose points over its parameter box are those of the plane through three of its corners,
+        /// placed in proportion to the parameters, within PlaneTolerance of the size of the box. The frame fitted over
+        /// the parameters of such a surface (ThreeBlockMapping.GetMetricFrame) is the plane itself, as that of a plane.
+        /// </summary>
+        public static bool IsPlane(int surfaceId)
+        {
+            if (Gmsh.Model.GetType(2, surfaceId) == "Plane") return true;
+            double[] min;
+            double[] max;
+            Gmsh.Model.GetParametrizationBounds(2, surfaceId, out min, out max);
+            if (min == null || max == null || min.Length != 2 || max.Length != 2) return false;
+            for (int c = 0; c < 2; c++)
+            {
+                if (double.IsNaN(min[c]) || double.IsInfinity(min[c]) || double.IsNaN(max[c]) ||
+                    double.IsInfinity(max[c]) || !(max[c] > min[c])) return false;
+            }
+            int n = NumOfPlaneSamples;
+            double[] uv = new double[2 * n * n];
+            for (int i = 0; i < n; i++)
+            {
+                for (int j = 0; j < n; j++)
+                {
+                    uv[2 * (i * n + j)] = min[0] + (max[0] - min[0]) * i / (n - 1);
+                    uv[2 * (i * n + j) + 1] = min[1] + (max[1] - min[1]) * j / (n - 1);
+                }
+            }
+            double[] xyz;
+            Gmsh.Model.GetValue(2, surfaceId, uv, out xyz);
+            if (xyz == null || xyz.Length != 3 * n * n) return false;
+            // The corner at the least parameters and the steps to the corners beside it
+            int alongU = 3 * (n - 1) * n;
+            int alongV = 3 * (n - 1);
+            double size = 0;
+            for (int c = 0; c < 3; c++) size += Math.Abs(xyz[alongU + c] - xyz[c]) + Math.Abs(xyz[alongV + c] - xyz[c]);
+            if (!(size > 0)) return false;
+            for (int i = 0; i < n; i++)
+            {
+                for (int j = 0; j < n; j++)
+                {
+                    double s = (double)i / (n - 1);
+                    double t = (double)j / (n - 1);
+                    for (int c = 0; c < 3; c++)
+                    {
+                        double expected = xyz[c] + s * (xyz[alongU + c] - xyz[c]) + t * (xyz[alongV + c] - xyz[c]);
+                        double value = xyz[3 * (i * n + j) + c];
+                        if (double.IsNaN(value) || Math.Abs(value - expected) > PlaneTolerance * size) return false;
+                    }
+                }
+            }
+            return true;
+        }
         /// <summary>
         /// Smooths the free nodes of the quads and triangles of a surface in space (QuadSmoothing.SmoothRegionInSpace),
         /// every other node staying where it is, and gives them their new coordinates and parameters. A corner at a
@@ -261,7 +317,7 @@ namespace CaeMesh
         public static bool SmoothGrid(int surfaceId, double[][] boundaryXyz, double[][] boundaryUv, double[][] innerXyz,
                                       double[][] innerUv, int[][] elements, ICollection<int> poleNodes = null)
         {
-            if (innerUv.Length == 0 || Gmsh.Model.GetType(2, surfaceId) == "Plane") return false;
+            if (innerUv.Length == 0 || GmshQuadSurface.IsPlane(surfaceId)) return false;
             int numOfBoundaryNodes = boundaryXyz.Length;
             double[][] xyz = boundaryXyz.Concat(innerXyz).ToArray();
             double[][] uv = boundaryUv.Concat(innerUv).ToArray();
@@ -285,7 +341,7 @@ namespace CaeMesh
                                       double[][] innerUv, int[][] elements, ICollection<int> poleNodes,
                                       ref int numOfFoldedElements, ref double minScaledJacobian)
         {
-            if (Gmsh.Model.GetType(2, surfaceId) == "Plane") return false;
+            if (GmshQuadSurface.IsPlane(surfaceId)) return false;
             SmoothGrid(surfaceId, boundaryXyz, boundaryUv, innerXyz, innerUv, elements, poleNodes);
             minScaledJacobian = Judge(surfaceId, boundaryXyz.Concat(innerXyz).ToArray(),
                                       boundaryUv.Concat(innerUv).ToArray(), elements, poleNodes,

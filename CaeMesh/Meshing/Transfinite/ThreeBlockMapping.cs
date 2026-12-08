@@ -163,7 +163,9 @@ namespace CaeMesh
         /// <summary>
         /// The upper triangle w0, w1, w2 of the Cholesky factor of the metric that best gives the squared lengths of
         /// the boundary segments from their parameters, so that (w0 u + w1 v, w2 v) is close to isometric over the
-        /// face. The identity when the fit is not positive definite.
+        /// face. When every segment runs along one parameter, as around a rectangle of a surface whose parameters are
+        /// not lengths, the fit leaves the shear open, and the scales of the two parameters are fitted alone
+        /// (GetScaleFrame). The identity when the fit is not positive definite.
         /// </summary>
         internal static double[] GetMetricFrame(double[][][] sideUv, double[][][] sideXyz)
         {
@@ -187,13 +189,26 @@ namespace CaeMesh
                 }
             }
             double[] g;
-            if (!TrySolve3(m, out g)) return new double[] { 1, 0, 1 };
+            if (!TrySolve3(m, out g)) return GetScaleFrame(m);
             if (!(g[0] > 0)) return new double[] { 1, 0, 1 };
             double w0 = Math.Sqrt(g[0]);
             double w1 = g[1] / w0;
             double rest = g[2] - w1 * w1;
             if (!(rest > 1E-12 * Math.Max(g[0], g[2]))) return new double[] { 1, 0, 1 };
             return new double[] { w0, w1, Math.Sqrt(rest) };
+        }
+        /// <summary>
+        /// The frame without shear, (w0 u, w2 v), from the sums of the fit of GetMetricFrame: the two scales that best
+        /// give the squared lengths of the segments. The identity when they are not both positive.
+        /// </summary>
+        private static double[] GetScaleFrame(double[,] m)
+        {
+            double determinant = m[0, 0] * m[2, 2] - m[0, 2] * m[2, 0];
+            if (!(determinant > 1E-12 * m[0, 0] * m[2, 2])) return new double[] { 1, 0, 1 };
+            double gu = (m[0, 3] * m[2, 2] - m[0, 2] * m[2, 3]) / determinant;
+            double gv = (m[0, 0] * m[2, 3] - m[2, 0] * m[0, 3]) / determinant;
+            if (!(gu > 0) || !(gv > 0)) return new double[] { 1, 0, 1 };
+            return new double[] { Math.Sqrt(gu), 0, Math.Sqrt(gv) };
         }
         /// <summary>
         /// Gaussian elimination with partial pivoting of the augmented 3 by 4 system.
