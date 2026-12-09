@@ -128,7 +128,7 @@ namespace CaeMesh
             double[][] innerUv;
             double[][] innerXyz;
             if (!Map(face, keepOrthogonal, out grid, out loopTags, out loopXyz, out loopUv, out gridQuads, out innerUv,
-                     out innerXyz, out int[] middleNodes, out reason)) return false;
+                     out innerXyz, out int[] middleNodes, out _, out reason)) return false;
             double[][] mappedUv = innerUv;
             double[][] mappedXyz = innerXyz;
             if (!grid.HasStraightLines && GmshQuadSurface.IsPlane(face.FaceId))
@@ -198,6 +198,23 @@ namespace CaeMesh
                                       bool keepOrthogonal, out bool hasStraightLines, out double meanCornerSine,
                                       out double areaRatio)
         {
+            return Evaluate(face, out minScaledJacobian, out reason, keepOrthogonal, out hasStraightLines,
+                            out meanCornerSine, out areaRatio, out _);
+        }
+        /// <summary>
+        /// Evaluate, with whether a corner of the grid on a fine convex arc had to be meshed again
+        /// (RefineFilletCorners).
+        /// </summary>
+        internal static bool Evaluate(SubmapFace face, out double minScaledJacobian, out string reason,
+                                      out bool refinedCorners)
+        {
+            return Evaluate(face, out minScaledJacobian, out reason, false, out _, out _, out _, out refinedCorners);
+        }
+        private static bool Evaluate(SubmapFace face, out double minScaledJacobian, out string reason,
+                                     bool keepOrthogonal, out bool hasStraightLines, out double meanCornerSine,
+                                     out double areaRatio, out bool refinedCorners)
+        {
+            refinedCorners = false;
             minScaledJacobian = double.NaN;
             meanCornerSine = 0;
             areaRatio = double.PositiveInfinity;
@@ -210,7 +227,7 @@ namespace CaeMesh
             double[][] innerUv;
             double[][] innerXyz;
             if (!Map(face, keepOrthogonal, out grid, out loopTags, out loopXyz, out loopUv, out gridQuads, out innerUv,
-                     out innerXyz, out _, out reason)) return false;
+                     out innerXyz, out _, out refinedCorners, out reason)) return false;
             hasStraightLines = grid.HasStraightLines;
             // The inner nodes are keyed by negative tags, which no node of gmsh carries
             IntPtr[] nodeTags = new IntPtr[grid.NumberOfBoundaryNodes + innerUv.Length];
@@ -324,9 +341,11 @@ namespace CaeMesh
         private static bool Map(SubmapFace face, bool keepOrthogonal, out SubmapGrid grid,
                                 out List<IntPtr>[][] loopTags, out double[][][][] loopXyz,
                                 out double[][][][] loopUv, out int[][] quads, out double[][] innerUv,
-                                out double[][] innerXyz, out int[] middleNodes, out string reason)
+                                out double[][] innerXyz, out int[] middleNodes, out bool refinedCorners,
+                                out string reason)
         {
             middleNodes = null;
+            refinedCorners = false;
             grid = null;
             quads = null;
             innerUv = null;
@@ -363,7 +382,8 @@ namespace CaeMesh
             bool[] rings = new bool[loops.Length];
             for (int l = 0; l < loops.Length; l++) rings[l] = !ReferenceEquals(ringUv[l], uv[l]);
             //
-            (SubmapGrid Grid, int[][] Quads, double[][] Uv, double[][] Xyz, double Quality, int[] Middles) selected =
+            (SubmapGrid Grid, int[][] Quads, double[][] Uv, double[][] Xyz, double Quality, int[] Middles,
+            bool Refined) selected =
                 default;
             string failure = null;
             bool TryRings()
@@ -400,6 +420,7 @@ namespace CaeMesh
             innerUv = selected.Uv;
             innerXyz = selected.Xyz;
             middleNodes = selected.Middles;
+            refinedCorners = selected.Refined;
             return true;
         }
         // First try omitting just one ring. If several must be omitted, start with the bare grid and put back
@@ -427,7 +448,8 @@ namespace CaeMesh
             }
             return true;
         }
-        private static (SubmapGrid Grid, int[][] Quads, double[][] Uv, double[][] Xyz, double Quality, int[] Middles)
+        private static (SubmapGrid Grid, int[][] Quads, double[][] Uv, double[][] Xyz, double Quality, int[] Middles,
+            bool Refined)
             MapGrid(SubmapFace face, int[][] loopDirections, int[][] holeOffsets, List<IntPtr>[][] loopTags,
                     double[][][][] loopXyz, double[][][][] loopUv, double[][][][] gridXyz, double[][][][] gridUv,
                     bool[] ringLoops, double[] ringSplits, bool curved, bool keepOrthogonal, bool keepStraight,
@@ -457,9 +479,10 @@ namespace CaeMesh
             AddRings(surfaceId, grid, loopXyz, loopUv, gridXyz, gridUv, fixedRings, ringSplits, out int[][] quads,
                      out double[][] innerUv, out double[][] innerXyz, out int[] middleNodes, ref numOfFoldedQuads,
                      ref minScaledJacobian);
-            if (!curved && numOfFoldedQuads == 0 && minScaledJacobian < SubmapFaceDetector.MinScaledJacobian)
-                RefineFilletCorners(face, grid, loopUv, loopXyz, ref quads, ref innerUv, ref innerXyz,
-                                    middleNodes, ref minScaledJacobian);
+            bool refined = !curved && numOfFoldedQuads == 0 &&
+                           minScaledJacobian < SubmapFaceDetector.MinScaledJacobian &&
+                           RefineFilletCorners(face, grid, loopUv, loopXyz, ref quads, ref innerUv, ref innerXyz,
+                                               middleNodes, ref minScaledJacobian);
             // The grid of a curved surface, with its rings, is smoothed and judged on the surface itself; a pole of the
             // surface at a corner has no normal there
             if (curved)
@@ -498,7 +521,7 @@ namespace CaeMesh
                          ", below " + SubmapFaceDetector.MinScaledJacobian;
                 return default;
             }
-            return (grid, quads, innerUv, innerXyz, minScaledJacobian, middleNodes);
+            return (grid, quads, innerUv, innerXyz, minScaledJacobian, middleNodes, refined);
         }
         /// <summary>
         /// Raises the worst corners of the kept grid of a plane face that ends below RaisedCornerQuality by moving its
@@ -550,7 +573,7 @@ namespace CaeMesh
         // inwards; where the block is not one of four quads, a four-sided patch is inserted inside the cell instead.
         // The inner nodes of NumOfRefineRings rings of quads around are then moved. The arc may be one of the outer
         // loop of a face with holes, as the end of an eye around its slot
-        private static void RefineFilletCorners(SubmapFace face, SubmapGrid grid, double[][][][] loopUv,
+        private static bool RefineFilletCorners(SubmapFace face, SubmapGrid grid, double[][][][] loopUv,
                                                 double[][][][] loopXyz, ref int[][] quads, ref double[][] innerUv,
                                                 ref double[][] innerXyz, int[] middleNodes, ref double quality)
         {
@@ -562,11 +585,11 @@ namespace CaeMesh
                 for (int j = 1; j <= turn; j++) corners.Add(grid.GetBoundaryNodeId(side + j, 0));
                 side += 1 + Math.Abs(turn);
             }
-            if (corners.Count == 0) return;
+            if (corners.Count == 0) return false;
             int numOfBoundaryNodes = grid.NumberOfBoundaryNodes;
             // The boundary nodes are numbered loop by loop, the outer loop first, each edge without its last node
             double[][] boundaryUv = loopUv.SelectMany(loop => loop).SelectMany(edge => edge.Take(edge.Length - 1)).ToArray();
-            if (boundaryUv.Length != numOfBoundaryNodes) return;
+            if (boundaryUv.Length != numOfBoundaryNodes) return false;
             double[] frame = ThreeBlockMapping.GetMetricFrame(loopUv[0], loopXyz[0]);
             double[][] points = boundaryUv.Concat(innerUv).Select(point => ThreeBlockMapping.ToFrame(frame, point))
                                           .ToArray();
@@ -580,7 +603,7 @@ namespace CaeMesh
                         orientation) < SubmapFaceDetector.MinScaledJacobian) poorCorners.Add(new int[] { q, c });
                 }
             }
-            if (poorCorners.Count == 0) return;
+            if (poorCorners.Count == 0) return false;
             HashSet<int> heldNodes = new HashSet<int>(middleNodes ?? new int[0]);
             int[][] candidate;
             double[][] candidatePoints;
@@ -596,7 +619,7 @@ namespace CaeMesh
                 minimum = SmoothRefinedRegion(candidate, candidatePoints, seedNodes, numOfBoundaryNodes, heldNodes,
                                               orientation, out seedNodes);
             }
-            if (!(minimum >= SubmapFaceDetector.MinScaledJacobian)) return;
+            if (!(minimum >= SubmapFaceDetector.MinScaledJacobian)) return false;
             double[][] newUv = new double[candidatePoints.Length - numOfBoundaryNodes][];
             double[][] newXyz = new double[newUv.Length][];
             Array.Copy(innerUv, newUv, innerUv.Length);
@@ -614,6 +637,7 @@ namespace CaeMesh
             innerUv = newUv;
             innerXyz = newXyz;
             quality = minimum;
+            return true;
         }
         // The quad of a poor corner B on the arc, B2, I and B1 in its order, and the quads around its inner corner I,
         // B1 I X1 Y1 along the arc before it, I B2 Y2 X2 after it and X1 I X2 Z inside, are meshed again as Y1 B1 m1 X1,
