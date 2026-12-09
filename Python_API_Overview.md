@@ -1266,7 +1266,12 @@ face each other, up to a hole or a fillet; the size of the elements changes ther
 the ring around a round hole as if it was not there, and only the nodes at the ring are then moved to suit them:
 those on its outer side and the inner nodes within a quarter of the elements of a side of the hole, less one (a
 hole of 20 to 32 elements has 5 to 8 on a side, so one row of nodes around it, and one of 16 none). The lines bend there alone and are straight beyond.
-Where the straight lines give no such grid, with its rings, the inner nodes are smoothed.
+Where the straight lines give no such grid, with its rings, the inner nodes are smoothed. On a face without a ring whose
+straight lines run out of it past a curved edge, as past half a hole cut by a split of the part, the smoothed grid is
+kept beside the curved edges and blended, within three times the depth of each edge from its chord, into lattice lines
+laid straight over the chords and bent onto the edges as a transfinite map bends them, so that the lines round the
+edge and run straight beyond it; the blend is kept when nothing folds, its worst scaled Jacobian is at least 0.5 and
+no more than 0.05 below that of the smoothed grid.
 Lean is the arctangent of the mismatch along the sides divided by the distance between facing nodes. Below 5 degrees
 of initial largest lean, a chain keeps a match only if every face bordering a moved edge belongs to a spacing
 chain and the largest remaining lean is at most 0.1 degrees. A moved submap with only cornered loops must reach a

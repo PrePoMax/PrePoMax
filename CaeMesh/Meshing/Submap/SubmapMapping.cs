@@ -44,6 +44,11 @@ namespace CaeMesh
     /// even the quads out. The lines pass through a loop that is given as free, as the nodes a ring around a round
     /// hole is laid on, which the caller places after the lines: such a loop ends no line, and the quads at its nodes
     /// are not judged.
+    /// Where those straight lines run out of the face past a curved edge, as past a half hole on a side, or give a
+    /// poorer grid, and no loop is free, the smoothed grid is blended into lines bent by the curved edges alone, laid
+    /// straight over their chords and moved onto them as a transfinite map moves them: the smoothed grid is kept at a
+    /// curved edge, the bent lines a few times its depth away from it, so that the lines round the edge and run
+    /// straight beyond it (TryGetBentLinePoints, BlendBentLines).
     /// The arithmetic is plain and ordered, so that a port gives the same grid.
     /// </summary>
     public static class SubmapMapping
@@ -54,6 +59,9 @@ namespace CaeMesh
         private const double AlignedCoordinateTolerance = 1E-7;
         private const double MinAlignedGridQuality = 0.999999;
         internal const double MinStraightGridQuality = 0.5;
+        private const double BentLineReach = 3;
+        private const double BentLineMinShift = 0.01;
+        private const double MaxBentLineQualityLoss = 0.05;
         private static readonly int[] DirectionI = new int[] { 1, 0, -1, 0 };
         private static readonly int[] DirectionJ = new int[] { 0, 1, 0, -1 };
 
@@ -350,6 +358,7 @@ namespace CaeMesh
             double[][] boundaryUv = new double[numOfBoundaryNodes][];
             int[] nextNodeIds = new int[numOfBoundaryNodes];
             bool[] freeNodes = null;
+            List<int[]> boundaryEdges = new List<int[]>();
             int minI = 0;
             int minJ = 0;
             int id = 0;
@@ -361,6 +370,7 @@ namespace CaeMesh
                 if (freeLoops != null && freeLoops[l] && freeNodes == null) freeNodes = new bool[numOfBoundaryNodes];
                 for (int k = 0; k < loopCounts[l].Length; k++)
                 {
+                    boundaryEdges.Add(Enumerable.Range(id, loopCounts[l][k] + 1).ToArray());
                     for (int s = 0; s < loopCounts[l][k]; s++)
                     {
                         boundaryI[id] = ci;
@@ -376,6 +386,7 @@ namespace CaeMesh
                     }
                 }
                 nextNodeIds[id - 1] = loopStart;
+                boundaryEdges[boundaryEdges.Count - 1][loopCounts[l][loopCounts[l].Length - 1]] = loopStart;
             }
             int width = 0;
             int height = 0;
@@ -469,6 +480,11 @@ namespace CaeMesh
                                                      freeNodes) &&
                             QuadSmoothing.GetMinScaledJacobian(points, fixedQuads, orientation) >=
                             MinStraightGridQuality;
+            double[][] bentPoints = null;
+            double[] smoothShares = null;
+            bool bent = !aligned && !straight && keepStraight && freeNodes == null &&
+                        TryGetBentLinePoints(points, nodeIds, logical, numOfBoundaryNodes, rowLength, height,
+                                             boundaryEdges, out bentPoints, out smoothShares);
             if (!aligned && !straight)
             {
                 SetLatticeLinePoints(points, nodeIds, logical, numOfBoundaryNodes, rowLength, height);
@@ -503,6 +519,8 @@ namespace CaeMesh
                     points = start;
                     numOfFoldedQuads = QuadSmoothing.CountFoldedElements(points, quadArray, orientation);
                 }
+                if (bent && numOfFoldedQuads == 0)
+                    BlendBentLines(points, bentPoints, smoothShares, numOfBoundaryNodes, quadArray, orientation);
             }
             //
             double[][] innerUv = new double[numOfInnerNodes][];
@@ -622,6 +640,123 @@ namespace CaeMesh
                 points[numOfBoundaryNodes + n] = new double[] { a[0] + t * ux, a[1] + t * uy };
             }
             return true;
+        }
+        /// <summary>
+        /// The grid of lattice lines bent by the curved edges alone, and for every inner node the share of the smoothed
+        /// grid it keeps when the two are blended (BlendBentLines). Every boundary node of a curved edge is laid on the
+        /// chord of its edge at its share of the length of the edge, the inner nodes where the straight lattice lines
+        /// between those nodes cross (TrySetStraightLinePoints), and each inner node is then moved by the shifts of the
+        /// two ends of each of its lines from the chord to the edge, each falling linearly along the line to none at
+        /// its other end, as a transfinite map moves it. The smoothed grid keeps all of a node at a curved edge and none
+        /// beyond BentLineReach times the largest distance of the edge from its chord, the share falling without a kink
+        /// at either. False when no edge is curved or the lines over the chords do not cross between their ends.
+        /// </summary>
+        private static bool TryGetBentLinePoints(double[][] points, int[] nodeIds, List<int[]> logical,
+                                                 int numOfBoundaryNodes, int rowLength, int height,
+                                                 List<int[]> boundaryEdges, out double[][] bentPoints,
+                                                 out double[] smoothShares)
+        {
+            bentPoints = new double[points.Length][];
+            smoothShares = null;
+            List<int> curvedNodes = new List<int>();
+            List<double> reaches = new List<double>();
+            foreach (int[] edge in boundaryEdges)
+            {
+                int numOfSegments = edge.Length - 1;
+                double[] lengths = new double[edge.Length];
+                for (int s = 1; s < edge.Length; s++)
+                    lengths[s] = lengths[s - 1] + GetDistance(points[edge[s - 1]], points[edge[s]]);
+                double[] a = points[edge[0]];
+                double[] b = points[edge[numOfSegments]];
+                double maxShift = 0;
+                for (int s = 0; s < numOfSegments; s++)
+                {
+                    double share = lengths[numOfSegments] > 0 ? lengths[s] / lengths[numOfSegments] : 0;
+                    bentPoints[edge[s]] = new double[] { a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share };
+                    maxShift = Math.Max(maxShift, GetDistance(points[edge[s]], bentPoints[edge[s]]));
+                }
+                if (!(maxShift > BentLineMinShift * lengths[numOfSegments])) continue;
+                foreach (int node in edge)
+                {
+                    curvedNodes.Add(node);
+                    reaches.Add(BentLineReach * maxShift);
+                }
+            }
+            if (curvedNodes.Count == 0) return false;
+            if (!TrySetStraightLinePoints(bentPoints, nodeIds, numOfBoundaryNodes, rowLength, height, null))
+                return false;
+            int numOfInnerNodes = points.Length - numOfBoundaryNodes;
+            int[][] lineEnds = new int[4][];
+            for (int e = 0; e < 4; e++) lineEnds[e] = new int[numOfInnerNodes];
+            SetLineEndsAlongI(nodeIds, numOfBoundaryNodes, rowLength, height, lineEnds[0], lineEnds[1], null);
+            SetLineEndsAlongJ(nodeIds, numOfBoundaryNodes, rowLength, height, lineEnds[2], lineEnds[3], null);
+            smoothShares = new double[numOfInnerNodes];
+            double[][] movedPoints = new double[numOfInnerNodes][];
+            for (int n = 0; n < numOfInnerNodes; n++)
+            {
+                double[] chordPoint = bentPoints[numOfBoundaryNodes + n];
+                double nearest = double.MaxValue;
+                for (int c = 0; c < curvedNodes.Count; c++)
+                    nearest = Math.Min(nearest, GetDistance(chordPoint, bentPoints[curvedNodes[c]]) / reaches[c]);
+                smoothShares[n] = GetSmoothShare(nearest);
+                int[] at = logical[numOfBoundaryNodes + n];
+                double x = chordPoint[0];
+                double y = chordPoint[1];
+                for (int e = 0; e < 4; e++)
+                {
+                    int end = lineEnds[e][n];
+                    int axis = e < 2 ? 0 : 1;
+                    double share = 1 - (double)Math.Abs(at[axis] - logical[end][axis]) /
+                                       Math.Abs(logical[lineEnds[e ^ 1][n]][axis] - logical[end][axis]);
+                    x += share * (points[end][0] - bentPoints[end][0]);
+                    y += share * (points[end][1] - bentPoints[end][1]);
+                }
+                movedPoints[n] = new double[] { x, y };
+            }
+            for (int b = 0; b < numOfBoundaryNodes; b++) bentPoints[b] = points[b];
+            for (int n = 0; n < numOfInnerNodes; n++) bentPoints[numOfBoundaryNodes + n] = movedPoints[n];
+            return true;
+        }
+        /// <summary>
+        /// Blends the smoothed grid into the grid of lattice lines bent by the curved edges alone, every inner node by
+        /// its share (TryGetBentLinePoints), so that the lattice lines follow a curved edge beside it and run straight
+        /// away from it. False, the points left as they were, when the blend folds, has a quad corner below
+        /// MinStraightGridQuality or loses more than MaxBentLineQualityLoss of the worst corner of the smoothed grid.
+        /// </summary>
+        private static bool BlendBentLines(double[][] points, double[][] bentPoints, double[] smoothShares,
+                                           int numOfBoundaryNodes, int[][] quads, double orientation)
+        {
+            double[][] blended = (double[][])points.Clone();
+            for (int n = 0; n < smoothShares.Length; n++)
+            {
+                double[] smoothed = points[numOfBoundaryNodes + n];
+                double[] bent = bentPoints[numOfBoundaryNodes + n];
+                double share = smoothShares[n];
+                blended[numOfBoundaryNodes + n] = new double[] { bent[0] + share * (smoothed[0] - bent[0]),
+                                                                 bent[1] + share * (smoothed[1] - bent[1]) };
+            }
+            double quality = QuadSmoothing.GetMinScaledJacobian(blended, quads, orientation);
+            if (QuadSmoothing.CountFoldedElements(blended, quads, orientation) > 0 ||
+                !(quality >= MinStraightGridQuality) ||
+                !(quality >= QuadSmoothing.GetMinScaledJacobian(points, quads, orientation) - MaxBentLineQualityLoss))
+                return false;
+            for (int n = numOfBoundaryNodes; n < points.Length; n++) points[n] = blended[n];
+            return true;
+        }
+        /// <summary>
+        /// The share of the smoothed grid a node keeps a share t of the reach away from a curved edge: all of it at the
+        /// edge and none beyond the reach, falling without a kink at either.
+        /// </summary>
+        private static double GetSmoothShare(double t)
+        {
+            if (!(t < 1)) return 0;
+            return (1 - t) * (1 - t) * (1 + 2 * t);
+        }
+        private static double GetDistance(double[] a, double[] b)
+        {
+            double dx = b[0] - a[0];
+            double dy = b[1] - a[1];
+            return Math.Sqrt(dx * dx + dy * dy);
         }
         /// <summary>
         /// Places every inner node at the mean of the two lattice lines through it, along i and along j, each a straight
