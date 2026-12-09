@@ -42,20 +42,25 @@ namespace CaeMesh
         private static PatchFace DetectFace(FeMesh mesh, VisualizationData vis, int faceId,
                                             Dictionary<int, int[]> edgeIdVertexIds)
         {
-            if (faceId >= vis.FaceTypes.Length || vis.FaceTypes[faceId] != GeomFaceType.Plane) return null;
+            if (faceId >= vis.FaceTypes.Length) return null;
             if (vis.FaceEdgeIds[faceId] == null || faceId >= vis.CellIdsByFace.Length) return null;
+            bool charted = vis.FaceTypes[faceId] != GeomFaceType.Plane;
             int[][] loopsEdgeIds;
             int[][] loopsVertexIds;
             double[][] frame;
             bool mirrored;
-            double[][][][] loops = GetPlaneLoops(mesh, vis, faceId, edgeIdVertexIds, out loopsEdgeIds,
-                                                 out loopsVertexIds, out frame, out mirrored);
+            PatchChart chart = null;
+            double[][][][] loops = charted ?
+                PatchChart.GetChartLoops(mesh, vis, faceId, edgeIdVertexIds, out loopsEdgeIds, out loopsVertexIds,
+                                         out frame, out mirrored, out chart) :
+                GetPlaneLoops(mesh, vis, faceId, edgeIdVertexIds, out loopsEdgeIds, out loopsVertexIds, out frame,
+                              out mirrored);
             if (loops == null) return null;
             PatchPlan plan = PatchPartition.Partition(loops);
             // A face its own lattice covers without a cut is left to the detectors of such faces
             if (plan == null || plan.Cuts.Length == 0) return null;
             int[] edgeImages = plan.MirrorLine != null ? GetEdgeImages(loops, plan.MirrorLine) : null;
-            return GetPatchFace(faceId, loopsEdgeIds, loopsVertexIds, frame, mirrored, plan, edgeImages);
+            return GetPatchFace(faceId, loopsEdgeIds, loopsVertexIds, frame, mirrored, plan, edgeImages, chart);
         }
         /// <summary>
         /// The index over all loops of the image of every edge across the mirror line: the edge that starts where the
@@ -89,11 +94,20 @@ namespace CaeMesh
             }
             return images;
         }
+        /// <summary>
+        /// The face split by the plan; on a chart, the cut ends and the pieces of the edges sit at shares of the lengths
+        /// of the edges in space, and the cuts are measured lifted onto the surface.
+        /// </summary>
         private static PatchFace GetPatchFace(int faceId, int[][] loopsEdgeIds, int[][] loopsVertexIds,
-                                              double[][] frame, bool mirrored, PatchPlan plan, int[] edgeImages)
+                                              double[][] frame, bool mirrored, PatchPlan plan, int[] edgeImages,
+                                              PatchChart chart)
         {
             PatchGraph graph = plan.Graph;
             double[] lengths = graph.CadLengths;
+            Func<double[], double[]> unmirror = point => new double[] { point[0], mirrored ? -point[1] : point[1] };
+            Func<int, double, double> getShare = (edge, along) =>
+                chart == null ? along / lengths[edge] :
+                                chart.GetArcShare(graph.CadPolylines[edge].Select(unmirror).ToArray(), along);
             int numOfCuts = plan.Cuts.Length;
             int[] startVertices = new int[numOfCuts];
             int[] startEdges = new int[numOfCuts];
@@ -107,10 +121,10 @@ namespace CaeMesh
                 PatchPoint end = plan.Cuts[c].End;
                 startVertices[c] = start.Vertex;
                 startEdges[c] = start.CadEdge;
-                startShares[c] = start.IsVertex ? 0 : start.Along / lengths[start.CadEdge];
+                startShares[c] = start.IsVertex ? 0 : getShare(start.CadEdge, start.Along);
                 endVertices[c] = end.Vertex;
                 endEdges[c] = end.CadEdge;
-                endShares[c] = end.IsVertex ? 0 : end.Along / lengths[end.CadEdge];
+                endShares[c] = end.IsVertex ? 0 : getShare(end.CadEdge, end.Along);
             }
             int numOfPatches = plan.Regions.Length;
             bool[] annuli = new bool[numOfPatches];
@@ -135,8 +149,8 @@ namespace CaeMesh
                 }
                 kinds[p] = pieces.Select(piece => piece.Kind).ToArray();
                 ids[p] = pieces.Select(piece => piece.Id).ToArray();
-                fromShares[p] = pieces.Select(piece => piece.IsCut ? 0 : piece.From / lengths[piece.Id]).ToArray();
-                toShares[p] = pieces.Select(piece => piece.IsCut ? 1 : piece.To / lengths[piece.Id]).ToArray();
+                fromShares[p] = pieces.Select(piece => piece.IsCut ? 0 : getShare(piece.Id, piece.From)).ToArray();
+                toShares[p] = pieces.Select(piece => piece.IsCut ? 1 : getShare(piece.Id, piece.To)).ToArray();
                 directions[p] = annuli[p] ? new int[pieces.Count] : evaluation.Directions.ToArray();
                 edgeTurns[p] = annuli[p] ? new int[pieces.Count] : evaluation.EdgeTurns.ToArray();
                 cycles[p] = pieceCycles.ToArray();
@@ -146,9 +160,20 @@ namespace CaeMesh
                                                   frame[3][1], frame[3][2] };
             double[] cutLengths = plan.Cuts.Select(cut => PatchPiece.GetDistance(graph.GetPoint(cut.Start),
                                                                                  graph.GetPoint(cut.End))).ToArray();
+            double[] cutTurnsDeg = null;
+            if (chart != null)
+            {
+                cutTurnsDeg = new double[numOfCuts];
+                for (int c = 0; c < numOfCuts; c++)
+                {
+                    chart.Lift(unmirror(graph.GetPoint(plan.Cuts[c].Start)), unmirror(graph.GetPoint(plan.Cuts[c].End)),
+                               out cutLengths[c], out cutTurnsDeg[c]);
+                }
+            }
             return new PatchFace(faceId, loopsEdgeIds, loopsVertexIds, frameValues, mirrored, startVertices,
                                  startEdges, startShares, endVertices, endEdges, endShares, cutLengths, annuli, kinds,
-                                 ids, fromShares, toShares, directions, edgeTurns, cycles, edgeImages);
+                                 ids, fromShares, toShares, directions, edgeTurns, cycles, edgeImages, chart != null,
+                                 cutTurnsDeg);
         }
         /// <summary>
         /// The loops of the face in the plane of its outer loop, each a list of the polylines of its edges, the outer
@@ -185,14 +210,21 @@ namespace CaeMesh
                                                                .SelectMany(polyline => polyline).ToList());
             if (frame == null) return null;
             double[][] planeFrame = frame;
-            double[][][][] planeLoops = new double[numOfLoops][][][];
-            double[] areas = new double[numOfLoops];
-            for (int l = 0; l < numOfLoops; l++)
-            {
-                planeLoops[l] = polylines[l].Select(polyline => polyline.Select(point =>
-                                    SubmapFaceDetector.ToPlane(planeFrame, point)).ToArray()).ToArray();
-                areas[l] = GetSignedArea(planeLoops[l]);
-            }
+            double[][][][] planeLoops = polylines.Select(loop => loop.Select(polyline => polyline.Select(point =>
+                SubmapFaceDetector.ToPlane(planeFrame, point)).ToArray()).ToArray()).ToArray();
+            return OrderLoops(planeLoops, edgeIdLoops, vertexIdLoops, out loopsEdgeIds, out loopsVertexIds,
+                              out mirrored);
+        }
+        /// <summary>
+        /// The loops in the plane ordered and turned: the outer loop, of the largest area, first and counterclockwise,
+        /// the holes clockwise, all mirrored when the outer loop runs clockwise as given.
+        /// </summary>
+        internal static double[][][][] OrderLoops(double[][][][] planeLoops, List<int[]> edgeIdLoops,
+                                                  List<int[]> vertexIdLoops, out int[][] loopsEdgeIds,
+                                                  out int[][] loopsVertexIds, out bool mirrored)
+        {
+            int numOfLoops = planeLoops.Length;
+            double[] areas = planeLoops.Select(GetSignedArea).ToArray();
             int outer = Enumerable.Range(0, numOfLoops).OrderByDescending(l => Math.Abs(areas[l])).First();
             double sign = areas[outer] < 0 ? -1 : 1;
             mirrored = sign < 0;

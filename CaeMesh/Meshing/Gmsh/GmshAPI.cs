@@ -1748,7 +1748,8 @@ namespace CaeMesh
                         .Concat((_gmshData.RingFaces ?? new RingFace[0]).Select(face => face.FaceId))
                         .Concat((_gmshData.LensFaces ?? new LensFace[0]).Where(IsLensSweepSourceShape)
                                                                         .Select(face => face.FaceId))
-                        .Concat((_gmshData.PatchFaces ?? new PatchFace[0]).Select(face => face.FaceId));
+                        .Concat((_gmshData.PatchFaces ?? new PatchFace[0]).Where(face => !face.IsCharted)
+                                                                          .Select(face => face.FaceId));
                     foreach (var faceId in mappedFaceIds)
                     {
                         if (sweptSourceIds.Contains(faceId) && !revolvedSourceIds.Contains(faceId))
@@ -6663,6 +6664,7 @@ namespace CaeMesh
             foreach (var face in _gmshData.PatchFaces)
             {
                 int id = face.FaceId;
+                if (face.IsCharted) continue;
                 if (!sweptSourceIds.Contains(id) || revolvedSourceIds.Contains(id) || wallSurfaceIds.Contains(id) ||
                     _freeMeshedSurfaceIds.Contains(id) || _tetrahedralSurfaceIds.Contains(id) ||
                     surfaceIdsWithInternalCurves.Contains(id) || !surfaceIdSurface.TryGetValue(id, out surface) ||
@@ -7232,6 +7234,7 @@ namespace CaeMesh
             // the natural counts take their targets of
             Dictionary<PatchFace, PatchCountLayout> patchLayouts = new Dictionary<PatchFace, PatchCountLayout>();
             int nextPatchVariable = PatchVariableBase;
+            double elementsPerTurn = Gmsh.Option.GetNumber("Mesh.MeshSizeFromCurvature");
             foreach (var face in patchFaces.ToArray())
             {
                 int[] faceEdgeIds = face.LoopEdgeIds.SelectMany(ids => ids).ToArray();
@@ -7255,7 +7258,22 @@ namespace CaeMesh
                     naturalCounts[entry.Key] = entry.Value;
                     if (!ReferenceEquals(freeCounts, naturalCounts)) freeCounts[entry.Key] = entry.Value;
                 }
+                // A cut of a curved face takes at least the elements the curvature along it asks for
+                for (int c = 0; c < layout.CutIds.Length; c++)
+                {
+                    int minimum = face.GetCutMinimum(c, elementsPerTurn);
+                    if (minimum <= 1) continue;
+                    int cutId = layout.CutIds[c];
+                    naturalCounts[cutId] = Math.Max(naturalCounts[cutId], minimum);
+                    if (!ReferenceEquals(freeCounts, naturalCounts)) freeCounts[cutId] = naturalCounts[cutId];
+                    maxSizeCounts[cutId] = minimum;
+                }
             }
+            // The curved faces split into patches join the balance once the others are balanced, and take the numbers
+            // the others carry: the edges of the structured faces keep them, and a curved face whose patches they
+            // leave no counts is meshed free
+            List<PatchFace> curvedPatchFaces = patchFaces.Where(face => face.IsCharted).ToList();
+            patchFaces = patchFaces.Except(curvedPatchFaces).ToList();
             // A face both submapped and a lens face is meshed as the kind whose grid, laid on the face alone, is the
             // better one. The edges of the trials are meshed again, so whether a submapped lens face is thin is judged
             // on the mesh before them
@@ -7449,13 +7467,14 @@ namespace CaeMesh
                     unbalancedTriples = new List<TransfiniteSideTriple>();
                     // The faces whose turns were found by search join once the others are balanced, and take the
                     // numbers the others carry: the edges of the structured faces keep them
-                    if (searchedFaces.Count > 0 && heldCounts == null)
+                    if ((searchedFaces.Count > 0 || curvedPatchFaces.Count > 0) && heldCounts == null)
                     {
                         heldCounts = edgeIdCount.Where(entry => loopStructuredEdgeIds.Contains(entry.Key))
                                                 .ToDictionary(entry => entry.Key, entry => entry.Value);
                         userPinnedEdgeIds = pinnedEdgeIds;
                         pinnedEdgeIds = new HashSet<int>(pinnedEdgeIds.Concat(heldCounts.Keys));
                         submapped.AddRange(searchedFaces);
+                        patchFaces.AddRange(curvedPatchFaces);
                         continue;
                     }
                     break;
@@ -7661,6 +7680,19 @@ namespace CaeMesh
                         droppedPatches.Add(unbalancedPatchFace, "the numbers of elements set on its edges leave the " +
                                                                 "sides of its patches unequal");
                 }
+                foreach (var face in patchFaces.Where(face => face.IsCharted && !droppedPatches.ContainsKey(face)))
+                {
+                    int[] cutIds = patchLayouts[face].CutIds;
+                    for (int c = 0; c < cutIds.Length; c++)
+                    {
+                        int minimum = face.GetCutMinimum(c, elementsPerTurn);
+                        if (edgeIdCount[cutIds[c]] >= minimum) continue;
+                        droppedPatches.Add(face, "the numbers of elements of the structured faces beside it leave a cut " +
+                                                 "of its patches " + edgeIdCount[cutIds[c]] + " elements, fewer than the " +
+                                                 minimum + " the curvature along it asks for");
+                        break;
+                    }
+                }
                 bool transfiniteUnbalanced = unbalancedTriples.Count > 0 ||
                                              unbalanced.Any(pair => !submapPairFaces.ContainsKey(pair) &&
                                                                     !ringPairFaces.ContainsKey(pair) &&
@@ -7791,13 +7823,14 @@ namespace CaeMesh
                     {
                         // The faces whose turns were found by search join once the others are balanced, and take the
                         // numbers the others carry: the edges of the structured faces keep them
-                        if (searchedFaces.Count > 0 && heldCounts == null)
+                        if ((searchedFaces.Count > 0 || curvedPatchFaces.Count > 0) && heldCounts == null)
                         {
                             heldCounts = edgeIdCount.Where(entry => loopStructuredEdgeIds.Contains(entry.Key))
                                                     .ToDictionary(entry => entry.Key, entry => entry.Value);
                             userPinnedEdgeIds = pinnedEdgeIds;
                             pinnedEdgeIds = new HashSet<int>(pinnedEdgeIds.Concat(heldCounts.Keys));
                             submapped.AddRange(searchedFaces);
+                            patchFaces.AddRange(curvedPatchFaces);
                             continue;
                         }
                         break;
@@ -7810,13 +7843,14 @@ namespace CaeMesh
                     {
                         // The faces whose turns were found by search join once the others are balanced, and take the
                         // numbers the others carry: the edges of the structured faces keep them
-                        if (searchedFaces.Count > 0 && heldCounts == null)
+                        if ((searchedFaces.Count > 0 || curvedPatchFaces.Count > 0) && heldCounts == null)
                         {
                             heldCounts = edgeIdCount.Where(entry => loopStructuredEdgeIds.Contains(entry.Key))
                                                     .ToDictionary(entry => entry.Key, entry => entry.Value);
                             userPinnedEdgeIds = pinnedEdgeIds;
                             pinnedEdgeIds = new HashSet<int>(pinnedEdgeIds.Concat(heldCounts.Keys));
                             submapped.AddRange(searchedFaces);
+                            patchFaces.AddRange(curvedPatchFaces);
                             continue;
                         }
                         break;

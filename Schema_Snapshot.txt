@@ -1205,6 +1205,8 @@ F 2156.17 System.Int32[][] _pieceEdgeTurns
 F 2156.18 System.Int32[][] _pieceCycles
 F 2156.19 System.Double[] _cutLengths
 F 2156.21 System.Int32[] _edgeImages
+F 2156.22 System.Boolean _charted
+F 2156.23 System.Double[] _cutTurnsDeg
 T 2170 enum CaeMesh.GmshBoundaryLayerEnum
 E 2170.0 member None
 E 2170.1 member Holes

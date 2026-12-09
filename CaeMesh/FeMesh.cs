@@ -5258,6 +5258,11 @@ namespace CaeMesh
                                                       (faceTopologyIds == null ||
                                                        faceTopologyIds.Contains(GmshTopologyId(i, part.PartId))))
                                           .ToArray();
+                // A sweep source is split into patches only when it is plane
+                if (faceTopologyIds != null)
+                    faceIds = faceIds.Where(i => part.Visualization.FaceTypes != null &&
+                                                 i < part.Visualization.FaceTypes.Length &&
+                                                 part.Visualization.FaceTypes[i] == GeomFaceType.Plane).ToArray();
                 foreach (var face in PatchFaceDetector.Detect(this, part, faceIds))
                 {
                     patchFaces.Add(face.WithIds(GmshTopologyId(face.FaceId, part.PartId),

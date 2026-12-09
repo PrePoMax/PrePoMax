@@ -227,6 +227,7 @@
     <Compile Include="Meshing\Ring\RingMapping.cs" />
     <Compile Include="Meshing\Submap\SubmapFace.cs" />
     <Compile Include="Meshing\Submap\SubmapFaceDetector.cs" />
+    <Compile Include="Meshing\Patch\PatchChart.cs" />
     <Compile Include="Meshing\Patch\PatchCountLayout.cs" />
     <Compile Include="Meshing\Patch\PatchCut.cs" />
     <Compile Include="Meshing\Patch\PatchEvaluation.cs" />

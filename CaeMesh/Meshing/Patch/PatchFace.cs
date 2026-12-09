@@ -53,6 +53,8 @@ namespace CaeMesh
         [PmxKey(18)] private int[][] _pieceCycles;
         [PmxKey(19)] private double[] _cutLengths;
         [PmxKey(21)] private int[] _edgeImages;
+        [PmxKey(22)] private bool _charted;
+        [PmxKey(23)] private double[] _cutTurnsDeg;
 
 
         // Properties
@@ -64,6 +66,16 @@ namespace CaeMesh
         /// </summary>
         public double[] Frame { get { return _frame; } }
         public bool IsMirrored { get { return _mirrored; } }
+        /// <summary>
+        /// A curved face, whose plane is its chart (PatchChart), made again from the mesh gmsh lays on it; its frame is
+        /// not used.
+        /// </summary>
+        public bool IsCharted { get { return _charted; } }
+        /// <summary>
+        /// The angle the normal of a curved face turns through along every cut, every turn added whichever way it goes,
+        /// in degrees; null for a plane face.
+        /// </summary>
+        public double[] CutTurnsDeg { get { return _cutTurnsDeg; } }
         public int NumberOfCuts { get { return _cutStartVertices.Length; } }
         public int[] CutStartVertices { get { return _cutStartVertices; } }
         public int[] CutStartEdges { get { return _cutStartEdges; } }
@@ -99,7 +111,8 @@ namespace CaeMesh
                          int[] cutStartVertices, int[] cutStartEdges, double[] cutStartShares, int[] cutEndVertices,
                          int[] cutEndEdges, double[] cutEndShares, double[] cutLengths, bool[] annuli, int[][] pieceKinds, int[][] pieceIds,
                          double[][] pieceFromShares, double[][] pieceToShares, int[][] pieceDirections,
-                         int[][] pieceEdgeTurns, int[][] pieceCycles, int[] edgeImages = null)
+                         int[][] pieceEdgeTurns, int[][] pieceCycles, int[] edgeImages = null, bool charted = false,
+                         double[] cutTurnsDeg = null)
         {
             _faceId = faceId;
             _loopEdgeIds = loopEdgeIds;
@@ -122,6 +135,8 @@ namespace CaeMesh
             _pieceEdgeTurns = pieceEdgeTurns;
             _pieceCycles = pieceCycles;
             _edgeImages = edgeImages;
+            _charted = charted;
+            _cutTurnsDeg = cutTurnsDeg;
         }
 
 
@@ -135,7 +150,7 @@ namespace CaeMesh
                                  _loopVertexIds, _frame, _mirrored, _cutStartVertices, _cutStartEdges,
                                  _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli, _pieceKinds,
                                  _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections, _pieceEdgeTurns,
-                                 _pieceCycles, _edgeImages);
+                                 _pieceCycles, _edgeImages, _charted, _cutTurnsDeg);
         }
         /// <summary>
         /// The same face with other ids of its face, edges and vertices.
@@ -145,7 +160,16 @@ namespace CaeMesh
             return new PatchFace(faceId, loopEdgeIds, loopVertexIds, _frame, _mirrored, _cutStartVertices,
                                  _cutStartEdges, _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli,
                                  _pieceKinds, _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections,
-                                 _pieceEdgeTurns, _pieceCycles, _edgeImages);
+                                 _pieceEdgeTurns, _pieceCycles, _edgeImages, _charted, _cutTurnsDeg);
+        }
+        /// <summary>
+        /// The fewest elements a cut takes for the elements per full turn of the normal that the curvature of the surface
+        /// asks for; one when it asks for none or the face is plane.
+        /// </summary>
+        public int GetCutMinimum(int cut, double elementsPerTurn)
+        {
+            if (_cutTurnsDeg == null || !(elementsPerTurn > 0)) return 1;
+            return Math.Max(1, (int)Math.Ceiling(_cutTurnsDeg[cut] * elementsPerTurn / 360 - 1E-6));
         }
         /// <summary>
         /// The point in the plane of the face.
