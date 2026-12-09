@@ -1154,8 +1154,21 @@ edges around it, a concave arc spokes along its normals, two holes a cut across 
 corner a cut along or across its edges. The cuts and the parts of the edges they split take their numbers of elements
 in the balance with the structured faces; a face whose patches the balance cannot keep, or whose mesh would fold or
 have a quad corner of a scaled Jacobian below 0.3, is meshed free ("Patches: Surface N is meshed free - reason"). A
-plane sweep source that no single grid covers is split into patches the same way, its cuts and the parts of its edges
-counted in the interval assignment of the sweep. A
+curved face - a cylinder, a cone, a sphere, a torus, a B-spline or any other surface - is split the same way in a flat
+chart of it: its triangulation is laid in the plane by the least squares conformal map, which is kept when no triangle
+turns over in it and none changes its shape by more than 1.5 or its size by more than 2; the patches laid in the chart
+are placed back on the surface and judged there. A face with a seam has no such chart and is left out. The cuts and
+the edges a curved face may change keep three quarters of their counts. A curved face is meshed free when its plan,
+or the mesh laid on it, puts at a node of the boundary another number of elements than the boundary rule gives the
+angle there in space (two at a smooth point, one at a corner up to about 126 degrees), whether a round hole is one
+edge or several. A curved face of four corners that stand out, whose patches the counts do not
+keep, is laid as one transition strip instead: two opposite sides held at counts that differ by an even number, the
+other two its rows (four at least), and one transition of three elements to one per two elements of difference,
+spread evenly. When one held side has corners inside it, as a crown of several edges, two collar rows run along it
+and turn at each corner with one corner quad, so the corner keeps one element and each row loses one element on
+either side of it; the transitions then run forward or in reverse from the second collar line. A plane sweep
+source that no single grid covers is split into patches the same way, its cuts and the parts of its edges counted in
+the interval assignment of the sweep; a curved one is not. A
 face of
 `shell_gmsh` closed along exactly one seam
 between exactly two closed rims - a full cylinder, a cone frustum, a pipe bend, a surface of revolution or extrusion of

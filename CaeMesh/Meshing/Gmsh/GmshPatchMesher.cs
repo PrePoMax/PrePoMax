@@ -33,6 +33,12 @@ namespace CaeMesh
         private const int NumOfCornerSweeps = 8;
         private const double RaisedScaledJacobian = 0.7;
         private const int IntervalTimeoutSeconds = 5;
+        public const int MinNumOfStripRows = 4;
+        /// <summary>
+        /// How many times the angle per element the curvature sizing asks for the normal of a curved face may turn
+        /// through along an edge of a quad of its patches.
+        /// </summary>
+        private const double MaxCellTurnFactor = 1.5;
 
 
         /// <summary>
@@ -45,6 +51,9 @@ namespace CaeMesh
             public int NumOfFolded;
             public int NumOfRepeatedEdges;
             public double MinScaledJacobian;
+            public double[][] InnerXyz;
+            public double[][] InnerUv;
+            public double MaxCellTurnDeg;
         }
 
         // Methods
@@ -53,6 +62,15 @@ namespace CaeMesh
         {
             reason = null;
             int surfaceId = face.FaceId;
+            PatchChart chart = null;
+            if (face.IsCharted)
+            {
+                chart = PatchChart.FromGmshSurface(face, out reason);
+                if (chart == null) return false;
+            }
+            Func<double[], double[]> toPlane = chart != null ? chart.ToPlane : (Func<double[], double[]>)face.ToPlane;
+            Func<double[], double[]> fromPlane = chart != null ? chart.FromPlane :
+                                                                 (Func<double[], double[]>)face.FromPlane;
             // The nodes of every edge in the way its loop runs
             int numOfEdges = face.LoopEdgeIds.Sum(loop => loop.Length);
             List<IntPtr>[] edgeTags = new List<IntPtr>[numOfEdges];
@@ -73,7 +91,7 @@ namespace CaeMesh
                     GmshThreeBlockMesher.GetSideNodes(surfaceId, vertexIds[k], vertexIds[(k + 1) % n],
                                                       new int[] { edgeIds[k] }, out tags, out xyz);
                     // A closed edge runs along its parameter, which may turn against its loop
-                    if (n == 1 && (GetSignedArea(xyz.Select(face.ToPlane).ToArray()) > 0) != (l == 0))
+                    if (n == 1 && (GetSignedArea(xyz.Select(toPlane).ToArray()) > 0) != (l == 0))
                     {
                         tags.Reverse();
                         xyz.Reverse();
@@ -110,7 +128,7 @@ namespace CaeMesh
                     {
                         edgeNodes[e][i] = points.Count;
                         boundaryTags.Add(edgeTags[e][i]);
-                        points.Add(face.ToPlane(edgeXyz[e][i]));
+                        points.Add(toPlane(edgeXyz[e][i]));
                     }
                 }
                 for (int k = 0; k < n; k++)
@@ -128,41 +146,24 @@ namespace CaeMesh
             double[] cutLengths = new double[numOfCuts];
             for (int c = 0; c < numOfCuts; c++)
             {
-                double[] start = GetPoint(face, face.CutStartVertices[c], face.CutStartEdges[c], face.CutStartShares[c],
+                double[] start = GetPoint(toPlane, face.CutStartVertices[c], face.CutStartEdges[c], face.CutStartShares[c],
                                           edgeXyz, edgeShares);
-                double[] end = GetPoint(face, face.CutEndVertices[c], face.CutEndEdges[c], face.CutEndShares[c], edgeXyz,
+                double[] end = GetPoint(toPlane, face.CutEndVertices[c], face.CutEndEdges[c], face.CutEndShares[c], edgeXyz,
                                         edgeShares);
-                cutLengths[c] = GetDistance(start, end);
+                if (chart == null) cutLengths[c] = GetDistance(start, end);
+                else chart.Lift(start, end, out cutLengths[c], out _);
             }
             Func<int, int> getEdgeCount = id => edgeTags[id - 1].Count - 1;
-            PatchCountLayout layout;
-            try
-            {
-                layout = new PatchCountLayout(face, e => e + 1, getEdgeCount, cutLengths, size, -1);
-            }
-            catch (ArgumentException ex)
-            {
-                reason = ex.Message;
-                return false;
-            }
             Func<int, int> getCount = edge => edgeTags[edge].Count - 1;
             // The counts and the patches are laid before gmsh's mesh of the face is touched, so a failure of either
             // leaves the free mesh
             LaidMesh laid;
             try
             {
-                // A face split along its mirror line takes the same counts on both sides of it where its edges allow
-                IntervalSolution solution = SolveCounts(layout, numOfEdges, getCount, layout.MirrorRows.Count > 0);
-                if (layout.MirrorRows.Count > 0 && (!solution.HasCounts || solution.ViolatedRows.Count > 0))
-                    solution = SolveCounts(layout, numOfEdges, getCount, false);
-                if (!solution.HasCounts || solution.ViolatedRows.Count > 0)
-                {
-                    reason = "no numbers of elements of its cuts fit the numbers of its edges (" + solution.StatusName +
-                             ")";
-                    return false;
-                }
-                laid = Lay(face, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, points, numOfBoundaryNodes,
-                           size, out reason);
+                laid = face.IsLaidAsStrip ?
+                       LayStrip(face, chart, edgeNodes, edgeXyz, points, numOfBoundaryNodes, out reason) :
+                       LayPatches(face, chart, cutLengths, size, numOfEdges, getEdgeCount, getCount, edgeNodes,
+                                  points, numOfBoundaryNodes, out reason);
             }
             catch (Exception ex) when (!(ex is CaeException))
             {
@@ -170,6 +171,13 @@ namespace CaeMesh
                 return false;
             }
             if (laid == null) return false;
+            // A curved face takes at every node of its boundary as many elements as the boundary rule gives its angle in
+            // space
+            if (chart != null)
+            {
+                reason = GetBoundaryIncidenceReason(face, laid.Quads, edgeNodes, edgeXyz, laid.Points);
+                if (reason != null) return false;
+            }
             if (laid.NumOfFolded > 0)
             {
                 reason = laid.NumOfFolded + " of the " + laid.Quads.Length + " quads of its patches fold";
@@ -186,20 +194,99 @@ namespace CaeMesh
                          laid.MinScaledJacobian.ToString("0.###") + ", below " + minScaledJacobian.ToString("0.###");
                 return false;
             }
+            // The quads of a curved face are no coarser across its curvature than the curvature sizing asks
+            double elementsPerTurn = Gmsh.Option.GetNumber("Mesh.MeshSizeFromCurvature");
+            if (chart != null && elementsPerTurn > 0 && laid.MaxCellTurnDeg > MaxCellTurnFactor * 360 / elementsPerTurn)
+            {
+                reason = "its surface turns by " + laid.MaxCellTurnDeg.ToString("0.#") + " deg along an edge of a quad " +
+                         "of its patches, more than " + MaxCellTurnFactor + " times the " +
+                         (360 / elementsPerTurn).ToString("0.#") + " deg per element the curvature sizing asks for";
+                return false;
+            }
             double[][] pointArray = laid.Points;
             int[][] quadArray = laid.Quads;
             int numOfNodes = pointArray.Length;
-            // The inner nodes in space and on the surface
+            // The inner nodes in space and on the surface; those of a chart were placed on it as they were laid
             List<double[]> innerXyz = new List<double[]>();
-            for (int n = numOfBoundaryNodes; n < numOfNodes; n++) innerXyz.Add(face.FromPlane(pointArray[n]));
-            double[][] innerUv = innerXyz.Count == 0 ? new double[0][] :
-                                 GmshThreeBlockMesher.GetParametricCoordinates(surfaceId, innerXyz);
+            double[][] innerUv;
+            if (chart != null)
+            {
+                innerXyz.AddRange(laid.InnerXyz);
+                innerUv = laid.InnerUv;
+            }
+            else
+            {
+                for (int n = numOfBoundaryNodes; n < numOfNodes; n++) innerXyz.Add(face.FromPlane(pointArray[n]));
+                innerUv = innerXyz.Count == 0 ? new double[0][] :
+                          GmshThreeBlockMesher.GetParametricCoordinates(surfaceId, innerXyz);
+            }
             List<double[]> outerXyz = Enumerable.Range(0, numOfOuterNodes)
-                                                .Select(n => face.FromPlane(pointArray[n])).ToList();
+                                                .Select(n => fromPlane(pointArray[n])).ToList();
             double[][] outerUv = GmshThreeBlockMesher.GetParametricCoordinates(surfaceId, outerXyz);
             GmshThreeBlockMesher.ReplaceSurfaceMesh(surfaceId, boundaryTags.ToArray(), outerUv, quadArray, innerUv,
                                                     innerXyz.ToArray(), quads);
             return true;
+        }
+        /// <summary>
+        /// Why the quads leave another number of elements at a node of the boundary than the boundary rule gives its
+        /// angle (PatchFace.GetCornerCount): two inside an edge, and at a vertex the number for the angle between the
+        /// first segments of its edges in space, the larger angle when the loop turns back there in the plane; null
+        /// when every node has its number.
+        /// </summary>
+        private static string GetBoundaryIncidenceReason(PatchFace face, int[][] quads, int[][] edgeNodes,
+                                                         List<double[]>[] edgeXyz, double[][] points)
+        {
+            int[] numOfNodeElements = new int[points.Length];
+            foreach (var quad in quads)
+            {
+                foreach (var node in quad) numOfNodeElements[node]++;
+            }
+            int first = 0;
+            foreach (var loop in face.LoopEdgeIds)
+            {
+                int n = loop.Length;
+                for (int k = 0; k < n; k++)
+                {
+                    int e = first + k;
+                    int before = first + (k + n - 1) % n;
+                    int[] nodes = edgeNodes[e];
+                    for (int i = 1; i < nodes.Length - 1; i++)
+                    {
+                        if (numOfNodeElements[nodes[i]] == 2) continue;
+                        return "its patches leave " + numOfNodeElements[nodes[i]] + " elements at a node inside Edge " +
+                               loop[k];
+                    }
+                    double angleDeg = GetVertexAngleDeg(edgeNodes, edgeXyz, points, before, e);
+                    int expected = PatchFace.GetCornerCount(angleDeg);
+                    if (numOfNodeElements[nodes[0]] == expected) continue;
+                    return "its patches leave " + numOfNodeElements[nodes[0]] + " elements at the vertex where Edge " +
+                           loop[k] + " starts, whose angle of " + angleDeg.ToString("0.#") + " deg asks for " + expected;
+                }
+                first += n;
+            }
+            return null;
+        }
+        /// <summary>
+        /// The angle on the face in space at the vertex between the edges before and after, by their indices over all
+        /// loops: between the first segments of the edges, the larger angle when the loop turns back there in the plane.
+        /// </summary>
+        private static double GetVertexAngleDeg(int[][] edgeNodes, List<double[]>[] edgeXyz, IList<double[]> points,
+                                                int before, int after)
+        {
+            double[] vertex = edgeXyz[after][0];
+            double[] a = edgeXyz[before][edgeXyz[before].Count - 2];
+            double[] b = edgeXyz[after][1];
+            double[] u = new double[] { a[0] - vertex[0], a[1] - vertex[1], a[2] - vertex[2] };
+            double[] w = new double[] { b[0] - vertex[0], b[1] - vertex[1], b[2] - vertex[2] };
+            double cosine = (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) /
+                            Math.Sqrt((u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]));
+            double angleDeg = Math.Acos(Math.Max(-1, Math.Min(1, cosine))) * 180 / Math.PI;
+            int[] beforeNodes = edgeNodes[before];
+            double[] pv = points[edgeNodes[after][0]];
+            double[] pa = points[beforeNodes[beforeNodes.Length - 2]];
+            double[] pb = points[edgeNodes[after][1]];
+            double cross = (pb[0] - pv[0]) * (pa[1] - pv[1]) - (pb[1] - pv[1]) * (pa[0] - pv[0]);
+            return cross < 0 ? 360 - angleDeg : angleDeg;
         }
         /// <summary>
         /// The worst scaled Jacobian of the mesh the face carries, in its plane, and whether it has triangles.
@@ -236,11 +323,42 @@ namespace CaeMesh
                             QuadSmoothing.GetMinScaledJacobian(points, elementArray, -1));
         }
         /// <summary>
+        /// The counts of the cuts and of the parts of the edges solved for the edges held, and the patches laid on them;
+        /// null with the reason when no counts fit or a patch does not.
+        /// </summary>
+        private static LaidMesh LayPatches(PatchFace face, PatchChart chart, double[] cutLengths, double size,
+                                           int numOfEdges, Func<int, int> getEdgeCount, Func<int, int> getCount,
+                                           int[][] edgeNodes, List<double[]> points, int numOfBoundaryNodes,
+                                           out string reason)
+        {
+            PatchCountLayout layout;
+            try
+            {
+                layout = new PatchCountLayout(face, e => e + 1, getEdgeCount, cutLengths, size, -1);
+            }
+            catch (ArgumentException ex)
+            {
+                reason = ex.Message;
+                return null;
+            }
+            // A face split along its mirror line takes the same counts on both sides of it where its edges allow
+            IntervalSolution solution = SolveCounts(face, layout, numOfEdges, getCount, layout.MirrorRows.Count > 0);
+            if (layout.MirrorRows.Count > 0 && (!solution.HasCounts || solution.ViolatedRows.Count > 0))
+                solution = SolveCounts(face, layout, numOfEdges, getCount, false);
+            if (!solution.HasCounts || solution.ViolatedRows.Count > 0)
+            {
+                reason = "no numbers of elements of its cuts fit the numbers of its edges (" + solution.StatusName + ")";
+                return null;
+            }
+            return Lay(face, chart, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, points,
+                       numOfBoundaryNodes, size, out reason);
+        }
+        /// <summary>
         /// The numbers of elements of the parts of the edges and of the cuts, the edges held; mirrored, with the
         /// mirror rows of the layout as well.
         /// </summary>
-        private static IntervalSolution SolveCounts(PatchCountLayout layout, int numOfEdges, Func<int, int> getCount,
-                                                    bool mirrored)
+        private static IntervalSolution SolveCounts(PatchFace face, PatchCountLayout layout, int numOfEdges,
+                                                    Func<int, int> getCount, bool mirrored)
         {
             IntervalProblem problem = new IntervalProblem(id => id > 0 ? getCount(id - 1) : layout.Targets[id]);
             for (int e = 0; e < numOfEdges; e++) problem.FixEdge(e + 1, getCount(e));
@@ -249,6 +367,9 @@ namespace CaeMesh
                 problem.AddEdge(id);
                 problem.SetMinimum(id, 1);
             }
+            double elementsPerTurn = Gmsh.Option.GetNumber("Mesh.MeshSizeFromCurvature");
+            for (int c = 0; c < layout.CutIds.Length; c++)
+                problem.SetMinimum(layout.CutIds[c], face.GetCutMinimum(c, elementsPerTurn));
             for (int r = 0; r < layout.Rows.Count; r++)
                 problem.AddEqualSums("Row " + r, IntervalRowTierEnum.Hard, layout.Rows[r][0], layout.Rows[r][1]);
             for (int r = 0; mirrored && r < layout.MirrorRows.Count; r++)
@@ -258,10 +379,12 @@ namespace CaeMesh
         }
         /// <summary>
         /// Lays the patches on the given numbers of elements: the nodes along the cuts, every lattice and annulus, and
-        /// the joined mesh smoothed with the boundary nodes held and its worst corners raised. Null, with the reason,
-        /// when a part of the layout does not fit.
+        /// the joined mesh smoothed with the boundary nodes held and its worst corners raised. In the chart of a curved
+        /// face the inner nodes are then placed on the surface, and the folds and the worst corner are those in space.
+        /// Null, with the reason, when a part of the layout does not fit.
         /// </summary>
-        private static LaidMesh Lay(PatchFace face, PatchCountLayout layout, Dictionary<int, int> counts,
+        private static LaidMesh Lay(PatchFace face, PatchChart chart, PatchCountLayout layout,
+                                    Dictionary<int, int> counts,
                                     int[][] edgeNodes, Func<int, int> getCount, List<double[]> boundaryPoints,
                                     int numOfBoundaryNodes, double size, out string reason)
         {
@@ -350,7 +473,16 @@ namespace CaeMesh
                     for (int i = firstElement; i < elements.Count; i++) elements[i] = elements[i].Reverse().ToArray();
                 }
             }
-            // The joined mesh smoothed with the boundary nodes held
+            return SmoothAndPlace(face, chart, points, elements, numOfBoundaryNodes, out reason);
+        }
+        /// <summary>
+        /// The joined mesh smoothed with the boundary nodes held and its worst corners raised; in the chart of a curved
+        /// face the inner nodes are then placed on the surface, and the folds and the worst corner are those in space.
+        /// </summary>
+        private static LaidMesh SmoothAndPlace(PatchFace face, PatchChart chart, List<double[]> points,
+                                               List<int[]> elements, int numOfBoundaryNodes, out string reason)
+        {
+            reason = null;
             int[][] quadArray = elements.ToArray();
             double[][] pointArray = points.ToArray();
             int numOfNodes = pointArray.Length;
@@ -374,7 +506,172 @@ namespace CaeMesh
             mesh.NumOfFolded = QuadSmoothing.CountFoldedElements(pointArray, quadArray, 1);
             mesh.NumOfRepeatedEdges = CountRepeatedEdges(quadArray);
             mesh.MinScaledJacobian = QuadSmoothing.GetMinScaledJacobian(pointArray, quadArray, 1);
+            if (chart != null && mesh.NumOfFolded == 0)
+            {
+                int numOfFoldedInSpace;
+                double minScaledJacobianInSpace;
+                mesh.InnerXyz = chart.MapToSurface(face.FaceId, pointArray, numOfBoundaryNodes, quadArray,
+                                                   out mesh.InnerUv, out numOfFoldedInSpace,
+                                                   out minScaledJacobianInSpace, out mesh.MaxCellTurnDeg, out reason);
+                if (mesh.InnerXyz == null) return null;
+                mesh.NumOfFolded = numOfFoldedInSpace;
+                mesh.MinScaledJacobian = minScaledJacobianInSpace;
+            }
             return mesh;
+        }
+        /// <summary>
+        /// Lays the face as one transition strip between the four corners it names, by the plan of its counts and of the
+        /// corners inside its sides, vertices whose angle in space the boundary rule gives one element (PatchStripPlan):
+        /// the collar rows along the start side, their corner quads and joins, the transitions, and the rows of the end
+        /// side. Every node line is laid by the transfinite map of the four sides in the chart, a collar line segment by
+        /// segment. Null with the reason when the plan or the counts leave no strip.
+        /// </summary>
+        private static LaidMesh LayStrip(PatchFace face, PatchChart chart, int[][] edgeNodes, List<double[]>[] edgeXyz,
+                                         List<double[]> boundaryPoints, int numOfBoundaryNodes, out string reason)
+        {
+            reason = null;
+            int[] corners = face.StripCorners;
+            if (corners == null || face.LoopEdgeIds.Length != 1)
+            {
+                reason = "it has no four corners for a transition strip";
+                return null;
+            }
+            int numOfLoopEdges = face.LoopEdgeIds[0].Length;
+            // The nodes of every side and the segments its inner corners split it into
+            int[][] sideNodes = new int[4][];
+            List<int>[] sideCornerNodes = new List<int>[4];
+            for (int s = 0; s < 4; s++)
+            {
+                List<int> nodes = new List<int>();
+                sideCornerNodes[s] = new List<int>();
+                for (int e = corners[s]; e != corners[(s + 1) % 4]; e = (e + 1) % numOfLoopEdges)
+                {
+                    if (nodes.Count > 0)
+                    {
+                        int before = (e + numOfLoopEdges - 1) % numOfLoopEdges;
+                        double angleDeg = GetVertexAngleDeg(edgeNodes, edgeXyz, boundaryPoints, before, e);
+                        if (PatchFace.GetCornerCount(angleDeg) == 1) sideCornerNodes[s].Add(nodes.Count - 1);
+                    }
+                    nodes.AddRange(nodes.Count == 0 ? edgeNodes[e] : edgeNodes[e].Skip(1));
+                }
+                sideNodes[s] = nodes.ToArray();
+            }
+            int[][] sideSegmentCounts = new int[4][];
+            for (int s = 0; s < 4; s++)
+            {
+                int[] bounds = new int[] { 0 }.Concat(sideCornerNodes[s]).Concat(new int[] { sideNodes[s].Length - 1 })
+                                                .ToArray();
+                sideSegmentCounts[s] = Enumerable.Range(0, bounds.Length - 1).Select(i => bounds[i + 1] - bounds[i])
+                                                 .ToArray();
+            }
+            PatchStripPlan plan = null;
+            for (int rowSide = 0; rowSide < 2 && plan == null; rowSide++)
+            {
+                string planReason;
+                plan = PatchStripPlan.Create(sideSegmentCounts, rowSide, out planReason);
+                if (reason == null) reason = planReason;
+            }
+            if (plan == null) return null;
+            reason = null;
+            int first = plan.StartSide;
+            int[] start = sideNodes[first];
+            int[] endSide = sideNodes[(first + 1) % 4];
+            int[] end = sideNodes[(first + 2) % 4].Reverse().ToArray();
+            int[] startSide = sideNodes[(first + 3) % 4].Reverse().ToArray();
+            int numOfRows = plan.NumOfRows;
+            int[] startCorners = new int[] { 0 }.Concat(sideCornerNodes[first])
+                                                .Concat(new int[] { start.Length - 1 }).ToArray();
+            int m = end.Length - 1;
+            List<double[]> points = boundaryPoints.Select(point => (double[])point.Clone()).ToList();
+            Func<int[], double[][]> getPolyline = nodes => nodes.Select(node => points[node]).ToArray();
+            double[][] startLine = getPolyline(start);
+            double[][] endLine = getPolyline(end);
+            double[][] startSideLine = getPolyline(startSide);
+            double[][] endSideLine = getPolyline(endSide);
+            double[] startShares = GetShares(startLine);
+            double[] endShares = GetShares(endLine);
+            double[] startSideShares = GetShares(startSideLine);
+            double[] endSideShares = GetShares(endSideLine);
+            Func<double, double, double[]> map = (u, t) =>
+            {
+                double[] a = GetPointAtShare(startLine, startShares, u);
+                double[] b = GetPointAtShare(endLine, endShares, u);
+                double[] c = GetPointAtShare(startSideLine, startSideShares, t);
+                double[] d = GetPointAtShare(endSideLine, endSideShares, t);
+                double[] result = new double[2];
+                for (int k = 0; k < 2; k++)
+                    result[k] = (1 - t) * a[k] + t * b[k] + (1 - u) * c[k] + u * d[k] -
+                                ((1 - u) * (1 - t) * startLine[0][k] + u * (1 - t) * startLine[startLine.Length - 1][k] +
+                                 (1 - u) * t * endLine[0][k] + u * t * endLine[m][k]);
+                return result;
+            };
+            // The quads, and the new nodes where the plan puts them
+            List<PatchStripNode> newNodes;
+            List<int[]> elements = plan.Build(start, end, startSide, endSide, startCorners, points.Count, out newNodes);
+            foreach (var node in newNodes)
+            {
+                double t = (double)node.Line / numOfRows;
+                if (node.Kind == PatchStripNode.CollarKind)
+                {
+                    double u0 = startShares[startCorners[node.Segment]];
+                    double u1 = startShares[startCorners[node.Segment + 1]];
+                    points.Add(map(u0 + (u1 - u0) * node.Fraction, t));
+                }
+                else if (node.Kind == PatchStripNode.StartLineKind) points.Add(map(startShares[node.Index], t));
+                else if (node.Kind == PatchStripNode.EndLineKind) points.Add(map(endShares[node.Index], t));
+                else
+                {
+                    double w0 = node.TowardFirst ? 2 : 1;
+                    double w1 = node.TowardFirst ? 1 : 2;
+                    double[] three = points[node.Three];
+                    double[] one0 = points[node.One0];
+                    double[] one1 = points[node.One1];
+                    points.Add(new double[] { (3 * three[0] + w0 * one0[0] + w1 * one1[0]) / 6,
+                                              (3 * three[1] + w0 * one0[1] + w1 * one1[1]) / 6 });
+                }
+            }
+            double area = 0;
+            foreach (var element in elements) area += GetSignedArea(element.Select(node => points[node]).ToArray());
+            if (area < 0)
+            {
+                for (int i = 0; i < elements.Count; i++) elements[i] = elements[i].Reverse().ToArray();
+            }
+            // No irregular inner node in an element on the boundary
+            int[] numOfNodeElements = new int[points.Count];
+            foreach (var element in elements)
+            {
+                foreach (var node in element) numOfNodeElements[node]++;
+            }
+            foreach (var element in elements)
+            {
+                if (!element.Any(node => node < numOfBoundaryNodes)) continue;
+                if (element.Any(node => node >= numOfBoundaryNodes && numOfNodeElements[node] != 4))
+                {
+                    reason = "its transition strip puts an irregular node in an element on its boundary";
+                    return null;
+                }
+            }
+            return SmoothAndPlace(face, chart, points, elements, numOfBoundaryNodes, out reason);
+        }
+        private static double[] GetShares(double[][] polyline)
+        {
+            double[] shares = new double[polyline.Length];
+            for (int i = 1; i < polyline.Length; i++) shares[i] = shares[i - 1] + GetDistance(polyline[i - 1], polyline[i]);
+            double length = shares[polyline.Length - 1];
+            for (int i = 0; i < polyline.Length; i++) shares[i] = length > 0 ? shares[i] / length : 0;
+            return shares;
+        }
+        private static double[] GetPointAtShare(double[][] polyline, double[] shares, double share)
+        {
+            for (int i = 1; i < polyline.Length; i++)
+            {
+                if (share > shares[i] && i < polyline.Length - 1) continue;
+                double span = shares[i] - shares[i - 1];
+                double t = span > 0 ? Math.Max(0, Math.Min(1, (share - shares[i - 1]) / span)) : 0;
+                return new double[] { polyline[i - 1][0] + t * (polyline[i][0] - polyline[i - 1][0]),
+                                      polyline[i - 1][1] + t * (polyline[i][1] - polyline[i - 1][1]) };
+            }
+            return new double[] { polyline[0][0], polyline[0][1] };
         }
         /// <summary>
         /// Lays the lattice of the patch by SubmapMapping on the nodes of its logical sides, each piece split into its
@@ -521,10 +818,10 @@ namespace CaeMesh
         /// <summary>
         /// The point in the plane of a vertex, or of the point at the share of the length of an edge.
         /// </summary>
-        private static double[] GetPoint(PatchFace face, int vertex, int edge, double share, List<double[]>[] edgeXyz,
-                                         double[][] edgeShares)
+        private static double[] GetPoint(Func<double[], double[]> toPlane, int vertex, int edge, double share,
+                                         List<double[]>[] edgeXyz, double[][] edgeShares)
         {
-            if (vertex >= 0) return face.ToPlane(edgeXyz[vertex][0]);
+            if (vertex >= 0) return toPlane(edgeXyz[vertex][0]);
             double[] shares = edgeShares[edge];
             for (int i = 1; i < shares.Length; i++)
             {
@@ -533,10 +830,10 @@ namespace CaeMesh
                 double t = span > 0 ? Math.Max(0, Math.Min(1, (share - shares[i - 1]) / span)) : 0;
                 double[] a = edgeXyz[edge][i - 1];
                 double[] b = edgeXyz[edge][i];
-                return face.ToPlane(new double[] { a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]),
-                                                   a[2] + t * (b[2] - a[2]) });
+                return toPlane(new double[] { a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]),
+                                              a[2] + t * (b[2] - a[2]) });
             }
-            return face.ToPlane(edgeXyz[edge][0]);
+            return toPlane(edgeXyz[edge][0]);
         }
         private static double GetDistance(double[] a, double[] b)
         {

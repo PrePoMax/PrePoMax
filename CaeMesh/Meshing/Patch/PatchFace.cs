@@ -26,12 +26,15 @@ namespace CaeMesh
     /// of its first logical side, 0, 1, 2 and 3 for +i, +j, -i and -j, and the quarter turns it takes along the piece,
     /// where the piece splits into that many more logical sides of as many elements.
     /// A face split along a mirror line of its own names the image of every edge across that line, which runs
-    /// against it.
+    /// against it. A curved face of one loop with four corners that stand out may name them as the corners of the
+    /// transition strip it is laid as when its patches cannot be kept (GmshPatchMesher.LayStrip).
     /// </summary>
     [PmxType(2156)]
     public class PatchFace
     {
         // Variables
+        private const double ShareTolerance = 1E-6;
+        private const double CornerCountTolerance = 0.1;
         [PmxKey(0)] private int _faceId;
         [PmxKey(1)] private int[][] _loopEdgeIds;
         [PmxKey(2)] private int[][] _loopVertexIds;
@@ -53,6 +56,11 @@ namespace CaeMesh
         [PmxKey(18)] private int[][] _pieceCycles;
         [PmxKey(19)] private double[] _cutLengths;
         [PmxKey(21)] private int[] _edgeImages;
+        [PmxKey(22)] private bool _charted;
+        [PmxKey(23)] private double[] _cutTurnsDeg;
+        [PmxKey(24)] private int[] _stripCorners;
+        [PmxKey(25)] private double[] _vertexAnglesDeg;
+        [NonSerialized] private bool _laidAsStrip;
 
 
         // Properties
@@ -64,6 +72,29 @@ namespace CaeMesh
         /// </summary>
         public double[] Frame { get { return _frame; } }
         public bool IsMirrored { get { return _mirrored; } }
+        /// <summary>
+        /// A curved face, whose plane is its chart (PatchChart), made again from the mesh gmsh lays on it; its frame is
+        /// not used.
+        /// </summary>
+        public bool IsCharted { get { return _charted; } }
+        /// <summary>
+        /// The angle the normal of a curved face turns through along every cut, every turn added whichever way it goes,
+        /// in degrees; null for a plane face.
+        /// </summary>
+        public double[] CutTurnsDeg { get { return _cutTurnsDeg; } }
+        /// <summary>
+        /// The vertices of the outer loop, in its order, that are the four corners of the transition strip; null when the
+        /// face has none.
+        /// </summary>
+        public int[] StripCorners { get { return _stripCorners; } }
+        /// <summary>
+        /// The angle on the face at every vertex over all loops, in degrees; null when it is not known.
+        /// </summary>
+        public double[] VertexAnglesDeg { get { return _vertexAnglesDeg; } }
+        /// <summary>
+        /// Whether the face is laid as its transition strip instead of its patches.
+        /// </summary>
+        public bool IsLaidAsStrip { get { return _laidAsStrip; } set { _laidAsStrip = value; } }
         public int NumberOfCuts { get { return _cutStartVertices.Length; } }
         public int[] CutStartVertices { get { return _cutStartVertices; } }
         public int[] CutStartEdges { get { return _cutStartEdges; } }
@@ -99,7 +130,8 @@ namespace CaeMesh
                          int[] cutStartVertices, int[] cutStartEdges, double[] cutStartShares, int[] cutEndVertices,
                          int[] cutEndEdges, double[] cutEndShares, double[] cutLengths, bool[] annuli, int[][] pieceKinds, int[][] pieceIds,
                          double[][] pieceFromShares, double[][] pieceToShares, int[][] pieceDirections,
-                         int[][] pieceEdgeTurns, int[][] pieceCycles, int[] edgeImages = null)
+                         int[][] pieceEdgeTurns, int[][] pieceCycles, int[] edgeImages = null, bool charted = false,
+                         double[] cutTurnsDeg = null, int[] stripCorners = null, double[] vertexAnglesDeg = null)
         {
             _faceId = faceId;
             _loopEdgeIds = loopEdgeIds;
@@ -122,6 +154,10 @@ namespace CaeMesh
             _pieceEdgeTurns = pieceEdgeTurns;
             _pieceCycles = pieceCycles;
             _edgeImages = edgeImages;
+            _charted = charted;
+            _cutTurnsDeg = cutTurnsDeg;
+            _stripCorners = stripCorners;
+            _vertexAnglesDeg = vertexAnglesDeg;
         }
 
 
@@ -135,7 +171,8 @@ namespace CaeMesh
                                  _loopVertexIds, _frame, _mirrored, _cutStartVertices, _cutStartEdges,
                                  _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli, _pieceKinds,
                                  _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections, _pieceEdgeTurns,
-                                 _pieceCycles, _edgeImages);
+                                 _pieceCycles, _edgeImages, _charted, _cutTurnsDeg,
+                                 _stripCorners, _vertexAnglesDeg);
         }
         /// <summary>
         /// The same face with other ids of its face, edges and vertices.
@@ -145,7 +182,115 @@ namespace CaeMesh
             return new PatchFace(faceId, loopEdgeIds, loopVertexIds, _frame, _mirrored, _cutStartVertices,
                                  _cutStartEdges, _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli,
                                  _pieceKinds, _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections,
-                                 _pieceEdgeTurns, _pieceCycles, _edgeImages);
+                                 _pieceEdgeTurns, _pieceCycles, _edgeImages, _charted, _cutTurnsDeg,
+                                 _stripCorners, _vertexAnglesDeg);
+        }
+        /// <summary>
+        /// The fewest elements a cut takes for the elements per full turn of the normal that the curvature of the surface
+        /// asks for; one when it asks for none or the face is plane.
+        /// </summary>
+        public int GetCutMinimum(int cut, double elementsPerTurn)
+        {
+            if (_cutTurnsDeg == null || !(elementsPerTurn > 0)) return 1;
+            return Math.Max(1, (int)Math.Ceiling(_cutTurnsDeg[cut] * elementsPerTurn / 360 - 1E-6));
+        }
+        /// <summary>
+        /// Why the patches would put another number of elements at a point of the boundary than the boundary rule gives
+        /// it (GetCornerCount): two at a point inside an edge, and at a vertex as many as its angle asks for, when the
+        /// angles are known; null when they put the right number everywhere. A lattice corner that turns by t quarters
+        /// takes 2 - t elements, an annulus two at every point of its cycles.
+        /// </summary>
+        public string GetBoundaryCountReason(Func<int, int> getEdgeId)
+        {
+            int[] loopStarts = new int[_loopEdgeIds.Length];
+            int[] edgeLoops = new int[_loopEdgeIds.Sum(loop => loop.Length)];
+            for (int l = 0, first = 0; l < _loopEdgeIds.Length; first += _loopEdgeIds[l].Length, l++)
+            {
+                loopStarts[l] = first;
+                for (int k = 0; k < _loopEdgeIds[l].Length; k++) edgeLoops[first + k] = l;
+            }
+            Func<int, int> getEndVertex = edge =>
+            {
+                int l = edgeLoops[edge];
+                return loopStarts[l] + (edge - loopStarts[l] + 1) % _loopEdgeIds[l].Length;
+            };
+            Func<int, int, double, string> getKey = (vertex, edge, share) =>
+                vertex >= 0 ? "v" + vertex : share > 1 - ShareTolerance ? "v" + getEndVertex(edge) :
+                share < ShareTolerance ? "v" + edge : "e" + edge + ":" + Math.Round(share / ShareTolerance);
+            Dictionary<string, int> counts = new Dictionary<string, int>();
+            Dictionary<string, int> keyEdges = new Dictionary<string, int>();
+            for (int p = 0; p < NumberOfPatches; p++)
+            {
+                int m = _pieceKinds[p].Length;
+                for (int i = 0; i < m; i++)
+                {
+                    int turn = _pieceEdgeTurns[p][i];
+                    int id = _pieceIds[p][i];
+                    if (_pieceKinds[p][i] == PatchPiece.EdgePart && turn != 0)
+                        return "a lattice of its patches turns along Edge " + getEdgeId(id) + ", leaving " +
+                               (2 - Math.Sign(turn)) + " elements at a point inside the edge";
+                    int j = i + 1;
+                    if (j == m || _pieceCycles[p][j] != _pieceCycles[p][i])
+                        j = Enumerable.Range(0, m).First(k => _pieceCycles[p][k] == _pieceCycles[p][i]);
+                    int numOfElements = 2;
+                    if (!_annuli[p])
+                    {
+                        int junctionTurn = ((_pieceDirections[p][j] - _pieceDirections[p][i] - turn) % 4 + 4) % 4;
+                        numOfElements = 2 - (junctionTurn == 3 ? -1 : junctionTurn);
+                    }
+                    string key;
+                    int keyEdge;
+                    if (_pieceKinds[p][i] == PatchPiece.EdgePart)
+                    {
+                        key = getKey(-1, id, _pieceToShares[p][i]);
+                        keyEdge = id;
+                    }
+                    else if (_pieceKinds[p][i] == PatchPiece.ForwardCut)
+                    {
+                        key = getKey(_cutEndVertices[id], _cutEndEdges[id], _cutEndShares[id]);
+                        keyEdge = _cutEndEdges[id];
+                    }
+                    else
+                    {
+                        key = getKey(_cutStartVertices[id], _cutStartEdges[id], _cutStartShares[id]);
+                        keyEdge = _cutStartEdges[id];
+                    }
+                    int count;
+                    counts.TryGetValue(key, out count);
+                    counts[key] = count + numOfElements;
+                    keyEdges[key] = keyEdge;
+                }
+            }
+            foreach (var entry in counts)
+            {
+                if (entry.Key[0] == 'e')
+                {
+                    if (entry.Value != 2)
+                        return "its patches leave " + entry.Value + " elements at a point inside Edge " +
+                               getEdgeId(keyEdges[entry.Key]);
+                    continue;
+                }
+                if (_vertexAnglesDeg == null) continue;
+                int vertex = int.Parse(entry.Key.Substring(1));
+                int expected = GetCornerCount(_vertexAnglesDeg[vertex]);
+                if (entry.Value != expected)
+                    return "its patches leave " + entry.Value + " elements at the vertex where Edge " + getEdgeId(vertex) +
+                           " starts, whose angle of " + _vertexAnglesDeg[vertex].ToString("0.#") + " deg asks for " +
+                           expected;
+            }
+            return null;
+        }
+        /// <summary>
+        /// The number of elements the boundary rule gives a point of the boundary with the given angle on the face: the
+        /// nearest number of quarter turns, one at least, and the larger of the two within CornerCountTolerance of half
+        /// way.
+        /// </summary>
+        public static int GetCornerCount(double angleDeg)
+        {
+            double quarters = angleDeg / 90;
+            if (Math.Abs(quarters - Math.Floor(quarters) - 0.5) < CornerCountTolerance)
+                return (int)Math.Ceiling(quarters);
+            return Math.Max(1, (int)Math.Round(quarters));
         }
         /// <summary>
         /// The point in the plane of the face.
