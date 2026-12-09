@@ -161,7 +161,7 @@ namespace CaeMesh
             try
             {
                 laid = face.IsLaidAsStrip ?
-                       LayStrip(face, chart, edgeNodes, points, numOfBoundaryNodes, out reason) :
+                       LayStrip(face, chart, edgeNodes, edgeXyz, points, numOfBoundaryNodes, out reason) :
                        LayPatches(face, chart, cutLengths, size, numOfEdges, getEdgeCount, getCount, edgeNodes,
                                   points, numOfBoundaryNodes, out reason);
             }
@@ -256,21 +256,7 @@ namespace CaeMesh
                         return "its patches leave " + numOfNodeElements[nodes[i]] + " elements at a node inside Edge " +
                                loop[k];
                     }
-                    int[] beforeNodes = edgeNodes[before];
-                    double[] vertex = edgeXyz[e][0];
-                    double[] a = edgeXyz[before][edgeXyz[before].Count - 2];
-                    double[] b = edgeXyz[e][1];
-                    double[] u = new double[] { a[0] - vertex[0], a[1] - vertex[1], a[2] - vertex[2] };
-                    double[] w = new double[] { b[0] - vertex[0], b[1] - vertex[1], b[2] - vertex[2] };
-                    double cosine = (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) /
-                                    Math.Sqrt((u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) *
-                                              (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]));
-                    double angleDeg = Math.Acos(Math.Max(-1, Math.Min(1, cosine))) * 180 / Math.PI;
-                    double[] pv = points[nodes[0]];
-                    double[] pa = points[beforeNodes[beforeNodes.Length - 2]];
-                    double[] pb = points[nodes[1]];
-                    double cross = (pb[0] - pv[0]) * (pa[1] - pv[1]) - (pb[1] - pv[1]) * (pa[0] - pv[0]);
-                    if (cross < 0) angleDeg = 360 - angleDeg;
+                    double angleDeg = GetVertexAngleDeg(edgeNodes, edgeXyz, points, before, e);
                     int expected = PatchFace.GetCornerCount(angleDeg);
                     if (numOfNodeElements[nodes[0]] == expected) continue;
                     return "its patches leave " + numOfNodeElements[nodes[0]] + " elements at the vertex where Edge " +
@@ -279,6 +265,28 @@ namespace CaeMesh
                 first += n;
             }
             return null;
+        }
+        /// <summary>
+        /// The angle on the face in space at the vertex between the edges before and after, by their indices over all
+        /// loops: between the first segments of the edges, the larger angle when the loop turns back there in the plane.
+        /// </summary>
+        private static double GetVertexAngleDeg(int[][] edgeNodes, List<double[]>[] edgeXyz, IList<double[]> points,
+                                                int before, int after)
+        {
+            double[] vertex = edgeXyz[after][0];
+            double[] a = edgeXyz[before][edgeXyz[before].Count - 2];
+            double[] b = edgeXyz[after][1];
+            double[] u = new double[] { a[0] - vertex[0], a[1] - vertex[1], a[2] - vertex[2] };
+            double[] w = new double[] { b[0] - vertex[0], b[1] - vertex[1], b[2] - vertex[2] };
+            double cosine = (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) /
+                            Math.Sqrt((u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]));
+            double angleDeg = Math.Acos(Math.Max(-1, Math.Min(1, cosine))) * 180 / Math.PI;
+            int[] beforeNodes = edgeNodes[before];
+            double[] pv = points[edgeNodes[after][0]];
+            double[] pa = points[beforeNodes[beforeNodes.Length - 2]];
+            double[] pb = points[edgeNodes[after][1]];
+            double cross = (pb[0] - pv[0]) * (pa[1] - pv[1]) - (pb[1] - pv[1]) * (pa[0] - pv[0]);
+            return cross < 0 ? 360 - angleDeg : angleDeg;
         }
         /// <summary>
         /// The worst scaled Jacobian of the mesh the face carries, in its plane, and whether it has triangles.
@@ -512,15 +520,13 @@ namespace CaeMesh
             return mesh;
         }
         /// <summary>
-        /// Lays the face as one transition strip between the four corners it names: two opposite sides of n and m below
-        /// n elements, n - m even, and two of as many elements, at least MinNumOfStripRows, which are its rows. The node
-        /// lines run from the side of n to the side of m, the first two of n elements, the others of m, every one laid
-        /// by the transfinite map of the four sides in the chart; the row between the lines 1 and 2 holds (n - m) / 2
-        /// transitions of three elements to one (two inner nodes of three elements and two of five), spread evenly and
-        /// symmetrically, so that no irregular node is a node of an element on the boundary. Null with the reason when
-        /// the counts of the sides leave no such strip.
+        /// Lays the face as one transition strip between the four corners it names, by the plan of its counts and of the
+        /// corners inside its sides, vertices whose angle in space the boundary rule gives one element (PatchStripPlan):
+        /// the collar rows along the start side, their corner quads and joins, the transitions, and the rows of the end
+        /// side. Every node line is laid by the transfinite map of the four sides in the chart, a collar line segment by
+        /// segment. Null with the reason when the plan or the counts leave no strip.
         /// </summary>
-        private static LaidMesh LayStrip(PatchFace face, PatchChart chart, int[][] edgeNodes,
+        private static LaidMesh LayStrip(PatchFace face, PatchChart chart, int[][] edgeNodes, List<double[]>[] edgeXyz,
                                          List<double[]> boundaryPoints, int numOfBoundaryNodes, out string reason)
         {
             reason = null;
@@ -531,118 +537,207 @@ namespace CaeMesh
                 return null;
             }
             int numOfLoopEdges = face.LoopEdgeIds[0].Length;
+            // The nodes of every side and the segments its inner corners split it into
             int[][] sideNodes = new int[4][];
+            List<int>[] sideCornerNodes = new List<int>[4];
             for (int s = 0; s < 4; s++)
             {
                 List<int> nodes = new List<int>();
+                sideCornerNodes[s] = new List<int>();
                 for (int e = corners[s]; e != corners[(s + 1) % 4]; e = (e + 1) % numOfLoopEdges)
+                {
+                    if (nodes.Count > 0)
+                    {
+                        int before = (e + numOfLoopEdges - 1) % numOfLoopEdges;
+                        double angleDeg = GetVertexAngleDeg(edgeNodes, edgeXyz, boundaryPoints, before, e);
+                        if (PatchFace.GetCornerCount(angleDeg) == 1) sideCornerNodes[s].Add(nodes.Count - 1);
+                    }
                     nodes.AddRange(nodes.Count == 0 ? edgeNodes[e] : edgeNodes[e].Skip(1));
+                }
                 sideNodes[s] = nodes.ToArray();
             }
-            int[] sideCounts = sideNodes.Select(nodes => nodes.Length - 1).ToArray();
-            int first = -1;
-            for (int s = 0; s < 4 && first < 0; s++)
+            int[][] sideSegmentCounts = new int[4][];
+            for (int s = 0; s < 4; s++)
             {
-                int difference = sideCounts[s] - sideCounts[(s + 2) % 4];
-                if (difference > 0 && difference % 2 == 0 && sideCounts[(s + 1) % 4] == sideCounts[(s + 3) % 4])
-                    first = s;
+                int[] bounds = new int[] { 0 }.Concat(sideCornerNodes[s]).Concat(new int[] { sideNodes[s].Length - 1 })
+                                                .ToArray();
+                sideSegmentCounts[s] = Enumerable.Range(0, bounds.Length - 1).Select(i => bounds[i + 1] - bounds[i])
+                                                 .ToArray();
             }
-            if (first < 0)
+            PatchStripPlan plan = null;
+            for (int rowSide = 0; rowSide < 2 && plan == null; rowSide++)
             {
-                reason = "the numbers of elements of the sides of its transition strip, " + string.Join(", ", sideCounts) +
-                         ", are not two equal ones between two that differ by an even number";
-                return null;
+                string planReason;
+                plan = PatchStripPlan.Create(sideSegmentCounts, rowSide, out planReason);
+                if (reason == null) reason = planReason;
             }
-            int[] wide = sideNodes[first];
+            if (plan == null) return null;
+            reason = null;
+            int first = plan.StartSide;
+            int[] start = sideNodes[first];
             int[] endSide = sideNodes[(first + 1) % 4];
-            int[] narrow = sideNodes[(first + 2) % 4].Reverse().ToArray();
+            int[] end = sideNodes[(first + 2) % 4].Reverse().ToArray();
             int[] startSide = sideNodes[(first + 3) % 4].Reverse().ToArray();
-            int n = wide.Length - 1;
-            int m = narrow.Length - 1;
-            int numOfRows = endSide.Length - 1;
-            int[] starts = GetStripTransitionStarts(n, (n - m) / 2);
-            if (numOfRows < MinNumOfStripRows || starts == null)
-            {
-                reason = "its transition strip of " + numOfRows + " rows from " + n + " to " + m + " elements has no " +
-                         "room for its transitions";
-                return null;
-            }
+            int numOfRows = plan.NumOfRows;
+            int numOfCollarRows = plan.NumOfCollarRows;
+            int[] startCorners = new int[] { 0 }.Concat(sideCornerNodes[first])
+                                                .Concat(new int[] { start.Length - 1 }).ToArray();
+            int m = end.Length - 1;
             List<double[]> points = boundaryPoints.Select(point => (double[])point.Clone()).ToList();
             Func<int[], double[][]> getPolyline = nodes => nodes.Select(node => points[node]).ToArray();
-            double[][] wideLine = getPolyline(wide);
-            double[][] narrowLine = getPolyline(narrow);
-            double[][] startLine = getPolyline(startSide);
-            double[][] endLine = getPolyline(endSide);
-            double[] wideShares = GetShares(wideLine);
-            double[] narrowShares = GetShares(narrowLine);
+            double[][] startLine = getPolyline(start);
+            double[][] endLine = getPolyline(end);
+            double[][] startSideLine = getPolyline(startSide);
+            double[][] endSideLine = getPolyline(endSide);
             double[] startShares = GetShares(startLine);
             double[] endShares = GetShares(endLine);
-            Func<double, double, double[]> map = (s, t) =>
+            double[] startSideShares = GetShares(startSideLine);
+            double[] endSideShares = GetShares(endSideLine);
+            Func<double, double, double[]> map = (u, t) =>
             {
-                double[] a = GetPointAtShare(wideLine, wideShares, s);
-                double[] b = GetPointAtShare(narrowLine, narrowShares, s);
-                double[] c = GetPointAtShare(startLine, startShares, t);
-                double[] d = GetPointAtShare(endLine, endShares, t);
+                double[] a = GetPointAtShare(startLine, startShares, u);
+                double[] b = GetPointAtShare(endLine, endShares, u);
+                double[] c = GetPointAtShare(startSideLine, startSideShares, t);
+                double[] d = GetPointAtShare(endSideLine, endSideShares, t);
                 double[] result = new double[2];
                 for (int k = 0; k < 2; k++)
-                    result[k] = (1 - t) * a[k] + t * b[k] + (1 - s) * c[k] + s * d[k] -
-                                ((1 - s) * (1 - t) * wideLine[0][k] + s * (1 - t) * wideLine[n][k] +
-                                 (1 - s) * t * narrowLine[0][k] + s * t * narrowLine[m][k]);
+                    result[k] = (1 - t) * a[k] + t * b[k] + (1 - u) * c[k] + u * d[k] -
+                                ((1 - u) * (1 - t) * startLine[0][k] + u * (1 - t) * startLine[startLine.Length - 1][k] +
+                                 (1 - u) * t * endLine[0][k] + u * t * endLine[m][k]);
                 return result;
             };
+            // The node lines: the collar lines segment by segment, or line 1 like the start side, then the lines of the
+            // end side
             int[][] lines = new int[numOfRows + 1][];
-            lines[0] = wide;
-            lines[numOfRows] = narrow;
+            lines[0] = start;
+            lines[numOfRows] = end;
+            int lastStartLine = Math.Max(numOfCollarRows, 1);
             for (int j = 1; j < numOfRows; j++)
             {
-                int count = j == 1 ? n : m;
-                double[] shares = j == 1 ? wideShares : narrowShares;
-                lines[j] = new int[count + 1];
-                lines[j][0] = startSide[j];
-                lines[j][count] = endSide[j];
-                for (int i = 1; i < count; i++)
+                double t = (double)j / numOfRows;
+                List<int> line = new List<int>() { startSide[j] };
+                if (j <= lastStartLine)
                 {
-                    lines[j][i] = points.Count;
-                    points.Add(map(shares[i], (double)j / numOfRows));
+                    int[] segmentCounts = numOfCollarRows > 0 ? plan.CollarSegmentCounts[j] :
+                                                                new int[] { start.Length - 1 };
+                    for (int segment = 0; segment < segmentCounts.Length; segment++)
+                    {
+                        double u0 = startShares[startCorners[segment]];
+                        double u1 = startShares[startCorners[segment + 1]];
+                        int count = segmentCounts[segment];
+                        for (int i = 1; i <= count; i++)
+                        {
+                            if (segment == segmentCounts.Length - 1 && i == count) break;
+                            line.Add(points.Count);
+                            points.Add(numOfCollarRows > 0 ? map(u0 + (u1 - u0) * i / count, t) :
+                                                             map(startShares[i], t));
+                        }
+                    }
                 }
+                else
+                {
+                    for (int i = 1; i < m; i++)
+                    {
+                        line.Add(points.Count);
+                        points.Add(map(endShares[i], t));
+                    }
+                }
+                line.Add(endSide[j]);
+                lines[j] = line.ToArray();
             }
             List<int[]> elements = new List<int[]>();
-            for (int i = 0; i < n; i++) elements.Add(new int[] { lines[0][i], lines[0][i + 1], lines[1][i + 1], lines[1][i] });
-            for (int j = 2; j < numOfRows; j++)
+            Action<int, int, int, int> addQuad = (a, b, c, d) => elements.Add(new int[] { a, b, c, d });
+            // The collar rows: the segments straight, joined at every corner by one corner quad
+            for (int j = 0; j < numOfCollarRows; j++)
             {
-                for (int i = 0; i < m; i++)
-                    elements.Add(new int[] { lines[j][i], lines[j][i + 1], lines[j + 1][i + 1], lines[j + 1][i] });
-            }
-            HashSet<int> startSet = new HashSet<int>(starts);
-            int below = 0;
-            for (int above = 0; above < n; below++)
-            {
-                if (!startSet.Contains(above))
+                int[] above = lines[j];
+                int[] below = lines[j + 1];
+                int[] aboveJoins = new int[] { 0 }.Concat(j == 0 ? startCorners.Skip(1).Take(startCorners.Length - 2) :
+                                                                    plan.CollarJoins[j])
+                                                   .Concat(new int[] { above.Length - 1 }).ToArray();
+                int[] belowJoins = new int[] { 0 }.Concat(plan.CollarJoins[j + 1])
+                                                   .Concat(new int[] { below.Length - 1 }).ToArray();
+                int numOfSegments = aboveJoins.Length - 1;
+                for (int segment = 0; segment < numOfSegments; segment++)
                 {
-                    elements.Add(new int[] { lines[1][above], lines[1][above + 1], lines[2][below + 1], lines[2][below] });
-                    above++;
+                    int from = aboveJoins[segment] + (segment > 0 ? 1 : 0);
+                    int to = aboveJoins[segment + 1] - (segment < numOfSegments - 1 ? 1 : 0);
+                    int belowFrom = belowJoins[segment];
+                    if (to - from != belowJoins[segment + 1] - belowFrom)
+                        throw new CaeException("The collar of the transition strip of Surface " + face.FaceId +
+                                               " does not close.");
+                    for (int i = 0; i < to - from; i++)
+                        addQuad(above[from + i], above[from + i + 1], below[belowFrom + i + 1], below[belowFrom + i]);
+                    if (segment < numOfSegments - 1)
+                    {
+                        int join = aboveJoins[segment + 1];
+                        addQuad(above[join - 1], above[join], above[join + 1], below[belowJoins[segment + 1]]);
+                    }
+                }
+            }
+            // Without a collar the first row runs straight along the start side
+            if (numOfCollarRows == 0)
+            {
+                for (int i = 0; i < start.Length - 1; i++)
+                    addQuad(lines[0][i], lines[0][i + 1], lines[1][i + 1], lines[1][i]);
+            }
+            // The transitions between the transition line and the next
+            int[] low = lines[plan.TransitionLine];
+            int[] high = lines[plan.TransitionLine + 1];
+            HashSet<int> startSet = new HashSet<int>(plan.TransitionStarts);
+            int ih = 0;
+            for (int il = 0; il < low.Length - 1;)
+            {
+                if (!startSet.Contains(il))
+                {
+                    addQuad(low[il], low[il + 1], high[ih + 1], high[ih]);
+                    il++;
+                    ih++;
                     continue;
                 }
-                int t0 = lines[1][above];
-                int t1 = lines[1][above + 1];
-                int t2 = lines[1][above + 2];
-                int t3 = lines[1][above + 3];
-                int b0 = lines[2][below];
-                int b1 = lines[2][below + 1];
-                int p1 = points.Count;
-                points.Add(new double[] { (3 * points[t1][0] + 2 * points[b0][0] + points[b1][0]) / 6,
-                                          (3 * points[t1][1] + 2 * points[b0][1] + points[b1][1]) / 6 });
-                int p2 = points.Count;
-                points.Add(new double[] { (3 * points[t2][0] + points[b0][0] + 2 * points[b1][0]) / 6,
-                                          (3 * points[t2][1] + points[b0][1] + 2 * points[b1][1]) / 6 });
-                elements.Add(new int[] { t0, t1, p1, b0 });
-                elements.Add(new int[] { t1, t2, p2, p1 });
-                elements.Add(new int[] { t2, t3, b1, p2 });
-                elements.Add(new int[] { p1, p2, b1, b0 });
-                above += 3;
+                if (plan.IsReversed)
+                {
+                    int b0 = low[il];
+                    int b1 = low[il + 1];
+                    int t0 = high[ih];
+                    int t1 = high[ih + 1];
+                    int t2 = high[ih + 2];
+                    int t3 = high[ih + 3];
+                    int p1 = AddTransitionNode(points, t1, b0, b1, true);
+                    int p2 = AddTransitionNode(points, t2, b0, b1, false);
+                    addQuad(b0, b1, p2, p1);
+                    addQuad(b0, p1, t1, t0);
+                    addQuad(p1, p2, t2, t1);
+                    addQuad(p2, b1, t3, t2);
+                    il += 1;
+                    ih += 3;
+                }
+                else
+                {
+                    int t0 = low[il];
+                    int t1 = low[il + 1];
+                    int t2 = low[il + 2];
+                    int t3 = low[il + 3];
+                    int b0 = high[ih];
+                    int b1 = high[ih + 1];
+                    int p1 = AddTransitionNode(points, t1, b0, b1, true);
+                    int p2 = AddTransitionNode(points, t2, b0, b1, false);
+                    addQuad(t0, t1, p1, b0);
+                    addQuad(t1, t2, p2, p1);
+                    addQuad(t2, t3, b1, p2);
+                    addQuad(p1, p2, b1, b0);
+                    il += 3;
+                    ih += 1;
+                }
             }
-            if (below != m) throw new CaeException("The transition strip of Surface " + face.FaceId + " ends at the " +
-                                                    below + "th of " + m + " elements.");
+            if (ih != high.Length - 1)
+                throw new CaeException("The transitions of the strip of Surface " + face.FaceId + " end at the " + ih +
+                                       "th of " + (high.Length - 1) + " elements.");
+            // The rows of the end side
+            for (int j = plan.TransitionLine + 1; j < numOfRows; j++)
+            {
+                for (int i = 0; i < m; i++) addQuad(lines[j][i], lines[j][i + 1], lines[j + 1][i + 1], lines[j + 1][i]);
+            }
             double area = 0;
             foreach (var element in elements) area += GetSignedArea(element.Select(node => points[node]).ToArray());
             if (area < 0)
@@ -667,26 +762,16 @@ namespace CaeMesh
             return SmoothAndPlace(face, chart, points, elements, numOfBoundaryNodes, out reason);
         }
         /// <summary>
-        /// The first elements of the line of n elements that the given number of transitions of three elements to one
-        /// start at, spread evenly and symmetrically about the middle of the line, at least one element apart and from
-        /// its ends; null when they do not fit.
+        /// Adds the inner node of a transition of three elements to one by the node of the three it is joined to, toward
+        /// the first or the second node of the one, and returns it.
         /// </summary>
-        public static int[] GetStripTransitionStarts(int n, int numOfTransitions)
+        private static int AddTransitionNode(List<double[]> points, int three, int one0, int one1, bool towardFirst)
         {
-            if (numOfTransitions < 1) return null;
-            int[] starts = new int[numOfTransitions];
-            for (int t = 0; t < numOfTransitions; t++)
-            {
-                if (2 * t < numOfTransitions)
-                    starts[t] = (int)Math.Floor((t + 0.5) * n / numOfTransitions - 1.5 + 0.5);
-                else starts[t] = n - 3 - starts[numOfTransitions - 1 - t];
-            }
-            if (starts[0] < 1 || starts[numOfTransitions - 1] + 3 > n - 1) return null;
-            for (int t = 1; t < numOfTransitions; t++)
-            {
-                if (starts[t] < starts[t - 1] + 4) return null;
-            }
-            return starts;
+            double w0 = towardFirst ? 2 : 1;
+            double w1 = towardFirst ? 1 : 2;
+            points.Add(new double[] { (3 * points[three][0] + w0 * points[one0][0] + w1 * points[one1][0]) / 6,
+                                      (3 * points[three][1] + w0 * points[one0][1] + w1 * points[one1][1]) / 6 });
+            return points.Count - 1;
         }
         private static double[] GetShares(double[][] polyline)
         {

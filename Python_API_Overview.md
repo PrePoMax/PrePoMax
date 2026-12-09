@@ -1163,8 +1163,10 @@ or the mesh laid on it, puts at a node of the boundary another number of element
 angle there in space (two at a smooth point, one at a corner up to about 126 degrees), whether a round hole is one
 edge or several. A curved face of four corners that stand out, whose patches the counts do not
 keep, is laid as one transition strip instead: two opposite sides held at counts that differ by an even number, the
-other two its rows (four at least), and in its second row one transition of three elements to one per two elements of
-difference, spread evenly. A plane sweep
+other two its rows (four at least), and one transition of three elements to one per two elements of difference,
+spread evenly. When one held side has corners inside it, as a crown of several edges, two collar rows run along it
+and turn at each corner with one corner quad, so the corner keeps one element and each row loses one element on
+either side of it; the transitions then run forward or in reverse from the second collar line. A plane sweep
 source that no single grid covers is split into patches the same way, its cuts and the parts of its edges counted in
 the interval assignment of the sweep; a curved one is not. A
 face of

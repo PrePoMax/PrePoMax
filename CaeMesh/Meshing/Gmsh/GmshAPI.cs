@@ -7801,7 +7801,7 @@ namespace CaeMesh
                     if (droppedStrips.ContainsKey(face)) continue;
                     int rowSide;
                     reason = stripRowSides.TryGetValue(face, out rowSide) ?
-                             GetStripCountReason(GetStripSideEdgeIds(face), rowSide, edgeId => edgeIdCount[edgeId]) :
+                             GetStripCountReason(face, rowSide, edgeId => edgeIdCount[edgeId]) :
                              "its transition strip has no two opposite sides held at different numbers of elements";
                     if (reason != null) droppedStrips.Add(face, reason);
                 }
@@ -9116,24 +9116,34 @@ namespace CaeMesh
             return -1;
         }
         /// <summary>
-        /// Why the numbers of elements leave no transition strip: rows unequal or fewer than MinNumOfStripRows, the
-        /// other sides apart by an odd number, or no room for their transitions; null when they leave one.
+        /// Why the numbers of elements leave no transition strip (PatchStripPlan): the sides split at the vertices inside
+        /// them whose angle on the face the boundary rule gives one element; null when they leave one.
         /// </summary>
-        private static string GetStripCountReason(int[][] sides, int rowSide, Func<int, int> getCount)
+        private static string GetStripCountReason(PatchFace face, int rowSide, Func<int, int> getCount)
         {
-            int[] sums = sides.Select(side => side.Sum(getCount)).ToArray();
-            int rows = sums[rowSide];
-            if (rows != sums[rowSide + 2] || rows < GmshPatchMesher.MinNumOfStripRows)
-                return "the rows of its transition strip, " + sums[rowSide] + " and " + sums[rowSide + 2] + ", are not " +
-                       "equal and " + GmshPatchMesher.MinNumOfStripRows + " at least";
-            int wide = Math.Max(sums[rowSide + 1], sums[(rowSide + 3) % 4]);
-            int narrow = Math.Min(sums[rowSide + 1], sums[(rowSide + 3) % 4]);
-            if ((wide - narrow) % 2 != 0)
-                return "the sides of its transition strip, " + wide + " and " + narrow + " elements, differ by an odd " +
-                       "number";
-            if (GmshPatchMesher.GetStripTransitionStarts(wide, (wide - narrow) / 2) == null)
-                return "its transition strip from " + wide + " to " + narrow + " elements has no room for its transitions";
-            return null;
+            int[] loopEdgeIds = face.LoopEdgeIds[0];
+            int[] corners = face.StripCorners;
+            double[] anglesDeg = face.VertexAnglesDeg;
+            int[][] sideSegmentCounts = new int[4][];
+            for (int s = 0; s < 4; s++)
+            {
+                List<int> segments = new List<int>();
+                int count = 0;
+                for (int e = corners[s]; e != corners[(s + 1) % 4]; e = (e + 1) % loopEdgeIds.Length)
+                {
+                    if (e != corners[s] && anglesDeg != null && PatchFace.GetCornerCount(anglesDeg[e]) == 1)
+                    {
+                        segments.Add(count);
+                        count = 0;
+                    }
+                    count += getCount(loopEdgeIds[e]);
+                }
+                segments.Add(count);
+                sideSegmentCounts[s] = segments.ToArray();
+            }
+            string reason;
+            PatchStripPlan.Create(sideSegmentCounts, rowSide, out reason);
+            return reason;
         }
         private static int GetCurvedPatchMinimumCount(int countBefore)
         {

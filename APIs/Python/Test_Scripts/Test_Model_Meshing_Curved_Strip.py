@@ -4,14 +4,17 @@
 #Checks the transition strip of a curved face whose patches cannot be kept: the two twin B-spline faces of the
 #boundary of gmsh's component8.step (vendored with the gmsh SDK), each a band of seven corners between transfinite faces:
 #a crown of four edges of 6 + 13 + 14 + 6 = 39 elements, an arc of 33 and two feet of 4, both feet shared by the twins.
-#No partition of either face with all its patch corners on the boundary fits these counts. The transition strip of four
-#rows would put two elements at each of the three crown vertices of about 108 degrees, where the boundary rule gives
-#one, so both faces are meshed free with that reason.
+#No partition of either face with all its patch corners on the boundary fits these counts, so each is laid as one strip
+#of four rows: two collar rows along the crown that turn at its three corners of about 108 degrees with one corner quad
+#each, so that every crown vertex keeps one element (39 -> 33 -> 27 elements, a node of five elements at every turn of
+#the second), then three transitions of one element to three in reverse (27 -> 33) and a row to the arc.
 #
 #  - the boundary of the solid is written by gmsh as a BREP into the work folder, imported and meshed by the shell item
 #    with the quad-dominant recombination at the size of the corpus (bounding box diagonal / 40, 1.64);
-#  - both band faces are quadrilaterals only and each wrote that it is meshed free for two elements at a crown vertex
-#    whose angle asks for one.
+#  - both band faces are quadrilaterals only, as many as recorded, with the irregular inner nodes of the collar and
+#    the transitions only - six of three elements and nine of five - none of them a node of an element on the
+#    boundary, one element at every crown vertex and foot corner, two at every other node of the boundary, a worst
+#    corner sine as recorded, and no message about them.
 #
 #  PrePoMax.com --script Test_Model_Meshing_Curved_Strip.py -g No -x Yes -w <dir>
 #
@@ -33,7 +36,7 @@ MODEL = os.path.join(HERE, "..", "..", "..", "ThirdParty", "gmsh-4.13.0-Windows6
 SIZE = 1.64
 BAND_AREA = 305.33
 # The quads of each band face and the floor of its worst corner sine; filled from a run of the script with RECORD set
-EXPECTED = {"quads": 147, "min_sine": 0.75}
+EXPECTED = {"quads": 135, "min_sine": 0.70}
 RECORD = os.environ.get("PMX_STRIP_RECORD") is not None
 
 
@@ -139,13 +142,32 @@ def main():
     geometry_ids = [int(i) for i in face_data.geometry_ids]
     bands = [k for k in range(len(areas)) if abs(areas[k] - BAND_AREA) < 0.1]
     check(len(bands) == 2, "the two band faces were not found by their area: " + str(sorted(areas)))
-    check(len(written) == 2 and all("elements at the vertex where Edge" in line and "asks for 1" in line
-                                    for line in written), "the bands wrote: " + str(written))
+    check(written == [], "the strips wrote: " + str(written))
     for k in bands:
         elements = corner_lists(meshed[0], sorted(elements_on(geometry_ids[k]) & part_elements))
-        print("band face %d: %d elements, %d quads" % (k + 1, len(elements),
-                                                       len([e for e in elements if len(e) == 4])))
-        check(all(len(element) == 4 for element in elements), "a band face has triangles")
+        boundary = boundary_nodes(elements)
+        valence = {}
+        for element in elements:
+            for node in element: valence[node] = valence.get(node, 0) + 1
+        irregular = [node for node in valence if node not in boundary and valence[node] != 4]
+        on_boundary_elements = set(node for element in elements if any(n in boundary for n in element)
+                                   for node in element)
+        quads = len([element for element in elements if len(element) == 4])
+        sine = round(min_corner_sine(xyz, elements), 3)
+        print("band face %d: %d elements, %d quads, irregular inner nodes %s, worst corner sine %.3f" %
+              (k + 1, len(elements), quads, sorted(valence[node] for node in irregular), sine))
+        check(quads == len(elements), "a band face has triangles")
+        check(sorted(valence[node] for node in irregular) == [3] * 6 + [5] * 9,
+              "a band face has the irregular inner nodes " + str(sorted(valence[node] for node in irregular)))
+        check(not any(node in on_boundary_elements for node in irregular),
+              "an irregular node of a band face is a node of an element on its boundary")
+        corners = sorted(valence[node] for node in boundary if valence[node] == 1)
+        check(len(corners) == 7 and all(valence[node] in (1, 2) for node in boundary),
+              "a band face has %d boundary nodes of one element, and boundary valences %s" %
+              (len(corners), sorted(set(valence[node] for node in boundary))))
+        check(quads == EXPECTED["quads"], "a band face has %d quads instead of %d" % (quads, EXPECTED["quads"]))
+        if EXPECTED["min_sine"] is None: check(False, "no worst corner sine is recorded")
+        else: check(sine >= EXPECTED["min_sine"], "a band face has a corner of the sine %.3f" % sine)
     print("TEST PASSED")
 
 
