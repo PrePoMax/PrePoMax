@@ -151,7 +151,10 @@ namespace CaeMesh
             LaidMesh laid;
             try
             {
-                IntervalSolution solution = SolveCounts(layout, numOfEdges, getCount);
+                // A face split along its mirror line takes the same counts on both sides of it where its edges allow
+                IntervalSolution solution = SolveCounts(layout, numOfEdges, getCount, layout.MirrorRows.Count > 0);
+                if (layout.MirrorRows.Count > 0 && (!solution.HasCounts || solution.ViolatedRows.Count > 0))
+                    solution = SolveCounts(layout, numOfEdges, getCount, false);
                 if (!solution.HasCounts || solution.ViolatedRows.Count > 0)
                 {
                     reason = "no numbers of elements of its cuts fit the numbers of its edges (" + solution.StatusName +
@@ -233,9 +236,11 @@ namespace CaeMesh
                             QuadSmoothing.GetMinScaledJacobian(points, elementArray, -1));
         }
         /// <summary>
-        /// The numbers of elements of the parts of the edges and of the cuts, the edges held.
+        /// The numbers of elements of the parts of the edges and of the cuts, the edges held; mirrored, with the
+        /// mirror rows of the layout as well.
         /// </summary>
-        private static IntervalSolution SolveCounts(PatchCountLayout layout, int numOfEdges, Func<int, int> getCount)
+        private static IntervalSolution SolveCounts(PatchCountLayout layout, int numOfEdges, Func<int, int> getCount,
+                                                    bool mirrored)
         {
             IntervalProblem problem = new IntervalProblem(id => id > 0 ? getCount(id - 1) : layout.Targets[id]);
             for (int e = 0; e < numOfEdges; e++) problem.FixEdge(e + 1, getCount(e));
@@ -246,6 +251,9 @@ namespace CaeMesh
             }
             for (int r = 0; r < layout.Rows.Count; r++)
                 problem.AddEqualSums("Row " + r, IntervalRowTierEnum.Hard, layout.Rows[r][0], layout.Rows[r][1]);
+            for (int r = 0; mirrored && r < layout.MirrorRows.Count; r++)
+                problem.AddEqualSums("Mirror row " + r, IntervalRowTierEnum.Hard, layout.MirrorRows[r][0],
+                                     layout.MirrorRows[r][1]);
             return problem.Solve(false, IntervalTimeoutSeconds);
         }
         /// <summary>

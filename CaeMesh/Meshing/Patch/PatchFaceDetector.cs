@@ -20,6 +20,7 @@ namespace CaeMesh
     public static class PatchFaceDetector
     {
         // Variables
+        private const double EdgeImageTolerance = 2E-3;
 
 
         // Methods
@@ -53,10 +54,43 @@ namespace CaeMesh
             PatchPlan plan = PatchPartition.Partition(loops);
             // A face its own lattice covers without a cut is left to the detectors of such faces
             if (plan == null || plan.Cuts.Length == 0) return null;
-            return GetPatchFace(faceId, loopsEdgeIds, loopsVertexIds, frame, mirrored, plan);
+            int[] edgeImages = plan.MirrorLine != null ? GetEdgeImages(loops, plan.MirrorLine) : null;
+            return GetPatchFace(faceId, loopsEdgeIds, loopsVertexIds, frame, mirrored, plan, edgeImages);
+        }
+        /// <summary>
+        /// The index over all loops of the image of every edge across the mirror line: the edge that starts where the
+        /// image of its end lies, ends where that of its start lies and passes the image of its middle. Null when an
+        /// edge has no image.
+        /// </summary>
+        private static int[] GetEdgeImages(double[][][][] loops, double[][] line)
+        {
+            double[][][] polylines = loops.SelectMany(loop => loop).ToArray();
+            double[][] points = polylines.SelectMany(polyline => polyline).ToArray();
+            double size = Math.Max(points.Max(point => point[0]) - points.Min(point => point[0]),
+                                   points.Max(point => point[1]) - points.Min(point => point[1]));
+            double tolerance = EdgeImageTolerance * size;
+            int numOfEdges = polylines.Length;
+            double[][] middles = polylines.Select(polyline => PatchPiece.PointAt(polyline,
+                                                              0.5 * PatchPiece.GetLength(polyline))).ToArray();
+            int[] images = new int[numOfEdges];
+            for (int e = 0; e < numOfEdges; e++)
+            {
+                double[] start = PatchSymmetry.Reflect(line, polylines[e][0]);
+                double[] end = PatchSymmetry.Reflect(line, polylines[e][polylines[e].Length - 1]);
+                double[] middle = PatchSymmetry.Reflect(line, middles[e]);
+                images[e] = -1;
+                for (int i = 0; i < numOfEdges && images[e] < 0; i++)
+                {
+                    if (PatchPiece.GetDistance(polylines[i][0], end) <= tolerance &&
+                        PatchPiece.GetDistance(polylines[i][polylines[i].Length - 1], start) <= tolerance &&
+                        PatchPiece.GetDistance(middles[i], middle) <= tolerance) images[e] = i;
+                }
+                if (images[e] < 0) return null;
+            }
+            return images;
         }
         private static PatchFace GetPatchFace(int faceId, int[][] loopsEdgeIds, int[][] loopsVertexIds,
-                                              double[][] frame, bool mirrored, PatchPlan plan)
+                                              double[][] frame, bool mirrored, PatchPlan plan, int[] edgeImages)
         {
             PatchGraph graph = plan.Graph;
             double[] lengths = graph.CadLengths;
@@ -114,7 +148,7 @@ namespace CaeMesh
                                                                                  graph.GetPoint(cut.End))).ToArray();
             return new PatchFace(faceId, loopsEdgeIds, loopsVertexIds, frameValues, mirrored, startVertices,
                                  startEdges, startShares, endVertices, endEdges, endShares, cutLengths, annuli, kinds,
-                                 ids, fromShares, toShares, directions, edgeTurns, cycles);
+                                 ids, fromShares, toShares, directions, edgeTurns, cycles, edgeImages);
         }
         /// <summary>
         /// The loops of the face in the plane of its outer loop, each a list of the polylines of its edges, the outer

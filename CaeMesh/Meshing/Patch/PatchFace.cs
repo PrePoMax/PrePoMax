@@ -25,6 +25,8 @@ namespace CaeMesh
     /// shares of their length, or cuts, forward from their start or reversed. A lattice gives every piece the direction
     /// of its first logical side, 0, 1, 2 and 3 for +i, +j, -i and -j, and the quarter turns it takes along the piece,
     /// where the piece splits into that many more logical sides of as many elements.
+    /// A face split along a mirror line of its own names the image of every edge across that line, which runs
+    /// against it.
     /// </summary>
     [PmxType(2156)]
     public class PatchFace
@@ -50,6 +52,7 @@ namespace CaeMesh
         [PmxKey(17)] private int[][] _pieceEdgeTurns;
         [PmxKey(18)] private int[][] _pieceCycles;
         [PmxKey(19)] private double[] _cutLengths;
+        [PmxKey(21)] private int[] _edgeImages;
 
 
         // Properties
@@ -84,6 +87,11 @@ namespace CaeMesh
         /// The cycle of every piece of an annulus: 0 for the outer one, 1 for the hole.
         /// </summary>
         public int[][] PieceCycles { get { return _pieceCycles; } }
+        /// <summary>
+        /// The index over all loops of the mirror image of every edge, of an edge the mirror line crosses its own;
+        /// null when the face was not split along a mirror line.
+        /// </summary>
+        public int[] EdgeImages { get { return _edgeImages; } }
 
 
         // Constructors
@@ -91,7 +99,7 @@ namespace CaeMesh
                          int[] cutStartVertices, int[] cutStartEdges, double[] cutStartShares, int[] cutEndVertices,
                          int[] cutEndEdges, double[] cutEndShares, double[] cutLengths, bool[] annuli, int[][] pieceKinds, int[][] pieceIds,
                          double[][] pieceFromShares, double[][] pieceToShares, int[][] pieceDirections,
-                         int[][] pieceEdgeTurns, int[][] pieceCycles)
+                         int[][] pieceEdgeTurns, int[][] pieceCycles, int[] edgeImages = null)
         {
             _faceId = faceId;
             _loopEdgeIds = loopEdgeIds;
@@ -113,6 +121,7 @@ namespace CaeMesh
             _pieceDirections = pieceDirections;
             _pieceEdgeTurns = pieceEdgeTurns;
             _pieceCycles = pieceCycles;
+            _edgeImages = edgeImages;
         }
 
 
@@ -126,7 +135,7 @@ namespace CaeMesh
                                  _loopVertexIds, _frame, _mirrored, _cutStartVertices, _cutStartEdges,
                                  _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli, _pieceKinds,
                                  _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections, _pieceEdgeTurns,
-                                 _pieceCycles);
+                                 _pieceCycles, _edgeImages);
         }
         /// <summary>
         /// The same face with other ids of its face, edges and vertices.
@@ -136,7 +145,7 @@ namespace CaeMesh
             return new PatchFace(faceId, loopEdgeIds, loopVertexIds, _frame, _mirrored, _cutStartVertices,
                                  _cutStartEdges, _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli,
                                  _pieceKinds, _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections,
-                                 _pieceEdgeTurns, _pieceCycles);
+                                 _pieceEdgeTurns, _pieceCycles, _edgeImages);
         }
         /// <summary>
         /// The point in the plane of the face.

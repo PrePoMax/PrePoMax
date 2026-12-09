@@ -7510,6 +7510,13 @@ namespace CaeMesh
                                                      .Concat(submapped.Select(face => face.FaceId))
                                                      .Concat(rings.Select(face => face.FaceId)),
                                                 lenses.Select(face => face.FaceId), submapped);
+                // A face split along its own mirror line that a mirror plane of the part maps onto itself the same way
+                // is asked for equal counts on the two sides of the line as the part is, where the counts allow
+                foreach (var face in patchFaces)
+                {
+                    if (mirrorRows != null && IsPatchFaceMirrored(face))
+                        mirrorRows.EqualSides.AddRange(patchLayouts[face].MirrorRows);
+                }
                 List<SubmapSeparation> unbalancedSeparations;
                 unbalanced = TransfiniteEdgeCountBalancer.Balance(edgeIdCount, targetCounts, pinnedEdgeIds, allPairs,
                                                                   triples, separations, out unbalancedTriples,
@@ -8876,6 +8883,25 @@ namespace CaeMesh
         private static string GetSideNumberWord(int numOfSides)
         {
             return numOfSides == 3 ? "three" : numOfSides.ToString();
+        }
+        /// <summary>
+        /// Whether a mirror plane of the part maps every edge of the face split along its own mirror line onto the
+        /// image the face names for it, each edge one piece.
+        /// </summary>
+        private bool IsPatchFaceMirrored(PatchFace face)
+        {
+            if (face.EdgeImages == null) return false;
+            int[] edgeIds = face.LoopEdgeIds.SelectMany(ids => ids).ToArray();
+            int imageId;
+            foreach (var plane in _mirrorPlanes)
+            {
+                bool mapped = true;
+                for (int e = 0; e < edgeIds.Length && mapped; e++)
+                    mapped = plane.PieceIdImageId != null && plane.PieceIdImageId.TryGetValue(edgeIds[e], out imageId) &&
+                             imageId == edgeIds[face.EdgeImages[e]];
+                if (mapped) return true;
+            }
+            return false;
         }
         private static bool IsPatchVariable(int id)
         {

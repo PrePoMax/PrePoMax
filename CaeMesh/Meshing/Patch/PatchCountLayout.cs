@@ -20,7 +20,9 @@ namespace CaeMesh
     /// lattice turns along it, the sides of a piece equal and adding up to the piece. The sides of a lattice that run
     /// one way add up to those that run back; the outer cycle of an annulus adds up to its hole. The variables that are no
     /// edges get ids counting down from the first virtual id, and targets: the share of the count of their edge, the
-    /// length of a cut over the element size, the share of a piece.
+    /// length of a cut over the element size, the share of a piece. On a face split along its mirror line the mirror
+    /// rows ask the part of an edge and the cut for the count of their images, which an edge the line crosses can
+    /// give with an even count only; they are kept apart from the rows, since the mesh can do without them.
     /// </summary>
     public class PatchCountLayout
     {
@@ -33,8 +35,10 @@ namespace CaeMesh
         private readonly List<int>[] _sideDirections;
         private readonly Dictionary<int, int> _targets;
         private readonly List<int[][]> _rows;
+        private readonly List<int[][]> _mirrorRows;
         private readonly int _lastVirtualId;
         private const double ShareTolerance = 1E-9;
+        private const double MirrorShareTolerance = 5E-3;
 
 
         // Properties
@@ -55,6 +59,10 @@ namespace CaeMesh
         /// The rows: each two lists of variables whose sums are equal.
         /// </summary>
         public List<int[][]> Rows { get { return _rows; } }
+        /// <summary>
+        /// The rows of a mirrored face: each a variable and its image, whose counts are equal on a mirrored mesh.
+        /// </summary>
+        public List<int[][]> MirrorRows { get { return _mirrorRows; } }
         public int LastVirtualId { get { return _lastVirtualId; } }
 
 
@@ -173,6 +181,8 @@ namespace CaeMesh
                 for (int d = 0; d < 2; d++) _rows.Add(new int[][] { byDirection[d].ToArray(), byDirection[d + 2].ToArray() });
             }
             _lastVirtualId = nextId + 1;
+            _mirrorRows = new List<int[][]>();
+            if (face.EdgeImages != null) AddMirrorRows(face);
         }
 
 
@@ -185,6 +195,76 @@ namespace CaeMesh
                 if (Math.Abs(splits[j] - share) < ShareTolerance) return j;
             }
             return -1;
+        }
+        /// <summary>
+        /// The mirror rows: the part of an edge between two shares and the part of its image between the shares
+        /// counted from its other end, and a cut and the cut between the images of its ends.
+        /// </summary>
+        private void AddMirrorRows(PatchFace face)
+        {
+            int[] images = face.EdgeImages;
+            int numOfEdges = images.Length;
+            int[] nextEdges = new int[numOfEdges];
+            int first = 0;
+            foreach (var loop in face.LoopEdgeIds)
+            {
+                for (int k = 0; k < loop.Length; k++) nextEdges[first + k] = first + (k + 1) % loop.Length;
+                first += loop.Length;
+            }
+            for (int e = 0; e < numOfEdges; e++)
+            {
+                int image = images[e];
+                for (int j = 0; j < _segmentIds[e].Length; j++)
+                {
+                    int imageIndex = GetMirrorSplitIndex(image, 1 - _splits[e][j + 1]);
+                    if (imageIndex < 0 || imageIndex >= _segmentIds[image].Length ||
+                        Math.Abs(_splits[image][imageIndex + 1] - (1 - _splits[e][j])) > MirrorShareTolerance) continue;
+                    int id = _segmentIds[e][j];
+                    int imageId = _segmentIds[image][imageIndex];
+                    if (id == imageId || !_targets.ContainsKey(id) || !_targets.ContainsKey(imageId)) continue;
+                    if (image > e || (image == e && imageIndex > j))
+                        _mirrorRows.Add(new int[][] { new int[] { id }, new int[] { imageId } });
+                }
+            }
+            int numOfCuts = face.NumberOfCuts;
+            for (int c = 0; c < numOfCuts; c++)
+            {
+                int startVertex = face.CutStartVertices[c] < 0 ? -1 : nextEdges[images[face.CutStartVertices[c]]];
+                int startEdge = face.CutStartVertices[c] < 0 ? images[face.CutStartEdges[c]] : -1;
+                int endVertex = face.CutEndVertices[c] < 0 ? -1 : nextEdges[images[face.CutEndVertices[c]]];
+                int endEdge = face.CutEndVertices[c] < 0 ? images[face.CutEndEdges[c]] : -1;
+                double startShare = 1 - face.CutStartShares[c];
+                double endShare = 1 - face.CutEndShares[c];
+                for (int i = c + 1; i < numOfCuts; i++)
+                {
+                    bool forward = IsCutEnd(face.CutStartVertices[i], face.CutStartEdges[i], face.CutStartShares[i],
+                                            startVertex, startEdge, startShare) &&
+                                   IsCutEnd(face.CutEndVertices[i], face.CutEndEdges[i], face.CutEndShares[i], endVertex,
+                                            endEdge, endShare);
+                    bool reversed = IsCutEnd(face.CutStartVertices[i], face.CutStartEdges[i], face.CutStartShares[i],
+                                             endVertex, endEdge, endShare) &&
+                                    IsCutEnd(face.CutEndVertices[i], face.CutEndEdges[i], face.CutEndShares[i],
+                                             startVertex, startEdge, startShare);
+                    if (!forward && !reversed) continue;
+                    _mirrorRows.Add(new int[][] { new int[] { _cutIds[c] }, new int[] { _cutIds[i] } });
+                    break;
+                }
+            }
+        }
+        private int GetMirrorSplitIndex(int edge, double share)
+        {
+            double[] splits = _splits[edge];
+            for (int j = 0; j < splits.Length; j++)
+            {
+                if (Math.Abs(splits[j] - share) < MirrorShareTolerance) return j;
+            }
+            return -1;
+        }
+        private static bool IsCutEnd(int vertex, int edge, double share, int otherVertex, int otherEdge,
+                                     double otherShare)
+        {
+            if (vertex >= 0 || otherVertex >= 0) return vertex == otherVertex;
+            return edge == otherEdge && Math.Abs(share - otherShare) < MirrorShareTolerance;
         }
         private int GetTarget(int id, Func<int, int> getEdgeCount)
         {
