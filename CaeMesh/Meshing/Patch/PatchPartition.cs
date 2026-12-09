@@ -26,8 +26,9 @@ namespace CaeMesh
     /// normal at a vertex where an arc meets a line, and chords across a neck of the region. Of the solutions of a
     /// region whose worst corner is within MinQualityTolerance of the best one, the one is taken whose lattices take
     /// the fewest quarter turns along the edges of the face, then, within MeanQualityTolerance, the one with the best
-    /// corners in the mean, then the one with the fewest cuts. Neither this choice nor the lattice of a patch depends
-    /// on the order in which the loops, the moves or the turns of a lattice are listed.
+    /// corners in the mean, then the one with the fewest cuts, the shortest cuts and the most cuts ending at a
+    /// vertex. Neither this choice nor the lattice of a patch depends on the order in which the loops, the
+    /// moves or the turns of a lattice are listed.
     /// </summary>
     public class PatchPartition
     {
@@ -108,6 +109,8 @@ namespace CaeMesh
         private const double DirectionToleranceDeg = 1;
         private const double Epsilon = 1E-9;
         private const int ChoiceDigits = 6;
+        private const int CutLengthDigits = 4;
+        private const int SolutionQualityDigits = 3;
         private const double CanonicalLengthShare = 1E-4;
 
 
@@ -348,7 +351,8 @@ namespace CaeMesh
         /// The solution taken of those found for a region, whatever order they were found in: of those whose worst
         /// corner is within MinQualityTolerance of the best one the ones with the fewest quarter turns along the edges,
         /// of these the ones whose mean is within MeanQualityTolerance of the best one, of these the ones with the
-        /// fewest cuts, and of these the one with the better worst corner, the better mean and the shorter cuts.
+        /// fewest cuts, and of these the one with the better worst corner and the better mean, to three digits, the
+        /// shorter cuts and the more cuts that end at a vertex.
         /// </summary>
         private static PatchSolution GetBest(PatchGraph graph, List<PatchSolution> candidates)
         {
@@ -360,12 +364,15 @@ namespace CaeMesh
             double meanQuality = kept.Max(candidate => candidate.MeanQuality) - MeanQualityTolerance;
             kept = kept.Where(candidate => candidate.MeanQuality >= meanQuality).ToList();
             int numOfCuts = kept.Min(candidate => candidate.Cuts.Count);
+            double size = graph.CadLengths.Sum();
             return kept.Where(candidate => candidate.Cuts.Count == numOfCuts)
-                       .OrderByDescending(candidate => Math.Round(candidate.MinQuality, ChoiceDigits))
-                       .ThenByDescending(candidate => Math.Round(candidate.MeanQuality, ChoiceDigits))
+                       .OrderByDescending(candidate => Math.Round(candidate.MinQuality, SolutionQualityDigits))
+                       .ThenByDescending(candidate => Math.Round(candidate.MeanQuality, SolutionQualityDigits))
                        .ThenBy(candidate => Math.Round(candidate.Cuts.Sum(cut =>
-                                   PatchPiece.GetDistance(graph.GetPoint(cut.Start), graph.GetPoint(cut.End))),
-                                   ChoiceDigits)).First();
+                                   PatchPiece.GetDistance(graph.GetPoint(cut.Start), graph.GetPoint(cut.End))) / size,
+                                   CutLengthDigits))
+                       .ThenByDescending(candidate => candidate.Cuts.Count(cut => cut.Start.IsVertex) +
+                                                      candidate.Cuts.Count(cut => cut.End.IsVertex)).First();
         }
         /// <summary>
         /// The quarter turns the lattice of the region takes along the parts of the edges of the face.

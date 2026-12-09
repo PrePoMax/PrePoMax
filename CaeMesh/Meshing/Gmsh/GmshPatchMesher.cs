@@ -24,8 +24,6 @@ namespace CaeMesh
     /// shared by the patches beside it; every lattice is laid by SubmapMapping, every annulus by straight radial lines
     /// between its two cycles, turned to meet where they are nearest; the joined mesh is smoothed with the nodes of the
     /// edges held, its corners below RaisedScaledJacobian raised by moving the inner nodes, and replaces what gmsh meshed unless it folds or has a corner below MinScaledJacobian.
-    /// A hole with a ring is laid on its nodes moved out by the width of the ring; they become inner nodes, and rows
-    /// of quads round the hole join them to the nodes of the hole; such a face must reach MinRingScaledJacobian.
     /// </summary>
     public static class GmshPatchMesher
     {
@@ -35,8 +33,6 @@ namespace CaeMesh
         private const int NumOfCornerSweeps = 8;
         private const double RaisedScaledJacobian = 0.7;
         private const int IntervalTimeoutSeconds = 5;
-        private const int MinNumOfRingRows = 2;
-        public const double MinRingScaledJacobian = 0.5;
 
 
         /// <summary>
@@ -48,7 +44,6 @@ namespace CaeMesh
             public int[][] Quads;
             public int NumOfFolded;
             public int NumOfRepeatedEdges;
-            public int NumOfOpenRingEdges;
             public double MinScaledJacobian;
         }
 
@@ -97,51 +92,15 @@ namespace CaeMesh
                 }
                 first += n;
             }
-            // The nodes of a hole with a ring are moved out by its width, and the patches are laid on those
-            int numOfLoops = face.LoopEdgeIds.Length;
-            double[] ringDistances = new double[numOfLoops];
-            if (face.LoopRingDistances != null) Array.Copy(face.LoopRingDistances, ringDistances, numOfLoops);
-            bool hasRings = ringDistances.Any(distance => distance > 0);
-            List<double[]>[] holeXyz = edgeXyz;
-            if (hasRings)
-            {
-                edgeXyz = (List<double[]>[])holeXyz.Clone();
-                first = 0;
-                for (int l = 0; l < numOfLoops; l++)
-                {
-                    int n = face.LoopEdgeIds[l].Length;
-                    if (ringDistances[l] > 0)
-                    {
-                        double[] centre;
-                        double radius;
-                        int firstEdge = first;
-                        if (!PatchFaceDetector.TryGetCircle(Enumerable.Range(0, n).SelectMany(k =>
-                                holeXyz[firstEdge + k].Select(face.ToPlane)).ToArray(), out centre, out radius))
-                        {
-                            reason = "the nodes of its hole with a ring do not lie on a circle";
-                            return false;
-                        }
-                        double ringRadius = radius + ringDistances[l];
-                        for (int k = 0; k < n; k++)
-                            edgeXyz[first + k] = holeXyz[first + k].Select(xyz => face.FromPlane(
-                                                     GetPointAtRadius(face.ToPlane(xyz), centre, ringRadius))).ToList();
-                    }
-                    first += n;
-                }
-            }
             // The boundary nodes loop after loop, every edge but its last node, which starts the next edge
             List<IntPtr> boundaryTags = new List<IntPtr>();
             List<double[]> points = new List<double[]>();
-            List<double[]> holePoints = new List<double[]>();
             int[][] edgeNodes = new int[numOfEdges][];
-            int[] loopStarts = new int[numOfLoops];
-            int[] loopCounts = new int[numOfLoops];
             first = 0;
             for (int l = 0; l < face.LoopEdgeIds.Length; l++)
             {
                 int n = face.LoopEdgeIds[l].Length;
                 int loopStart = points.Count;
-                loopStarts[l] = loopStart;
                 for (int k = 0; k < n; k++)
                 {
                     int e = first + k;
@@ -152,10 +111,8 @@ namespace CaeMesh
                         edgeNodes[e][i] = points.Count;
                         boundaryTags.Add(edgeTags[e][i]);
                         points.Add(face.ToPlane(edgeXyz[e][i]));
-                        holePoints.Add(face.ToPlane(holeXyz[e][i]));
                     }
                 }
-                loopCounts[l] = points.Count - loopStart;
                 for (int k = 0; k < n; k++)
                 {
                     int e = first + k;
@@ -206,7 +163,6 @@ namespace CaeMesh
                 }
                 laid = Lay(face, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, points, numOfBoundaryNodes,
                            size, out reason);
-                if (laid != null && hasRings) laid = AddRings(laid, holePoints, loopStarts, loopCounts, ringDistances);
             }
             catch (Exception ex) when (!(ex is CaeException))
             {
@@ -224,13 +180,6 @@ namespace CaeMesh
                 reason = "its patches do not join along " + laid.NumOfRepeatedEdges + " edges";
                 return false;
             }
-            if (laid.NumOfOpenRingEdges > 0)
-            {
-                reason = "the rings round its holes do not join its patches along " + laid.NumOfOpenRingEdges + " edges";
-                return false;
-            }
-            // A face with a ring is worth its rows only with a better worst corner than the ordinary floor
-            if (hasRings) minScaledJacobian = Math.Max(minScaledJacobian, MinRingScaledJacobian);
             if (!(laid.MinScaledJacobian >= minScaledJacobian))
             {
                 reason = "its patches have a quad corner of the scaled Jacobian " +
@@ -426,99 +375,6 @@ namespace CaeMesh
             mesh.NumOfRepeatedEdges = CountRepeatedEdges(quadArray);
             mesh.MinScaledJacobian = QuadSmoothing.GetMinScaledJacobian(pointArray, quadArray, 1);
             return mesh;
-        }
-        /// <summary>
-        /// Moves the nodes of every hole with a ring back onto the hole: the nodes the patches were laid on, moved out
-        /// by the width of the ring, become inner nodes, and the ring between the two is filled with rows of quads
-        /// round the hole, as many as the ring holds elements of the node spacing of the hole and no fewer than
-        /// MinNumOfRingRows, their nodes on the straight line from every node of the hole to its node moved out. The
-        /// counts of the folded quads and of the repeated edges and the worst corner are those of the whole mesh;
-        /// every edge between a ring and the patches must lie in two quads.
-        /// </summary>
-        private static LaidMesh AddRings(LaidMesh laid, List<double[]> holePoints, int[] loopStarts, int[] loopCounts,
-                                         double[] ringDistances)
-        {
-            List<double[]> points = laid.Points.ToList();
-            int[] nodes = Enumerable.Range(0, points.Count).ToArray();
-            List<int[]> ringQuads = new List<int[]>();
-            List<long> ringEdges = new List<long>();
-            for (int l = 0; l < loopStarts.Length; l++)
-            {
-                if (!(ringDistances[l] > 0)) continue;
-                int start = loopStarts[l];
-                int count = loopCounts[l];
-                double length = 0;
-                for (int i = 0; i < count; i++)
-                    length += GetDistance(holePoints[start + i], holePoints[start + (i + 1) % count]);
-                int numOfRows = Math.Max(MinNumOfRingRows, (int)Math.Round(ringDistances[l] / (length / count)));
-                int[][] rows = new int[numOfRows + 1][];
-                rows[0] = Enumerable.Range(start, count).ToArray();
-                for (int j = 1; j <= numOfRows; j++)
-                {
-                    rows[j] = new int[count];
-                    double t = (double)j / numOfRows;
-                    for (int i = 0; i < count; i++)
-                    {
-                        double[] a = holePoints[start + i];
-                        double[] b = laid.Points[start + i];
-                        rows[j][i] = points.Count;
-                        points.Add(new double[] { a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]) });
-                    }
-                }
-                for (int i = 0; i < count; i++)
-                {
-                    points[start + i] = holePoints[start + i];
-                    nodes[start + i] = rows[numOfRows][i];
-                }
-                int firstQuad = ringQuads.Count;
-                double area = 0;
-                for (int i = 0; i < count; i++)
-                {
-                    int i1 = (i + 1) % count;
-                    ringEdges.Add(GetEdgeKey(rows[numOfRows][i], rows[numOfRows][i1]));
-                    for (int j = 0; j < numOfRows; j++)
-                    {
-                        int[] quad = new int[] { rows[j][i], rows[j][i1], rows[j + 1][i1], rows[j + 1][i] };
-                        area += GetSignedArea(quad.Select(n => points[n]).ToArray());
-                        ringQuads.Add(quad);
-                    }
-                }
-                if (area < 0)
-                {
-                    for (int i = firstQuad; i < ringQuads.Count; i++) ringQuads[i] = ringQuads[i].Reverse().ToArray();
-                }
-            }
-            int[][] quadArray = laid.Quads.Select(quad => quad.Select(n => nodes[n]).ToArray()).Concat(ringQuads)
-                                    .ToArray();
-            double[][] pointArray = points.ToArray();
-            Dictionary<long, int> edgeUses = new Dictionary<long, int>();
-            foreach (var quad in quadArray)
-            {
-                for (int i = 0; i < quad.Length; i++)
-                {
-                    long edge = GetEdgeKey(quad[i], quad[(i + 1) % quad.Length]);
-                    int uses;
-                    edgeUses.TryGetValue(edge, out uses);
-                    edgeUses[edge] = uses + 1;
-                }
-            }
-            LaidMesh mesh = new LaidMesh();
-            mesh.Points = pointArray;
-            mesh.Quads = quadArray;
-            mesh.NumOfFolded = QuadSmoothing.CountFoldedElements(pointArray, quadArray, 1);
-            mesh.NumOfRepeatedEdges = CountRepeatedEdges(quadArray);
-            mesh.NumOfOpenRingEdges = ringEdges.Count(edge => edgeUses[edge] != 2);
-            mesh.MinScaledJacobian = QuadSmoothing.GetMinScaledJacobian(pointArray, quadArray, 1);
-            return mesh;
-        }
-        private static long GetEdgeKey(int a, int b)
-        {
-            return ((long)Math.Min(a, b) << 32) | (uint)Math.Max(a, b);
-        }
-        private static double[] GetPointAtRadius(double[] point, double[] centre, double radius)
-        {
-            double scale = radius / GetDistance(centre, point);
-            return new double[] { centre[0] + scale * (point[0] - centre[0]), centre[1] + scale * (point[1] - centre[1]) };
         }
         /// <summary>
         /// Lays the lattice of the patch by SubmapMapping on the nodes of its logical sides, each piece split into its

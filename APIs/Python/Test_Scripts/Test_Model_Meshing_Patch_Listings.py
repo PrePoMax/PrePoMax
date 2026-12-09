@@ -16,11 +16,11 @@
 #      The notched square three times: from vertex 0 forward; from vertex 3; backward from vertex 1 and mirrored.
 #  - Meshed by the shell item with the quad-dominant recombination at the element sizes 3 and 2.25, every variant of a
 #    shape is quadrilaterals only with no message, has as many elements as the first one and the same inner nodes that
-#    are not in four elements. At the size 3 it has, moved back to where the first one lies, a node within
-#    NODE_TOLERANCE of every node of the first one: the same mesh up to the numbers of its nodes, the smoothing
-#    moving a node by up to 0.01 with the order of the nodes. At the size 2.25 the nodes are not compared: the balance
-#    of the counts of the shell, not the patches, gives the two edges of the hole of the rod 22 and 22 elements or 18
-#    and 26 by the way the loops are listed.
+#    are not in four elements, and, moved back to where the first one lies, a node within NODE_TOLERANCE of every
+#    node of the first one: the same mesh up to the numbers of its nodes, the smoothing moving a node by up to 0.01
+#    with the order of the nodes. Before solutions that are as good were told apart by their cuts, the rod listed
+#    backward took the spokes of its upper patches from the middle of the arcs of the hole instead of from its
+#    vertices, and at the size 2.25 its hole 18 and 26 elements on its two edges instead of 22 and 22.
 #  The model is written by Models/Generators/Make_Patch_Listings.py.
 #
 #  PrePoMax.com -f patch_listings.brep -u MM_TON_S_C --script Test_Model_Meshing_Patch_Listings.py -g No -x Yes -w <dir>
@@ -32,7 +32,6 @@ from System.Reflection import BindingFlags
 from System.Windows.Forms import Application
 
 SIZES = [3.0, 2.25]
-SIZES_OF_SAME_NODES = [3.0]
 SPACING = 150.0
 # By shape: how each of its variants lies in its plane
 SHAPES = [("rod", ["as drawn", "as drawn", "as drawn", "as drawn", "turned", "mirrored"]),
@@ -157,7 +156,6 @@ def main():
                       " elements instead of the " + str(len(first.elements)) + " of the first variant")
                 check(face.irregular_valences() == first.irregular_valences(), case +
                       " has other irregular inner nodes than the first variant: " + str(face.irregular_valences()))
-                if size not in SIZES_OF_SAME_NODES: continue
                 check(len(face.points) == len(first.points) and deviation <= NODE_TOLERANCE, case +
                       " is another mesh than the first variant: a node lies " + str(round(deviation, 4)) +
                       " from the nearest node of the other")
