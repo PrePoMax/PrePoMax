@@ -21,6 +21,10 @@ namespace CaeMesh
     {
         // Variables
         private const double EdgeImageTolerance = 2E-3;
+        private const double MaxStripCornerAngleDeg = 135;
+        private const double MinStripFlatAngleDeg = 100;
+        private const double MinStripAngleGapDeg = 10;
+        private const double StripTangentShare = 0.02;
 
 
         // Methods
@@ -60,7 +64,37 @@ namespace CaeMesh
             // A face its own lattice covers without a cut is left to the detectors of such faces
             if (plan == null || plan.Cuts.Length == 0) return null;
             int[] edgeImages = plan.MirrorLine != null ? GetEdgeImages(loops, plan.MirrorLine) : null;
-            return GetPatchFace(faceId, loopsEdgeIds, loopsVertexIds, frame, mirrored, plan, edgeImages, chart);
+            return GetPatchFace(faceId, loopsEdgeIds, loopsVertexIds, frame, mirrored, plan, edgeImages, chart,
+                                chart != null && loops.Length == 1 ? GetStripCorners(loops[0]) : null);
+        }
+        /// <summary>
+        /// The four vertices of the loop, in its order, whose angles are the four smallest, when each is below
+        /// MaxStripCornerAngleDeg and every other vertex is at least MinStripFlatAngleDeg and MinStripAngleGapDeg above
+        /// them, so that a grid flattens the others; null otherwise. The loop runs counterclockwise.
+        /// </summary>
+        private static int[] GetStripCorners(double[][][] loop)
+        {
+            int n = loop.Length;
+            if (n < 4) return null;
+            double[] anglesDeg = new double[n];
+            for (int k = 0; k < n; k++)
+            {
+                double[][] before = loop[(k + n - 1) % n];
+                double[][] after = loop[k];
+                double[] vertex = after[0];
+                double[] a = PatchPiece.PointAt(before, (1 - StripTangentShare) * PatchPiece.GetLength(before));
+                double[] b = PatchPiece.PointAt(after, StripTangentShare * PatchPiece.GetLength(after));
+                double[] u = new double[] { a[0] - vertex[0], a[1] - vertex[1] };
+                double[] w = new double[] { b[0] - vertex[0], b[1] - vertex[1] };
+                double angle = Math.Atan2(w[0] * u[1] - w[1] * u[0], u[0] * w[0] + u[1] * w[1]) * 180 / Math.PI;
+                anglesDeg[k] = angle < 0 ? angle + 360 : angle;
+            }
+            int[] order = Enumerable.Range(0, n).OrderBy(k => anglesDeg[k]).ToArray();
+            double largestCorner = anglesDeg[order[3]];
+            if (largestCorner >= MaxStripCornerAngleDeg) return null;
+            if (n > 4 && (anglesDeg[order[4]] < MinStripFlatAngleDeg ||
+                          anglesDeg[order[4]] < largestCorner + MinStripAngleGapDeg)) return null;
+            return order.Take(4).OrderBy(k => k).ToArray();
         }
         /// <summary>
         /// The index over all loops of the image of every edge across the mirror line: the edge that starts where the
@@ -100,7 +134,7 @@ namespace CaeMesh
         /// </summary>
         private static PatchFace GetPatchFace(int faceId, int[][] loopsEdgeIds, int[][] loopsVertexIds,
                                               double[][] frame, bool mirrored, PatchPlan plan, int[] edgeImages,
-                                              PatchChart chart)
+                                              PatchChart chart, int[] stripCorners)
         {
             PatchGraph graph = plan.Graph;
             double[] lengths = graph.CadLengths;
@@ -173,7 +207,7 @@ namespace CaeMesh
             return new PatchFace(faceId, loopsEdgeIds, loopsVertexIds, frameValues, mirrored, startVertices,
                                  startEdges, startShares, endVertices, endEdges, endShares, cutLengths, annuli, kinds,
                                  ids, fromShares, toShares, directions, edgeTurns, cycles, edgeImages, chart != null,
-                                 cutTurnsDeg);
+                                 cutTurnsDeg, stripCorners);
         }
         /// <summary>
         /// The loops of the face in the plane of its outer loop, each a list of the polylines of its edges, the outer

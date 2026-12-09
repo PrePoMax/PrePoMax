@@ -7126,6 +7126,7 @@ namespace CaeMesh
             List<PatchFace> patchFaces = (_gmshData.PatchFaces ?? new PatchFace[0])
                 .Where(face => modelSurfaceIds.Contains(face.FaceId) && !otherKindFaceIds.Contains(face.FaceId) &&
                                !surfaceIdsWithInternalCurves.Contains(face.FaceId)).ToList();
+            foreach (var face in patchFaces) face.IsLaidAsStrip = false;
             // The edges around every face that may be meshed free, a seam left out; an edge inside a face is not among
             // them, as the face meets it from both sides
             Dictionary<int, int[]> freeFaceLoopEdgeIds = new Dictionary<int, int[]>();
@@ -7236,6 +7237,9 @@ namespace CaeMesh
             // Every face split into patches carries count variables for the parts of its edges and its cuts, which
             // the natural counts take their targets of
             Dictionary<PatchFace, PatchCountLayout> patchLayouts = new Dictionary<PatchFace, PatchCountLayout>();
+            // A curved face whose patches cannot be kept may be laid as its transition strip (GmshPatchMesher.LayStrip)
+            List<PatchFace> curvedStripFaces = new List<PatchFace>();
+            List<PatchFace> transitionStripFaces = new List<PatchFace>();
             int nextPatchVariable = PatchVariableBase;
             double elementsPerTurn = Gmsh.Option.GetNumber("Mesh.MeshSizeFromCurvature");
             foreach (var face in patchFaces.ToArray())
@@ -7247,7 +7251,8 @@ namespace CaeMesh
                 string smoothReason = face.IsCharted ? face.GetSmoothBoundaryCountReason(e => faceEdgeIds[e]) : null;
                 if (smoothReason != null)
                 {
-                    WritePatchFreeMessage(face.FaceId, smoothReason);
+                    if (face.StripCorners != null) curvedStripFaces.Add(face);
+                    else WritePatchFreeMessage(face.FaceId, smoothReason);
                     patchFaces.Remove(face);
                     continue;
                 }
@@ -7350,7 +7355,7 @@ namespace CaeMesh
             Dictionary<int, int> preCurvedCounts = null;
             bool JoinHeldStage(HashSet<int> keptFaceEdgeIds)
             {
-                if (searchedFaces.Count == 0 && curvedPatchFaces.Count == 0) return false;
+                if (searchedFaces.Count == 0 && curvedPatchFaces.Count == 0 && curvedStripFaces.Count == 0) return false;
                 heldCounts = edgeIdCount.Where(entry => keptFaceEdgeIds.Contains(entry.Key))
                                         .ToDictionary(entry => entry.Key, entry => entry.Value);
                 if (userPinnedEdgeIds == null) userPinnedEdgeIds = pinnedEdgeIds;
@@ -7365,6 +7370,8 @@ namespace CaeMesh
                     preCurvedCounts = new Dictionary<int, int>(edgeIdCount);
                     patchFaces.AddRange(curvedPatchFaces);
                     curvedPatchFaces = new List<PatchFace>();
+                    transitionStripFaces.AddRange(curvedStripFaces);
+                    curvedStripFaces = new List<PatchFace>();
                 }
                 return true;
             }
@@ -7395,6 +7402,9 @@ namespace CaeMesh
                 IEnumerable<int> patchVariables = patchFaces.SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids)
                                                                                 .Concat(patchLayouts[face].Targets.Keys));
                 edgeIds.UnionWith(patchVariables);
+                IEnumerable<int> stripEdgeIds = transitionStripFaces.SelectMany(face => face.LoopEdgeIds
+                                                                                            .SelectMany(ids => ids));
+                edgeIds.UnionWith(stripEdgeIds);
                 HashSet<int> loopStructuredEdgeIds = new HashSet<int>(transfiniteEdgeIds);
                 loopStructuredEdgeIds.UnionWith(submapped.SelectMany(face => face.AllEdgeIds));
                 loopStructuredEdgeIds.UnionWith(rings.SelectMany(face => face.AllEdgeIds));
@@ -7402,6 +7412,7 @@ namespace CaeMesh
                 loopStructuredEdgeIds.UnionWith(caps.SelectMany(face => face.AllEdgeIds));
                 loopStructuredEdgeIds.UnionWith(lenses.SelectMany(face => face.AllEdgeIds));
                 loopStructuredEdgeIds.UnionWith(patchVariables);
+                loopStructuredEdgeIds.UnionWith(stripEdgeIds);
                 Dictionary<int, int> targetCounts = new Dictionary<int, int>(naturalCounts);
                 foreach (var edgeId in naturalCounts.Keys)
                 {
@@ -7466,6 +7477,20 @@ namespace CaeMesh
                         allPairs.Add(pair);
                     }
                 }
+                // A transition strip runs between its two sides held at different counts, and its other two sides, its
+                // rows, are given equal counts
+                Dictionary<TransfiniteSidePair, PatchFace> stripPairFaces = new Dictionary<TransfiniteSidePair, PatchFace>();
+                Dictionary<PatchFace, int> stripRowSides = new Dictionary<PatchFace, int>();
+                foreach (var face in transitionStripFaces)
+                {
+                    int[][] sides = GetStripSideEdgeIds(face);
+                    int rowSide = GetStripRowSide(sides, pinnedEdgeIds, edgeId => edgeIdCount[edgeId]);
+                    if (rowSide < 0) continue;
+                    stripRowSides.Add(face, rowSide);
+                    TransfiniteSidePair pair = new TransfiniteSidePair(face.FaceId, sides[rowSide], sides[rowSide + 2]);
+                    stripPairFaces.Add(pair, face);
+                    allPairs.Add(pair);
+                }
                 Dictionary<TransfiniteSidePair, TubeFace> tubePairFaces = new Dictionary<TransfiniteSidePair, TubeFace>();
                 foreach (var face in tubes)
                 {
@@ -7483,6 +7508,7 @@ namespace CaeMesh
                                                                        .Concat(caps.Select(face => face.FaceId))
                                                                        .Concat(lenses.Select(face => face.FaceId)));
                 structuredFaceIds.UnionWith(patchFaces.Select(face => face.FaceId));
+                structuredFaceIds.UnionWith(transitionStripFaces.Select(face => face.FaceId));
                 HashSet<int> freeFaceEdgeIds = new HashSet<int>();
                 Tuple<int, int>[] boundaryDimTags;
                 foreach (var surfaceDimTag in surfaceDimTags)
@@ -7577,6 +7603,30 @@ namespace CaeMesh
                     for (int c = 0; c < cutIds.Length; c++)
                         curvedMinimumCounts[cutIds[c]] = Math.Max(GetCurvedPatchMinimumCount(naturalCounts[cutIds[c]]),
                                                                   face.GetCutMinimum(c, elementsPerTurn));
+                }
+                // and a transition strip as many rows as its sides of one edge carried before, MinNumOfStripRows at least
+                foreach (var face in transitionStripFaces)
+                {
+                    int countBefore;
+                    int[][] sides = GetStripSideEdgeIds(face);
+                    int rowSide;
+                    stripRowSides.TryGetValue(face, out rowSide);
+                    for (int side = 0; side < 4; side++)
+                    {
+                        bool rows = stripRowSides.ContainsKey(face) && side % 2 == rowSide;
+                        foreach (var edgeId in sides[side])
+                        {
+                            if (pinnedEdgeIds.Contains(edgeId)) continue;
+                            if (preCurvedCounts == null || !preCurvedCounts.TryGetValue(edgeId, out countBefore))
+                                countBefore = naturalCounts[edgeId];
+                            int minimum = GetCurvedPatchMinimumCount(countBefore);
+                            if (rows && sides[side].Length == 1)
+                                minimum = Math.Max(GmshPatchMesher.MinNumOfStripRows, countBefore);
+                            int current;
+                            if (!curvedMinimumCounts.TryGetValue(edgeId, out current) || current < minimum)
+                                curvedMinimumCounts[edgeId] = minimum;
+                        }
+                    }
                 }
                 List<SubmapSeparation> unbalancedSeparations;
                 unbalanced = TransfiniteEdgeCountBalancer.Balance(edgeIdCount, targetCounts, pinnedEdgeIds, allPairs,
@@ -7736,12 +7786,43 @@ namespace CaeMesh
                         break;
                     }
                 }
+                // A transition strip whose rows are left unequal, or whose sides leave it no room for its transitions
+                Dictionary<PatchFace, string> droppedStrips = new Dictionary<PatchFace, string>();
+                PatchFace unbalancedStripFace;
+                foreach (var pair in unbalanced)
+                {
+                    if (stripPairFaces.TryGetValue(pair, out unbalancedStripFace) &&
+                        !droppedStrips.ContainsKey(unbalancedStripFace))
+                        droppedStrips.Add(unbalancedStripFace, "the numbers of elements set on its edges leave the rows " +
+                                                               "of its transition strip unequal");
+                }
+                foreach (var face in transitionStripFaces)
+                {
+                    if (droppedStrips.ContainsKey(face)) continue;
+                    int rowSide;
+                    reason = stripRowSides.TryGetValue(face, out rowSide) ?
+                             GetStripCountReason(GetStripSideEdgeIds(face), rowSide, edgeId => edgeIdCount[edgeId]) :
+                             "its transition strip has no two opposite sides held at different numbers of elements";
+                    if (reason != null) droppedStrips.Add(face, reason);
+                }
+                // A curved face whose patches are given up is laid as its transition strip in the next balance
+                PatchFace[] stripCandidates = droppedPatches.Keys.Where(face => face.IsCharted && face.StripCorners != null)
+                                                                 .ToArray();
+                if (stripCandidates.Length > 0)
+                {
+                    patchFaces = patchFaces.Except(stripCandidates).ToList();
+                    transitionStripFaces.AddRange(stripCandidates);
+                    continue;
+                }
                 // A curved face given up takes along the curved faces it shares a moved edge with, and the moved edges of
                 // all of them get back the counts they had before the curved faces joined
-                if (preCurvedCounts != null && droppedPatches.Keys.Any(face => face.IsCharted))
+                if (preCurvedCounts != null && (droppedPatches.Keys.Any(face => face.IsCharted) || droppedStrips.Count > 0))
                 {
-                    List<PatchFace> curvedFaces = patchFaces.Where(face => face.IsCharted).ToList();
-                    Queue<PatchFace> givenUp = new Queue<PatchFace>(droppedPatches.Keys.Where(face => face.IsCharted));
+                    List<PatchFace> curvedFaces = patchFaces.Where(face => face.IsCharted).Concat(transitionStripFaces)
+                                                            .ToList();
+                    Func<PatchFace, bool> isGivenUp = face => droppedPatches.ContainsKey(face) ||
+                                                              droppedStrips.ContainsKey(face);
+                    Queue<PatchFace> givenUp = new Queue<PatchFace>(curvedFaces.Where(isGivenUp));
                     while (givenUp.Count > 0)
                     {
                         PatchFace face = givenUp.Dequeue();
@@ -7749,18 +7830,20 @@ namespace CaeMesh
                                                                          .Where(id => !pinnedEdgeIds.Contains(id)));
                         foreach (var twin in curvedFaces)
                         {
-                            if (droppedPatches.ContainsKey(twin)) continue;
+                            if (isGivenUp(twin)) continue;
                             int sharedEdgeId = twin.LoopEdgeIds.SelectMany(ids => ids).FirstOrDefault(movedEdgeIds.Contains);
                             if (sharedEdgeId == 0) continue;
-                            droppedPatches.Add(twin, "Surface " + face.FaceId + ", which shares Edge " + sharedEdgeId +
-                                                     " with it, is meshed free");
+                            string twinReason = "Surface " + face.FaceId + ", which shares Edge " + sharedEdgeId +
+                                                " with it, is meshed free";
+                            if (transitionStripFaces.Contains(twin)) droppedStrips.Add(twin, twinReason);
+                            else droppedPatches.Add(twin, twinReason);
                             givenUp.Enqueue(twin);
                         }
                     }
                     int countBefore;
-                    foreach (var edgeId in droppedPatches.Keys.Where(face => face.IsCharted)
-                                                         .SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids))
-                                                         .Where(id => !pinnedEdgeIds.Contains(id)).ToArray())
+                    foreach (var edgeId in curvedFaces.Where(isGivenUp)
+                                                      .SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids))
+                                                      .Where(id => !pinnedEdgeIds.Contains(id)).ToArray())
                     {
                         if (!preCurvedCounts.TryGetValue(edgeId, out countBefore)) continue;
                         heldCounts[edgeId] = countBefore;
@@ -7771,14 +7854,15 @@ namespace CaeMesh
                                              unbalanced.Any(pair => !submapPairFaces.ContainsKey(pair) &&
                                                                     !ringPairFaces.ContainsKey(pair) &&
                                                                     !tubePairFaces.ContainsKey(pair) &&
-                                                                    !patchPairFaces.ContainsKey(pair));
+                                                                    !patchPairFaces.ContainsKey(pair) &&
+                                                                    !stripPairFaces.ContainsKey(pair));
                 // A submapped face left out on trial is the one meshed free when the others agree without it and none
                 // of them is given up; otherwise the next one is left out, and after the last all join again
                 if (leftOutFace != null)
                 {
                     if (!transfiniteUnbalanced && dropped.Count == 0 && droppedRings.Count == 0 &&
                         droppedTubes.Count == 0 && droppedCaps.Count == 0 && droppedLenses.Count == 0 &&
-                        droppedPatches.Count == 0)
+                        droppedPatches.Count == 0 && droppedStrips.Count == 0)
                     {
                         LensFace leftOutLensFace;
                         SubmapFace agreedWithoutFace = leftOutFace;
@@ -7838,9 +7922,10 @@ namespace CaeMesh
                     continue;
                 }
                 if (dropped.Count == 0 && droppedRings.Count == 0 && droppedTubes.Count == 0 && droppedCaps.Count == 0 &&
-                    droppedLenses.Count == 0 && droppedPatches.Count == 0 && transfiniteUnbalanced &&
+                    droppedLenses.Count == 0 && droppedPatches.Count == 0 && droppedStrips.Count == 0 &&
+                    transfiniteUnbalanced &&
                     (submapped.Count > 0 || rings.Count > 0 || tubes.Count > 0 || caps.Count > 0 || lenses.Count > 0 ||
-                     patchFaces.Count > 0))
+                     patchFaces.Count > 0 || transitionStripFaces.Count > 0))
                 {
                     // One submapped face alone may stand in the way: the ones on the edges of the sides left unequal
                     // first, a few are left out in turn before all the faces are given up
@@ -7859,6 +7944,8 @@ namespace CaeMesh
                     leavingOutExhausted = false;
                     foreach (var face in patchFaces)
                         droppedPatches.Add(face, cannotAgreeReason);
+                    foreach (var face in transitionStripFaces)
+                        droppedStrips.Add(face, cannotAgreeReason);
                     foreach (var face in submapped)
                         dropped.Add(face, cannotAgreeReason);
                     foreach (var face in rings)
@@ -7875,7 +7962,7 @@ namespace CaeMesh
                                                 "faces beside it");
                 }
                 if (dropped.Count == 0 && droppedRings.Count == 0 && droppedTubes.Count == 0 && droppedCaps.Count == 0 &&
-                    droppedLenses.Count == 0 && droppedPatches.Count == 0)
+                    droppedLenses.Count == 0 && droppedPatches.Count == 0 && droppedStrips.Count == 0)
                 {
                     // A face whose rows the balanced counts do not lay, as a rounded corner too tight for them, joins one more
                     // balance without them (GmshArcStrip), which the counts made for them would otherwise be laid on
@@ -7960,7 +8047,9 @@ namespace CaeMesh
                     if (droppedLenses.TryGetValue(face, out reason)) WriteLensFreeMessage(face.FaceId, reason);
                 }
                 foreach (var entry in droppedPatches) WritePatchFreeMessage(entry.Key.FaceId, entry.Value);
+                foreach (var entry in droppedStrips) WritePatchFreeMessage(entry.Key.FaceId, entry.Value);
                 patchFaces = patchFaces.Where(face => !droppedPatches.ContainsKey(face)).ToList();
+                transitionStripFaces = transitionStripFaces.Where(face => !droppedStrips.ContainsKey(face)).ToList();
                 submapped = submapped.Where(face => !dropped.ContainsKey(face)).ToList();
                 rings = rings.Where(face => !droppedRings.ContainsKey(face)).ToList();
                 tubes = tubes.Where(face => !droppedTubes.ContainsKey(face)).ToList();
@@ -8009,6 +8098,8 @@ namespace CaeMesh
             }
             _lensFaces.AddRange(lenses);
             _patchFaces.AddRange(patchFaces);
+            foreach (var face in transitionStripFaces) face.IsLaidAsStrip = true;
+            _patchFaces.AddRange(transitionStripFaces);
             Gmsh.Model.Mesh.Clear();
             RestoreTrialEdges(trialEdgeIds);
             HashSet<int> structuredEdgeIds = new HashSet<int>(transfiniteEdgeIds);
@@ -8992,6 +9083,57 @@ namespace CaeMesh
         private static bool IsPatchVariable(int id)
         {
             return id <= PatchVariableBase;
+        }
+        /// <summary>
+        /// The edges of the four sides of the transition strip of the face, from corner to corner along its loop.
+        /// </summary>
+        private static int[][] GetStripSideEdgeIds(PatchFace face)
+        {
+            int[] loopEdgeIds = face.LoopEdgeIds[0];
+            int[] corners = face.StripCorners;
+            int[][] sides = new int[4][];
+            for (int s = 0; s < 4; s++)
+            {
+                List<int> side = new List<int>();
+                for (int e = corners[s]; e != corners[(s + 1) % 4]; e = (e + 1) % loopEdgeIds.Length)
+                    side.Add(loopEdgeIds[e]);
+                sides[s] = side.ToArray();
+            }
+            return sides;
+        }
+        /// <summary>
+        /// The first of the two opposite sides of a transition strip that are its rows, 0 or 1: the other two are held
+        /// at different numbers of elements. -1 when neither pair is.
+        /// </summary>
+        private static int GetStripRowSide(int[][] sides, HashSet<int> pinnedEdgeIds, Func<int, int> getCount)
+        {
+            for (int s = 0; s < 2; s++)
+            {
+                int[] a = sides[(s + 1) % 4];
+                int[] b = sides[(s + 3) % 4];
+                if (a.Concat(b).All(pinnedEdgeIds.Contains) && a.Sum(getCount) != b.Sum(getCount)) return s;
+            }
+            return -1;
+        }
+        /// <summary>
+        /// Why the numbers of elements leave no transition strip: rows unequal or fewer than MinNumOfStripRows, the
+        /// other sides apart by an odd number, or no room for their transitions; null when they leave one.
+        /// </summary>
+        private static string GetStripCountReason(int[][] sides, int rowSide, Func<int, int> getCount)
+        {
+            int[] sums = sides.Select(side => side.Sum(getCount)).ToArray();
+            int rows = sums[rowSide];
+            if (rows != sums[rowSide + 2] || rows < GmshPatchMesher.MinNumOfStripRows)
+                return "the rows of its transition strip, " + sums[rowSide] + " and " + sums[rowSide + 2] + ", are not " +
+                       "equal and " + GmshPatchMesher.MinNumOfStripRows + " at least";
+            int wide = Math.Max(sums[rowSide + 1], sums[(rowSide + 3) % 4]);
+            int narrow = Math.Min(sums[rowSide + 1], sums[(rowSide + 3) % 4]);
+            if ((wide - narrow) % 2 != 0)
+                return "the sides of its transition strip, " + wide + " and " + narrow + " elements, differ by an odd " +
+                       "number";
+            if (GmshPatchMesher.GetStripTransitionStarts(wide, (wide - narrow) / 2) == null)
+                return "its transition strip from " + wide + " to " + narrow + " elements has no room for its transitions";
+            return null;
         }
         private static int GetCurvedPatchMinimumCount(int countBefore)
         {

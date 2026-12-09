@@ -1157,7 +1157,12 @@ have a quad corner of a scaled Jacobian below 0.3, is meshed free ("Patches: Sur
 curved face - a cylinder, a cone, a sphere, a torus, a B-spline or any other surface - is split the same way in a flat
 chart of it: its triangulation is laid in the plane by the least squares conformal map, which is kept when no triangle
 turns over in it and none changes its shape by more than 1.5 or its size by more than 2; the patches laid in the chart
-are placed back on the surface and judged there. A face with a seam has no such chart and is left out. A plane sweep
+are placed back on the surface and judged there. A face with a seam has no such chart and is left out. The cuts and
+the edges a curved face may change keep three quarters of their counts, and a plan that would put one or three elements
+at a point inside an edge is not used. A curved face of four corners that stand out, whose patches the counts do not
+keep, is laid as one transition strip instead: two opposite sides held at counts that differ by an even number, the
+other two its rows (four at least), and in its second row one transition of three elements to one per two elements of
+difference, spread evenly. A plane sweep
 source that no single grid covers is split into patches the same way, its cuts and the parts of its edges counted in
 the interval assignment of the sweep; a curved one is not. A
 face of

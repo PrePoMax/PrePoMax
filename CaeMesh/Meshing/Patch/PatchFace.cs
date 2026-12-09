@@ -26,7 +26,8 @@ namespace CaeMesh
     /// of its first logical side, 0, 1, 2 and 3 for +i, +j, -i and -j, and the quarter turns it takes along the piece,
     /// where the piece splits into that many more logical sides of as many elements.
     /// A face split along a mirror line of its own names the image of every edge across that line, which runs
-    /// against it.
+    /// against it. A curved face of one loop with four corners that stand out may name them as the corners of the
+    /// transition strip it is laid as when its patches cannot be kept (GmshPatchMesher.LayStrip).
     /// </summary>
     [PmxType(2156)]
     public class PatchFace
@@ -55,6 +56,8 @@ namespace CaeMesh
         [PmxKey(21)] private int[] _edgeImages;
         [PmxKey(22)] private bool _charted;
         [PmxKey(23)] private double[] _cutTurnsDeg;
+        [PmxKey(24)] private int[] _stripCorners;
+        [NonSerialized] private bool _laidAsStrip;
 
 
         // Properties
@@ -76,6 +79,15 @@ namespace CaeMesh
         /// in degrees; null for a plane face.
         /// </summary>
         public double[] CutTurnsDeg { get { return _cutTurnsDeg; } }
+        /// <summary>
+        /// The vertices of the outer loop, in its order, that are the four corners of the transition strip; null when the
+        /// face has none.
+        /// </summary>
+        public int[] StripCorners { get { return _stripCorners; } }
+        /// <summary>
+        /// Whether the face is laid as its transition strip instead of its patches.
+        /// </summary>
+        public bool IsLaidAsStrip { get { return _laidAsStrip; } set { _laidAsStrip = value; } }
         public int NumberOfCuts { get { return _cutStartVertices.Length; } }
         public int[] CutStartVertices { get { return _cutStartVertices; } }
         public int[] CutStartEdges { get { return _cutStartEdges; } }
@@ -112,7 +124,7 @@ namespace CaeMesh
                          int[] cutEndEdges, double[] cutEndShares, double[] cutLengths, bool[] annuli, int[][] pieceKinds, int[][] pieceIds,
                          double[][] pieceFromShares, double[][] pieceToShares, int[][] pieceDirections,
                          int[][] pieceEdgeTurns, int[][] pieceCycles, int[] edgeImages = null, bool charted = false,
-                         double[] cutTurnsDeg = null)
+                         double[] cutTurnsDeg = null, int[] stripCorners = null)
         {
             _faceId = faceId;
             _loopEdgeIds = loopEdgeIds;
@@ -137,6 +149,7 @@ namespace CaeMesh
             _edgeImages = edgeImages;
             _charted = charted;
             _cutTurnsDeg = cutTurnsDeg;
+            _stripCorners = stripCorners;
         }
 
 
@@ -150,7 +163,8 @@ namespace CaeMesh
                                  _loopVertexIds, _frame, _mirrored, _cutStartVertices, _cutStartEdges,
                                  _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli, _pieceKinds,
                                  _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections, _pieceEdgeTurns,
-                                 _pieceCycles, _edgeImages, _charted, _cutTurnsDeg);
+                                 _pieceCycles, _edgeImages, _charted, _cutTurnsDeg,
+                                 _stripCorners);
         }
         /// <summary>
         /// The same face with other ids of its face, edges and vertices.
@@ -160,7 +174,8 @@ namespace CaeMesh
             return new PatchFace(faceId, loopEdgeIds, loopVertexIds, _frame, _mirrored, _cutStartVertices,
                                  _cutStartEdges, _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli,
                                  _pieceKinds, _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections,
-                                 _pieceEdgeTurns, _pieceCycles, _edgeImages, _charted, _cutTurnsDeg);
+                                 _pieceEdgeTurns, _pieceCycles, _edgeImages, _charted, _cutTurnsDeg,
+                                 _stripCorners);
         }
         /// <summary>
         /// The fewest elements a cut takes for the elements per full turn of the normal that the curvature of the surface

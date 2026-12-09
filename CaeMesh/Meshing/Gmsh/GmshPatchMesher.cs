@@ -33,6 +33,7 @@ namespace CaeMesh
         private const int NumOfCornerSweeps = 8;
         private const double RaisedScaledJacobian = 0.7;
         private const int IntervalTimeoutSeconds = 5;
+        public const int MinNumOfStripRows = 4;
         /// <summary>
         /// How many times the angle per element the curvature sizing asks for the normal of a curved face may turn
         /// through along an edge of a quad of its patches.
@@ -153,35 +154,16 @@ namespace CaeMesh
                 else chart.Lift(start, end, out cutLengths[c], out _);
             }
             Func<int, int> getEdgeCount = id => edgeTags[id - 1].Count - 1;
-            PatchCountLayout layout;
-            try
-            {
-                layout = new PatchCountLayout(face, e => e + 1, getEdgeCount, cutLengths, size, -1);
-            }
-            catch (ArgumentException ex)
-            {
-                reason = ex.Message;
-                return false;
-            }
             Func<int, int> getCount = edge => edgeTags[edge].Count - 1;
             // The counts and the patches are laid before gmsh's mesh of the face is touched, so a failure of either
             // leaves the free mesh
             LaidMesh laid;
             try
             {
-                // A face split along its mirror line takes the same counts on both sides of it where its edges allow
-                IntervalSolution solution = SolveCounts(face, layout, numOfEdges, getCount,
-                                                        layout.MirrorRows.Count > 0);
-                if (layout.MirrorRows.Count > 0 && (!solution.HasCounts || solution.ViolatedRows.Count > 0))
-                    solution = SolveCounts(face, layout, numOfEdges, getCount, false);
-                if (!solution.HasCounts || solution.ViolatedRows.Count > 0)
-                {
-                    reason = "no numbers of elements of its cuts fit the numbers of its edges (" + solution.StatusName +
-                             ")";
-                    return false;
-                }
-                laid = Lay(face, chart, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, points,
-                           numOfBoundaryNodes, size, out reason);
+                laid = face.IsLaidAsStrip ?
+                       LayStrip(face, chart, edgeNodes, points, numOfBoundaryNodes, out reason) :
+                       LayPatches(face, chart, cutLengths, size, numOfEdges, getEdgeCount, getCount, edgeNodes,
+                                  points, numOfBoundaryNodes, out reason);
             }
             catch (Exception ex) when (!(ex is CaeException))
             {
@@ -271,6 +253,37 @@ namespace CaeMesh
             int[][] elementArray = elements.ToArray();
             return Math.Max(QuadSmoothing.GetMinScaledJacobian(points, elementArray, 1),
                             QuadSmoothing.GetMinScaledJacobian(points, elementArray, -1));
+        }
+        /// <summary>
+        /// The counts of the cuts and of the parts of the edges solved for the edges held, and the patches laid on them;
+        /// null with the reason when no counts fit or a patch does not.
+        /// </summary>
+        private static LaidMesh LayPatches(PatchFace face, PatchChart chart, double[] cutLengths, double size,
+                                           int numOfEdges, Func<int, int> getEdgeCount, Func<int, int> getCount,
+                                           int[][] edgeNodes, List<double[]> points, int numOfBoundaryNodes,
+                                           out string reason)
+        {
+            PatchCountLayout layout;
+            try
+            {
+                layout = new PatchCountLayout(face, e => e + 1, getEdgeCount, cutLengths, size, -1);
+            }
+            catch (ArgumentException ex)
+            {
+                reason = ex.Message;
+                return null;
+            }
+            // A face split along its mirror line takes the same counts on both sides of it where its edges allow
+            IntervalSolution solution = SolveCounts(face, layout, numOfEdges, getCount, layout.MirrorRows.Count > 0);
+            if (layout.MirrorRows.Count > 0 && (!solution.HasCounts || solution.ViolatedRows.Count > 0))
+                solution = SolveCounts(face, layout, numOfEdges, getCount, false);
+            if (!solution.HasCounts || solution.ViolatedRows.Count > 0)
+            {
+                reason = "no numbers of elements of its cuts fit the numbers of its edges (" + solution.StatusName + ")";
+                return null;
+            }
+            return Lay(face, chart, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, points,
+                       numOfBoundaryNodes, size, out reason);
         }
         /// <summary>
         /// The numbers of elements of the parts of the edges and of the cuts, the edges held; mirrored, with the
@@ -392,7 +405,16 @@ namespace CaeMesh
                     for (int i = firstElement; i < elements.Count; i++) elements[i] = elements[i].Reverse().ToArray();
                 }
             }
-            // The joined mesh smoothed with the boundary nodes held
+            return SmoothAndPlace(face, chart, points, elements, numOfBoundaryNodes, out reason);
+        }
+        /// <summary>
+        /// The joined mesh smoothed with the boundary nodes held and its worst corners raised; in the chart of a curved
+        /// face the inner nodes are then placed on the surface, and the folds and the worst corner are those in space.
+        /// </summary>
+        private static LaidMesh SmoothAndPlace(PatchFace face, PatchChart chart, List<double[]> points,
+                                               List<int[]> elements, int numOfBoundaryNodes, out string reason)
+        {
+            reason = null;
             int[][] quadArray = elements.ToArray();
             double[][] pointArray = points.ToArray();
             int numOfNodes = pointArray.Length;
@@ -428,6 +450,213 @@ namespace CaeMesh
                 mesh.MinScaledJacobian = minScaledJacobianInSpace;
             }
             return mesh;
+        }
+        /// <summary>
+        /// Lays the face as one transition strip between the four corners it names: two opposite sides of n and m below
+        /// n elements, n - m even, and two of as many elements, at least MinNumOfStripRows, which are its rows. The node
+        /// lines run from the side of n to the side of m, the first two of n elements, the others of m, every one laid
+        /// by the transfinite map of the four sides in the chart; the row between the lines 1 and 2 holds (n - m) / 2
+        /// transitions of three elements to one (two inner nodes of three elements and two of five), spread evenly and
+        /// symmetrically, so that no irregular node is a node of an element on the boundary. Null with the reason when
+        /// the counts of the sides leave no such strip.
+        /// </summary>
+        private static LaidMesh LayStrip(PatchFace face, PatchChart chart, int[][] edgeNodes,
+                                         List<double[]> boundaryPoints, int numOfBoundaryNodes, out string reason)
+        {
+            reason = null;
+            int[] corners = face.StripCorners;
+            if (corners == null || face.LoopEdgeIds.Length != 1)
+            {
+                reason = "it has no four corners for a transition strip";
+                return null;
+            }
+            int numOfLoopEdges = face.LoopEdgeIds[0].Length;
+            int[][] sideNodes = new int[4][];
+            for (int s = 0; s < 4; s++)
+            {
+                List<int> nodes = new List<int>();
+                for (int e = corners[s]; e != corners[(s + 1) % 4]; e = (e + 1) % numOfLoopEdges)
+                    nodes.AddRange(nodes.Count == 0 ? edgeNodes[e] : edgeNodes[e].Skip(1));
+                sideNodes[s] = nodes.ToArray();
+            }
+            int[] sideCounts = sideNodes.Select(nodes => nodes.Length - 1).ToArray();
+            int first = -1;
+            for (int s = 0; s < 4 && first < 0; s++)
+            {
+                int difference = sideCounts[s] - sideCounts[(s + 2) % 4];
+                if (difference > 0 && difference % 2 == 0 && sideCounts[(s + 1) % 4] == sideCounts[(s + 3) % 4])
+                    first = s;
+            }
+            if (first < 0)
+            {
+                reason = "the numbers of elements of the sides of its transition strip, " + string.Join(", ", sideCounts) +
+                         ", are not two equal ones between two that differ by an even number";
+                return null;
+            }
+            int[] wide = sideNodes[first];
+            int[] endSide = sideNodes[(first + 1) % 4];
+            int[] narrow = sideNodes[(first + 2) % 4].Reverse().ToArray();
+            int[] startSide = sideNodes[(first + 3) % 4].Reverse().ToArray();
+            int n = wide.Length - 1;
+            int m = narrow.Length - 1;
+            int numOfRows = endSide.Length - 1;
+            int[] starts = GetStripTransitionStarts(n, (n - m) / 2);
+            if (numOfRows < MinNumOfStripRows || starts == null)
+            {
+                reason = "its transition strip of " + numOfRows + " rows from " + n + " to " + m + " elements has no " +
+                         "room for its transitions";
+                return null;
+            }
+            List<double[]> points = boundaryPoints.Select(point => (double[])point.Clone()).ToList();
+            Func<int[], double[][]> getPolyline = nodes => nodes.Select(node => points[node]).ToArray();
+            double[][] wideLine = getPolyline(wide);
+            double[][] narrowLine = getPolyline(narrow);
+            double[][] startLine = getPolyline(startSide);
+            double[][] endLine = getPolyline(endSide);
+            double[] wideShares = GetShares(wideLine);
+            double[] narrowShares = GetShares(narrowLine);
+            double[] startShares = GetShares(startLine);
+            double[] endShares = GetShares(endLine);
+            Func<double, double, double[]> map = (s, t) =>
+            {
+                double[] a = GetPointAtShare(wideLine, wideShares, s);
+                double[] b = GetPointAtShare(narrowLine, narrowShares, s);
+                double[] c = GetPointAtShare(startLine, startShares, t);
+                double[] d = GetPointAtShare(endLine, endShares, t);
+                double[] result = new double[2];
+                for (int k = 0; k < 2; k++)
+                    result[k] = (1 - t) * a[k] + t * b[k] + (1 - s) * c[k] + s * d[k] -
+                                ((1 - s) * (1 - t) * wideLine[0][k] + s * (1 - t) * wideLine[n][k] +
+                                 (1 - s) * t * narrowLine[0][k] + s * t * narrowLine[m][k]);
+                return result;
+            };
+            int[][] lines = new int[numOfRows + 1][];
+            lines[0] = wide;
+            lines[numOfRows] = narrow;
+            for (int j = 1; j < numOfRows; j++)
+            {
+                int count = j == 1 ? n : m;
+                double[] shares = j == 1 ? wideShares : narrowShares;
+                lines[j] = new int[count + 1];
+                lines[j][0] = startSide[j];
+                lines[j][count] = endSide[j];
+                for (int i = 1; i < count; i++)
+                {
+                    lines[j][i] = points.Count;
+                    points.Add(map(shares[i], (double)j / numOfRows));
+                }
+            }
+            List<int[]> elements = new List<int[]>();
+            for (int i = 0; i < n; i++) elements.Add(new int[] { lines[0][i], lines[0][i + 1], lines[1][i + 1], lines[1][i] });
+            for (int j = 2; j < numOfRows; j++)
+            {
+                for (int i = 0; i < m; i++)
+                    elements.Add(new int[] { lines[j][i], lines[j][i + 1], lines[j + 1][i + 1], lines[j + 1][i] });
+            }
+            HashSet<int> startSet = new HashSet<int>(starts);
+            int below = 0;
+            for (int above = 0; above < n; below++)
+            {
+                if (!startSet.Contains(above))
+                {
+                    elements.Add(new int[] { lines[1][above], lines[1][above + 1], lines[2][below + 1], lines[2][below] });
+                    above++;
+                    continue;
+                }
+                int t0 = lines[1][above];
+                int t1 = lines[1][above + 1];
+                int t2 = lines[1][above + 2];
+                int t3 = lines[1][above + 3];
+                int b0 = lines[2][below];
+                int b1 = lines[2][below + 1];
+                int p1 = points.Count;
+                points.Add(new double[] { (3 * points[t1][0] + 2 * points[b0][0] + points[b1][0]) / 6,
+                                          (3 * points[t1][1] + 2 * points[b0][1] + points[b1][1]) / 6 });
+                int p2 = points.Count;
+                points.Add(new double[] { (3 * points[t2][0] + points[b0][0] + 2 * points[b1][0]) / 6,
+                                          (3 * points[t2][1] + points[b0][1] + 2 * points[b1][1]) / 6 });
+                elements.Add(new int[] { t0, t1, p1, b0 });
+                elements.Add(new int[] { t1, t2, p2, p1 });
+                elements.Add(new int[] { t2, t3, b1, p2 });
+                elements.Add(new int[] { p1, p2, b1, b0 });
+                above += 3;
+            }
+            if (below != m) throw new CaeException("The transition strip of Surface " + face.FaceId + " ends at the " +
+                                                    below + "th of " + m + " elements.");
+            double area = 0;
+            foreach (var element in elements) area += GetSignedArea(element.Select(node => points[node]).ToArray());
+            if (area < 0)
+            {
+                for (int i = 0; i < elements.Count; i++) elements[i] = elements[i].Reverse().ToArray();
+            }
+            // Every point of a side but the four corners in two elements, the corners in one, and no irregular inner node
+            // in an element on the boundary
+            int[] numOfNodeElements = new int[points.Count];
+            foreach (var element in elements)
+            {
+                foreach (var node in element) numOfNodeElements[node]++;
+            }
+            HashSet<int> stripCorners = new HashSet<int>() { wide[0], wide[n], narrow[0], narrow[m] };
+            for (int node = 0; node < numOfBoundaryNodes; node++)
+            {
+                int expected = stripCorners.Contains(node) ? 1 : 2;
+                if (numOfNodeElements[node] == expected) continue;
+                reason = "its transition strip puts " + numOfNodeElements[node] + " elements at a node of its boundary " +
+                         "where " + expected + " belong";
+                return null;
+            }
+            foreach (var element in elements)
+            {
+                if (!element.Any(node => node < numOfBoundaryNodes)) continue;
+                if (element.Any(node => node >= numOfBoundaryNodes && numOfNodeElements[node] != 4))
+                {
+                    reason = "its transition strip puts an irregular node in an element on its boundary";
+                    return null;
+                }
+            }
+            return SmoothAndPlace(face, chart, points, elements, numOfBoundaryNodes, out reason);
+        }
+        /// <summary>
+        /// The first elements of the line of n elements that the given number of transitions of three elements to one
+        /// start at, spread evenly and symmetrically about the middle of the line, at least one element apart and from
+        /// its ends; null when they do not fit.
+        /// </summary>
+        public static int[] GetStripTransitionStarts(int n, int numOfTransitions)
+        {
+            if (numOfTransitions < 1) return null;
+            int[] starts = new int[numOfTransitions];
+            for (int t = 0; t < numOfTransitions; t++)
+            {
+                if (2 * t < numOfTransitions)
+                    starts[t] = (int)Math.Floor((t + 0.5) * n / numOfTransitions - 1.5 + 0.5);
+                else starts[t] = n - 3 - starts[numOfTransitions - 1 - t];
+            }
+            if (starts[0] < 1 || starts[numOfTransitions - 1] + 3 > n - 1) return null;
+            for (int t = 1; t < numOfTransitions; t++)
+            {
+                if (starts[t] < starts[t - 1] + 4) return null;
+            }
+            return starts;
+        }
+        private static double[] GetShares(double[][] polyline)
+        {
+            double[] shares = new double[polyline.Length];
+            for (int i = 1; i < polyline.Length; i++) shares[i] = shares[i - 1] + GetDistance(polyline[i - 1], polyline[i]);
+            double length = shares[polyline.Length - 1];
+            for (int i = 0; i < polyline.Length; i++) shares[i] = length > 0 ? shares[i] / length : 0;
+            return shares;
+        }
+        private static double[] GetPointAtShare(double[][] polyline, double[] shares, double share)
+        {
+            for (int i = 1; i < polyline.Length; i++)
+            {
+                if (share > shares[i] && i < polyline.Length - 1) continue;
+                double span = shares[i] - shares[i - 1];
+                double t = span > 0 ? Math.Max(0, Math.Min(1, (share - shares[i - 1]) / span)) : 0;
+                return new double[] { polyline[i - 1][0] + t * (polyline[i][0] - polyline[i - 1][0]),
+                                      polyline[i - 1][1] + t * (polyline[i][1] - polyline[i - 1][1]) };
+            }
+            return new double[] { polyline[0][0], polyline[0][1] };
         }
         /// <summary>
         /// Lays the lattice of the patch by SubmapMapping on the nodes of its logical sides, each piece split into its
