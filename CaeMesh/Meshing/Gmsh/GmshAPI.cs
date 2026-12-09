@@ -1123,16 +1123,20 @@ namespace CaeMesh
         /// Lays a row of quads along the loops the setting asks for on every face that is not structured
         /// (GmshBoundaryRows.Lay), and writes why a face keeps its free mesh. Irregular, the default, also turns the
         /// edges of the structured faces (GmshBoundaryRows.Tidy) and writes one line instead: how many of the faces
-        /// that break the boundary rule it changed and how many keep their mesh.
+        /// that break the boundary rule it changed and how many keep their mesh. Only the faces given are judged, when
+        /// they are given.
         /// </summary>
         private void InsertBoundaryRows(GmshBoundaryLayerEnum boundaryLayer, HashSet<int> structuredSurfaceIds,
-                                        bool quads, bool triangles, bool quadDominant)
+                                        bool quads, bool triangles, bool quadDominant,
+                                        HashSet<int> onlySurfaceIds = null)
         {
             bool irregular = boundaryLayer == GmshBoundaryLayerEnum.Irregular;
             int numOfChanged = 0;
             int numOfKept = 0;
             Tuple<int, int>[] surfaceDimTags;
             Gmsh.Model.GetEntities(out surfaceDimTags, 2);
+            if (onlySurfaceIds != null)
+                surfaceDimTags = surfaceDimTags.Where(dimTag => onlySurfaceIds.Contains(dimTag.Item2)).ToArray();
             foreach (var surfaceId in surfaceDimTags.Select(dimTag => dimTag.Item2)
                                                     .Where(surfaceId => !structuredSurfaceIds.Contains(surfaceId)))
             {
@@ -3509,10 +3513,6 @@ namespace CaeMesh
                                                .Where(surfaceId => IsFreeSource(surfaceId, blockWallSurfaceIds,
                                                                                 targetSurfaceIds)));
             }
-            // The nodes of the sources and the walls are placed as mirror images across the mirror planes of the part,
-            // before the layers of the sweep are built on them
-            MirrorSurfaceNodes(blocks.SelectMany(block => block.SourceSurfaceIds.Concat(block.WallSurfaceIds))
-                                     .Where(surfaceId => !targetSurfaceIds.Contains(surfaceId)));
             // Remove the volumes and the target surface meshes. A target shared with the next block is
             // rebuilt by the sweep of this block and read back as the source of the next one.
             List<Tuple<int, int>> toRemoveDimTags = new List<Tuple<int, int>>();
@@ -3528,6 +3528,26 @@ namespace CaeMesh
                 Tuple<int, int>[] dimTags = new Tuple<int, int>[0];
                 Gmsh.Model.Mesh.Optimize(sweepMesh.OptimizeFirstOrderShell.ToString(), false, 10, dimTags);
             }
+            // A recombined source that no other block meshes, swept between two ends and not by QuadWild, is brought to the
+            // boundary rule as a shell face is under the default Irregular rows (InsertBoundaryRows), after the
+            // optimisation: one meshed free gets rows where it breaks the rule, a structured one its edges turned
+            HashSet<int> blockWallIds = new HashSet<int>(blocks.SelectMany(block => block.WallSurfaceIds));
+            HashSet<int> revolvedSourceIds = new HashSet<int>(blocks.Where(block => block.IsRevolved)
+                                                                    .SelectMany(block => block.SourceSurfaceIds));
+            HashSet<int> ruledSourceIds = new HashSet<int>(blocks.SelectMany(block => block.SourceSurfaceIds)
+                .Where(surfaceId => !blockWallIds.Contains(surfaceId) && !targetSurfaceIds.Contains(surfaceId) &&
+                                    !revolvedSourceIds.Contains(surfaceId) && !_quadWildSourceIds.Contains(surfaceId)));
+            if (_isOCC && sourceRecombine != GmshAlgorithmRecombineEnum.None && ruledSourceIds.Count > 0)
+            {
+                HashSet<int> structuredSourceIds = new HashSet<int>(ruledSourceIds.Where(surfaceId =>
+                    !IsFreeSource(surfaceId, blockWallIds, targetSurfaceIds)));
+                InsertBoundaryRows(GmshBoundaryLayerEnum.Irregular, structuredSourceIds, true, !IsFullQuad(sourceRecombine),
+                                   !IsFullQuad(sourceRecombine), ruledSourceIds);
+            }
+            // The nodes of the sources and the walls are placed as mirror images across the mirror planes of the part,
+            // before the layers of the sweep are built on them
+            MirrorSurfaceNodes(blocks.SelectMany(block => block.SourceSurfaceIds.Concat(block.WallSurfaceIds))
+                                     .Where(surfaceId => !targetSurfaceIds.Contains(surfaceId)));
             // The QuadWild sources replace what gmsh meshed there, after the optimisation, which would move their nodes
             if (_quadWildGroups != null)
             {
