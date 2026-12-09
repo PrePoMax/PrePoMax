@@ -1037,14 +1037,19 @@ namespace CaeMesh
                     structuredSurfaceIds.Add(face.FaceId);
                 else WriteTubeFreeMessage(face.FaceId, reason);
             }
-            // The faces split into patches, each left as gmsh meshed it when its patches fold or are poor
+            // The faces split into patches, each left as gmsh meshed it when its patches fold or are poor. Recombined, the
+            // patches must be nearly as good as the free mesh the face keeps without them, turned into quads only under
+            // the quad-dominant recombination, which is made first to be measured, as for a sweep source
+            bool cleanPatchFaces = _isOCC && gmshSetupItem.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant;
             foreach (var face in _patchFaces)
             {
                 if (structuredSurfaceIds.Contains(face.FaceId) || laidSurfaceIds.Contains(face.FaceId)) continue;
                 bool laid;
+                double minScaledJacobian = recombine ? GetPatchMinScaledJacobian(face.FaceId, cleanPatchFaces) :
+                                                       GmshPatchMesher.MinScaledJacobian;
                 try
                 {
-                    laid = GmshPatchMesher.Mesh(face, recombine, out reason);
+                    laid = GmshPatchMesher.Mesh(face, recombine, out reason, minScaledJacobian);
                 }
                 catch (CaeException ex)
                 {
