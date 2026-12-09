@@ -302,7 +302,8 @@ namespace CaeMesh
             PatchSolution best;
             if (_solutions.TryGetValue(region.Key, out best)) return best;
             if (!_solving.Add(region.Key)) return null;
-            PatchEvaluation direct = Evaluate(region);
+            bool isWholeFace = depth == 0;
+            PatchEvaluation direct = isWholeFace ? null : Evaluate(region);
             List<PatchSolution> candidates = new List<PatchSolution>();
             if (direct != null)
                 candidates.Add(new PatchSolution(new List<PatchCut>(), direct.MinQuality, direct.MeanQuality, region.Area,
@@ -343,7 +344,6 @@ namespace CaeMesh
                     candidates.Add(new PatchSolution(cuts, minQuality, meanQuality, region.Area, numOfEdgeTurns));
                 }
             }
-            if (depth == 0 && direct != null && candidates.Count > 1) candidates.RemoveAt(0);
             best = GetBest(graph, candidates);
             _solving.Remove(region.Key);
             _solutions[region.Key] = best;

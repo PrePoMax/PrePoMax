@@ -24,8 +24,6 @@ namespace CaeMesh
     /// shared by the patches beside it; every lattice is laid by SubmapMapping, every annulus by straight radial lines
     /// between its two cycles, turned to meet where they are nearest; the joined mesh is smoothed with the nodes of the
     /// edges held, its corners below RaisedScaledJacobian raised by moving the inner nodes, and replaces what gmsh meshed unless it folds or has a corner below MinScaledJacobian.
-    /// A mesh with an element edge shorter than MinEdgeLengthShare of the shortest element edge gmsh meshed on the
-    /// edges of the face is refused as well: two of its nodes lie a hair apart, in a quad whose corners may all be good.
     /// </summary>
     public static class GmshPatchMesher
     {
@@ -35,7 +33,6 @@ namespace CaeMesh
         private const int NumOfCornerSweeps = 8;
         private const double RaisedScaledJacobian = 0.7;
         private const int IntervalTimeoutSeconds = 5;
-        public const double MinEdgeLengthShare = 0.1;
 
 
         /// <summary>
@@ -48,7 +45,6 @@ namespace CaeMesh
             public int NumOfFolded;
             public int NumOfRepeatedEdges;
             public double MinScaledJacobian;
-            public double MinEdgeLength;
         }
 
         // Methods
@@ -182,19 +178,6 @@ namespace CaeMesh
             if (laid.NumOfRepeatedEdges > 0)
             {
                 reason = "its patches do not join along " + laid.NumOfRepeatedEdges + " edges";
-                return false;
-            }
-            double minBoundaryEdgeLength = double.MaxValue;
-            foreach (var nodes in edgeNodes)
-            {
-                for (int i = 1; i < nodes.Length; i++)
-                    minBoundaryEdgeLength = Math.Min(minBoundaryEdgeLength, GetDistance(points[nodes[i - 1]], points[nodes[i]]));
-            }
-            if (!(laid.MinEdgeLength >= MinEdgeLengthShare * minBoundaryEdgeLength))
-            {
-                reason = "its patches have an element edge " + laid.MinEdgeLength.ToString("0.###") + " long, below " +
-                         MinEdgeLengthShare.ToString("0.###") + " of the shortest one on its edges, " +
-                         minBoundaryEdgeLength.ToString("0.###");
                 return false;
             }
             if (!(laid.MinScaledJacobian >= minScaledJacobian))
@@ -391,13 +374,6 @@ namespace CaeMesh
             mesh.NumOfFolded = QuadSmoothing.CountFoldedElements(pointArray, quadArray, 1);
             mesh.NumOfRepeatedEdges = CountRepeatedEdges(quadArray);
             mesh.MinScaledJacobian = QuadSmoothing.GetMinScaledJacobian(pointArray, quadArray, 1);
-            mesh.MinEdgeLength = double.MaxValue;
-            foreach (var quad in quadArray)
-            {
-                for (int i = 0; i < quad.Length; i++)
-                    mesh.MinEdgeLength = Math.Min(mesh.MinEdgeLength, GetDistance(pointArray[quad[i]],
-                                                                                  pointArray[quad[(i + 1) % quad.Length]]));
-            }
             return mesh;
         }
         /// <summary>
