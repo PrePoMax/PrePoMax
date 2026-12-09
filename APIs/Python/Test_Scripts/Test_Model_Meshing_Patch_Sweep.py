@@ -10,8 +10,11 @@
 #  - patch_sweep.brep: prisms 20 long along +z from plane faces in z = 0, one part each at x = 150 i: a rod of a shaft
 #    20 wide and an eye of the radius 15 with a hole of the radius 7, and a square of 100 with a semicircular notch of
 #    the radius 20 in its top side.
-#  - Every prism at the element size 3 is hexahedra only, its source quadrilaterals with every inner node in four of
-#    them, as many as recorded, the hexahedra with a worst scaled Jacobian as recorded, and no message.
+#  - Every prism at the element size 3 is hexahedra only, its source as many quadrilaterals as recorded, the hexahedra
+#    with a worst scaled Jacobian as recorded. The rod is laid by its patches, every inner node in four quadrilaterals,
+#    with no message. The notched square is judged as its shell face is: a face submapped with turns found by search
+#    comes before the patches, and its searched grid, with a quad corner below 0.5, is refused, so it is meshed free
+#    with that message.
 #  The model is written by Models/Generators/Make_Patch_Sweep.py.
 #
 #  PrePoMax.com -f patch_sweep.brep -u MM_TON_S_C --script Test_Model_Meshing_Patch_Sweep.py -g No -x Yes -w <dir>
@@ -28,8 +31,10 @@ SPACING = 150.0
 NAMES = ["rod", "notched square"]
 # By prism: the quadrilaterals of the source and the floor of the worst scaled Jacobian of the hexahedra; filled from a
 # run of the script with RECORD set
-EXPECTED = {"rod": (250, 0.79),
-            "notched square": (1394, 0.70)}
+EXPECTED = {"rod": (278, 0.85),
+            "notched square": (1335, 0.55)}
+# By prism: the start of the message of a source meshed free
+DECLINED = {"notched square": "Submapping: Surface 7 of Solid_part-2 is meshed free - its grid, with the turns found"}
 RECORD = os.environ.get("PMX_PATCH_RECORD") == "1"
 
 
@@ -55,7 +60,8 @@ def messages(part_name):
     lines = list(form.GetType().GetField("_outputLines", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form))
     starts = [i for i, line in enumerate(lines) if line.rstrip().endswith("Create mesh: " + part_name)]
     check(len(starts) > 0, "the output window does not show the meshing of " + part_name)
-    return [line.strip() for line in lines[starts[-1]:] if "meshed free" in line or "Patches:" in line]
+    return [line.strip()[line.strip().find("   ") + 3:].strip() if "   " in line.strip() else line.strip()
+            for line in lines[starts[-1]:] if "meshed free" in line or "Patches:" in line]
 
 
 def sweep(part):
@@ -145,8 +151,12 @@ def main():
               "source quadrilaterals, irregular inner nodes", irregular, "worst scaled Jacobian", quality, "messages",
               written)
         check(hexahedra == len(mesh.elements), "the " + name + " is not hexahedra only")
-        check(not written, "the " + name + " wrote: " + str(written))
-        check(irregular == [], "the source of the " + name + " has the irregular inner nodes " + str(irregular))
+        if name in DECLINED:
+            check(len(written) == 1 and written[0].startswith(DECLINED[name]),
+                  "the " + name + " is not meshed free as its shell face is: " + str(written))
+        else:
+            check(not written, "the " + name + " wrote: " + str(written))
+            check(irregular == [], "the source of the " + name + " has the irregular inner nodes " + str(irregular))
         expected = EXPECTED[name]
         if expected is None:
             check(False, "no values are recorded for the " + name)
