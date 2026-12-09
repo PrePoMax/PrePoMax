@@ -109,6 +109,7 @@ namespace CaeMesh
         private const double DirectionToleranceDeg = 1;
         private const double Epsilon = 1E-9;
         private const int ChoiceDigits = 6;
+        private const double CornerCountTolerance = 0.1;
         private const int CutLengthDigits = 4;
         private const int SolutionQualityDigits = 3;
         private const double CanonicalLengthShare = 1E-4;
@@ -342,6 +343,7 @@ namespace CaeMesh
                     candidates.Add(new PatchSolution(cuts, minQuality, meanQuality, region.Area, numOfEdgeTurns));
                 }
             }
+            if (depth == 0 && direct != null && candidates.Count > 1) candidates.RemoveAt(0);
             best = GetBest(graph, candidates);
             _solving.Remove(region.Key);
             _solutions[region.Key] = best;
@@ -902,7 +904,7 @@ namespace CaeMesh
                     {
                         double share = anglesDeg[k] / (2 - turn);
                         double bound = Math.Sin(share * Math.PI / 180);
-                        if (share >= 180 || bound < MinPatchQuality) continue;
+                        if (share >= 180 || bound < MinPatchQuality || !IsCornerCount(anglesDeg[k], 2 - turn)) continue;
                         vertexOptions[k].Add(turn);
                         vertexBounds[k].Add(bound);
                     }
@@ -1004,6 +1006,20 @@ namespace CaeMesh
             }
             vertexTurns = trialVertexTurns[best];
             return trials[best];
+        }
+        /// <summary>
+        /// Whether a corner of the angle takes the number of elements: no more than the rule of the boundary nodes
+        /// gives it, the number of quarter turns nearest to the angle and one at least, the larger of two within
+        /// CornerCountTolerance of half way between them. A lattice that ran straight past a corner of 90 degrees
+        /// laid two elements of 45 degrees there, and a third one where another patch had its corner at the same
+        /// node of an edge.
+        /// </summary>
+        private static bool IsCornerCount(double angleDeg, int count)
+        {
+            double quarters = angleDeg / 90;
+            if (Math.Abs(quarters - Math.Floor(quarters) - 0.5) < CornerCountTolerance)
+                return count <= (int)Math.Ceiling(quarters);
+            return count <= Math.Max(1, (int)Math.Round(quarters));
         }
         private static void AddAssignments(int k, int sum, double bound, int[] vertexTurns, int[] edgeTurns,
                                            List<int>[] vertexOptions, List<double>[] vertexBounds,
