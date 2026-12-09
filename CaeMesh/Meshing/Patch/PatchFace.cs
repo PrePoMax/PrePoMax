@@ -172,6 +172,65 @@ namespace CaeMesh
             return Math.Max(1, (int)Math.Ceiling(_cutTurnsDeg[cut] * elementsPerTurn / 360 - 1E-6));
         }
         /// <summary>
+        /// Why the patches would put other than two elements at a point inside an edge, where the boundary is smooth: a
+        /// lattice that turns along a part of an edge, or the patches meeting at the end of a cut on an edge with
+        /// corners that do not add up to two elements; null when they do not. A lattice corner that turns by t quarters
+        /// takes 2 - t elements. A loop of one closed edge, a round hole, has no vertex for the corners of a lattice
+        /// along it, which therefore turns inside it.
+        /// </summary>
+        public string GetSmoothBoundaryCountReason(Func<int, int> getEdgeId)
+        {
+            HashSet<int> closedLoopEdges = new HashSet<int>();
+            int first = 0;
+            foreach (var loop in _loopEdgeIds)
+            {
+                if (loop.Length == 1) closedLoopEdges.Add(first);
+                first += loop.Length;
+            }
+            int numOfCuts = NumberOfCuts;
+            int[] startCounts = new int[numOfCuts];
+            int[] endCounts = new int[numOfCuts];
+            for (int p = 0; p < NumberOfPatches; p++)
+            {
+                if (_annuli[p]) continue;
+                int m = _pieceKinds[p].Length;
+                for (int i = 0; i < m; i++)
+                {
+                    int turn = _pieceEdgeTurns[p][i];
+                    if (_pieceKinds[p][i] == PatchPiece.EdgePart && turn != 0 &&
+                        !closedLoopEdges.Contains(_pieceIds[p][i]))
+                        return "a lattice of its patches turns along Edge " + getEdgeId(_pieceIds[p][i]) + ", leaving " +
+                               (2 - Math.Sign(turn)) + " elements at a point inside the edge";
+                    int j = (i + 1) % m;
+                    int junctionTurn = ((_pieceDirections[p][j] - _pieceDirections[p][i] - turn) % 4 + 4) % 4;
+                    if (junctionTurn == 3) junctionTurn = -1;
+                    int numOfElements = 2 - junctionTurn;
+                    if (_pieceKinds[p][j] != PatchPiece.EdgePart)
+                    {
+                        int c = _pieceIds[p][j];
+                        if (_pieceKinds[p][j] == PatchPiece.ForwardCut) startCounts[c] += numOfElements;
+                        else endCounts[c] += numOfElements;
+                    }
+                    else if (_pieceKinds[p][i] != PatchPiece.EdgePart)
+                    {
+                        int c = _pieceIds[p][i];
+                        if (_pieceKinds[p][i] == PatchPiece.ForwardCut) endCounts[c] += numOfElements;
+                        else startCounts[c] += numOfElements;
+                    }
+                }
+            }
+            for (int c = 0; c < numOfCuts; c++)
+            {
+                if (_cutStartVertices[c] < 0 && startCounts[c] != 2)
+                    return "its patches leave " + startCounts[c] + " elements where a cut meets Edge " +
+                           getEdgeId(_cutStartEdges[c]);
+                if (_cutEndVertices[c] < 0 && endCounts[c] != 2)
+                    return "its patches leave " + endCounts[c] + " elements where a cut meets Edge " +
+                           getEdgeId(_cutEndEdges[c]);
+            }
+            return null;
+        }
+        /// <summary>
         /// The point in the plane of the face.
         /// </summary>
         public double[] ToPlane(double[] point)

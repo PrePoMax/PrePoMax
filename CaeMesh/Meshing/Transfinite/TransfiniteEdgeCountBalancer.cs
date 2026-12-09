@@ -82,7 +82,8 @@ namespace CaeMesh
         /// at the preferred tier for a multiple of eight, an even number on each side of its square, which puts a node
         /// of a hole that starts on a lattice direction on the diagonal, where the corner of its square is; every one
         /// of raisedRoundHoles, a round hole whose face makes a poor grid on fewer, for
-        /// SubmapFace.MinNumberOfElementsRound elements at least, both with the tier of the pairs.
+        /// SubmapFace.MinNumberOfElementsRound elements at least, both with the tier of the pairs. An edge of
+        /// minimumCounts that is not pinned carries its number at least, which never gives way.
         /// </summary>
         public static List<TransfiniteSidePair> Balance(Dictionary<int, int> edgeIdCount,
                                                         Dictionary<int, int> naturalCounts,
@@ -102,12 +103,22 @@ namespace CaeMesh
                                                         List<int[][]> equalSumSides = null,
                                                         List<int[]> minSumLoops = null, int minLoopSum = 0,
                                                         MirrorCountRows mirrorRows = null, List<int[]> roundHoles = null,
-                                                        List<int[]> raisedRoundHoles = null)
+                                                        List<int[]> raisedRoundHoles = null,
+                                                        Dictionary<int, int> minimumCounts = null)
         {
             if (separations == null) separations = new List<SubmapSeparation>();
             int count;
             List<TransfiniteSidePair> unbalanced;
             Dictionary<int, int> edgeIdLowestCount = new Dictionary<int, int>();
+            Dictionary<int, int> edgeIdMinimumCount = new Dictionary<int, int>();
+            if (minimumCounts != null)
+            {
+                foreach (var entry in minimumCounts)
+                {
+                    if (edgeIdCount.ContainsKey(entry.Key) && !pinnedEdgeIds.Contains(entry.Key))
+                        edgeIdMinimumCount[entry.Key] = entry.Value;
+                }
+            }
             if (freeFaceEdgeIds != null)
             {
                 foreach (var edgeId in edgeIdCount.Keys)
@@ -119,6 +130,11 @@ namespace CaeMesh
             }
             if (edgeIdLowestCount.Count > 0)
             {
+                foreach (var entry in edgeIdMinimumCount)
+                {
+                    if (!edgeIdLowestCount.TryGetValue(entry.Key, out count) || count < entry.Value)
+                        edgeIdLowestCount[entry.Key] = entry.Value;
+                }
                 Dictionary<int, int> balancedCounts = new Dictionary<int, int>(edgeIdCount);
                 if (BalanceBySolve(balancedCounts, naturalCounts, pinnedEdgeIds, edgeIdLowestCount, sizedEdgeIdCounts,
                                    maxSizeCounts, pairs, triples, separations, edgeIdMultiples, evenSides, structuredEvenSides,
@@ -131,8 +147,8 @@ namespace CaeMesh
                     return unbalanced;
                 }
             }
-            // The numbers the user set leave no room for the lowest counts, so they give way
-            if (!BalanceBySolve(edgeIdCount, naturalCounts, pinnedEdgeIds, new Dictionary<int, int>(), sizedEdgeIdCounts,
+            // The numbers the user set leave no room for the lowest counts, so they give way; the minimum counts stay
+            if (!BalanceBySolve(edgeIdCount, naturalCounts, pinnedEdgeIds, edgeIdMinimumCount, sizedEdgeIdCounts,
                                 maxSizeCounts, pairs, triples, separations, edgeIdMultiples, evenSides, structuredEvenSides,
                                 minStructuredEvenSum, evenLoops, minSumSides, minSideSum, equalSumSides, minSumLoops,
                                 minLoopSum, mirrorRows, roundHoles, raisedRoundHoles, out unbalanced,

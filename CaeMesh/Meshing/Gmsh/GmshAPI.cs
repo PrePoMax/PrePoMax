@@ -50,6 +50,9 @@ namespace CaeMesh
         private const int PatchVariableBase = -1000000000;
         private const double MinPatchSourceScaledJacobian = 0.5;
         private const double PatchSourceFreeShare = 0.9;
+        // The least share of the count it had before the curved faces split into patches joined that a cut or a moved
+        // edge of such a face keeps
+        private const double MinCurvedPatchCountShare = 0.75;
         // The tube faces of a shell whose counts are balanced, meshed by GmshTubeMesher once gmsh has meshed the surfaces,
         // and the number of elements of the seam of each
         private List<TubeFace> _tubeFaces = new List<TubeFace>();
@@ -7239,6 +7242,15 @@ namespace CaeMesh
             {
                 int[] faceEdgeIds = face.LoopEdgeIds.SelectMany(ids => ids).ToArray();
                 double size = faceEdgeIds.Sum(id => getEdgeLength(id)) / faceEdgeIds.Sum(id => naturalCounts[id]);
+                // A curved face whose patches would put one or three elements at a smooth point of its boundary is
+                // meshed free before it moves any count
+                string smoothReason = face.IsCharted ? face.GetSmoothBoundaryCountReason(e => faceEdgeIds[e]) : null;
+                if (smoothReason != null)
+                {
+                    WritePatchFreeMessage(face.FaceId, smoothReason);
+                    patchFaces.Remove(face);
+                    continue;
+                }
                 PatchCountLayout layout;
                 try
                 {
@@ -7335,6 +7347,7 @@ namespace CaeMesh
             // into patches once those are, all of them in one balance. Each stage takes the numbers the faces kept
             // before it carry: the edges of those faces and the user's keep them, and only an edge no such face meets
             // may change. A face of a stage that is given up leaves the next balance without its rows
+            Dictionary<int, int> preCurvedCounts = null;
             bool JoinHeldStage(HashSet<int> keptFaceEdgeIds)
             {
                 if (searchedFaces.Count == 0 && curvedPatchFaces.Count == 0) return false;
@@ -7349,6 +7362,7 @@ namespace CaeMesh
                 }
                 else
                 {
+                    preCurvedCounts = new Dictionary<int, int>(edgeIdCount);
                     patchFaces.AddRange(curvedPatchFaces);
                     curvedPatchFaces = new List<PatchFace>();
                 }
@@ -7546,6 +7560,24 @@ namespace CaeMesh
                     if (mirrorRows != null && IsPatchFaceMirrored(face))
                         mirrorRows.EqualSides.AddRange(patchLayouts[face].MirrorRows);
                 }
+                // A cut and a moved edge of a curved face split into patches keep a share of the count they had before the
+                // curved faces joined, or the curvature asks for, which leaves with the face
+                Dictionary<int, int> curvedMinimumCounts = new Dictionary<int, int>();
+                foreach (var face in patchFaces.Where(face => face.IsCharted))
+                {
+                    int countBefore;
+                    foreach (var edgeId in face.LoopEdgeIds.SelectMany(ids => ids))
+                    {
+                        if (pinnedEdgeIds.Contains(edgeId)) continue;
+                        if (preCurvedCounts == null || !preCurvedCounts.TryGetValue(edgeId, out countBefore))
+                            countBefore = naturalCounts[edgeId];
+                        curvedMinimumCounts[edgeId] = GetCurvedPatchMinimumCount(countBefore);
+                    }
+                    int[] cutIds = patchLayouts[face].CutIds;
+                    for (int c = 0; c < cutIds.Length; c++)
+                        curvedMinimumCounts[cutIds[c]] = Math.Max(GetCurvedPatchMinimumCount(naturalCounts[cutIds[c]]),
+                                                                  face.GetCutMinimum(c, elementsPerTurn));
+                }
                 List<SubmapSeparation> unbalancedSeparations;
                 unbalanced = TransfiniteEdgeCountBalancer.Balance(edgeIdCount, targetCounts, pinnedEdgeIds, allPairs,
                                                                   triples, separations, out unbalancedTriples,
@@ -7565,7 +7597,8 @@ namespace CaeMesh
                                                                   LensFace.MinNumberOfElementsInLoop, mirrorRows,
                                                                   GetRoundHoleEdgeIds(submapped),
                                                                   GetRoundHoleEdgeIds(submapped.Where(face =>
-                                                                      raisedRoundHoleFaceIds.Contains(face.FaceId))));
+                                                                      raisedRoundHoleFaceIds.Contains(face.FaceId))),
+                                                                  curvedMinimumCounts);
                 //
                 Dictionary<SubmapFace, string> dropped = new Dictionary<SubmapFace, string>();
                 SubmapFace unbalancedFace;
@@ -7701,6 +7734,37 @@ namespace CaeMesh
                                                  "of its patches " + edgeIdCount[cutIds[c]] + " elements, fewer than the " +
                                                  minimum + " the curvature along it asks for");
                         break;
+                    }
+                }
+                // A curved face given up takes along the curved faces it shares a moved edge with, and the moved edges of
+                // all of them get back the counts they had before the curved faces joined
+                if (preCurvedCounts != null && droppedPatches.Keys.Any(face => face.IsCharted))
+                {
+                    List<PatchFace> curvedFaces = patchFaces.Where(face => face.IsCharted).ToList();
+                    Queue<PatchFace> givenUp = new Queue<PatchFace>(droppedPatches.Keys.Where(face => face.IsCharted));
+                    while (givenUp.Count > 0)
+                    {
+                        PatchFace face = givenUp.Dequeue();
+                        HashSet<int> movedEdgeIds = new HashSet<int>(face.LoopEdgeIds.SelectMany(ids => ids)
+                                                                         .Where(id => !pinnedEdgeIds.Contains(id)));
+                        foreach (var twin in curvedFaces)
+                        {
+                            if (droppedPatches.ContainsKey(twin)) continue;
+                            int sharedEdgeId = twin.LoopEdgeIds.SelectMany(ids => ids).FirstOrDefault(movedEdgeIds.Contains);
+                            if (sharedEdgeId == 0) continue;
+                            droppedPatches.Add(twin, "Surface " + face.FaceId + ", which shares Edge " + sharedEdgeId +
+                                                     " with it, is meshed free");
+                            givenUp.Enqueue(twin);
+                        }
+                    }
+                    int countBefore;
+                    foreach (var edgeId in droppedPatches.Keys.Where(face => face.IsCharted)
+                                                         .SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids))
+                                                         .Where(id => !pinnedEdgeIds.Contains(id)).ToArray())
+                    {
+                        if (!preCurvedCounts.TryGetValue(edgeId, out countBefore)) continue;
+                        heldCounts[edgeId] = countBefore;
+                        pinnedEdgeIds.Add(edgeId);
                     }
                 }
                 bool transfiniteUnbalanced = unbalancedTriples.Count > 0 ||
@@ -8928,6 +8992,10 @@ namespace CaeMesh
         private static bool IsPatchVariable(int id)
         {
             return id <= PatchVariableBase;
+        }
+        private static int GetCurvedPatchMinimumCount(int countBefore)
+        {
+            return Math.Max(1, (int)Math.Ceiling(MinCurvedPatchCountShare * countBefore - 1E-9));
         }
         private void WritePatchFreeMessage(int surfaceId, string reason)
         {
