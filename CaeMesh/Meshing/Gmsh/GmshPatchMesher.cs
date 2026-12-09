@@ -25,7 +25,7 @@ namespace CaeMesh
     /// between its two cycles, turned to meet where they are nearest; the joined mesh is smoothed with the nodes of the
     /// edges held, its corners below RaisedScaledJacobian raised by moving the inner nodes, and replaces what gmsh meshed unless it folds or has a corner below MinScaledJacobian.
     /// A hole with a ring is laid on its nodes moved out by the width of the ring; they become inner nodes, and rows
-    /// of quads round the hole join them to the nodes of the hole.
+    /// of quads round the hole join them to the nodes of the hole; such a face must reach MinRingScaledJacobian.
     /// </summary>
     public static class GmshPatchMesher
     {
@@ -36,6 +36,7 @@ namespace CaeMesh
         private const double RaisedScaledJacobian = 0.7;
         private const int IntervalTimeoutSeconds = 5;
         private const int MinNumOfRingRows = 2;
+        public const double MinRingScaledJacobian = 0.5;
 
 
         /// <summary>
@@ -228,6 +229,8 @@ namespace CaeMesh
                 reason = "the rings round its holes do not join its patches along " + laid.NumOfOpenRingEdges + " edges";
                 return false;
             }
+            // A face with a ring is worth its rows only with a better worst corner than the ordinary floor
+            if (hasRings) minScaledJacobian = Math.Max(minScaledJacobian, MinRingScaledJacobian);
             if (!(laid.MinScaledJacobian >= minScaledJacobian))
             {
                 reason = "its patches have a quad corner of the scaled Jacobian " +

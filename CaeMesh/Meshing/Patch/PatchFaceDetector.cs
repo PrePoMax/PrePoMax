@@ -15,9 +15,10 @@ using CaeGlobals;
 namespace CaeMesh
 {
     /// <summary>
-    /// Finds the plane faces of one loop that PatchPartition splits by cuts into patches. A round hole a cut ends on
-    /// may be replaced by its circle moved out into the face before the face is split, which leaves a ring round the
-    /// hole for rows of quads: no patch then turns on the hole itself.
+    /// Finds the plane faces of one loop that PatchPartition splits by cuts into patches. A round hole on which the
+    /// patches would put a node in a number of elements other than two may be replaced by its circle moved out into
+    /// the face before the face is split, which leaves a ring round the hole for rows of quads: no patch then turns
+    /// on the hole itself.
     /// </summary>
     public static class PatchFaceDetector
     {
@@ -25,7 +26,8 @@ namespace CaeMesh
         public const double RoundHoleTolerance = 1E-3;
         public const double MaxRingGapShare = 0.5;
         public const double MinRingRadiusShare = 0.25;
-        public const double MaxRingQualityLoss = 0.01;
+        public const double MinRingPlanQuality = 0.5;
+        public const double MinRingPlanQualityShare = 0.9;
         public const double RingGapShareBetweenRings = 1.0 / 3;
         private const double EdgeImageTolerance = 2E-3;
 
@@ -61,14 +63,16 @@ namespace CaeMesh
             PatchPlan plan = PatchPartition.Partition(loops);
             // A face its own lattice covers without a cut is left to the detectors of such faces
             if (plan == null || plan.Cuts.Length == 0) return null;
-            // The face with its round holes widened is split instead where that costs no quality: the scaling keeps
-            // the shares along the edges, so the plan holds for the edges of the face
+            // The face with its round holes widened is split instead where its trial grids keep MinRingPlanQuality
+            // and MinRingPlanQualityShare of the quality of the plain plan: the scaling keeps the shares along the
+            // edges, so the plan holds for the edges of the face
             double[] ringDistances = holeRings ? GetRingDistances(loops, plan) : null;
             if (ringDistances != null)
             {
                 PatchPlan reducedPlan = PatchPartition.Partition(GetReducedLoops(loops, ringDistances));
                 if (reducedPlan != null && reducedPlan.Cuts.Length > 0 &&
-                    reducedPlan.MinQuality >= plan.MinQuality - MaxRingQualityLoss) plan = reducedPlan;
+                    reducedPlan.MinQuality >= Math.Max(MinRingPlanQuality, MinRingPlanQualityShare * plan.MinQuality))
+                    plan = reducedPlan;
                 else ringDistances = null;
             }
             int[] edgeImages = plan.MirrorLine != null ? GetEdgeImages(loops, plan.MirrorLine) : null;
@@ -107,10 +111,10 @@ namespace CaeMesh
             return images;
         }
         /// <summary>
-        /// The width of the ring of every loop: of a round hole a cut of the plan ends on, half the gap to the nearest
-        /// other loop, a third of the gap to another such hole, whose ring takes another third, and no more than its
-        /// radius; 0 for the other loops and for a ring narrower than MinRingRadiusShare of the radius. Null when no
-        /// loop gets a ring.
+        /// The width of the ring of every loop: of a round hole the plan breaks the boundary rule on
+        /// (GetNumbersOfRuleBreaks), half the gap to the nearest other loop, a third of the gap to another such hole,
+        /// whose ring takes another third, and no more than its radius; 0 for the other loops and for a ring narrower
+        /// than MinRingRadiusShare of the radius. Null when no loop gets a ring.
         /// </summary>
         private static double[] GetRingDistances(double[][][][] loops, PatchPlan plan)
         {
@@ -120,17 +124,12 @@ namespace CaeMesh
             {
                 for (int k = 0; k < loops[l].Length; k++) edgeLoops.Add(l);
             }
-            bool[] cutLoops = new bool[numOfLoops];
-            foreach (var cut in plan.Cuts)
-            {
-                cutLoops[edgeLoops[cut.Start.IsVertex ? cut.Start.Vertex : cut.Start.CadEdge]] = true;
-                cutLoops[edgeLoops[cut.End.IsVertex ? cut.End.Vertex : cut.End.CadEdge]] = true;
-            }
+            int[] numbersOfRuleBreaks = GetNumbersOfRuleBreaks(plan, edgeLoops, numOfLoops);
             double[][] centres = new double[numOfLoops][];
             double[] radii = new double[numOfLoops];
             bool[] ringLoops = new bool[numOfLoops];
             for (int h = 1; h < numOfLoops; h++)
-                ringLoops[h] = cutLoops[h] && TryGetCircle(loops[h].SelectMany(polyline => polyline).ToArray(),
+                ringLoops[h] = numbersOfRuleBreaks[h] > 0 && TryGetCircle(loops[h].SelectMany(polyline => polyline).ToArray(),
                                                            out centres[h], out radii[h]);
             double[] distances = new double[numOfLoops];
             bool any = false;
@@ -154,6 +153,50 @@ namespace CaeMesh
                 any = true;
             }
             return any ? distances : null;
+        }
+        /// <summary>
+        /// The number of points of every loop at which the patches of the plan put a number of elements other than
+        /// the two a smooth boundary asks for. A lattice puts one element at a point where it turns a quarter to the
+        /// left, two where it runs straight and three where it turns to the right, between two of its pieces or along
+        /// one; an annulus two at every point of its cycles. The elements of the patches that meet at the end of a
+        /// cut add up.
+        /// </summary>
+        private static int[] GetNumbersOfRuleBreaks(PatchPlan plan, List<int> edgeLoops, int numOfLoops)
+        {
+            int[] numbersOfRuleBreaks = new int[numOfLoops];
+            Dictionary<int, int> nodeNumOfElements = new Dictionary<int, int>();
+            Dictionary<int, int> nodeLoops = new Dictionary<int, int>();
+            for (int p = 0; p < plan.Regions.Length; p++)
+            {
+                PatchEvaluation evaluation = plan.Evaluations[p];
+                foreach (var cycle in plan.Regions[p].Cycles)
+                {
+                    int n = cycle.Length;
+                    for (int i = 0; i < n; i++)
+                    {
+                        PatchPiece piece = cycle[i];
+                        PatchPiece next = cycle[(i + 1) % n];
+                        int turn = 0;
+                        if (!evaluation.IsAnnulus)
+                        {
+                            if (!piece.IsCut) numbersOfRuleBreaks[edgeLoops[piece.Id]] += Math.Abs(evaluation.EdgeTurns[i]);
+                            turn = ((evaluation.Directions[(i + 1) % n] - evaluation.Directions[i] -
+                                     evaluation.EdgeTurns[i]) % 4 + 4) % 4;
+                            if (turn > 1) turn -= 4;
+                        }
+                        if (piece.IsCut && next.IsCut) continue;
+                        int numOfElements;
+                        nodeNumOfElements.TryGetValue(piece.EndNode, out numOfElements);
+                        nodeNumOfElements[piece.EndNode] = numOfElements + 2 - turn;
+                        nodeLoops[piece.EndNode] = edgeLoops[piece.IsCut ? next.Id : piece.Id];
+                    }
+                }
+            }
+            foreach (var entry in nodeNumOfElements)
+            {
+                if (entry.Value != 2) numbersOfRuleBreaks[nodeLoops[entry.Key]]++;
+            }
+            return numbersOfRuleBreaks;
         }
         /// <summary>
         /// The loops with every hole of a ring scaled about its centre to its radius and the width of its ring.

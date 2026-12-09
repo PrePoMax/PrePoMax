@@ -7406,11 +7406,7 @@ namespace CaeMesh
                 Dictionary<TransfiniteSidePair, PatchFace> patchPairFaces = new Dictionary<TransfiniteSidePair, PatchFace>();
                 foreach (var face in patchFaces)
                 {
-                    // A face split along its own mirror line that a mirror plane of the part maps onto itself the
-                    // same way takes equal counts on the two sides of the line as well
-                    IEnumerable<int[][]> rows = patchLayouts[face].Rows;
-                    if (IsPatchFaceMirrored(face)) rows = rows.Concat(patchLayouts[face].MirrorRows);
-                    foreach (var row in rows)
+                    foreach (var row in patchLayouts[face].Rows)
                     {
                         TransfiniteSidePair pair = new TransfiniteSidePair(face.FaceId, row[0], row[1]);
                         patchPairFaces.Add(pair, face);
@@ -7514,6 +7510,13 @@ namespace CaeMesh
                                                      .Concat(submapped.Select(face => face.FaceId))
                                                      .Concat(rings.Select(face => face.FaceId)),
                                                 lenses.Select(face => face.FaceId), submapped);
+                // A face split along its own mirror line that a mirror plane of the part maps onto itself the same way
+                // is asked for equal counts on the two sides of the line as the part is, where the counts allow
+                foreach (var face in patchFaces)
+                {
+                    if (mirrorRows != null && IsPatchFaceMirrored(face))
+                        mirrorRows.EqualSides.AddRange(patchLayouts[face].MirrorRows);
+                }
                 List<SubmapSeparation> unbalancedSeparations;
                 unbalanced = TransfiniteEdgeCountBalancer.Balance(edgeIdCount, targetCounts, pinnedEdgeIds, allPairs,
                                                                   triples, separations, out unbalancedTriples,

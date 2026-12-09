@@ -15,6 +15,9 @@
 #    Every face is quadrilaterals only, as many as recorded, every inner node in four of them, with a worst corner
 #    sine as recorded and no message. The mesh of the rod is its own mirror image across the axis of the rod: the
 #    parts of its edges and its cuts carry the same numbers of elements on both sides of it.
+#    With 9 elements set on the bottom edge of the rod, which its axis crosses, the two sides cannot carry the same
+#    numbers: the edge keeps its 9 elements and the rod is still meshed by its patches, quadrilaterals only with every
+#    inner node in four of them and no message, the mirrored numbers being asked for only where the counts allow.
 #  The model is written by Models/Generators/Make_Patch_Faces.py.
 #
 #  PrePoMax.com -f patch_faces.brep -u MM_TON_S_C --script Test_Model_Meshing_Patch_Faces.py -g No -x Yes -w <dir>
@@ -42,6 +45,8 @@ IRREGULAR = {"notched square": [5, 5]}
 # from the image of another one
 MIRRORED = ["rod"]
 MIRROR_TOLERANCE = 1e-3
+SHAFT_WIDTH = 20.0
+PINNED_COUNT = 9
 RECORD = os.environ.get("PMX_PATCH_RECORD") == "1"
 
 
@@ -70,17 +75,24 @@ def messages(part_name):
     return [line.strip() for line in lines[starts[-1]:] if "meshed free" in line or "meshed without" in line]
 
 
-def mesh(part):
+def mesh(part, pins=()):
+    """Meshes the part by a shell item; pins are (edge id, number of elements)."""
     items = pmx.model.mesh.setup_items
     items.add_meshing_parameters("PyTest_Patch_Size", pmx.create.selection_by_ids('geometry', 'parts', 'parts',
                                                                                  [part.id]),
                                  relative_size=False, max_size=MAX_SIZE, min_size=MAX_SIZE / 10)
+    names = ["PyTest_Patch", "PyTest_Patch_Size"]
+    for edge_id, count in pins:
+        names.append("PyTest_Patch_Pin_" + str(edge_id))
+        items.add_local_mesh_size(names[-1], pmx.create.selection_by_ids('geometry', 'geometry', 'edges',
+                                                                         {part.id: [edge_id]}),
+                                  number_of_elements=count)
     items.add_shell_gmsh("PyTest_Patch", pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [part.id]),
                          algorithm_recombine="QuadDominant")
     try:
         report = pmx.model.mesh.generate(part.name)
     finally:
-        items.remove(["PyTest_Patch", "PyTest_Patch_Size"])
+        items.remove(names)
     check(report[part.name] == "", "meshing " + part.name + " reported: " + report[part.name])
 
 
@@ -141,6 +153,30 @@ class FaceMesh(object):
         return worst
 
 
+def check_pinned_odd_bottom(part):
+    """The rod with an odd number of elements set on the edge its mirror line crosses keeps its patches."""
+    data = part.get_edge_data()
+    bottom = [int(i) for i, length in zip(data.ids, data.lengths) if abs(float(length) - SHAFT_WIDTH) < 1e-6]
+    check(len(bottom) == 1, "the bottom edge of the rod was not found: " + str(bottom))
+    mesh(part, pins=[(bottom[0], PINNED_COUNT)])
+    face = FaceMesh(part.name)
+    lowest = min(p[1] for p in face.xyz.values())
+    count = len([1 for element in face.elements for k in range(len(element))
+                 if all(abs(face.xyz[n][1] - lowest) < 1e-6 for n in (element[k - 1], element[k]))])
+    triangles = face.triangles()
+    irregular = face.irregular_valences()
+    written = messages(part.name)
+    print("rod with", PINNED_COUNT, "elements set on its bottom edge:", count, "elements on the edge,",
+          len(face.elements), "elements,", triangles, "triangles, irregular inner nodes", irregular,
+          "worst corner sine", round(face.min_corner_sine(), 3), "largest mirror deviation",
+          round(face.mirror_deviation(), 3), "messages", written)
+    check(count == PINNED_COUNT, "the bottom edge of the rod carries " + str(count) + " elements instead of the " +
+          str(PINNED_COUNT) + " set on it")
+    check(triangles == 0 and not written, "the rod with an odd bottom edge has triangles or wrote: " + str(written))
+    check(irregular == [], "the rod with an odd bottom edge has the irregular inner nodes " + str(irregular) +
+          ": it is not meshed by its patches")
+
+
 def main():
     check(pmx.model.is_open(), "a model must be open")
     parts = parts_by_x(SHAPES)
@@ -169,6 +205,7 @@ def main():
               str(expected[0]))
         check(quality >= expected[1], "the " + name + " has a corner of the sine " + str(quality) + ", below " +
               str(expected[1]))
+    check_pinned_odd_bottom(parts["rod"])
     print("TEST RECORDED" if RECORD else "TEST PASSED")
 
 
