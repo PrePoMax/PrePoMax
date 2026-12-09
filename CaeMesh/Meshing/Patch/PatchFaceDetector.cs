@@ -64,18 +64,18 @@ namespace CaeMesh
             // A face its own lattice covers without a cut is left to the detectors of such faces
             if (plan == null || plan.Cuts.Length == 0) return null;
             int[] edgeImages = plan.MirrorLine != null ? GetEdgeImages(loops, plan.MirrorLine) : null;
+            double[][] anglesDeg = chart != null ? loops.Select(GetLoopAnglesDeg).ToArray() : null;
             return GetPatchFace(faceId, loopsEdgeIds, loopsVertexIds, frame, mirrored, plan, edgeImages, chart,
-                                chart != null && loops.Length == 1 ? GetStripCorners(loops[0]) : null);
+                                chart != null && loops.Length == 1 ? GetStripCorners(anglesDeg[0]) : null,
+                                anglesDeg?.SelectMany(angles => angles).ToArray());
         }
         /// <summary>
-        /// The four vertices of the loop, in its order, whose angles are the four smallest, when each is below
-        /// MaxStripCornerAngleDeg and every other vertex is at least MinStripFlatAngleDeg and MinStripAngleGapDeg above
-        /// them, so that a grid flattens the others; null otherwise. The loop runs counterclockwise.
+        /// The angle on the face at every vertex of the loop, which runs with the face on its left: vertex k between
+        /// the edges k - 1 and k, measured between their tangents.
         /// </summary>
-        private static int[] GetStripCorners(double[][][] loop)
+        private static double[] GetLoopAnglesDeg(double[][][] loop)
         {
             int n = loop.Length;
-            if (n < 4) return null;
             double[] anglesDeg = new double[n];
             for (int k = 0; k < n; k++)
             {
@@ -89,6 +89,17 @@ namespace CaeMesh
                 double angle = Math.Atan2(w[0] * u[1] - w[1] * u[0], u[0] * w[0] + u[1] * w[1]) * 180 / Math.PI;
                 anglesDeg[k] = angle < 0 ? angle + 360 : angle;
             }
+            return anglesDeg;
+        }
+        /// <summary>
+        /// The four vertices of the loop, in its order, whose angles are the four smallest, when each is below
+        /// MaxStripCornerAngleDeg and every other vertex is at least MinStripFlatAngleDeg and MinStripAngleGapDeg above
+        /// them, so that a grid flattens the others; null otherwise.
+        /// </summary>
+        private static int[] GetStripCorners(double[] anglesDeg)
+        {
+            int n = anglesDeg.Length;
+            if (n < 4) return null;
             int[] order = Enumerable.Range(0, n).OrderBy(k => anglesDeg[k]).ToArray();
             double largestCorner = anglesDeg[order[3]];
             if (largestCorner >= MaxStripCornerAngleDeg) return null;
@@ -134,7 +145,7 @@ namespace CaeMesh
         /// </summary>
         private static PatchFace GetPatchFace(int faceId, int[][] loopsEdgeIds, int[][] loopsVertexIds,
                                               double[][] frame, bool mirrored, PatchPlan plan, int[] edgeImages,
-                                              PatchChart chart, int[] stripCorners)
+                                              PatchChart chart, int[] stripCorners, double[] vertexAnglesDeg)
         {
             PatchGraph graph = plan.Graph;
             double[] lengths = graph.CadLengths;
@@ -207,7 +218,7 @@ namespace CaeMesh
             return new PatchFace(faceId, loopsEdgeIds, loopsVertexIds, frameValues, mirrored, startVertices,
                                  startEdges, startShares, endVertices, endEdges, endShares, cutLengths, annuli, kinds,
                                  ids, fromShares, toShares, directions, edgeTurns, cycles, edgeImages, chart != null,
-                                 cutTurnsDeg, stripCorners);
+                                 cutTurnsDeg, stripCorners, vertexAnglesDeg);
         }
         /// <summary>
         /// The loops of the face in the plane of its outer loop, each a list of the polylines of its edges, the outer

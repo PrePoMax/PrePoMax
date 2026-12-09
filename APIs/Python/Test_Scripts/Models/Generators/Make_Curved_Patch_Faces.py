@@ -16,6 +16,7 @@
 #      -15 degrees off its middle
 #   4  a bicubic B-spline sheet of 4 x 4 poles over 120 x 100 arched up to 60 along z, with a hole of the radius
 #      12 along z through (42, 28), 22 from its side
+#   5  to 7  the faces 1 to 3 with the rim of the hole made of four edges, quarter circles, instead of one
 import math
 import os
 import sys
@@ -58,17 +59,20 @@ def revolve(cx, curve):
     return [t.Item2 for t in out if t.Item1 == 2][0]
 
 
-def cut(face, start, d, radius):
+def cut(face, start, d, radius, num_of_rim_edges=1):
     """Cuts from the face the round hole a cylinder of the radius makes that runs from the start 120 along the unit
-    direction d, and keeps the largest piece."""
+    direction d, its rim of as many arcs as asked, and keeps the largest piece."""
     existing = surfaces() - set([face])
     other = [0.0, 0.0, 1.0] if abs(d[2]) < 0.9 else [1.0, 0.0, 0.0]
     radial = [d[1] * other[2] - d[2] * other[1], d[2] * other[0] - d[0] * other[2], d[0] * other[1] - d[1] * other[0]]
     rl = math.sqrt(sum(c * c for c in radial))
     rim = OCC.AddPoint(*[start[k] + radius * radial[k] / rl for k in range(3)])
-    out = OCC.Revolve(dimtags(0, [rim]), start[0], start[1], start[2], d[0], d[1], d[2], 2 * math.pi, None,
-                      no_ints(), no_doubles(), False)
-    curves = [t.Item2 for t in out if t.Item1 == 1]
+    curves = []
+    for _ in range(num_of_rim_edges):
+        out = OCC.Revolve(dimtags(0, [rim]), start[0], start[1], start[2], d[0], d[1], d[2],
+                          2 * math.pi / num_of_rim_edges, None, no_ints(), no_doubles(), False)
+        curves += [t.Item2 for t in out if t.Item1 == 1]
+        rim = [t.Item2 for t in out if t.Item1 == 0][0]
     disc = OCC.AddPlaneSurface(Array[Int32]([OCC.AddCurveLoop(Array[Int32](curves))]))
     tool = OCC.Extrude(dimtags(2, [disc]), 120 * d[0], 120 * d[1], 120 * d[2], None, no_ints(), no_doubles(), False)
     volumes = [t.Item2 for t in tool if t.Item1 == 3]
@@ -81,11 +85,11 @@ def cut(face, start, d, radius):
     OCC.Synchronize()
 
 
-def cut_radially(cx, face, azimuth_deg, z, radius):
+def cut_radially(cx, face, azimuth_deg, z, radius, num_of_rim_edges=1):
     """Cuts the hole of a cylinder that runs from the axis at the height z out along the azimuth."""
     a = math.radians(azimuth_deg)
     d = [math.cos(a), math.sin(a), 0.0]
-    cut(face, [cx + 20 * d[0], 20 * d[1], z], d, radius)
+    cut(face, [cx + 20 * d[0], 20 * d[1], z], d, radius, num_of_rim_edges)
 
 
 def cylinder(cx):
@@ -96,23 +100,23 @@ def cylinder_notch(cx):
     cut_radially(cx, cylinder(cx), 0.0, 100.0, 20.0)
 
 
-def cylinder_hole(cx):
-    cut_radially(cx, cylinder(cx), -15.0, 78.0, 12.0)
+def cylinder_hole(cx, num_of_rim_edges=1):
+    cut_radially(cx, cylinder(cx), -15.0, 78.0, 12.0, num_of_rim_edges)
 
 
-def cone_hole(cx):
+def cone_hole(cx, num_of_rim_edges=1):
     face = revolve(cx, OCC.AddLine(point(cx, 80, 0), point(cx, 50, 100)))
-    cut_radially(cx, face, 15.0, 65.0, 12.0)
+    cut_radially(cx, face, 15.0, 65.0, 12.0, num_of_rim_edges)
 
 
-def sphere_hole(cx):
+def sphere_hole(cx, num_of_rim_edges=1):
     lat = math.radians(30)
     arc = OCC.AddCircleArc(point(cx, 80 * math.cos(lat), -80 * math.sin(lat)), OCC.AddPoint(cx, 0.0, 0.0),
                            point(cx, 80 * math.cos(lat), 80 * math.sin(lat)), True)
     face = revolve(cx, arc)
     a, e = math.radians(-15), math.radians(12)
     d = [math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)]
-    cut(face, [cx + 20 * d[0], 20 * d[1], 20 * d[2]], d, 10.0)
+    cut(face, [cx + 20 * d[0], 20 * d[1], 20 * d[2]], d, 10.0, num_of_rim_edges)
 
 
 def bspline_hole(cx):
@@ -125,7 +129,8 @@ def bspline_hole(cx):
 Gmsh.Initialize()
 Gmsh.Option.SetNumber("General.Terminal", 0)
 Gmsh.Model.Add("m")
-SHAPES = [cylinder_notch, cylinder_hole, cone_hole, sphere_hole, bspline_hole]
+SHAPES = [cylinder_notch, cylinder_hole, cone_hole, sphere_hole, bspline_hole,
+          lambda cx: cylinder_hole(cx, 4), lambda cx: cone_hole(cx, 4), lambda cx: sphere_hole(cx, 4)]
 for i, make in enumerate(SHAPES):
     make(SPACING * i)
 OCC.Synchronize()

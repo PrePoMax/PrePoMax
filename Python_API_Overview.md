@@ -1158,8 +1158,10 @@ curved face - a cylinder, a cone, a sphere, a torus, a B-spline or any other sur
 chart of it: its triangulation is laid in the plane by the least squares conformal map, which is kept when no triangle
 turns over in it and none changes its shape by more than 1.5 or its size by more than 2; the patches laid in the chart
 are placed back on the surface and judged there. A face with a seam has no such chart and is left out. The cuts and
-the edges a curved face may change keep three quarters of their counts, and a plan that would put one or three elements
-at a point inside an edge is not used. A curved face of four corners that stand out, whose patches the counts do not
+the edges a curved face may change keep three quarters of their counts. A curved face is meshed free when its plan,
+or the mesh laid on it, puts at a node of the boundary another number of elements than the boundary rule gives the
+angle there in space (two at a smooth point, one at a corner up to about 126 degrees), whether a round hole is one
+edge or several. A curved face of four corners that stand out, whose patches the counts do not
 keep, is laid as one transition strip instead: two opposite sides held at counts that differ by an even number, the
 other two its rows (four at least), and in its second row one transition of three elements to one per two elements of
 difference, spread evenly. A plane sweep

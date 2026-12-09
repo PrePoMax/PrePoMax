@@ -7246,9 +7246,9 @@ namespace CaeMesh
             {
                 int[] faceEdgeIds = face.LoopEdgeIds.SelectMany(ids => ids).ToArray();
                 double size = faceEdgeIds.Sum(id => getEdgeLength(id)) / faceEdgeIds.Sum(id => naturalCounts[id]);
-                // A curved face whose patches would put one or three elements at a smooth point of its boundary is
-                // meshed free before it moves any count
-                string smoothReason = face.IsCharted ? face.GetSmoothBoundaryCountReason(e => faceEdgeIds[e]) : null;
+                // A curved face whose patches would put another number of elements at a point of its boundary than the
+                // boundary rule gives it is meshed free before it moves any count
+                string smoothReason = face.IsCharted ? face.GetBoundaryCountReason(e => faceEdgeIds[e]) : null;
                 if (smoothReason != null)
                 {
                     if (face.StripCorners != null) curvedStripFaces.Add(face);

@@ -171,6 +171,13 @@ namespace CaeMesh
                 return false;
             }
             if (laid == null) return false;
+            // A curved face takes at every node of its boundary as many elements as the boundary rule gives its angle in
+            // space
+            if (chart != null)
+            {
+                reason = GetBoundaryIncidenceReason(face, laid.Quads, edgeNodes, edgeXyz, laid.Points);
+                if (reason != null) return false;
+            }
             if (laid.NumOfFolded > 0)
             {
                 reason = laid.NumOfFolded + " of the " + laid.Quads.Length + " quads of its patches fold";
@@ -219,6 +226,59 @@ namespace CaeMesh
             GmshThreeBlockMesher.ReplaceSurfaceMesh(surfaceId, boundaryTags.ToArray(), outerUv, quadArray, innerUv,
                                                     innerXyz.ToArray(), quads);
             return true;
+        }
+        /// <summary>
+        /// Why the quads leave another number of elements at a node of the boundary than the boundary rule gives its
+        /// angle (PatchFace.GetCornerCount): two inside an edge, and at a vertex the number for the angle between the
+        /// first segments of its edges in space, the larger angle when the loop turns back there in the plane; null
+        /// when every node has its number.
+        /// </summary>
+        private static string GetBoundaryIncidenceReason(PatchFace face, int[][] quads, int[][] edgeNodes,
+                                                         List<double[]>[] edgeXyz, double[][] points)
+        {
+            int[] numOfNodeElements = new int[points.Length];
+            foreach (var quad in quads)
+            {
+                foreach (var node in quad) numOfNodeElements[node]++;
+            }
+            int first = 0;
+            foreach (var loop in face.LoopEdgeIds)
+            {
+                int n = loop.Length;
+                for (int k = 0; k < n; k++)
+                {
+                    int e = first + k;
+                    int before = first + (k + n - 1) % n;
+                    int[] nodes = edgeNodes[e];
+                    for (int i = 1; i < nodes.Length - 1; i++)
+                    {
+                        if (numOfNodeElements[nodes[i]] == 2) continue;
+                        return "its patches leave " + numOfNodeElements[nodes[i]] + " elements at a node inside Edge " +
+                               loop[k];
+                    }
+                    int[] beforeNodes = edgeNodes[before];
+                    double[] vertex = edgeXyz[e][0];
+                    double[] a = edgeXyz[before][edgeXyz[before].Count - 2];
+                    double[] b = edgeXyz[e][1];
+                    double[] u = new double[] { a[0] - vertex[0], a[1] - vertex[1], a[2] - vertex[2] };
+                    double[] w = new double[] { b[0] - vertex[0], b[1] - vertex[1], b[2] - vertex[2] };
+                    double cosine = (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) /
+                                    Math.Sqrt((u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) *
+                                              (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]));
+                    double angleDeg = Math.Acos(Math.Max(-1, Math.Min(1, cosine))) * 180 / Math.PI;
+                    double[] pv = points[nodes[0]];
+                    double[] pa = points[beforeNodes[beforeNodes.Length - 2]];
+                    double[] pb = points[nodes[1]];
+                    double cross = (pb[0] - pv[0]) * (pa[1] - pv[1]) - (pb[1] - pv[1]) * (pa[0] - pv[0]);
+                    if (cross < 0) angleDeg = 360 - angleDeg;
+                    int expected = PatchFace.GetCornerCount(angleDeg);
+                    if (numOfNodeElements[nodes[0]] == expected) continue;
+                    return "its patches leave " + numOfNodeElements[nodes[0]] + " elements at the vertex where Edge " +
+                           loop[k] + " starts, whose angle of " + angleDeg.ToString("0.#") + " deg asks for " + expected;
+                }
+                first += n;
+            }
+            return null;
         }
         /// <summary>
         /// The worst scaled Jacobian of the mesh the face carries, in its plane, and whether it has triangles.
@@ -589,21 +649,11 @@ namespace CaeMesh
             {
                 for (int i = 0; i < elements.Count; i++) elements[i] = elements[i].Reverse().ToArray();
             }
-            // Every point of a side but the four corners in two elements, the corners in one, and no irregular inner node
-            // in an element on the boundary
+            // No irregular inner node in an element on the boundary
             int[] numOfNodeElements = new int[points.Count];
             foreach (var element in elements)
             {
                 foreach (var node in element) numOfNodeElements[node]++;
-            }
-            HashSet<int> stripCorners = new HashSet<int>() { wide[0], wide[n], narrow[0], narrow[m] };
-            for (int node = 0; node < numOfBoundaryNodes; node++)
-            {
-                int expected = stripCorners.Contains(node) ? 1 : 2;
-                if (numOfNodeElements[node] == expected) continue;
-                reason = "its transition strip puts " + numOfNodeElements[node] + " elements at a node of its boundary " +
-                         "where " + expected + " belong";
-                return null;
             }
             foreach (var element in elements)
             {

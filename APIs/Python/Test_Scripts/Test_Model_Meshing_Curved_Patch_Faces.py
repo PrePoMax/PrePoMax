@@ -10,9 +10,12 @@
 #    an axis along z, a cylinder of r 80 and a cone frustum of r 80 to 50, both 100 high, and a sphere of r 80 from -30
 #    to 30 degrees of latitude, each with a round hole off its middle; and two faces that other grids cover and that stay
 #    so: the cylinder with a round notch in the middle of its top rim, and an arched bicubic B-spline sheet with a round
-#    hole.
-#    Every face is quadrilaterals only, as many as recorded, every inner node in four of them but four nodes in
-#    five round the hole of the B-spline sheet, every node of a surface of revolution close to it, with a
+#    hole; then the cylinder, the cone and the sphere again with the rim of the hole made of four quarter circles.
+#    A rim of four edges is split into patches whose cuts end at its vertices, two elements at every node of the
+#    rim. A rim of one closed edge leaves the lattices only points inside it to turn at, three elements at a smooth
+#    point, which the boundary rule refuses: those faces are meshed free with that message.
+#    Every face is quadrilaterals only, every node of a surface of revolution close to it; every other face has as many
+#    as recorded, every inner node in four of them but four nodes in five round the hole of the B-spline sheet, with a
 #    worst corner sine as recorded and no message.
 #  The model is written by Models/Generators/Make_Curved_Patch_Faces.py.
 #
@@ -29,7 +32,8 @@ from System.Windows.Forms import Application
 
 MAX_SIZE = 4.0
 SPACING = 300.0
-SHAPES = ["cylinder notch", "cylinder hole", "cone hole", "sphere hole", "bspline hole"]
+SHAPES = ["cylinder notch", "cylinder hole", "cone hole", "sphere hole", "bspline hole", "cylinder hole4",
+          "cone hole4", "sphere hole4"]
 # By shape: the distance of a point from the surface, the axis of revolution at x = 300 i; smoothing leaves the inner
 # nodes of every mesher up to about the sag of an element off a curved surface
 SURFACES = {"cylinder notch": lambda x, y, z: math.hypot(x, y) - 80,
@@ -37,14 +41,19 @@ SURFACES = {"cylinder notch": lambda x, y, z: math.hypot(x, y) - 80,
             "cone hole": lambda x, y, z: (math.hypot(x, y) - (80 - 0.3 * z)) / math.sqrt(1 + 0.09),
             "sphere hole": lambda x, y, z: math.sqrt(x * x + y * y + z * z) - 80,
             "bspline hole": None}
+SURFACES["cylinder hole4"] = SURFACES["cylinder hole"]
+SURFACES["cone hole4"] = SURFACES["cone hole"]
+SURFACES["sphere hole4"] = SURFACES["sphere hole"]
 MAX_SURFACE_DISTANCE = 0.5
 # By shape: the elements, the floor of the worst corner sine and the valences of the irregular inner nodes; filled
 # from a run of the script with RECORD set
 EXPECTED = {"cylinder notch": (768, 0.83, []),
-            "cylinder hole": (775, 0.71, []),
-            "cone hole": (853, 0.69, []),
-            "sphere hole": (572, 0.76, []),
-            "bspline hole": (974, 0.66, [5, 5, 5, 5])}
+            "bspline hole": (974, 0.66, [5, 5, 5, 5]),
+            "cylinder hole4": (764, 0.77, []),
+            "cone hole4": (828, 0.74, []),
+            "sphere hole4": (572, 0.81, [])}
+# The faces whose rim is one closed edge, meshed free with the message that their lattices turn inside it
+DECLINED = ["cylinder hole", "cone hole", "sphere hole"]
 RECORD = os.environ.get("PMX_PATCH_RECORD") is not None
 
 
@@ -154,8 +163,12 @@ def main():
         print(name + ":", elements, "elements,", triangles, "triangles, irregular inner nodes", irregular,
               "worst corner sine", quality, "largest distance from the surface", round(distance, 6), "messages",
               written)
-        check(triangles == 0 and not written, "the " + name + " has triangles or wrote: " + str(written))
         check(distance < MAX_SURFACE_DISTANCE, "a node of the " + name + " lies " + str(distance) + " off its surface")
+        if name in DECLINED:
+            check(triangles == 0 and len(written) == 1 and "meshed free - a lattice of its patches turns along Edge" in
+                  written[0], "the " + name + " has triangles or wrote: " + str(written))
+            continue
+        check(triangles == 0 and not written, "the " + name + " has triangles or wrote: " + str(written))
         expected = EXPECTED[name]
         if expected is None:
             check(False, "no values are recorded for the " + name)

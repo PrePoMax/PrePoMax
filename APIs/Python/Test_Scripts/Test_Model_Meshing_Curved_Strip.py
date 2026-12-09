@@ -4,14 +4,14 @@
 #Checks the transition strip of a curved face whose patches cannot be kept: the two twin B-spline faces of the
 #boundary of gmsh's component8.step (vendored with the gmsh SDK), each a band of seven corners between transfinite faces:
 #a crown of four edges of 6 + 13 + 14 + 6 = 39 elements, an arc of 33 and two feet of 4, both feet shared by the twins.
-#No partition of either face with all its patch corners on the boundary fits these counts, so each is laid as one strip
-#of four rows with three transitions of three elements to one in its second row.
+#No partition of either face with all its patch corners on the boundary fits these counts. The transition strip of four
+#rows would put two elements at each of the three crown vertices of about 108 degrees, where the boundary rule gives
+#one, so both faces are meshed free with that reason.
 #
 #  - the boundary of the solid is written by gmsh as a BREP into the work folder, imported and meshed by the shell item
 #    with the quad-dominant recombination at the size of the corpus (bounding box diagonal / 40, 1.64);
-#  - both band faces are quadrilaterals only, as many as recorded, with the irregular inner nodes of the three
-#    transitions only - six of three elements and six of five - none of them a node of an element on the boundary, a
-#    worst corner sine as recorded, and no message about them.
+#  - both band faces are quadrilaterals only and each wrote that it is meshed free for two elements at a crown vertex
+#    whose angle asks for one.
 #
 #  PrePoMax.com --script Test_Model_Meshing_Curved_Strip.py -g No -x Yes -w <dir>
 #
@@ -139,28 +139,13 @@ def main():
     geometry_ids = [int(i) for i in face_data.geometry_ids]
     bands = [k for k in range(len(areas)) if abs(areas[k] - BAND_AREA) < 0.1]
     check(len(bands) == 2, "the two band faces were not found by their area: " + str(sorted(areas)))
-    check(written == [], "the strips wrote: " + str(written))
+    check(len(written) == 2 and all("elements at the vertex where Edge" in line and "asks for 1" in line
+                                    for line in written), "the bands wrote: " + str(written))
     for k in bands:
         elements = corner_lists(meshed[0], sorted(elements_on(geometry_ids[k]) & part_elements))
-        boundary = boundary_nodes(elements)
-        valence = {}
-        for element in elements:
-            for node in element: valence[node] = valence.get(node, 0) + 1
-        irregular = [node for node in valence if node not in boundary and valence[node] != 4]
-        on_boundary_elements = set(node for element in elements if any(n in boundary for n in element)
-                                   for node in element)
-        quads = len([element for element in elements if len(element) == 4])
-        sine = round(min_corner_sine(xyz, elements), 3)
-        print("band face %d: %d elements, %d quads, irregular inner nodes %s, worst corner sine %.3f" %
-              (k + 1, len(elements), quads, sorted(valence[node] for node in irregular), sine))
-        check(quads == len(elements), "a band face has triangles")
-        check(sorted(valence[node] for node in irregular) == [3] * 6 + [5] * 6,
-              "a band face has the irregular inner nodes " + str(sorted(valence[node] for node in irregular)))
-        check(not any(node in on_boundary_elements for node in irregular),
-              "an irregular node of a band face is a node of an element on its boundary")
-        check(quads == EXPECTED["quads"], "a band face has %d quads instead of %d" % (quads, EXPECTED["quads"]))
-        if EXPECTED["min_sine"] is None: check(False, "no worst corner sine is recorded")
-        else: check(sine >= EXPECTED["min_sine"], "a band face has a corner of the sine %.3f" % sine)
+        print("band face %d: %d elements, %d quads" % (k + 1, len(elements),
+                                                       len([e for e in elements if len(e) == 4])))
+        check(all(len(element) == 4 for element in elements), "a band face has triangles")
     print("TEST PASSED")
 
 
