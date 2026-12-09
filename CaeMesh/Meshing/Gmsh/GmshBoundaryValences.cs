@@ -36,8 +36,7 @@ namespace CaeMesh
         private const int NumOfSeedRings = 2;
         private const int MaxNumOfTriedTurns = 100;
         [ThreadStatic] private static int _budget;
-        [ThreadStatic] private static System.Diagnostics.Stopwatch _watch;
-        [ThreadStatic] private static long _limitMs;
+        [ThreadStatic] private static bool _hasBudget;
 
 
         /// <summary>
@@ -72,38 +71,38 @@ namespace CaeMesh
 
         // Methods                                                                                                                  
         /// <summary>
-        /// Sets the budget of a face: the number of turns that may be tried on it in all, smoothing included, and the
-        /// time after which no more are tried. Without a budget set the turns are bound by MaxNumOfTriedTurns alone.
+        /// Sets the budget of a face: the number of turns that may be tried on it in all, smoothing included. It is a
+        /// number and not a time, so that a face is meshed the same on a busy machine. Without a budget set the turns
+        /// are bound by MaxNumOfTriedTurns alone.
         /// </summary>
-        public static void SetBudget(int numOfTries, long limitMs)
+        public static void SetBudget(int numOfTries)
         {
             _budget = numOfTries;
-            _watch = System.Diagnostics.Stopwatch.StartNew();
-            _limitMs = limitMs;
+            _hasBudget = true;
         }
         /// <summary>
-        /// Takes one try from the budget of the face; false when it is spent or its time is up.
+        /// Takes one try from the budget of the face; false when it is spent.
         /// </summary>
         public static bool Spend()
         {
-            if (_watch == null) return true;
-            if (_budget <= 0 || _watch.ElapsedMilliseconds > _limitMs) return false;
+            if (!_hasBudget) return true;
+            if (_budget <= 0) return false;
             _budget--;
             return true;
         }
         /// <summary>
-        /// Whether the time of the budget of the face is up.
+        /// Whether the budget of the face is spent.
         /// </summary>
-        public static bool IsOutOfTime()
+        public static bool IsSpent()
         {
-            return _watch != null && _watch.ElapsedMilliseconds > _limitMs;
+            return _hasBudget && _budget <= 0;
         }
         /// <summary>
         /// Clears the budget of the face.
         /// </summary>
         public static void ClearBudget()
         {
-            _watch = null;
+            _hasBudget = false;
         }
         /// <summary>
         /// Turns edges of the elements - quads and triangles, numbered into xyz and uv, the nodes below numOfFixedNodes
@@ -179,7 +178,7 @@ namespace CaeMesh
                        frozenNodes, refusedPairs, sequences);
                 foreach (var sequence in sequences.OrderByDescending(t => t.Item1).Take(NumOfPairStarts))
                 {
-                    if (numOfTried >= MaxNumOfTriedTurns || (_watch != null && _budget <= 0)) break;
+                    if (numOfTried >= MaxNumOfTriedTurns || IsSpent()) break;
                     List<TurnUndo> undos = new List<TurnUndo>();
                     foreach (var turn in sequence.Item2)
                     {

@@ -68,7 +68,7 @@ namespace CaeMesh
         private const int NumOfSmoothedRings = 2;
         private const int NumOfJoinedRings = 4;
         public const int MaxFaceTries = 400;
-        public const long FaceTimeMs = 3000;
+        private const int MaxNumOfWholeFaceElements = 3000;
         private const int FaceTries = 40;
         private const int TriesPerBrokenNode = 6;
         private const double MaxLaidAspect = 10;
@@ -672,8 +672,8 @@ namespace CaeMesh
         /// patch and the fixed nodes of the face held, the free ones moved on the surface. The patch is kept only when
         /// the cleanup joins every triangle and no element folds; the cleanup moves the nodes on the tangent planes of
         /// the surface and they are put onto it once, after. Otherwise the patch grows to twice the rings and then to
-        /// the whole face, while the time of the face is not up (GmshBoundaryValences.IsOutOfTime) and the patch is
-        /// larger than the one before. A patch with a part of an odd number of triangles is not cleaned (HasOddPart).
+        /// the whole face, a face of more than MaxNumOfWholeFaceElements elements left out, while the patch is larger
+        /// than the one before. A patch with a part of an odd number of triangles is not cleaned (HasOddPart).
         /// A face whose triangles are left keeps its free mesh (Lay). Returns whether the face has no triangle left.
         /// </summary>
         private static bool JoinRowEndTriangles(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads)
@@ -688,7 +688,7 @@ namespace CaeMesh
             int numOfTriedElements = 0;
             foreach (var numOfRings in new int[] { NumOfJoinedRings, 2 * NumOfJoinedRings, int.MaxValue })
             {
-                if (numOfRings > NumOfJoinedRings && GmshBoundaryValences.IsOutOfTime()) return false;
+                if (numOfRings == int.MaxValue && face.Elements.Length > MaxNumOfWholeFaceElements) return false;
                 if (TryJoinTriangles(surfaceId, face, triangles, quads, numOfRings, ref numOfTriedElements))
                     return true;
             }
@@ -1067,12 +1067,11 @@ namespace CaeMesh
         }
         /// <summary>
         /// Sets the budget of turns of the face (GmshBoundaryValences.SetBudget): FaceTries and TriesPerBrokenNode for
-        /// every node off the boundary rule, at most MaxFaceTries, within FaceTimeMs.
+        /// every node off the boundary rule, at most MaxFaceTries.
         /// </summary>
         private static void SetBudget(int numOfBrokenNodes)
         {
-            GmshBoundaryValences.SetBudget(Math.Min(MaxFaceTries, FaceTries + TriesPerBrokenNode * numOfBrokenNodes),
-                                           FaceTimeMs);
+            GmshBoundaryValences.SetBudget(Math.Min(MaxFaceTries, FaceTries + TriesPerBrokenNode * numOfBrokenNodes));
         }
         /// <summary>
         /// The nodes whose elements the turns of edges keep: the nodes of the loops but the given ones, the nodes of

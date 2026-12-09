@@ -1128,7 +1128,7 @@ namespace CaeMesh
                 {
                     // A face that keeps the boundary rule needs no row of Irregular
                     if (irregular && GmshBoundaryRows.KeepsRule(surfaceId)) continue;
-                    GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries, GmshBoundaryRows.FaceTimeMs);
+                    GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries);
                     changed = GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant,
                                                    out reason);
                 }
@@ -1158,7 +1158,7 @@ namespace CaeMesh
                 try
                 {
                     if (GmshBoundaryRows.KeepsRule(surfaceId)) continue;
-                    GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries, GmshBoundaryRows.FaceTimeMs);
+                    GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries);
                     changed = GmshBoundaryRows.Tidy(surfaceId, quads, triangles, quadDominant, out _);
                 }
                 catch (Exception ex) when (!(ex is OutOfMemoryException))
