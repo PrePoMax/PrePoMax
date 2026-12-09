@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CaeGlobals;
 
 namespace CaeMesh
 {
@@ -164,6 +165,149 @@ namespace CaeMesh
                 return null;
             }
             return plan;
+        }
+        /// <summary>
+        /// The quads of the strip on the nodes of its four sides, given by their indices: the start side and the end side
+        /// both from the start of the second side to its end, the second side and the fourth both from the start side to
+        /// the end side, and the nodes of the start side at its ends and its corners. The new nodes are numbered from
+        /// firstNewNode in the order of newNodes, which says where each lies: the node lines first, then the inner nodes
+        /// of the transitions. The quads turn the way the sides are listed with the start side first.
+        /// </summary>
+        public List<int[]> Build(int[] start, int[] end, int[] startSide, int[] endSide, int[] startCorners,
+                                 int firstNewNode, out List<PatchStripNode> newNodes)
+        {
+            List<PatchStripNode> nodes = new List<PatchStripNode>();
+            Func<PatchStripNode, int> add = node =>
+            {
+                nodes.Add(node);
+                return firstNewNode + nodes.Count - 1;
+            };
+            int m = end.Length - 1;
+            int[][] lines = new int[_numOfRows + 1][];
+            lines[0] = start;
+            lines[_numOfRows] = end;
+            int lastStartLine = Math.Max(_numOfCollarRows, 1);
+            for (int j = 1; j < _numOfRows; j++)
+            {
+                List<int> line = new List<int>() { startSide[j] };
+                if (j <= lastStartLine && _numOfCollarRows > 0)
+                {
+                    int[] segmentCounts = _collarSegmentCounts[j];
+                    for (int segment = 0; segment < segmentCounts.Length; segment++)
+                    {
+                        int count = segmentCounts[segment];
+                        for (int i = 1; i <= count; i++)
+                        {
+                            if (segment == segmentCounts.Length - 1 && i == count) break;
+                            line.Add(add(PatchStripNode.OnCollar(j, segment, (double)i / count)));
+                        }
+                    }
+                }
+                else if (j <= lastStartLine)
+                {
+                    for (int i = 1; i < start.Length - 1; i++) line.Add(add(PatchStripNode.OnStartLine(j, i)));
+                }
+                else
+                {
+                    for (int i = 1; i < m; i++) line.Add(add(PatchStripNode.OnEndLine(j, i)));
+                }
+                line.Add(endSide[j]);
+                lines[j] = line.ToArray();
+            }
+            List<int[]> quads = new List<int[]>();
+            Action<int, int, int, int> addQuad = (a, b, c, d) => quads.Add(new int[] { a, b, c, d });
+            // The collar rows: the segments straight, joined at every corner by one corner quad
+            for (int j = 0; j < _numOfCollarRows; j++)
+            {
+                int[] above = lines[j];
+                int[] below = lines[j + 1];
+                int[] aboveJoins = new int[] { 0 }.Concat(j == 0 ? startCorners.Skip(1).Take(startCorners.Length - 2) :
+                                                                    _collarJoins[j])
+                                                   .Concat(new int[] { above.Length - 1 }).ToArray();
+                int[] belowJoins = new int[] { 0 }.Concat(_collarJoins[j + 1])
+                                                   .Concat(new int[] { below.Length - 1 }).ToArray();
+                int numOfSegments = aboveJoins.Length - 1;
+                for (int segment = 0; segment < numOfSegments; segment++)
+                {
+                    int from = aboveJoins[segment] + (segment > 0 ? 1 : 0);
+                    int to = aboveJoins[segment + 1] - (segment < numOfSegments - 1 ? 1 : 0);
+                    int belowFrom = belowJoins[segment];
+                    if (to - from != belowJoins[segment + 1] - belowFrom)
+                        throw new CaeException("The collar of a transition strip does not close.");
+                    for (int i = 0; i < to - from; i++)
+                        addQuad(above[from + i], above[from + i + 1], below[belowFrom + i + 1], below[belowFrom + i]);
+                    if (segment < numOfSegments - 1)
+                    {
+                        int join = aboveJoins[segment + 1];
+                        addQuad(above[join - 1], above[join], above[join + 1], below[belowJoins[segment + 1]]);
+                    }
+                }
+            }
+            // Without a collar the first row runs straight along the start side
+            if (_numOfCollarRows == 0)
+            {
+                for (int i = 0; i < start.Length - 1; i++)
+                    addQuad(lines[0][i], lines[0][i + 1], lines[1][i + 1], lines[1][i]);
+            }
+            // The transitions between the transition line and the next
+            int[] low = lines[_transitionLine];
+            int[] high = lines[_transitionLine + 1];
+            HashSet<int> startSet = new HashSet<int>(_transitionStarts);
+            int ih = 0;
+            for (int il = 0; il < low.Length - 1;)
+            {
+                if (!startSet.Contains(il))
+                {
+                    addQuad(low[il], low[il + 1], high[ih + 1], high[ih]);
+                    il++;
+                    ih++;
+                    continue;
+                }
+                if (_reversed)
+                {
+                    int b0 = low[il];
+                    int b1 = low[il + 1];
+                    int t0 = high[ih];
+                    int t1 = high[ih + 1];
+                    int t2 = high[ih + 2];
+                    int t3 = high[ih + 3];
+                    int p1 = add(PatchStripNode.InTransition(t1, b0, b1, true));
+                    int p2 = add(PatchStripNode.InTransition(t2, b0, b1, false));
+                    addQuad(b0, b1, p2, p1);
+                    addQuad(b0, p1, t1, t0);
+                    addQuad(p1, p2, t2, t1);
+                    addQuad(p2, b1, t3, t2);
+                    il += 1;
+                    ih += 3;
+                }
+                else
+                {
+                    int t0 = low[il];
+                    int t1 = low[il + 1];
+                    int t2 = low[il + 2];
+                    int t3 = low[il + 3];
+                    int b0 = high[ih];
+                    int b1 = high[ih + 1];
+                    int p1 = add(PatchStripNode.InTransition(t1, b0, b1, true));
+                    int p2 = add(PatchStripNode.InTransition(t2, b0, b1, false));
+                    addQuad(t0, t1, p1, b0);
+                    addQuad(t1, t2, p2, p1);
+                    addQuad(t2, t3, b1, p2);
+                    addQuad(p1, p2, b1, b0);
+                    il += 3;
+                    ih += 1;
+                }
+            }
+            if (ih != high.Length - 1)
+                throw new CaeException("The transitions of a strip end at the " + ih + "th of " + (high.Length - 1) +
+                                       " elements.");
+            // The rows of the end side
+            for (int j = _transitionLine + 1; j < _numOfRows; j++)
+            {
+                for (int i = 0; i < m; i++) addQuad(lines[j][i], lines[j][i + 1], lines[j + 1][i + 1], lines[j + 1][i]);
+            }
+            newNodes = nodes;
+            return quads;
         }
         /// <summary>
         /// The first nodes of the given number of groups of width elements on a line of n elements, each nearest to the

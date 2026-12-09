@@ -579,7 +579,6 @@ namespace CaeMesh
             int[] end = sideNodes[(first + 2) % 4].Reverse().ToArray();
             int[] startSide = sideNodes[(first + 3) % 4].Reverse().ToArray();
             int numOfRows = plan.NumOfRows;
-            int numOfCollarRows = plan.NumOfCollarRows;
             int[] startCorners = new int[] { 0 }.Concat(sideCornerNodes[first])
                                                 .Concat(new int[] { start.Length - 1 }).ToArray();
             int m = end.Length - 1;
@@ -606,137 +605,30 @@ namespace CaeMesh
                                  (1 - u) * t * endLine[0][k] + u * t * endLine[m][k]);
                 return result;
             };
-            // The node lines: the collar lines segment by segment, or line 1 like the start side, then the lines of the
-            // end side
-            int[][] lines = new int[numOfRows + 1][];
-            lines[0] = start;
-            lines[numOfRows] = end;
-            int lastStartLine = Math.Max(numOfCollarRows, 1);
-            for (int j = 1; j < numOfRows; j++)
+            // The quads, and the new nodes where the plan puts them
+            List<PatchStripNode> newNodes;
+            List<int[]> elements = plan.Build(start, end, startSide, endSide, startCorners, points.Count, out newNodes);
+            foreach (var node in newNodes)
             {
-                double t = (double)j / numOfRows;
-                List<int> line = new List<int>() { startSide[j] };
-                if (j <= lastStartLine)
+                double t = (double)node.Line / numOfRows;
+                if (node.Kind == PatchStripNode.CollarKind)
                 {
-                    int[] segmentCounts = numOfCollarRows > 0 ? plan.CollarSegmentCounts[j] :
-                                                                new int[] { start.Length - 1 };
-                    for (int segment = 0; segment < segmentCounts.Length; segment++)
-                    {
-                        double u0 = startShares[startCorners[segment]];
-                        double u1 = startShares[startCorners[segment + 1]];
-                        int count = segmentCounts[segment];
-                        for (int i = 1; i <= count; i++)
-                        {
-                            if (segment == segmentCounts.Length - 1 && i == count) break;
-                            line.Add(points.Count);
-                            points.Add(numOfCollarRows > 0 ? map(u0 + (u1 - u0) * i / count, t) :
-                                                             map(startShares[i], t));
-                        }
-                    }
+                    double u0 = startShares[startCorners[node.Segment]];
+                    double u1 = startShares[startCorners[node.Segment + 1]];
+                    points.Add(map(u0 + (u1 - u0) * node.Fraction, t));
                 }
+                else if (node.Kind == PatchStripNode.StartLineKind) points.Add(map(startShares[node.Index], t));
+                else if (node.Kind == PatchStripNode.EndLineKind) points.Add(map(endShares[node.Index], t));
                 else
                 {
-                    for (int i = 1; i < m; i++)
-                    {
-                        line.Add(points.Count);
-                        points.Add(map(endShares[i], t));
-                    }
+                    double w0 = node.TowardFirst ? 2 : 1;
+                    double w1 = node.TowardFirst ? 1 : 2;
+                    double[] three = points[node.Three];
+                    double[] one0 = points[node.One0];
+                    double[] one1 = points[node.One1];
+                    points.Add(new double[] { (3 * three[0] + w0 * one0[0] + w1 * one1[0]) / 6,
+                                              (3 * three[1] + w0 * one0[1] + w1 * one1[1]) / 6 });
                 }
-                line.Add(endSide[j]);
-                lines[j] = line.ToArray();
-            }
-            List<int[]> elements = new List<int[]>();
-            Action<int, int, int, int> addQuad = (a, b, c, d) => elements.Add(new int[] { a, b, c, d });
-            // The collar rows: the segments straight, joined at every corner by one corner quad
-            for (int j = 0; j < numOfCollarRows; j++)
-            {
-                int[] above = lines[j];
-                int[] below = lines[j + 1];
-                int[] aboveJoins = new int[] { 0 }.Concat(j == 0 ? startCorners.Skip(1).Take(startCorners.Length - 2) :
-                                                                    plan.CollarJoins[j])
-                                                   .Concat(new int[] { above.Length - 1 }).ToArray();
-                int[] belowJoins = new int[] { 0 }.Concat(plan.CollarJoins[j + 1])
-                                                   .Concat(new int[] { below.Length - 1 }).ToArray();
-                int numOfSegments = aboveJoins.Length - 1;
-                for (int segment = 0; segment < numOfSegments; segment++)
-                {
-                    int from = aboveJoins[segment] + (segment > 0 ? 1 : 0);
-                    int to = aboveJoins[segment + 1] - (segment < numOfSegments - 1 ? 1 : 0);
-                    int belowFrom = belowJoins[segment];
-                    if (to - from != belowJoins[segment + 1] - belowFrom)
-                        throw new CaeException("The collar of the transition strip of Surface " + face.FaceId +
-                                               " does not close.");
-                    for (int i = 0; i < to - from; i++)
-                        addQuad(above[from + i], above[from + i + 1], below[belowFrom + i + 1], below[belowFrom + i]);
-                    if (segment < numOfSegments - 1)
-                    {
-                        int join = aboveJoins[segment + 1];
-                        addQuad(above[join - 1], above[join], above[join + 1], below[belowJoins[segment + 1]]);
-                    }
-                }
-            }
-            // Without a collar the first row runs straight along the start side
-            if (numOfCollarRows == 0)
-            {
-                for (int i = 0; i < start.Length - 1; i++)
-                    addQuad(lines[0][i], lines[0][i + 1], lines[1][i + 1], lines[1][i]);
-            }
-            // The transitions between the transition line and the next
-            int[] low = lines[plan.TransitionLine];
-            int[] high = lines[plan.TransitionLine + 1];
-            HashSet<int> startSet = new HashSet<int>(plan.TransitionStarts);
-            int ih = 0;
-            for (int il = 0; il < low.Length - 1;)
-            {
-                if (!startSet.Contains(il))
-                {
-                    addQuad(low[il], low[il + 1], high[ih + 1], high[ih]);
-                    il++;
-                    ih++;
-                    continue;
-                }
-                if (plan.IsReversed)
-                {
-                    int b0 = low[il];
-                    int b1 = low[il + 1];
-                    int t0 = high[ih];
-                    int t1 = high[ih + 1];
-                    int t2 = high[ih + 2];
-                    int t3 = high[ih + 3];
-                    int p1 = AddTransitionNode(points, t1, b0, b1, true);
-                    int p2 = AddTransitionNode(points, t2, b0, b1, false);
-                    addQuad(b0, b1, p2, p1);
-                    addQuad(b0, p1, t1, t0);
-                    addQuad(p1, p2, t2, t1);
-                    addQuad(p2, b1, t3, t2);
-                    il += 1;
-                    ih += 3;
-                }
-                else
-                {
-                    int t0 = low[il];
-                    int t1 = low[il + 1];
-                    int t2 = low[il + 2];
-                    int t3 = low[il + 3];
-                    int b0 = high[ih];
-                    int b1 = high[ih + 1];
-                    int p1 = AddTransitionNode(points, t1, b0, b1, true);
-                    int p2 = AddTransitionNode(points, t2, b0, b1, false);
-                    addQuad(t0, t1, p1, b0);
-                    addQuad(t1, t2, p2, p1);
-                    addQuad(t2, t3, b1, p2);
-                    addQuad(p1, p2, b1, b0);
-                    il += 3;
-                    ih += 1;
-                }
-            }
-            if (ih != high.Length - 1)
-                throw new CaeException("The transitions of the strip of Surface " + face.FaceId + " end at the " + ih +
-                                       "th of " + (high.Length - 1) + " elements.");
-            // The rows of the end side
-            for (int j = plan.TransitionLine + 1; j < numOfRows; j++)
-            {
-                for (int i = 0; i < m; i++) addQuad(lines[j][i], lines[j][i + 1], lines[j + 1][i + 1], lines[j + 1][i]);
             }
             double area = 0;
             foreach (var element in elements) area += GetSignedArea(element.Select(node => points[node]).ToArray());
@@ -760,18 +652,6 @@ namespace CaeMesh
                 }
             }
             return SmoothAndPlace(face, chart, points, elements, numOfBoundaryNodes, out reason);
-        }
-        /// <summary>
-        /// Adds the inner node of a transition of three elements to one by the node of the three it is joined to, toward
-        /// the first or the second node of the one, and returns it.
-        /// </summary>
-        private static int AddTransitionNode(List<double[]> points, int three, int one0, int one1, bool towardFirst)
-        {
-            double w0 = towardFirst ? 2 : 1;
-            double w1 = towardFirst ? 1 : 2;
-            points.Add(new double[] { (3 * points[three][0] + w0 * points[one0][0] + w1 * points[one1][0]) / 6,
-                                      (3 * points[three][1] + w0 * points[one0][1] + w1 * points[one1][1]) / 6 });
-            return points.Count - 1;
         }
         private static double[] GetShares(double[][] polyline)
         {

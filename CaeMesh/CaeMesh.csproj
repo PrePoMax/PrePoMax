@@ -242,6 +242,7 @@
     <Compile Include="Meshing\Patch\PatchPartition.cs" />
     <Compile Include="Meshing\Patch\PatchPiece.cs" />
     <Compile Include="Meshing\Patch\PatchPlan.cs" />
+    <Compile Include="Meshing\Patch\PatchStripNode.cs" />
     <Compile Include="Meshing\Patch\PatchStripPlan.cs" />
     <Compile Include="Meshing\Submap\SubmapCellLocator.cs" />
     <Compile Include="Meshing\Submap\SubmapSquareHole.cs" />

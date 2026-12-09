@@ -7368,6 +7368,20 @@ namespace CaeMesh
                 else
                 {
                     preCurvedCounts = new Dictionary<int, int>(edgeIdCount);
+                    // An edge two curved faces share keeps its count, so that the mesher refusing one of them later
+                    // leaves the other on the counts it had
+                    int heldCount;
+                    foreach (var edgeId in curvedPatchFaces.Concat(curvedStripFaces)
+                                                           .SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids)
+                                                                                   .Distinct())
+                                                           .GroupBy(edgeId => edgeId).Where(group => group.Count() > 1)
+                                                           .Select(group => group.Key))
+                    {
+                        if (pinnedEdgeIds.Contains(edgeId)) continue;
+                        if (!edgeIdCount.TryGetValue(edgeId, out heldCount)) heldCount = naturalCounts[edgeId];
+                        heldCounts[edgeId] = heldCount;
+                        pinnedEdgeIds.Add(edgeId);
+                    }
                     patchFaces.AddRange(curvedPatchFaces);
                     curvedPatchFaces = new List<PatchFace>();
                     transitionStripFaces.AddRange(curvedStripFaces);
