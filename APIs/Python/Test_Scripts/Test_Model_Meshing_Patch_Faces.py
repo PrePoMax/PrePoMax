@@ -4,9 +4,11 @@
 #Checks the plane shell faces that no single grid covers and that are split by straight cuts into patches, each laid
 #as a lattice or as an annulus around one hole: a face that is its own mirror image is cut along its mirror line
 #first and its halves are split alike; a hole gets spokes to the edges around it, a concave arc spokes along its
-#normals. A round hole a cut ends on is widened by a ring first, the face is split around the wider circle and rows
-#of quads fill the ring, so that no patch turns on the hole. The cuts and the parts of the edges they split get their
-#numbers of elements in the one balance of the counts of the shell.
+#normals. Of the plans that are as good, the one whose lattices take no turn along an edge is taken, since a turn
+#there leaves a node of a smooth edge in one or three elements; a round hole the plan still breaks that rule on is
+#widened by a ring, the face split around the wider circle and rows of quads fill the ring. The rod needs no ring:
+#its shaft lattices turn at the ends of the cuts, not along the hole. The cuts and the parts of the edges they split
+#get their numbers of elements in the one balance of the counts of the shell.
 #
 #  - patch_faces.brep: plane faces side by side, one part each, meshed by the shell item with the quad-dominant
 #    recombination at the element size 3:
@@ -34,12 +36,13 @@ MAX_SIZE = 3.0
 SPACING = 150.0
 SHAPES = ["rod", "notched square"]
 # By shape: the elements and the floor of the worst corner sine; filled from a run of the script with RECORD set to 1
-EXPECTED = {"rod": (346, 0.70),
+EXPECTED = {"rod": (278, 0.70),
             "notched square": (1140, 0.76)}
-# By shape: the valences of the inner nodes that are not in four elements. The hole of the rod carries a ring of rows
-# of quads (242 elements with two nodes of the hole in three of them, before). The notch is followed by two rows of quads
-# from lip to lip (GmshArcStrip), its two turns nodes of five on their outer side (1084 elements, both turns nodes of
-# three on the arc, before)
+# By shape: the valences of the inner nodes that are not in four elements. The rod has none, and every node of its hole
+# in two elements (242 elements with two nodes of the hole in three of them, then 346 with a ring of rows of quads
+# round the hole, before its plan was chosen whatever way its loops are listed). The notch is followed by two rows of
+# quads from lip to lip (GmshArcStrip), its two turns nodes of five on their outer side (1084 elements, both turns
+# nodes of three on the arc, before)
 IRREGULAR = {"notched square": [5, 5]}
 # The shapes whose mesh is its own mirror image across the line x = the middle of the part, and how far a node may lie
 # from the image of another one

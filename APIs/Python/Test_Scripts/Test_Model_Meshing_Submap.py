@@ -680,9 +680,9 @@ def check_detection_rejection(parts):
           "detected: " + str(detected) + ", flags " + str(flags))
     mesh(rejected)
     face = FaceMesh(rejected.name, plane_xy)
-    check(list(face.kinds().keys()) == ["quadrilateral"] and len(face.elements) == 180 and
+    check(list(face.kinds().keys()) == ["quadrilateral"] and len(face.elements) == 230 and
           len(submapping_messages(rejected.name)) == 0,
-          "the rejected L must be split into patches of 180 quads without a submapping message: " + str(face.kinds()))
+          "the rejected L must be split into patches of 230 quads without a submapping message: " + str(face.kinds()))
     print("bump winding back: not detected, split into patches", face.kinds())
     face.plot("fallback_detection_bump", "L whose bottom side winds back: not detected, split into patches")
     #

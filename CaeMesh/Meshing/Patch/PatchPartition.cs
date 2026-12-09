@@ -23,9 +23,11 @@ namespace CaeMesh
     /// split on their own, by the same search, the solution of every region kept once found. The moves are cuts from a
     /// reflex vertex along its edges and across them, spokes along the normals of a concave arc at points of equal turn
     /// and from the arc to a corner its normal passes, separators across the gap between two holes, cuts along the
-    /// normal at a vertex where an arc meets a line, and chords across a neck of the region. A solution is better when
-    /// its worst corner is, by more than MinQualityTolerance, then when its corners are in the mean, then when it has
-    /// fewer cuts.
+    /// normal at a vertex where an arc meets a line, and chords across a neck of the region. Of the solutions of a
+    /// region whose worst corner is within MinQualityTolerance of the best one, the one is taken whose lattices take
+    /// the fewest quarter turns along the edges of the face, then, within MeanQualityTolerance, the one with the best
+    /// corners in the mean, then the one with the fewest cuts. Neither this choice nor the lattice of a patch depends
+    /// on the order in which the loops, the moves or the turns of a lattice are listed.
     /// </summary>
     public class PatchPartition
     {
@@ -105,6 +107,8 @@ namespace CaeMesh
         private const int NumOfTrialSweeps = 10;
         private const double DirectionToleranceDeg = 1;
         private const double Epsilon = 1E-9;
+        private const int ChoiceDigits = 6;
+        private const double CanonicalLengthShare = 1E-4;
 
 
         // Constructors
@@ -295,8 +299,10 @@ namespace CaeMesh
             if (_solutions.TryGetValue(region.Key, out best)) return best;
             if (!_solving.Add(region.Key)) return null;
             PatchEvaluation direct = Evaluate(region);
-            best = direct == null ? null : new PatchSolution(new List<PatchCut>(), direct.MinQuality, direct.MeanQuality,
-                                                             region.Area);
+            List<PatchSolution> candidates = new List<PatchSolution>();
+            if (direct != null)
+                candidates.Add(new PatchSolution(new List<PatchCut>(), direct.MinQuality, direct.MeanQuality, region.Area,
+                                                 GetNumOfEdgeTurns(region, direct)));
             if (depth < MaxDepth && !(direct != null && direct.MinQuality >= GoodPatchQuality))
             {
                 HashSet<string> otherKeys = new HashSet<string>(graph.GetRegions().Select(other => other.Key));
@@ -314,6 +320,7 @@ namespace CaeMesh
                     List<PatchCut> cuts = new List<PatchCut>(move);
                     double minQuality = 1;
                     double meanQuality = 0;
+                    int numOfEdgeTurns = 0;
                     bool solved = true;
                     foreach (var part in parts)
                     {
@@ -326,24 +333,52 @@ namespace CaeMesh
                         cuts.AddRange(partSolution.Cuts);
                         minQuality = Math.Min(minQuality, partSolution.MinQuality);
                         meanQuality += partSolution.MeanQuality * part.Area / partsArea;
+                        numOfEdgeTurns += partSolution.NumOfEdgeTurns;
                     }
                     if (!solved) continue;
-                    PatchSolution candidate = new PatchSolution(cuts, minQuality, meanQuality, region.Area);
-                    if (IsBetter(candidate, best)) best = candidate;
+                    candidates.Add(new PatchSolution(cuts, minQuality, meanQuality, region.Area, numOfEdgeTurns));
                 }
             }
+            best = GetBest(graph, candidates);
             _solving.Remove(region.Key);
             _solutions[region.Key] = best;
             return best;
         }
-        private static bool IsBetter(PatchSolution solution, PatchSolution best)
+        /// <summary>
+        /// The solution taken of those found for a region, whatever order they were found in: of those whose worst
+        /// corner is within MinQualityTolerance of the best one the ones with the fewest quarter turns along the edges,
+        /// of these the ones whose mean is within MeanQualityTolerance of the best one, of these the ones with the
+        /// fewest cuts, and of these the one with the better worst corner, the better mean and the shorter cuts.
+        /// </summary>
+        private static PatchSolution GetBest(PatchGraph graph, List<PatchSolution> candidates)
         {
-            if (best == null) return true;
-            if (solution.MinQuality > best.MinQuality + MinQualityTolerance) return true;
-            if (solution.MinQuality < best.MinQuality - MinQualityTolerance) return false;
-            if (solution.MeanQuality > best.MeanQuality + MeanQualityTolerance) return true;
-            if (solution.MeanQuality < best.MeanQuality - MeanQualityTolerance) return false;
-            return solution.Cuts.Count < best.Cuts.Count;
+            if (candidates.Count == 0) return null;
+            double minQuality = candidates.Max(candidate => candidate.MinQuality) - MinQualityTolerance;
+            List<PatchSolution> kept = candidates.Where(candidate => candidate.MinQuality >= minQuality).ToList();
+            int numOfEdgeTurns = kept.Min(candidate => candidate.NumOfEdgeTurns);
+            kept = kept.Where(candidate => candidate.NumOfEdgeTurns == numOfEdgeTurns).ToList();
+            double meanQuality = kept.Max(candidate => candidate.MeanQuality) - MeanQualityTolerance;
+            kept = kept.Where(candidate => candidate.MeanQuality >= meanQuality).ToList();
+            int numOfCuts = kept.Min(candidate => candidate.Cuts.Count);
+            return kept.Where(candidate => candidate.Cuts.Count == numOfCuts)
+                       .OrderByDescending(candidate => Math.Round(candidate.MinQuality, ChoiceDigits))
+                       .ThenByDescending(candidate => Math.Round(candidate.MeanQuality, ChoiceDigits))
+                       .ThenBy(candidate => Math.Round(candidate.Cuts.Sum(cut =>
+                                   PatchPiece.GetDistance(graph.GetPoint(cut.Start), graph.GetPoint(cut.End))),
+                                   ChoiceDigits)).First();
+        }
+        /// <summary>
+        /// The quarter turns the lattice of the region takes along the parts of the edges of the face.
+        /// </summary>
+        private static int GetNumOfEdgeTurns(PatchRegion region, PatchEvaluation evaluation)
+        {
+            if (evaluation.IsAnnulus) return 0;
+            int numOfEdgeTurns = 0;
+            for (int k = 0; k < region.Outer.Length; k++)
+            {
+                if (!region.Outer[k].IsCut) numOfEdgeTurns += Math.Abs(evaluation.EdgeTurns[k]);
+            }
+            return numOfEdgeTurns;
         }
         #region Moves  #################################################################################################
         private List<List<PatchCut>> GetMoves(PatchGraph graph, PatchRegion region)
@@ -597,9 +632,15 @@ namespace CaeMesh
                 if (Math.Abs(GetAngleDeg(previous, next) - 180) > TangentToleranceDeg) continue;
                 if (Math.Abs(previous.TurnDeg) < MinConcaveTurnDeg / 2 && Math.Abs(next.TurnDeg) < MinConcaveTurnDeg / 2)
                     continue;
-                double[] tangent = next.StartTangent;
+                // The tangent at the vertex lies between those of the two chords that meet there, whichever way
+                // the region runs past it
+                double[] incoming = previous.EndTangent;
+                double[] outgoing = next.StartTangent;
+                double[] tangent = new double[] { incoming[0] + outgoing[0], incoming[1] + outgoing[1] };
+                double length = Math.Sqrt(tangent[0] * tangent[0] + tangent[1] * tangent[1]);
+                if (!(length > Epsilon)) continue;
                 PatchCut cut = CastCut(graph, region, next.Start, new PatchPoint(node),
-                                       new double[] { -tangent[1], tangent[0] }, node);
+                                       new double[] { -tangent[1] / length, tangent[0] / length }, node);
                 if (cut != null) add(new List<PatchCut> { cut });
             }
         }
@@ -735,12 +776,105 @@ namespace CaeMesh
         /// <summary>
         /// The best lattice over the cycle: every corner an end, a side or a corner of the lattice, and every curved
         /// piece taking the quarter turns of the lattice nearest to its turn, split there into pieces of equal length;
-        /// null when no lattice passes the gates.
+        /// null when no lattice passes the gates. The lattice is found on the cycle listed in one way whatever piece
+        /// it starts at and whichever way round the face is seen (GetCanonicalCycle), so that a region and its mirror
+        /// image get the same lattice with the same trial grid.
         /// </summary>
         private static PatchEvaluation EvaluateDisk(PatchPiece[] cycle)
         {
             int m = cycle.Length;
+            int start;
+            bool mirrored;
+            PatchPiece[] listed = GetCanonicalCycle(cycle, out start, out mirrored);
+            int[] listedVertexTurns;
+            PatchEvaluation evaluation = EvaluateListedDisk(listed, out listedVertexTurns);
+            if (evaluation == null) return null;
+            // The turns of the listed cycle on the pieces of the given one: mirrored, the listed piece j is the piece
+            // start - j run back, and starts at the end of it
+            int[] vertexTurns = new int[m];
+            int[] edgeTurns = new int[m];
+            for (int j = 0; j < m; j++)
+            {
+                int k = mirrored ? ((start - j) % m + m) % m : (start + j) % m;
+                edgeTurns[k] = evaluation.EdgeTurns[j];
+                vertexTurns[mirrored ? (k + 1) % m : k] = listedVertexTurns[j];
+            }
+            List<int> turns = new List<int>();
+            int[] firstSides = new int[m];
+            for (int k = 0; k < m; k++)
+            {
+                firstSides[k] = turns.Count;
+                for (int p = 0; p <= Math.Abs(edgeTurns[k]); p++) turns.Add(p == 0 ? vertexTurns[k] : Math.Sign(edgeTurns[k]));
+            }
+            int[] directions = SubmapFaceDetector.GetDirections(turns.ToArray(), null);
+            return new PatchEvaluation(false, firstSides.Select(s => directions[s]).ToArray(), edgeTurns,
+                                       evaluation.MinQuality, evaluation.MeanQuality, evaluation.SizeRatio);
+        }
+        /// <summary>
+        /// The cycle listed in a way that depends on its shape alone: from the piece, and in the direction, that give
+        /// the least list of the lengths of the pieces, their kinds, their turns and the angles they start at. Listed
+        /// the other way round the cycle is the mirror image of the given one, its pieces run back, so that it keeps
+        /// the region on its left.
+        /// </summary>
+        private static PatchPiece[] GetCanonicalCycle(PatchPiece[] cycle, out int start, out bool mirrored)
+        {
+            int m = cycle.Length;
+            double lengthStep = CanonicalLengthShare * cycle.Sum(piece => piece.Length);
+            long[][] keys = new long[m][];
+            long[] anglesDeg = new long[m];
+            for (int k = 0; k < m; k++)
+            {
+                keys[k] = new long[] { lengthStep > 0 ? (long)Math.Round(cycle[k].Length / lengthStep) : 0,
+                                       cycle[k].IsCut ? 1 : 0, (long)Math.Round(cycle[k].TurnDeg) };
+                anglesDeg[k] = (long)Math.Round(GetAngleDeg(cycle[(k - 1 + m) % m], cycle[k]));
+            }
+            start = 0;
+            mirrored = false;
+            for (int direction = 0; direction < 2; direction++)
+            {
+                for (int s = 0; s < m; s++)
+                {
+                    if (direction == 0 && s == 0) continue;
+                    int comparison = 0;
+                    for (int j = 0; j < m && comparison == 0; j++)
+                    {
+                        int k = direction == 1 ? ((s - j) % m + m) % m : (s + j) % m;
+                        int best = mirrored ? ((start - j) % m + m) % m : (start + j) % m;
+                        for (int i = 0; i < 3 && comparison == 0; i++) comparison = keys[k][i].CompareTo(keys[best][i]);
+                        if (comparison == 0)
+                            comparison = anglesDeg[direction == 1 ? (k + 1) % m : k].CompareTo(
+                                         anglesDeg[mirrored ? (best + 1) % m : best]);
+                    }
+                    if (comparison >= 0) continue;
+                    start = s;
+                    mirrored = direction == 1;
+                }
+            }
+            PatchPiece[] listed = new PatchPiece[m];
+            for (int j = 0; j < m; j++)
+            {
+                PatchPiece piece = cycle[mirrored ? ((start - j) % m + m) % m : (start + j) % m];
+                if (mirrored)
+                {
+                    double[][] points = piece.Points.Reverse().Select(point => new double[] { -point[0], point[1] })
+                                             .ToArray();
+                    piece = new PatchPiece(piece.Kind, piece.Id, piece.GraphEdge, piece.EndNode, piece.StartNode,
+                                           piece.From, piece.To, points);
+                }
+                listed[j] = piece;
+            }
+            return listed;
+        }
+        /// <summary>
+        /// The best lattice over the cycle as it is listed, with the quarter turns it takes at the start of every
+        /// piece.
+        /// </summary>
+        private static PatchEvaluation EvaluateListedDisk(PatchPiece[] cycle, out int[] vertexTurns)
+        {
+            vertexTurns = null;
+            int m = cycle.Length;
             double[] anglesDeg = new double[m];
+            double[] turnsDeg = new double[m];
             List<int>[] vertexOptions = new List<int>[m];
             List<double>[] vertexBounds = new List<double>[m];
             List<int>[] edgeOptions = new List<int>[m];
@@ -768,6 +902,7 @@ namespace CaeMesh
                     if (vertexOptions[k].Count == 0) return null;
                 }
                 double turnDeg = cycle[k].TurnDeg;
+                turnsDeg[k] = turnDeg;
                 edgeOptions[k] = new List<int>();
                 if (Math.Abs(turnDeg) <= 30) edgeOptions[k].Add(0);
                 else
@@ -793,9 +928,21 @@ namespace CaeMesh
             }
             AddAssignments(0, 0, 1, new int[m], new int[m], vertexOptions, vertexBounds, edgeOptions, minRest, maxRest,
                            vertexAssignments, edgeAssignments, bounds);
-            PatchEvaluation best = null;
+            // The assignments are tried in an order that does not depend on where the cycle starts: the best bound
+            // first, then the turns that follow the angles of the corners and the turns of the pieces most closely
+            double[] deviationsDeg = new double[bounds.Count];
+            for (int i = 0; i < bounds.Count; i++)
+            {
+                for (int k = 0; k < m; k++)
+                    deviationsDeg[i] += Math.Abs(anglesDeg[k] - 90 * (2 - vertexAssignments[i][k])) +
+                                        Math.Abs(turnsDeg[k] - 90 * edgeAssignments[i][k]);
+            }
+            List<PatchEvaluation> trials = new List<PatchEvaluation>();
+            List<int[]> trialVertexTurns = new List<int[]>();
+            List<int> trialNumbersOfEdgeTurns = new List<int>();
             int numOfTrials = 0;
-            foreach (var i in Enumerable.Range(0, bounds.Count).OrderByDescending(i => bounds[i]))
+            foreach (var i in Enumerable.Range(0, bounds.Count).OrderByDescending(i => Math.Round(bounds[i], ChoiceDigits))
+                                        .ThenBy(i => Math.Round(deviationsDeg[i], 3)))
             {
                 if (numOfTrials >= MaxNumOfTrialGrids) break;
                 List<double[][]> sides = new List<double[][]>();
@@ -825,14 +972,31 @@ namespace CaeMesh
                 if (double.IsNaN(quality) || !(sizeRatio <= MaxPatchSizeRatio)) continue;
                 quality = Math.Min(quality, bounds[i]);
                 if (!(quality >= MinPatchQuality) || !(meanQuality >= MinPatchMeanQuality)) continue;
-                if (best == null || quality > best.MinQuality + MinQualityTolerance ||
-                    (quality > best.MinQuality - MinQualityTolerance && meanQuality > best.MeanQuality))
+                trials.Add(new PatchEvaluation(false, firstSides.Select(s => directions[s]).ToArray(),
+                                               edgeAssignments[i].ToArray(), quality, meanQuality, sizeRatio));
+                int numOfEdgeTurns = 0;
+                for (int k = 0; k < m; k++)
                 {
-                    best = new PatchEvaluation(false, firstSides.Select(s => directions[s]).ToArray(),
-                                               edgeAssignments[i].ToArray(), quality, meanQuality, sizeRatio);
+                    if (!cycle[k].IsCut) numOfEdgeTurns += Math.Abs(edgeAssignments[i][k]);
                 }
+                trialNumbersOfEdgeTurns.Add(numOfEdgeTurns);
+                trialVertexTurns.Add(vertexAssignments[i]);
             }
-            return best;
+            // Of the lattices whose worst corner is within MinQualityTolerance of the best one, the one that takes the
+            // fewest quarter turns along the edges of the face, then the one with the best corners in the mean
+            if (trials.Count == 0) return null;
+            double minQuality = trials.Max(trial => trial.MinQuality) - MinQualityTolerance;
+            int best = -1;
+            for (int t = 0; t < trials.Count; t++)
+            {
+                if (trials[t].MinQuality < minQuality) continue;
+                if (best < 0 || trialNumbersOfEdgeTurns[t] < trialNumbersOfEdgeTurns[best] ||
+                    (trialNumbersOfEdgeTurns[t] == trialNumbersOfEdgeTurns[best] &&
+                     Math.Round(trials[t].MeanQuality, ChoiceDigits) > Math.Round(trials[best].MeanQuality, ChoiceDigits)))
+                    best = t;
+            }
+            vertexTurns = trialVertexTurns[best];
+            return trials[best];
         }
         private static void AddAssignments(int k, int sum, double bound, int[] vertexTurns, int[] edgeTurns,
                                            List<int>[] vertexOptions, List<double>[] vertexBounds,
