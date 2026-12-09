@@ -75,6 +75,9 @@ namespace CaeMesh
         /// </summary>
         private const double TargetCornerQuality = 0.7;
         private const int NumOfRaiseSweeps = 8;
+        private const int NumOfRefineRings = 2;
+        private const int NumOfRelaxSweeps = 20;
+        private const double InsetShare = 0.4;
         /// <summary>
         /// How far from a straight angle the vertices of a loop without corners may lie.
         /// </summary>
@@ -456,7 +459,7 @@ namespace CaeMesh
                      ref minScaledJacobian);
             if (!curved && numOfFoldedQuads == 0 && minScaledJacobian < SubmapFaceDetector.MinScaledJacobian)
                 RefineFilletCorners(face, grid, loopUv, loopXyz, ref quads, ref innerUv, ref innerXyz,
-                                    ref minScaledJacobian);
+                                    middleNodes, ref minScaledJacobian);
             // The grid of a curved surface, with its rings, is smoothed and judged on the surface itself; a pole of the
             // surface at a corner has no normal there
             if (curved)
@@ -541,12 +544,15 @@ namespace CaeMesh
             innerUv = movedUv;
             innerXyz = movedXyz;
         }
-        // A fine convex arc turns at its middle in the lattice. Both boundary chords there belong to one quad.
-        // Insert a four-sided patch inside that cell so the two chords each have their own adjacent quad. The arc may
-        // be one of the outer loop of a face with holes, as the end of an eye around its slot
+        // A fine convex arc turns at its middle in the lattice. Both boundary chords there belong to one quad, its
+        // corner on the arc nearly straight. The quad is merged with the three others around its inner corner, and the
+        // block of four is meshed again with six quads, in which each node of the arc has a line of its own going
+        // inwards; where the block is not one of four quads, a four-sided patch is inserted inside the cell instead.
+        // The inner nodes of NumOfRefineRings rings of quads around are then moved. The arc may be one of the outer
+        // loop of a face with holes, as the end of an eye around its slot
         private static void RefineFilletCorners(SubmapFace face, SubmapGrid grid, double[][][][] loopUv,
                                                 double[][][][] loopXyz, ref int[][] quads, ref double[][] innerUv,
-                                                ref double[][] innerXyz, ref double quality)
+                                                ref double[][] innerXyz, int[] middleNodes, ref double quality)
         {
             HashSet<int> corners = new HashSet<int>();
             int side = 0;
@@ -557,50 +563,222 @@ namespace CaeMesh
                 side += 1 + Math.Abs(turn);
             }
             if (corners.Count == 0) return;
+            int numOfBoundaryNodes = grid.NumberOfBoundaryNodes;
             // The boundary nodes are numbered loop by loop, the outer loop first, each edge without its last node
             double[][] boundaryUv = loopUv.SelectMany(loop => loop).SelectMany(edge => edge.Take(edge.Length - 1)).ToArray();
-            double[][] boundaryXyz = loopXyz.SelectMany(loop => loop).SelectMany(edge => edge.Take(edge.Length - 1))
-                                            .ToArray();
-            if (boundaryUv.Length != grid.NumberOfBoundaryNodes) return;
-            double[][] uv = boundaryUv.Concat(innerUv).ToArray();
-            double[][] xyz = boundaryXyz.Concat(innerXyz).ToArray();
+            if (boundaryUv.Length != numOfBoundaryNodes) return;
             double[] frame = ThreeBlockMapping.GetMetricFrame(loopUv[0], loopXyz[0]);
-            double[][] points = Array.ConvertAll(uv, point => ThreeBlockMapping.ToFrame(frame, point));
+            double[][] points = boundaryUv.Concat(innerUv).Select(point => ThreeBlockMapping.ToFrame(frame, point))
+                                          .ToArray();
             double orientation = Math.Sign(ThreeBlockMapping.GetSignedArea(points, grid.NumberOfOuterBoundaryNodes));
-            List<int[]> cells = new List<int[]>();
-            List<double[]> newUv = new List<double[]>(innerUv);
-            List<double[]> newXyz = new List<double[]>(innerXyz);
-            foreach (int[] quad in quads)
+            List<int[]> poorCorners = new List<int[]>();
+            for (int q = 0; q < quads.Length; q++)
             {
-                bool refine = false;
                 for (int c = 0; c < 4; c++)
-                    if (corners.Contains(quad[c]) && QuadSmoothing.GetElementScaledJacobian(points, quad, c, orientation) <
-                                                     SubmapFaceDetector.MinScaledJacobian) refine = true;
-                if (!refine)
+                {
+                    if (corners.Contains(quads[q][c]) && QuadSmoothing.GetElementScaledJacobian(points, quads[q], c,
+                        orientation) < SubmapFaceDetector.MinScaledJacobian) poorCorners.Add(new int[] { q, c });
+                }
+            }
+            if (poorCorners.Count == 0) return;
+            HashSet<int> heldNodes = new HashSet<int>(middleNodes ?? new int[0]);
+            int[][] candidate;
+            double[][] candidatePoints;
+            int[] seedNodes;
+            double minimum = -1;
+            if (TryRemeshFilletBlocks(quads, poorCorners, numOfBoundaryNodes, heldNodes, points, out candidate,
+                                      out candidatePoints, out seedNodes))
+                minimum = SmoothRefinedRegion(candidate, candidatePoints, seedNodes, numOfBoundaryNodes, heldNodes,
+                                              orientation, out seedNodes);
+            if (!(minimum >= SubmapFaceDetector.MinScaledJacobian))
+            {
+                SplitFilletCells(quads, poorCorners, points, out candidate, out candidatePoints, out seedNodes);
+                minimum = SmoothRefinedRegion(candidate, candidatePoints, seedNodes, numOfBoundaryNodes, heldNodes,
+                                              orientation, out seedNodes);
+            }
+            if (!(minimum >= SubmapFaceDetector.MinScaledJacobian)) return;
+            double[][] newUv = new double[candidatePoints.Length - numOfBoundaryNodes][];
+            double[][] newXyz = new double[newUv.Length][];
+            Array.Copy(innerUv, newUv, innerUv.Length);
+            Array.Copy(innerXyz, newXyz, innerXyz.Length);
+            HashSet<int> placedNodes = new HashSet<int>(seedNodes);
+            placedNodes.UnionWith(Enumerable.Range(numOfBoundaryNodes + innerUv.Length, newUv.Length - innerUv.Length));
+            foreach (int node in placedNodes)
+            {
+                double[] nodeUv = ThreeBlockMapping.FromFrame(frame, candidatePoints[node]);
+                Gmsh.Model.GetValue(2, face.FaceId, nodeUv, out double[] coor);
+                newUv[node - numOfBoundaryNodes] = nodeUv;
+                newXyz[node - numOfBoundaryNodes] = coor;
+            }
+            quads = candidate;
+            innerUv = newUv;
+            innerXyz = newXyz;
+            quality = minimum;
+        }
+        // The quad of a poor corner B on the arc, B2, I and B1 in its order, and the quads around its inner corner I,
+        // B1 I X1 Y1 along the arc before it, I B2 Y2 X2 after it and X1 I X2 Z inside, are meshed again as Y1 B1 m1 X1,
+        // B1 B m2 m1, B B2 m3 m2, B2 Y2 X2 m3, X1 m1 m2 Z and Z m2 m3 X2: B, B1 and B2 then each have two quads, and
+        // the irregular nodes m1, m3 and Z lie inside. The node m2 takes the place of I
+        private static bool TryRemeshFilletBlocks(int[][] quads, List<int[]> poorCorners, int numOfBoundaryNodes,
+                                                  HashSet<int> heldNodes, double[][] points, out int[][] candidate,
+                                                  out double[][] candidatePoints, out int[] seedNodes)
+        {
+            candidate = null;
+            candidatePoints = null;
+            seedNodes = null;
+            Dictionary<int, List<int>> nodeQuads = new Dictionary<int, List<int>>();
+            for (int q = 0; q < quads.Length; q++)
+            {
+                foreach (int node in quads[q])
+                {
+                    if (!nodeQuads.TryGetValue(node, out List<int> list)) nodeQuads.Add(node, list = new List<int>());
+                    list.Add(q);
+                }
+            }
+            List<double[]> newPoints = new List<double[]>(points);
+            List<int[]> cells = new List<int[]>();
+            List<int> seeds = new List<int>();
+            HashSet<int> replaced = new HashSet<int>();
+            foreach (int[] poorCorner in poorCorners)
+            {
+                int[] cell = quads[poorCorner[0]];
+                int c = poorCorner[1];
+                int b = cell[c];
+                int b2 = cell[(c + 1) % 4];
+                int i = cell[(c + 2) % 4];
+                int b1 = cell[(c + 3) % 4];
+                if (i < numOfBoundaryNodes || heldNodes.Contains(i) || nodeQuads[i].Count != 4) return false;
+                int[] around = nodeQuads[i].Where(q => q != poorCorner[0]).ToArray();
+                int[] before = around.Select(q => quads[q]).FirstOrDefault(quad => FollowsInQuad(quad, b1, i));
+                int[] after = around.Select(q => quads[q]).FirstOrDefault(quad => FollowsInQuad(quad, i, b2));
+                if (before == null || after == null) return false;
+                int x1 = NextInQuad(before, i);
+                int y1 = NextInQuad(before, x1);
+                int y2 = NextInQuad(after, b2);
+                int x2 = NextInQuad(after, y2);
+                int[] inside = around.Select(q => quads[q]).FirstOrDefault(quad => quad != before && quad != after);
+                if (inside == null || !FollowsInQuad(inside, x1, i) || !FollowsInQuad(inside, i, x2)) return false;
+                int z = NextInQuad(inside, x2);
+                foreach (int q in nodeQuads[i])
+                    if (!replaced.Add(q)) return false;
+                int m1 = newPoints.Count;
+                int m3 = m1 + 1;
+                int m2 = i;
+                newPoints.Add(Interpolate(points[i], points[b1], InsetShare));
+                newPoints.Add(Interpolate(points[i], points[b2], InsetShare));
+                newPoints[m2] = Interpolate(points[i], points[b], InsetShare);
+                cells.Add(new int[] { y1, b1, m1, x1 });
+                cells.Add(new int[] { b1, b, m2, m1 });
+                cells.Add(new int[] { b, b2, m3, m2 });
+                cells.Add(new int[] { b2, y2, x2, m3 });
+                cells.Add(new int[] { x1, m1, m2, z });
+                cells.Add(new int[] { z, m2, m3, x2 });
+                seeds.AddRange(new int[] { m1, m2, m3 });
+            }
+            candidate = quads.Where((quad, q) => !replaced.Contains(q)).Concat(cells).ToArray();
+            if (candidate.Any(quad => quad.Distinct().Count() != 4)) return false;
+            candidatePoints = newPoints.ToArray();
+            seedNodes = seeds.ToArray();
+            return true;
+        }
+        // A four-sided patch inside the quad of each poor corner, a fifth of the way in from each of its corners
+        private static void SplitFilletCells(int[][] quads, List<int[]> poorCorners, double[][] points,
+                                             out int[][] candidate, out double[][] candidatePoints,
+                                             out int[] seedNodes)
+        {
+            HashSet<int> refined = new HashSet<int>(poorCorners.Select(poorCorner => poorCorner[0]));
+            List<double[]> newPoints = new List<double[]>(points);
+            List<int[]> cells = new List<int[]>();
+            List<int> seeds = new List<int>();
+            for (int q = 0; q < quads.Length; q++)
+            {
+                int[] quad = quads[q];
+                if (!refined.Contains(q))
                 {
                     cells.Add(quad);
                     continue;
                 }
-                int first = grid.NumberOfBoundaryNodes + newUv.Count;
+                int first = newPoints.Count;
                 for (int c = 0; c < 4; c++)
                 {
                     int next = (c + 1) % 4;
-                    newUv.Add(InsetCorner(uv, quad, c));
-                    newXyz.Add(InsetCorner(xyz, quad, c));
+                    newPoints.Add(InsetCorner(points, quad, c));
+                    seeds.Add(first + c);
                     cells.Add(new int[] { quad[c], quad[next], first + next, first + c });
                 }
                 cells.Add(new int[] { first, first + 1, first + 2, first + 3 });
             }
-            if (cells.Count == quads.Length) return;
-            int[][] candidate = cells.ToArray();
-            double[][] candidatePoints = points.Take(grid.NumberOfBoundaryNodes)
-                                               .Concat(newUv.Select(p => ThreeBlockMapping.ToFrame(frame, p))).ToArray();
-            double minimum = QuadSmoothing.GetMinScaledJacobian(candidatePoints, candidate, orientation);
-            if (!(minimum >= SubmapFaceDetector.MinScaledJacobian)) return;
-            quads = candidate;
-            innerUv = newUv.ToArray();
-            innerXyz = newXyz.ToArray();
-            quality = minimum;
+            candidate = cells.ToArray();
+            candidatePoints = newPoints.ToArray();
+            seedNodes = seeds.ToArray();
+        }
+        // The inner nodes of NumOfRefineRings rings of quads around the seed nodes, none held, are relaxed towards the
+        // mean of their neighbours and their worst corners raised; the moved nodes are kept when nothing folds and no
+        // corner is below the limit, otherwise the points as they were. Returns the worst scaled Jacobian of the kept
+        // points, with the nodes that were moved
+        private static double SmoothRefinedRegion(int[][] candidate, double[][] candidatePoints, int[] seedNodes,
+                                                  int numOfBoundaryNodes, HashSet<int> heldNodes, double orientation,
+                                                  out int[] movedNodes)
+        {
+            HashSet<int> region = new HashSet<int>(seedNodes);
+            for (int ring = 0; ring < NumOfRefineRings; ring++)
+                region.UnionWith(candidate.Where(cell => cell.Any(region.Contains)).SelectMany(cell => cell).ToArray());
+            int[] freeNodes = region.Where(n => n >= numOfBoundaryNodes && !heldNodes.Contains(n)).ToArray();
+            double[][] movedPoints = QuadSmoothing.CopyPoints(candidatePoints);
+            RelaxRegion(movedPoints, candidate, freeNodes);
+            double moved = QuadSmoothing.SmoothRegion(movedPoints, candidate, freeNodes, orientation, NumOfRaiseSweeps,
+                                                      TargetCornerQuality);
+            if (moved >= SubmapFaceDetector.MinScaledJacobian &&
+                QuadSmoothing.CountFoldedElements(movedPoints, candidate, orientation) == 0)
+            {
+                Array.Copy(movedPoints, candidatePoints, movedPoints.Length);
+                movedNodes = freeNodes;
+                return moved;
+            }
+            movedNodes = new int[0];
+            if (QuadSmoothing.CountFoldedElements(candidatePoints, candidate, orientation) > 0) return -1;
+            return QuadSmoothing.GetMinScaledJacobian(candidatePoints, candidate, orientation);
+        }
+        private static bool FollowsInQuad(int[] quad, int node, int next)
+        {
+            int index = Array.IndexOf(quad, node);
+            return index >= 0 && quad[(index + 1) % 4] == next;
+        }
+        private static int NextInQuad(int[] quad, int node)
+        {
+            return quad[(Array.IndexOf(quad, node) + 1) % 4];
+        }
+        private static double[] Interpolate(double[] from, double[] to, double share)
+        {
+            return new double[] { from[0] + share * (to[0] - from[0]), from[1] + share * (to[1] - from[1]) };
+        }
+        // Each free node moved to the mean of the nodes it shares an edge with, for NumOfRelaxSweeps sweeps
+        private static void RelaxRegion(double[][] points, int[][] quads, int[] freeNodes)
+        {
+            HashSet<int> free = new HashSet<int>(freeNodes);
+            Dictionary<int, HashSet<int>> neighbours = freeNodes.ToDictionary(n => n, n => new HashSet<int>());
+            foreach (int[] quad in quads)
+            {
+                for (int c = 0; c < 4; c++)
+                {
+                    if (!free.Contains(quad[c])) continue;
+                    neighbours[quad[c]].Add(quad[(c + 1) % 4]);
+                    neighbours[quad[c]].Add(quad[(c + 3) % 4]);
+                }
+            }
+            for (int sweep = 0; sweep < NumOfRelaxSweeps; sweep++)
+            {
+                foreach (int node in freeNodes)
+                {
+                    double[] mean = new double[2];
+                    foreach (int neighbour in neighbours[node])
+                    {
+                        mean[0] += points[neighbour][0];
+                        mean[1] += points[neighbour][1];
+                    }
+                    points[node] = new double[] { mean[0] / neighbours[node].Count, mean[1] / neighbours[node].Count };
+                }
+            }
         }
         private static double[] InsetCorner(double[][] values, int[] quad, int corner)
         {
