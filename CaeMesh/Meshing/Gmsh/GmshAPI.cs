@@ -7269,9 +7269,7 @@ namespace CaeMesh
                     maxSizeCounts[cutId] = minimum;
                 }
             }
-            // The curved faces split into patches join the balance once the others are balanced, and take the numbers
-            // the others carry: the edges of the structured faces keep them, and a curved face whose patches they
-            // leave no counts is meshed free
+            // The curved faces split into patches join the balance once all the others are balanced (JoinHeldStage)
             List<PatchFace> curvedPatchFaces = patchFaces.Where(face => face.IsCharted).ToList();
             patchFaces = patchFaces.Except(curvedPatchFaces).ToList();
             // A face both submapped and a lens face is meshed as the kind whose grid, laid on the face alone, is the
@@ -7333,6 +7331,29 @@ namespace CaeMesh
             const int maxNumOfLeftOutFaces = 6;
             const string cannotAgreeReason = "its numbers of elements cannot agree with those of the structured " +
                                              "faces beside it";
+            // The faces whose turns were found by search join once the others are balanced, and the curved faces split
+            // into patches once those are, all of them in one balance. Each stage takes the numbers the faces kept
+            // before it carry: the edges of those faces and the user's keep them, and only an edge no such face meets
+            // may change. A face of a stage that is given up leaves the next balance without its rows
+            bool JoinHeldStage(HashSet<int> keptFaceEdgeIds)
+            {
+                if (searchedFaces.Count == 0 && curvedPatchFaces.Count == 0) return false;
+                heldCounts = edgeIdCount.Where(entry => keptFaceEdgeIds.Contains(entry.Key))
+                                        .ToDictionary(entry => entry.Key, entry => entry.Value);
+                if (userPinnedEdgeIds == null) userPinnedEdgeIds = pinnedEdgeIds;
+                pinnedEdgeIds = new HashSet<int>(userPinnedEdgeIds.Concat(heldCounts.Keys));
+                if (searchedFaces.Count > 0)
+                {
+                    submapped.AddRange(searchedFaces);
+                    searchedFaces = new List<SubmapFace>();
+                }
+                else
+                {
+                    patchFaces.AddRange(curvedPatchFaces);
+                    curvedPatchFaces = new List<PatchFace>();
+                }
+                return true;
+            }
             while (true)
             {
                 pairs = new List<TransfiniteSidePair>();
@@ -7465,18 +7486,7 @@ namespace CaeMesh
                 {
                     unbalanced = new List<TransfiniteSidePair>();
                     unbalancedTriples = new List<TransfiniteSideTriple>();
-                    // The faces whose turns were found by search join once the others are balanced, and take the
-                    // numbers the others carry: the edges of the structured faces keep them
-                    if ((searchedFaces.Count > 0 || curvedPatchFaces.Count > 0) && heldCounts == null)
-                    {
-                        heldCounts = edgeIdCount.Where(entry => loopStructuredEdgeIds.Contains(entry.Key))
-                                                .ToDictionary(entry => entry.Key, entry => entry.Value);
-                        userPinnedEdgeIds = pinnedEdgeIds;
-                        pinnedEdgeIds = new HashSet<int>(pinnedEdgeIds.Concat(heldCounts.Keys));
-                        submapped.AddRange(searchedFaces);
-                        patchFaces.AddRange(curvedPatchFaces);
-                        continue;
-                    }
+                    if (JoinHeldStage(loopStructuredEdgeIds)) continue;
                     break;
                 }
                 // Even counts on every edge under a full-quad recombination, and on the edges that turn in their middle,
@@ -7821,18 +7831,7 @@ namespace CaeMesh
                     // balance as a lens face, which the submapping's counts would otherwise be laid on
                     if (refusedSubmapLensFacesRebalanced)
                     {
-                        // The faces whose turns were found by search join once the others are balanced, and take the
-                        // numbers the others carry: the edges of the structured faces keep them
-                        if ((searchedFaces.Count > 0 || curvedPatchFaces.Count > 0) && heldCounts == null)
-                        {
-                            heldCounts = edgeIdCount.Where(entry => loopStructuredEdgeIds.Contains(entry.Key))
-                                                    .ToDictionary(entry => entry.Key, entry => entry.Value);
-                            userPinnedEdgeIds = pinnedEdgeIds;
-                            pinnedEdgeIds = new HashSet<int>(pinnedEdgeIds.Concat(heldCounts.Keys));
-                            submapped.AddRange(searchedFaces);
-                            patchFaces.AddRange(curvedPatchFaces);
-                            continue;
-                        }
+                        if (JoinHeldStage(loopStructuredEdgeIds)) continue;
                         break;
                     }
                     refusedSubmapLensFacesRebalanced = true;
@@ -7841,18 +7840,7 @@ namespace CaeMesh
                                                 !IsSubmapGridKept(face, edgeIdCount, trialEdgeIds)).ToList();
                     if (refusedFaces.Count == 0)
                     {
-                        // The faces whose turns were found by search join once the others are balanced, and take the
-                        // numbers the others carry: the edges of the structured faces keep them
-                        if ((searchedFaces.Count > 0 || curvedPatchFaces.Count > 0) && heldCounts == null)
-                        {
-                            heldCounts = edgeIdCount.Where(entry => loopStructuredEdgeIds.Contains(entry.Key))
-                                                    .ToDictionary(entry => entry.Key, entry => entry.Value);
-                            userPinnedEdgeIds = pinnedEdgeIds;
-                            pinnedEdgeIds = new HashSet<int>(pinnedEdgeIds.Concat(heldCounts.Keys));
-                            submapped.AddRange(searchedFaces);
-                            patchFaces.AddRange(curvedPatchFaces);
-                            continue;
-                        }
+                        if (JoinHeldStage(loopStructuredEdgeIds)) continue;
                         break;
                     }
                     foreach (var face in refusedFaces)
