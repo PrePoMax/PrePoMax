@@ -48,8 +48,6 @@ namespace CaeMesh
         private Dictionary<int, PatchFace> _patchSources = new Dictionary<int, PatchFace>();
         // The count variables of the faces split into patches that are no edges count down from here
         private const int PatchVariableBase = -1000000000;
-        private const double MinPatchSourceScaledJacobian = 0.5;
-        private const double PatchSourceFreeShare = 0.9;
         // The least share of the count it had before the curved faces split into patches joined that a cut or a moved
         // edge of such a face keeps
         private const double MinCurvedPatchCountShare = 0.75;
@@ -1738,8 +1736,9 @@ namespace CaeMesh
                     if (!block.ClosesRing) _quadWildSourceIds.ExceptWith(block.TargetSurfaceIds);
                 }
                 foreach (var block in _sweepBlocks) _quadWildSourceIds.ExceptWith(block.WallSurfaceIds);
-                // A submapped, ring or plane lens source of a block swept between two ends is meshed by gmsh and
-                // SubmapMapping, RingMapping or GmshLensMesher, as a source QuadWild cannot mesh is meshed by gmsh
+                // A submapped, ring, lens or patch source of a block swept between two ends is meshed by gmsh and
+                // SubmapMapping, RingMapping, GmshLensMesher or GmshPatchMesher, as a source QuadWild cannot mesh is
+                // meshed by gmsh
                 if (_gmshData.SubmapFaces != null || _gmshData.RingFaces != null || _gmshData.LensFaces != null ||
                     _gmshData.PatchFaces != null)
                 {
@@ -1751,8 +1750,7 @@ namespace CaeMesh
                         .Concat((_gmshData.RingFaces ?? new RingFace[0]).Select(face => face.FaceId))
                         .Concat((_gmshData.LensFaces ?? new LensFace[0]).Where(IsLensSweepSourceShape)
                                                                         .Select(face => face.FaceId))
-                        .Concat((_gmshData.PatchFaces ?? new PatchFace[0]).Where(face => !face.IsCharted)
-                                                                          .Select(face => face.FaceId));
+                        .Concat((_gmshData.PatchFaces ?? new PatchFace[0]).Select(face => face.FaceId));
                     foreach (var faceId in mappedFaceIds)
                     {
                         if (sweptSourceIds.Contains(faceId) && !revolvedSourceIds.Contains(faceId))
@@ -3434,7 +3432,18 @@ namespace CaeMesh
             LensFace fallbackLensFace;
             foreach (var face in _sources.Submaps.Values.ToArray())
             {
-                bool keepOrthogonal = !_sources.FallbackLenses.ContainsKey(face.FaceId);
+                // A source whose turns were found by search is kept, as such a shell face is, only with a grid as good and
+                // as even as the search asked for
+                bool keepOrthogonal = !_sources.FallbackLenses.ContainsKey(face.FaceId) && !face.HasSearchedTurns;
+                if (face.HasSearchedTurns)
+                {
+                    string searchedReason = GetSearchedGridReason(face, keepOrthogonal);
+                    if (searchedReason != null)
+                    {
+                        FreeSubmapSource(face.FaceId, searchedReason);
+                        continue;
+                    }
+                }
                 if (GmshSubmapMesher.Mesh(face, sourceQuads, out reason, keepOrthogonal)) continue;
                 if (!_sources.FallbackLenses.TryGetValue(face.FaceId, out fallbackLensFace))
                     FreeSubmapSource(face.FaceId, reason);
@@ -3449,32 +3458,17 @@ namespace CaeMesh
             {
                 if (!GmshRingMesher.Mesh(face, sourceQuads, out reason)) FreeRingSource(face.FaceId, reason);
             }
-            // The patch sources likewise, each keeping the free mesh gmsh laid over it when its patches fold or are poor.
-            // A source is swept through every layer, so its patches must be nearly as good as its free mesh turned
-            // into quads only, which is made first to be measured
+            // The patch sources likewise, each keeping the free mesh gmsh laid over it when its patches fold or are poor,
+            // by the rule of the shell faces (GetPatchMinScaledJacobian): a recombined free source is turned into quads
+            // only, so that alternative is made first to be measured
             GmshAlgorithmRecombineEnum patchRecombine = GetAlgorithmRecombine(sweepMesh);
             bool cleanPatchSources = _isOCC && patchRecombine != GmshAlgorithmRecombineEnum.None &&
                                      !IsFullQuad(patchRecombine);
             foreach (var face in _patchSources.Values.OrderBy(face => face.FaceId).ToArray())
             {
                 bool laid;
-                double minScaledJacobian = MinPatchSourceScaledJacobian;
-                try
-                {
-                    if (cleanPatchSources)
-                    {
-                        int numOfFreeTriangles;
-                        string freeReason;
-                        GmshQuadMesher.Mesh(face.FaceId, out numOfFreeTriangles, out freeReason);
-                    }
-                    bool hasTriangles;
-                    double freeMinScaledJacobian = GmshPatchMesher.GetMeshMinScaledJacobian(face, out hasTriangles);
-                    if (!hasTriangles)
-                        minScaledJacobian = Math.Max(minScaledJacobian, PatchSourceFreeShare * freeMinScaledJacobian);
-                }
-                catch (Exception ex) when (!(ex is OutOfMemoryException))
-                {
-                }
+                double minScaledJacobian = sourceQuads ? GetPatchMinScaledJacobian(face.FaceId, cleanPatchSources) :
+                                                         GmshPatchMesher.MinRecombinedScaledJacobian;
                 try
                 {
                     laid = GmshPatchMesher.Mesh(face, sourceQuads, out reason, minScaledJacobian);
@@ -4416,7 +4410,8 @@ namespace CaeMesh
             if (!_isOCC) return null;
             HashSet<int> sourceSurfaceIds = new HashSet<int>(blocks.SelectMany(block => block.SourceSurfaceIds));
             SubmapFace[] submapSources =
-                _sources.Submaps.Values.Where(face => !_sources.FallbackLenses.ContainsKey(face.FaceId)).ToArray();
+                _sources.Submaps.Values.Where(face => !_sources.FallbackLenses.ContainsKey(face.FaceId) &&
+                                                      !face.HasSearchedTurns).ToArray();
             TransfiniteFace[] sourceFaces = (_gmshData.TransfiniteFaces ?? new TransfiniteFace[0])
                 .Where(face => face.NumberOfSides == 4 && sourceSurfaceIds.Contains(face.FaceId) &&
                                _transfiniteSurfaceIds.Contains(face.FaceId)).ToArray();
@@ -5640,7 +5635,7 @@ namespace CaeMesh
             foreach (var face in _sources.Submaps.Values)
             {
                 face.WithoutArcStrips = !GmshQuadSurface.IsPlane(face.FaceId) ||
-                                        face.GetBalancedArcStripRoundedEdgeIds().Length > 0;
+                                        face.GetBalancedArcStripRoundedEdgeIds().Length > 0 || face.HasSearchedTurns;
                 int bound = _fullQuadSourceIds.Contains(face.FaceId) ? 2 : 1;
                 SubmapFace[] loops = face.Loops;
                 for (int l = 0; l < loops.Length; l++)
@@ -6657,7 +6652,8 @@ namespace CaeMesh
                 lensFaces.TryGetValue(surfaceId, out lensFace);
                 _sources.Register(surface, structuredFace, submapFace, ringFace, lensFace, IsThinRing);
             }
-            // A plane source of a block swept between two ends that no other kind takes may be split into patches
+            // A source of a block swept between two ends that no other kind takes may be split into patches, plane or
+            // curved, as a shell face is
             _patchSources = new Dictionary<int, PatchFace>();
             if (_gmshData.PatchFaces == null) return;
             HashSet<int> sweptSourceIds = new HashSet<int>(_sweepBlocks.Where(block => !block.IsRevolved)
@@ -6667,7 +6663,6 @@ namespace CaeMesh
             foreach (var face in _gmshData.PatchFaces)
             {
                 int id = face.FaceId;
-                if (face.IsCharted) continue;
                 if (!sweptSourceIds.Contains(id) || revolvedSourceIds.Contains(id) || wallSurfaceIds.Contains(id) ||
                     _freeMeshedSurfaceIds.Contains(id) || _tetrahedralSurfaceIds.Contains(id) ||
                     surfaceIdsWithInternalCurves.Contains(id) || !surfaceIdSurface.TryGetValue(id, out surface) ||
@@ -9100,6 +9095,23 @@ namespace CaeMesh
         private static bool IsPatchVariable(int id)
         {
             return id <= PatchVariableBase;
+        }
+        /// <summary>
+        /// The worst scaled Jacobian the recombined patches of a shell face or a sweep source must reach to replace its
+        /// free mesh (GmshPatchMesher.GetRecombinedMinScaledJacobian), measured on the free mesh the face keeps when they
+        /// are refused: turned into quads only first where the caller turns its free faces so.
+        /// </summary>
+        private static double GetPatchMinScaledJacobian(int surfaceId, bool cleanFreeMesh)
+        {
+            try
+            {
+                if (cleanFreeMesh) GmshQuadMesher.Mesh(surfaceId, out _, out _);
+                return GmshPatchMesher.GetRecombinedMinScaledJacobian(surfaceId);
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                return GmshPatchMesher.MinRecombinedScaledJacobian;
+            }
         }
         /// <summary>
         /// The edges of the four sides of the transition strip of the face, from corner to corner along its loop.

@@ -5133,12 +5133,12 @@ namespace CaeMesh
             {
                 gmshData.SubmapFaces = GetSubmapFacesForGmsh(partNames, shellGmsh, gmshData.TransfiniteFaces, null);
                 gmshData.RingFaces = GetRingFacesForGmsh(partNames, gmshData.TransfiniteFaces, null);
-                gmshData.TubeFaces = GetTubeFacesForGmsh(partNames);
-                gmshData.CapFaces = GetCapFacesForGmsh(partNames);
+                gmshData.TubeFaces = GetTubeFacesForGmsh(partNames, null);
+                gmshData.CapFaces = GetCapFacesForGmsh(partNames, null);
                 gmshData.LensFaces = GetLensFacesForGmsh(partNames, shellGmsh, null);
                 // A face none of them found a grid for may be submapped with turns its angles alone do not tell
                 gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
-                    GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData)).ToArray();
+                    GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData, null)).ToArray();
                 // and a face of none of them may be split into patches each of which is submapped
                 gmshData.PatchFaces = GetPatchFacesForGmsh(partNames, gmshData);
             }
@@ -5154,8 +5154,14 @@ namespace CaeMesh
                     gmshData.SubmapFaces = GetSubmapFacesForGmsh(partNames, sweepMesh, gmshData.TransfiniteFaces,
                                                                  sourceSurfaceIds);
                     gmshData.RingFaces = GetRingFacesForGmsh(partNames, gmshData.TransfiniteFaces, sourceSurfaceIds);
+                    // A source is judged by the candidates of a shell face in their order: a tube or a cap the shell
+                    // would take it for is no other kind, though the sweep meshes it free
+                    gmshData.TubeFaces = GetTubeFacesForGmsh(partNames, sourceSurfaceIds);
+                    gmshData.CapFaces = GetCapFacesForGmsh(partNames, sourceSurfaceIds);
                     gmshData.LensFaces = GetLensFacesForGmsh(partNames, sweepMesh, sourceSurfaceIds);
-                    // and a source of none of them may be split into patches
+                    gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
+                        GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData, sourceSurfaceIds)).ToArray();
+                    // and a source of none of them may be split into patches, plane or curved
                     gmshData.PatchFaces = GetPatchFacesForGmsh(partNames, gmshData, sourceSurfaceIds);
                 }
             }
@@ -5209,9 +5215,11 @@ namespace CaeMesh
         }
         /// <summary>
         /// The faces of the shells that none of the detectors found a grid for and that are submapped with turns found
-        /// by search (SubmapFaceDetector.DetectByTurnSearch), with gmsh topology ids.
+        /// by search (SubmapFaceDetector.DetectByTurnSearch), with gmsh topology ids; where faceTopologyIds is given,
+        /// those faces of any part.
         /// </summary>
-        private SubmapFace[] GetSubmapFacesByTurnSearchForGmsh(string[] partNames, GmshData gmshData)
+        private SubmapFace[] GetSubmapFacesByTurnSearchForGmsh(string[] partNames, GmshData gmshData,
+                                                              HashSet<int> faceTopologyIds)
         {
             HashSet<int> foundFaceIds = new HashSet<int>();
             if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
@@ -5224,10 +5232,13 @@ namespace CaeMesh
             foreach (var partName in partNames)
             {
                 BasePart part = _parts[partName];
-                if (part.PartType != PartType.Shell || part.Visualization == null) continue;
+                if ((faceTopologyIds == null && part.PartType != PartType.Shell) || part.Visualization == null) continue;
                 //
                 int[] faceIds = Enumerable.Range(0, part.Visualization.FaceCount)
-                                          .Where(i => !foundFaceIds.Contains(GmshTopologyId(i, part.PartId))).ToArray();
+                                          .Where(i => !foundFaceIds.Contains(GmshTopologyId(i, part.PartId)) &&
+                                                      (faceTopologyIds == null ||
+                                                       faceTopologyIds.Contains(GmshTopologyId(i, part.PartId))))
+                                          .ToArray();
                 foreach (var face in SubmapFaceDetector.DetectByTurnSearch(this, part, faceIds))
                     submapFaces.Add(GetSubmapLoopForGmsh(face, GmshTopologyId(face.FaceId, part.PartId), part.PartId, null));
             }
@@ -5258,11 +5269,6 @@ namespace CaeMesh
                                                       (faceTopologyIds == null ||
                                                        faceTopologyIds.Contains(GmshTopologyId(i, part.PartId))))
                                           .ToArray();
-                // A sweep source is split into patches only when it is plane
-                if (faceTopologyIds != null)
-                    faceIds = faceIds.Where(i => part.Visualization.FaceTypes != null &&
-                                                 i < part.Visualization.FaceTypes.Length &&
-                                                 part.Visualization.FaceTypes[i] == GeomFaceType.Plane).ToArray();
                 foreach (var face in PatchFaceDetector.Detect(this, part, faceIds))
                 {
                     patchFaces.Add(face.WithIds(GmshTopologyId(face.FaceId, part.PartId),
@@ -5361,19 +5367,21 @@ namespace CaeMesh
             return ringFaces.ToArray();
         }
         /// <summary>
-        /// The tube faces of the shells with gmsh topology ids. A face closed along a seam is never one of the structured
-        /// faces found before.
+        /// The tube faces of the shells with gmsh topology ids; where faceTopologyIds is given, those faces of any part. A
+        /// face closed along a seam is never one of the structured faces found before.
         /// </summary>
-        private TubeFace[] GetTubeFacesForGmsh(string[] partNames)
+        private TubeFace[] GetTubeFacesForGmsh(string[] partNames, HashSet<int> faceTopologyIds)
         {
             List<TubeFace> tubeFaces = new List<TubeFace>();
             foreach (var partName in partNames)
             {
                 BasePart part = _parts[partName];
-                if (part.PartType != PartType.Shell) continue;
+                if (faceTopologyIds == null && part.PartType != PartType.Shell) continue;
                 //
                 foreach (var face in TubeFaceDetector.Detect(this, part))
                 {
+                    if (faceTopologyIds != null && !faceTopologyIds.Contains(GmshTopologyId(face.FaceId, part.PartId)))
+                        continue;
                     int[] firstRimEdgeIds = new int[face.FirstRimEdgeIds.Length];
                     for (int k = 0; k < firstRimEdgeIds.Length; k++)
                         firstRimEdgeIds[k] = GmshTopologyId(face.FirstRimEdgeIds[k], part.PartId);
@@ -5389,19 +5397,21 @@ namespace CaeMesh
             return tubeFaces.ToArray();
         }
         /// <summary>
-        /// The cap faces of the shells with gmsh topology ids. A face closed along a seam that ends in a pole is never one
-        /// of the structured faces found before.
+        /// The cap faces of the shells with gmsh topology ids; where faceTopologyIds is given, those faces of any part. A
+        /// face closed along a seam that ends in a pole is never one of the structured faces found before.
         /// </summary>
-        private CapFace[] GetCapFacesForGmsh(string[] partNames)
+        private CapFace[] GetCapFacesForGmsh(string[] partNames, HashSet<int> faceTopologyIds)
         {
             List<CapFace> capFaces = new List<CapFace>();
             foreach (var partName in partNames)
             {
                 BasePart part = _parts[partName];
-                if (part.PartType != PartType.Shell) continue;
+                if (faceTopologyIds == null && part.PartType != PartType.Shell) continue;
                 //
                 foreach (var face in CapFaceDetector.Detect(part))
                 {
+                    if (faceTopologyIds != null && !faceTopologyIds.Contains(GmshTopologyId(face.FaceId, part.PartId)))
+                        continue;
                     int[] rimEdgeIds = new int[face.RimEdgeIds.Length];
                     for (int k = 0; k < rimEdgeIds.Length; k++) rimEdgeIds[k] = GmshTopologyId(face.RimEdgeIds[k], part.PartId);
                     capFaces.Add(new CapFace(GmshTopologyId(face.FaceId, part.PartId),
