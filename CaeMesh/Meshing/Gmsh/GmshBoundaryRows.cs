@@ -75,6 +75,8 @@ namespace CaeMesh
         private const double LaidAspectShare = 2;
         private const double WindingMinAreaShare = 1E-6;
         private const double WindingAxisShare = 1E-3;
+        // Whether a changed mesh must keep the worst corner of the original one (HoldWorstCorner)
+        [ThreadStatic] private static bool _worstCornerHeld;
 
 
         /// <summary>
@@ -202,11 +204,20 @@ namespace CaeMesh
             return false;
         }
         /// <summary>
+        /// Holds the worst corner of the original mesh as the floor of a changed one (GetEarnedFloor) until it is
+        /// released: a sweep source is swept through every layer, and its worst corner is that of its elements.
+        /// </summary>
+        public static void HoldWorstCorner(bool held)
+        {
+            _worstCornerHeld = held;
+        }
+        /// <summary>
         /// The lowest worst corner the mesh of a face Irregular changed may have: EarnedWorstCornerShare of that of
-        /// its original mesh and EarnedMinScaledJacobian, or that of its original mesh when it is lower.
+        /// its original mesh and EarnedMinScaledJacobian, or that of its original mesh when it is lower or held.
         /// </summary>
         private static double GetEarnedFloor(double originalWorst)
         {
+            if (_worstCornerHeld) return originalWorst;
             return Math.Min(originalWorst,
                             Math.Max(EarnedMinScaledJacobian, EarnedWorstCornerShare * originalWorst));
         }

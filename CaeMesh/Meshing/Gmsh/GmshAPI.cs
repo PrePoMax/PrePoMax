@@ -3530,7 +3530,8 @@ namespace CaeMesh
             }
             // A recombined source that no other block meshes, swept between two ends and not by QuadWild, is brought to the
             // boundary rule as a shell face is under the default Irregular rows (InsertBoundaryRows), after the
-            // optimisation: one meshed free gets rows where it breaks the rule, a structured one its edges turned
+            // optimisation: one meshed free gets rows where it breaks the rule, a structured one its edges turned. A source
+            // is swept through every layer, so a change is kept only when it keeps the worst corner of the source
             HashSet<int> blockWallIds = new HashSet<int>(blocks.SelectMany(block => block.WallSurfaceIds));
             HashSet<int> revolvedSourceIds = new HashSet<int>(blocks.Where(block => block.IsRevolved)
                                                                     .SelectMany(block => block.SourceSurfaceIds));
@@ -3541,8 +3542,16 @@ namespace CaeMesh
             {
                 HashSet<int> structuredSourceIds = new HashSet<int>(ruledSourceIds.Where(surfaceId =>
                     !IsFreeSource(surfaceId, blockWallIds, targetSurfaceIds)));
-                InsertBoundaryRows(GmshBoundaryLayerEnum.Irregular, structuredSourceIds, true, !IsFullQuad(sourceRecombine),
-                                   !IsFullQuad(sourceRecombine), ruledSourceIds);
+                try
+                {
+                    GmshBoundaryRows.HoldWorstCorner(true);
+                    InsertBoundaryRows(GmshBoundaryLayerEnum.Irregular, structuredSourceIds, true,
+                                       !IsFullQuad(sourceRecombine), !IsFullQuad(sourceRecombine), ruledSourceIds);
+                }
+                finally
+                {
+                    GmshBoundaryRows.HoldWorstCorner(false);
+                }
             }
             // The nodes of the sources and the walls are placed as mirror images across the mirror planes of the part,
             // before the layers of the sweep are built on them
