@@ -8242,10 +8242,11 @@ namespace CaeMesh
         /// Whether a face both submapped and a lens face is meshed as a lens face, by a trial on the face alone: its
         /// submapped grid is laid on the counts the submapping asks for the face balanced alone, and when these cannot
         /// be balanced or the grid is refused it is a lens face; when the worst corner of the grid in space is
-        /// _minKeptSubmapLensScaledJacobian at least it stays submapped; otherwise its lens grid is laid on the counts
-        /// a lens face asks for alone, and it is a lens face when that grid is kept with a better worst corner and no
-        /// element edge longer than _maxChosenLensEdgeSizeFactor times the maximum element size. The edges are meshed
-        /// again for each trial, and gathered in trialEdgeIds.
+        /// _minKeptSubmapLensScaledJacobian at least, and no corner of it on a fine convex arc had to be meshed again,
+        /// it stays submapped; otherwise its lens grid is laid on the counts a lens face asks for alone, and it is a
+        /// lens face when that grid is kept with a better worst corner and no element edge longer than
+        /// _maxChosenLensEdgeSizeFactor times the maximum element size. The edges are meshed again for each trial, and
+        /// gathered in trialEdgeIds.
         /// </summary>
         private bool IsBetterAsLensFace(SubmapFace submapFace, LensFace lensFace, bool thin,
                                         Dictionary<int, int> naturalCounts, HashSet<int> pinnedEdgeIds,
@@ -8258,8 +8259,10 @@ namespace CaeMesh
             MeshTrialEdges(submapCounts, trialEdgeIds);
             double submapMinScaledJacobian;
             string reason;
-            if (!GmshSubmapMesher.Evaluate(submapFace, out submapMinScaledJacobian, out reason)) return true;
-            if (submapMinScaledJacobian >= _minKeptSubmapLensScaledJacobian) return false;
+            bool refinedCorners;
+            if (!GmshSubmapMesher.Evaluate(submapFace, out submapMinScaledJacobian, out reason, out refinedCorners))
+                return true;
+            if (submapMinScaledJacobian >= _minKeptSubmapLensScaledJacobian && !refinedCorners) return false;
             Dictionary<int, int> lensCounts = GetLensTrialCounts(lensFace, thin, naturalCounts, pinnedEdgeIds,
                                                                  maxSizeCounts, fullQuad);
             if (lensCounts == null) return false;
