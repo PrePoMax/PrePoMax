@@ -84,6 +84,7 @@ namespace CaeMesh
         private TransfiniteThreeSidedEnum _transfiniteThreeSided;
         private Dictionary<int, int> _surfaceIdPolarCornerIndex = new Dictionary<int, int>();
         private bool _sweepRecombine;
+        private bool _sweepQuadDominant;
         private const int _intervalTimeoutSeconds = 20;
         private SweepCountConflictException _intervalConflict;
         private const double _chosenCountWeight = 1000;
@@ -479,13 +480,13 @@ namespace CaeMesh
         /// <summary>
         /// The recombination the item is meshed with. A sweep whose sources QuadWild meshes has no recombination of
         /// its own to choose - the dialog hides it - and recombines what gmsh meshes for it, the sources QuadWild leaves
-        /// to gmsh and the structured grids, with the simple algorithm: a Blossom recombination chosen while gmsh meshed
-        /// the sources stayed in the item, hidden, and the sweep failed with it.
+        /// to gmsh and the structured grids, quad-dominant, into quads only: a Blossom recombination chosen while gmsh
+        /// meshed the sources stayed in the item, hidden, and the sweep failed with it.
         /// </summary>
         private static GmshAlgorithmRecombineEnum GetAlgorithmRecombine(GmshSetupItem gmshSetupItem)
         {
             if (gmshSetupItem is SweepMesh sweepMesh && sweepMesh.SourceMesher == SweepSourceMesherEnum.QuadWild)
-                return GmshAlgorithmRecombineEnum.Simple;
+                return GmshAlgorithmRecombineEnum.QuadDominant;
             return gmshSetupItem.AlgorithmRecombine;
         }
         private void SetMeshSizes(GmshSetupItem gmshSetupItem)
@@ -1303,6 +1304,7 @@ namespace CaeMesh
             //
             bool recombine = GetAlgorithmRecombine(sweepMesh) != GmshAlgorithmRecombineEnum.None;
             _sweepRecombine = recombine;
+            _sweepQuadDominant = GetAlgorithmRecombine(sweepMesh) == GmshAlgorithmRecombineEnum.QuadDominant;
             // Get surface item ids
             Dictionary<int, int[]> surfaceIdEdgeIds;
             Dictionary<int, int[]> surfaceIdVertexIds;
@@ -3499,9 +3501,9 @@ namespace CaeMesh
                 if (!GmshLensMesher.Mesh(face, sourceQuads, out reason, _mirrorPlanes))
                     FreeLensSource(face.FaceId, reason);
             }
-            // A recombined source meshed free is turned into quads only, so that its block is swept into hexahedra only
-            GmshAlgorithmRecombineEnum sourceRecombine = GetAlgorithmRecombine(sweepMesh);
-            if (_isOCC && sourceRecombine != GmshAlgorithmRecombineEnum.None && !IsFullQuad(sourceRecombine))
+            // A source meshed free under the quad-dominant recombination is turned into quads only, as a shell face is,
+            // so that its block is swept into hexahedra only
+            if (_isOCC && _sweepQuadDominant)
             {
                 HashSet<int> blockWallSurfaceIds = new HashSet<int>(blocks.SelectMany(block => block.WallSurfaceIds));
                 MeshQuadDominantSurfaces(blocks.SelectMany(block => block.SourceSurfaceIds).Distinct().OrderBy(id => id)
@@ -5770,12 +5772,12 @@ namespace CaeMesh
                     problem.AddEqualSums(_lensRowPrefix + face.FaceId + " thin sides", IntervalRowTierEnum.Preferred,
                                          sides[0], sides[1], face.FaceId);
             }
-            // The recombined sources meshed free, which GmshQuadMesher turns into quads only, ask for an even total around
+            // The quad-dominant sources meshed free, which GmshQuadMesher turns into quads only, ask for an even total around
             // them at the weakest tier: such a source keeps a triangle rather than move a count anything else holds. A
             // patch source asks for it too, so that it can still be meshed in quads only when its patches are refused. One
             // with an edge the problem does not count already is left out, so that no edge is pinned for it alone; a seam,
             // which the source meets on both sides, does not count
-            if (_sweepRecombine && _sweepBlocks != null)
+            if (_sweepQuadDominant && _sweepBlocks != null)
             {
                 HashSet<int> sweepWallSurfaceIds = new HashSet<int>(_sweepBlocks.SelectMany(block => block.WallSurfaceIds));
                 HashSet<int> sweepTargetSurfaceIds = new HashSet<int>(_sweepBlocks.SelectMany(block => block.TargetSurfaceIds));
