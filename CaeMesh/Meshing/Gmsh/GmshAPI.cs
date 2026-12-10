@@ -1657,45 +1657,61 @@ namespace CaeMesh
             foreach (var dimTag in dimTags) surfaceIdOriginalId.Add(dimTag.Item2, dimTag.Item2);
             Gmsh.Model.GetEntities(out dimTags, 1);
             foreach (var dimTag in dimTags) edgeIdOriginalId.Add(dimTag.Item2, dimTag.Item2);
-            // A wall running around the whole block as one face is split into walls of four sides first
+            // A wall running around the whole block as one face is split into walls of four sides first, and again
+            // after the imprints are carried, since a carried imprint may split a rim of a wall closed along one seam
             List<Tuple<int, int>> copyDimTags = new List<Tuple<int, int>>();
-            Dictionary<SweepBlock, HashSet<int>> blockRingWallIds = new Dictionary<SweepBlock, HashSet<int>>();
-            foreach (var block in _sweepBlocks)
-            {
-                if (block.IsRevolved) continue;
-                HashSet<int> ringWallIds = AddRingWallSplitCurves(block, surfaceIdEdgeIds, copyDimTags);
-                if (ringWallIds.Count > 0) blockRingWallIds.Add(block, ringWallIds);
-            }
-            bool ringWallsSplit = copyDimTags.Count > 0;
-            if (ringWallsSplit)
-            {
-                FragmentVolumesWithCurves(copyDimTags, ref surfaceIdOriginalId, ref edgeIdOriginalId);
-                GetSurfaceItems(out surfaceIdEdgeIds, out surfaceIdVertexIds);
-                foreach (var block in _sweepBlocks)
-                    RefreshBlockSurfaces(block, blockOriginalSurfaceIds[block], surfaceIdOriginalId);
-                foreach (var entry in blockRingWallIds)
-                    AddRingWallSplitsToLayer(entry.Key, entry.Value, surfaceIdEdgeIds, surfaceIdOriginalId,
-                                             edgeIdOriginalId);
-            }
-            //
+            bool ringWallsSplit = false;
             int round = 0;
-            while (true)
+            for (int pass = 0; ; pass++)
             {
                 copyDimTags.Clear();
+                Dictionary<SweepBlock, HashSet<int>> blockRingWallIds = new Dictionary<SweepBlock, HashSet<int>>();
                 foreach (var block in _sweepBlocks)
                 {
-                    CarryUnmatchedImprints(block, surfaceIdEdgeIds,
-                                           sweepMesh.SourceMesher == SweepSourceMesherEnum.QuadWild, copyDimTags);
+                    if (block.IsRevolved) continue;
+                    HashSet<int> ringWallIds = AddRingWallSplitCurves(block, surfaceIdEdgeIds, copyDimTags);
+                    if (ringWallIds.Count == 0) continue;
+                    // The layer of the split edges is found through the walls the fragmentation started from
+                    blockRingWallIds.Add(block, new HashSet<int>(ringWallIds.Select(
+                        id => surfaceIdOriginalId.TryGetValue(id, out int originalId) ? originalId : id)));
                 }
-                if (copyDimTags.Count == 0) break;
-                if (++round > _sweepBlocks.Count + 1)
-                    throw new CaeException("The splits of the sweep sources and targets could not be carried across the " +
-                                           "volumes.");
+                if (copyDimTags.Count > 0)
+                {
+                    if (pass > _sweepBlocks.Count)
+                        throw new CaeException("The sides of the sweep blocks closed along one seam could not be split " +
+                                               "into walls of four sides.");
+                    ringWallsSplit = true;
+                    FragmentVolumesWithCurves(copyDimTags, ref surfaceIdOriginalId, ref edgeIdOriginalId);
+                    GetSurfaceItems(out surfaceIdEdgeIds, out surfaceIdVertexIds);
+                    foreach (var block in _sweepBlocks)
+                        RefreshBlockSurfaces(block, blockOriginalSurfaceIds[block], surfaceIdOriginalId);
+                    foreach (var entry in blockRingWallIds)
+                        AddRingWallSplitsToLayer(entry.Key, entry.Value, surfaceIdEdgeIds, surfaceIdOriginalId,
+                                                 edgeIdOriginalId);
+                }
+                else if (pass > 0) break;
                 //
-                FragmentVolumesWithCurves(copyDimTags, ref surfaceIdOriginalId, ref edgeIdOriginalId);
-                GetSurfaceItems(out surfaceIdEdgeIds, out surfaceIdVertexIds);
-                foreach (var block in _sweepBlocks)
-                    RefreshBlockSurfaces(block, blockOriginalSurfaceIds[block], surfaceIdOriginalId);
+                int roundOfPass = 0;
+                while (true)
+                {
+                    copyDimTags.Clear();
+                    foreach (var block in _sweepBlocks)
+                    {
+                        CarryUnmatchedImprints(block, surfaceIdEdgeIds,
+                                               sweepMesh.SourceMesher == SweepSourceMesherEnum.QuadWild, copyDimTags);
+                    }
+                    if (copyDimTags.Count == 0) break;
+                    if (++roundOfPass > _sweepBlocks.Count + 1)
+                        throw new CaeException("The splits of the sweep sources and targets could not be carried across " +
+                                               "the volumes.");
+                    round++;
+                    //
+                    FragmentVolumesWithCurves(copyDimTags, ref surfaceIdOriginalId, ref edgeIdOriginalId);
+                    GetSurfaceItems(out surfaceIdEdgeIds, out surfaceIdVertexIds);
+                    foreach (var block in _sweepBlocks)
+                        RefreshBlockSurfaces(block, blockOriginalSurfaceIds[block], surfaceIdOriginalId);
+                }
+                if (roundOfPass == 0) break;
             }
             // Also for a block that had nothing to carry: its two ends may already be split at matching
             // places, and the lines between them are pinned just the same
