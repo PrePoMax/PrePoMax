@@ -62,6 +62,7 @@ namespace CaeMesh
         public override void Reset()
         {
             base.Reset();
+            AlgorithmRecombine = GmshAlgorithmRecombineEnum.QuadDominant;
             _boundaryLayer = GmshBoundaryLayerEnum.Irregular;
         }
         public void CopyFrom(ShellGmsh shellGmsh)

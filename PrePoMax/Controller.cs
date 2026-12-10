@@ -14670,14 +14670,11 @@ namespace PrePoMax
         }
         /// <summary>
         /// A shell is meshed the way a sweep meshes its source: a structured grid on the three and four sided faces
-        /// and a free mesh on the others, all of it recombined into quadrilaterals by the simple algorithm, which
-        /// joins triangles where it can and leaves the boundary alone.
+        /// and a free mesh on the others, all of it recombined quad-dominant, into quadrilaterals only.
         /// </summary>
         private static ShellGmsh GetDefaultShellGmsh()
         {
-            ShellGmsh shellGmsh = new ShellGmsh("Default_Shell_Mesh");
-            shellGmsh.AlgorithmRecombine = GmshAlgorithmRecombineEnum.Simple;
-            return shellGmsh;
+            return new ShellGmsh("Default_Shell_Mesh");
         }
         /// <summary>
         /// The most structured mesh the parts that are meshed together support, which is the least structured

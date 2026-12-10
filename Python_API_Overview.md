@@ -1360,7 +1360,8 @@ elements and not on a face whose turns were found by search (which also keeps th
 source keeps its patches unless they fold or have a quad corner below 0.3.
 `algorithm_recombine` of a Gmsh item is `None`, `Simple`, `Blossom`, `SimpleFullQuad`, `BlossomFullQuad` or
 `QuadDominant`.
-`QuadDominant`, for `shell_gmsh`, meshes like `Blossom` - gmsh then gives every edge it meshes itself an even number of
+`QuadDominant`, the default of a new `add_shell_gmsh` item and of the shell mesh used when no item covers a shell
+part, for `shell_gmsh`, meshes like `Blossom` - gmsh then gives every edge it meshes itself an even number of
 elements - and then turns every face gmsh meshed free - not transfinite, three-sided, submapped, a ring or a tube -
 into quads on the boundary nodes gmsh placed, at the element size asked for, keeping triangles only where quads would
 be the worse elements or the total around the face is odd: the triangles left are paired and merged into quads, its
