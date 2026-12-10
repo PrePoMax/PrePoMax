@@ -127,6 +127,15 @@ namespace CaeMesh
             _hardSetSolutions = null;
         }
         /// <summary>
+        /// Raises the fewest elements the edge may carry to the given number, keeping a larger one set before.
+        /// </summary>
+        public void RaiseMinimum(int edgeId, int minimum)
+        {
+            int current;
+            if (_edgeIdMinimum.TryGetValue(edgeId, out current) && current >= minimum) return;
+            SetMinimum(edgeId, minimum);
+        }
+        /// <summary>
         /// The most elements the edge may carry, unless its count is fixed.
         /// </summary>
         public void SetMaximum(int edgeId, int maximum)

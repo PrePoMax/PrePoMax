@@ -30,7 +30,7 @@ SPACING = 150.0
 NAMES = ["rod", "notched square"]
 # By prism: the quadrilaterals of the source, the floor of the worst scaled Jacobian of the hexahedra and the valences
 # of the inner nodes of the source not in four quadrilaterals; filled from a run of the script with RECORD set
-EXPECTED = {"rod": (250, 0.79, []),
+EXPECTED = {"rod": (278, 0.85, []),
             "notched square": (1140, 0.80, [5, 5])}
 RECORD = os.environ.get("PMX_PATCH_RECORD") == "1"
 
@@ -57,7 +57,8 @@ def messages(part_name):
     lines = list(form.GetType().GetField("_outputLines", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form))
     starts = [i for i, line in enumerate(lines) if line.rstrip().endswith("Create mesh: " + part_name)]
     check(len(starts) > 0, "the output window does not show the meshing of " + part_name)
-    return [line.strip() for line in lines[starts[-1]:] if "meshed free" in line or "Patches:" in line]
+    return [line.strip()[line.strip().find("   ") + 3:].strip() if "   " in line.strip() else line.strip()
+            for line in lines[starts[-1]:] if "meshed free" in line or "Patches:" in line]
 
 
 def sweep(part):

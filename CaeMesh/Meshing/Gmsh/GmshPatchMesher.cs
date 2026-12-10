@@ -34,6 +34,8 @@ namespace CaeMesh
         private const double RaisedScaledJacobian = 0.7;
         private const int IntervalTimeoutSeconds = 5;
         public const int MinNumOfStripRows = 4;
+        public const double MinRecombinedScaledJacobian = 0.5;
+        public const double FreeMeshShare = 0.9;
         /// <summary>
         /// How many times the angle per element the curvature sizing asks for the normal of a curved face may turn
         /// through along an edge of a quad of its patches.
@@ -289,38 +291,15 @@ namespace CaeMesh
             return cross < 0 ? 360 - angleDeg : angleDeg;
         }
         /// <summary>
-        /// The worst scaled Jacobian of the mesh the face carries, in its plane, and whether it has triangles.
+        /// The worst scaled Jacobian the recombined patches of a face must reach to replace the free mesh it carries, the
+        /// alternative it keeps when they are refused: MinRecombinedScaledJacobian, and FreeMeshShare of the worst corner
+        /// of that mesh when it is quads only, both measured on the same boundary nodes against the normals of the surface.
         /// </summary>
-        public static double GetMeshMinScaledJacobian(PatchFace face, out bool hasTriangles)
+        public static double GetRecombinedMinScaledJacobian(int surfaceId)
         {
-            int[] elementTypes;
-            IntPtr[][] elementTags;
-            IntPtr[][] elementNodeTags;
-            Gmsh.Model.Mesh.GetElements(out elementTypes, out elementTags, out elementNodeTags, 2, face.FaceId);
-            IntPtr[] tags;
-            double[] coor;
-            Gmsh.Model.Mesh.GetNodes(out tags, out coor, 2, face.FaceId, true, false);
-            Dictionary<IntPtr, int> tagIndex = new Dictionary<IntPtr, int>();
-            double[][] points = new double[tags.Length][];
-            for (int i = 0; i < tags.Length; i++)
-            {
-                tagIndex[tags[i]] = i;
-                points[i] = face.ToPlane(new double[] { coor[3 * i], coor[3 * i + 1], coor[3 * i + 2] });
-            }
-            hasTriangles = false;
-            List<int[]> elements = new List<int[]>();
-            for (int t = 0; t < elementTypes.Length; t++)
-            {
-                int n = elementTypes[t] == (int)GmshElementType.LinearTriangle ? 3 :
-                        elementTypes[t] == (int)GmshElementType.LinearQuadrilateral ? 4 : 0;
-                if (n == 0) continue;
-                if (n == 3 && elementTags[t].Length > 0) hasTriangles = true;
-                for (int e = 0; e < elementTags[t].Length; e++)
-                    elements.Add(Enumerable.Range(0, n).Select(k => tagIndex[elementNodeTags[t][e * n + k]]).ToArray());
-            }
-            int[][] elementArray = elements.ToArray();
-            return Math.Max(QuadSmoothing.GetMinScaledJacobian(points, elementArray, 1),
-                            QuadSmoothing.GetMinScaledJacobian(points, elementArray, -1));
+            double freeMinScaledJacobian = GmshShellGridQuality.GetFreeQuality(surfaceId, true, out _);
+            if (double.IsNegativeInfinity(freeMinScaledJacobian)) return MinRecombinedScaledJacobian;
+            return Math.Max(MinRecombinedScaledJacobian, FreeMeshShare * freeMinScaledJacobian);
         }
         /// <summary>
         /// The counts of the cuts and of the parts of the edges solved for the edges held, and the patches laid on them;
