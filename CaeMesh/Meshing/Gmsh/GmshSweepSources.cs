@@ -50,8 +50,9 @@ namespace CaeMesh
                 if (!surface.Transfinite) _structured.Add(id, structured);
                 return;
             }
-            // A thin ring takes precedence over a submap. Only test the ring thickness when both exist.
-            if (ring != null && (submap == null || isThinRing(ring)))
+            // A thin ring takes precedence over a submap, as on a shell, unless the submap has only sharp corners and
+            // no round loop. Only test the ring thickness when both exist.
+            if (ring != null && (submap == null || (!IsSharpSubmap(submap) && isThinRing(ring))))
             {
                 _rings.Add(id, ring);
                 return;
@@ -63,6 +64,14 @@ namespace CaeMesh
                 return;
             }
             if (lens != null) _lenses.Add(id, lens);
+        }
+        /// <summary>
+        /// Whether a submapped face turns only at its vertices and has no round loop, which a shell face keeps
+        /// submapped over a thin ring.
+        /// </summary>
+        private static bool IsSharpSubmap(SubmapFace submap)
+        {
+            return submap.AllTurnEdgeIds.Length == 0 && submap.Loops.All(loop => !loop.IsRound);
         }
         public bool BeginEdgeTrials()
         {

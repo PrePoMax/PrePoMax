@@ -5155,6 +5155,10 @@ namespace CaeMesh
                                                                  sourceSurfaceIds);
                     gmshData.RingFaces = GetRingFacesForGmsh(partNames, gmshData.TransfiniteFaces, sourceSurfaceIds);
                     gmshData.LensFaces = GetLensFacesForGmsh(partNames, sweepMesh, sourceSurfaceIds);
+                    // A source none of them found a grid for may be submapped with turns its angles alone do not tell,
+                    // as a shell face is
+                    gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
+                        GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData, sourceSurfaceIds)).ToArray();
                     // and a source of none of them may be split into patches
                     gmshData.PatchFaces = GetPatchFacesForGmsh(partNames, gmshData, sourceSurfaceIds);
                 }
@@ -5188,9 +5192,9 @@ namespace CaeMesh
                 BasePart part = _parts[partName];
                 if (faceTopologyIds == null && part.PartType != PartType.Shell) continue;
                 //
-                // The shell mesher lays the faces of five and six sides as well, where it submaps
-                bool moreSided = faceTopologyIds == null && gmshSetupItem is ShellGmsh shellGmsh &&
-                                 shellGmsh.TransfiniteSubmapped;
+                // The faces of five and six sides are laid as well where the faces are submapped, of a shell as of a
+                // sweep, so that a sweep source is laid as the same face of a shell is
+                bool moreSided = gmshSetupItem.TransfiniteSubmapped;
                 foreach (var face in TransfiniteFaceDetector.Detect(this, part, gmshSetupItem.TransfiniteThreeSided,
                                                                     gmshSetupItem.TransfiniteFourSided,
                                                                     gmshSetupItem.TransfiniteAngleDeg, moreSided))
@@ -5209,9 +5213,11 @@ namespace CaeMesh
         }
         /// <summary>
         /// The faces of the shells that none of the detectors found a grid for and that are submapped with turns found
-        /// by search (SubmapFaceDetector.DetectByTurnSearch), with gmsh topology ids.
+        /// by search (SubmapFaceDetector.DetectByTurnSearch), with gmsh topology ids; where faceTopologyIds is given,
+        /// those plane faces of any part, as the sources of a sweep are.
         /// </summary>
-        private SubmapFace[] GetSubmapFacesByTurnSearchForGmsh(string[] partNames, GmshData gmshData)
+        private SubmapFace[] GetSubmapFacesByTurnSearchForGmsh(string[] partNames, GmshData gmshData,
+                                                               HashSet<int> faceTopologyIds = null)
         {
             HashSet<int> foundFaceIds = new HashSet<int>();
             if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
@@ -5224,10 +5230,17 @@ namespace CaeMesh
             foreach (var partName in partNames)
             {
                 BasePart part = _parts[partName];
-                if (part.PartType != PartType.Shell || part.Visualization == null) continue;
+                if ((faceTopologyIds == null && part.PartType != PartType.Shell) || part.Visualization == null)
+                    continue;
                 //
                 int[] faceIds = Enumerable.Range(0, part.Visualization.FaceCount)
-                                          .Where(i => !foundFaceIds.Contains(GmshTopologyId(i, part.PartId))).ToArray();
+                                          .Where(i => !foundFaceIds.Contains(GmshTopologyId(i, part.PartId)) &&
+                                                      (faceTopologyIds == null ||
+                                                       (faceTopologyIds.Contains(GmshTopologyId(i, part.PartId)) &&
+                                                        part.Visualization.FaceTypes != null &&
+                                                        i < part.Visualization.FaceTypes.Length &&
+                                                        part.Visualization.FaceTypes[i] == GeomFaceType.Plane)))
+                                          .ToArray();
                 foreach (var face in SubmapFaceDetector.DetectByTurnSearch(this, part, faceIds))
                     submapFaces.Add(GetSubmapLoopForGmsh(face, GmshTopologyId(face.FaceId, part.PartId), part.PartId, null));
             }

@@ -44,8 +44,8 @@
 #    quads, the turn a node of three on the fillet, before).
 #  - submap_fillets_sweep.brep: the filleted L, the chamfered L, an I section with four root fillets and the house,
 #    extruded by 30 mm and swept: hexahedra only, the source a grid with four quads around every inner node, the
-#    hexahedra a multiple of its quads. The source of the house, whose submapped grid is uneven and which a sweep does
-#    not lay as five blocks, is split into patches (Test_Model_Meshing_Patch_Sweep).
+#    hexahedra a multiple of its quads. The source of the house is laid as the shell face is, as five blocks of quads
+#    around one inner node of five quads (split into patches before).
 #  The models were made by gmsh's OCC kernel through GmshCommon: plane surfaces of lines and circle arcs in z = 0, the
 #  solids extruded by 30 mm, and the cylinder L the wall of a quarter cylinder intersected with the prism the filleted
 #  L, scaled by 0.6, sweeps along x.
@@ -90,11 +90,13 @@ MIN_LENS_SCALED_JACOBIAN = 0.5
 ROUNDED_RECTANGLE_SIZES = [3.5, 2.5]
 ROUNDED_RECTANGLE_RING_SIZES = [3.5, 2.5]
 # The hexahedra of the swept solids at the element size 5, the filleted L on its source with the rows along its
-# fillet (616 before)
-EXPECTED_HEXAHEDRA = {"filleted L": 532, "chamfered L": 456, "I section": 532, "house": 432}
-# The swept solids whose source is meshed free: none since the source of the house is split into patches (576
-# hexahedra on a submapped source and 480 on a free one before)
+# fillet (616 before), the house on its five blocks (432 on patches before)
+EXPECTED_HEXAHEDRA = {"filleted L": 532, "chamfered L": 456, "I section": 532, "house": 312}
+# The swept solids whose source is meshed free: none since the source of the house is laid as five blocks (576
+# hexahedra on a submapped source, 480 on a free one and 432 on patches before)
 FREE_SOURCES = []
+# The sources laid as five blocks around one inner node of five quads, as the same faces of a shell
+FIVE_BLOCK_SOURCES = {"house": 1}
 # The inner nodes of five quads where the rows along a fillet turn the lattice (GmshArcStrip), by shape
 STRIP_NODES = {"filleted L": 1, "filleted chamfered L": 1, "filleted U": 2, "round L": 1}
 
@@ -575,7 +577,8 @@ def check_sweeps():
         uv = dict((node, (mesh_.xyz[node][0], mesh_.xyz[node][1])) for quad in source for node in quad)
         irregular = irregular_inner_nodes(source)
         quality = min_scaled_jacobian(source, uv)
-        check((len(irregular) == STRIP_NODES.get(name, 0) or name in FREE_SOURCES) and quality >= 0.2,
+        check((len(irregular) == STRIP_NODES.get(name, FIVE_BLOCK_SOURCES.get(name, 0)) or name in FREE_SOURCES) and
+              quality >= 0.2,
               "the source of the swept " + name + " has " +
               str(len(irregular)) + " inner nodes without four quads and a worst scaled Jacobian of " + str(quality))
         check(len(source) > 0 and len(mesh_.elements) % len(source) == 0,

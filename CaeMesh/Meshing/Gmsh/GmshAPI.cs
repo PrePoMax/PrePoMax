@@ -48,8 +48,6 @@ namespace CaeMesh
         private Dictionary<int, PatchFace> _patchSources = new Dictionary<int, PatchFace>();
         // The count variables of the faces split into patches that are no edges count down from here
         private const int PatchVariableBase = -1000000000;
-        private const double MinPatchSourceScaledJacobian = 0.5;
-        private const double PatchSourceFreeShare = 0.9;
         // The least share of the count it had before the curved faces split into patches joined that a cut or a moved
         // edge of such a face keeps
         private const double MinCurvedPatchCountShare = 0.75;
@@ -3420,10 +3418,11 @@ namespace CaeMesh
                                                                                             out seamNumOfElements) ?
                                                    seamCountFactor * seamNumOfElements : 0);
             }
-            // The three-sided structured sources mapped become three blocks of quads around one inner node
+            // The structured sources of three, five or six sides mapped become that many blocks of quads around one
+            // inner node, as the same faces of a shell do
             foreach (var face in _sources.Structured.Values)
             {
-                if (face.NumberOfSides == 3 && !IsPolar(face))
+                if (face.NumberOfSides != 4 && !IsPolar(face))
                     GmshThreeBlockMesher.Mesh(face, GetAlgorithmRecombine(sweepMesh) != GmshAlgorithmRecombineEnum.None);
             }
             // The submapped sources likewise; one whose grid folds or is poor keeps the free mesh gmsh laid over it, or
@@ -3461,35 +3460,14 @@ namespace CaeMesh
             {
                 if (!GmshRingMesher.Mesh(face, sourceQuads, out reason)) FreeRingSource(face.FaceId, reason);
             }
-            // The patch sources likewise, each keeping the free mesh gmsh laid over it when its patches fold or are poor.
-            // A source is swept through every layer, so its patches must be nearly as good as its free mesh turned
-            // into quads only, which is made first to be measured
-            GmshAlgorithmRecombineEnum patchRecombine = GetAlgorithmRecombine(sweepMesh);
-            bool cleanPatchSources = _isOCC && patchRecombine != GmshAlgorithmRecombineEnum.None &&
-                                     !IsFullQuad(patchRecombine);
+            // The patch sources likewise, each keeping the free mesh gmsh laid over it when its patches fold or are poor,
+            // judged as the patches of a shell face are
             foreach (var face in _patchSources.Values.OrderBy(face => face.FaceId).ToArray())
             {
                 bool laid;
-                double minScaledJacobian = MinPatchSourceScaledJacobian;
                 try
                 {
-                    if (cleanPatchSources)
-                    {
-                        int numOfFreeTriangles;
-                        string freeReason;
-                        GmshQuadMesher.Mesh(face.FaceId, out numOfFreeTriangles, out freeReason);
-                    }
-                    bool hasTriangles;
-                    double freeMinScaledJacobian = GmshPatchMesher.GetMeshMinScaledJacobian(face, out hasTriangles);
-                    if (!hasTriangles)
-                        minScaledJacobian = Math.Max(minScaledJacobian, PatchSourceFreeShare * freeMinScaledJacobian);
-                }
-                catch (Exception ex) when (!(ex is OutOfMemoryException))
-                {
-                }
-                try
-                {
-                    laid = GmshPatchMesher.Mesh(face, sourceQuads, out reason, minScaledJacobian);
+                    laid = GmshPatchMesher.Mesh(face, sourceQuads, out reason);
                 }
                 catch (CaeException ex)
                 {
@@ -4427,8 +4405,10 @@ namespace CaeMesh
         {
             if (!_isOCC) return null;
             HashSet<int> sourceSurfaceIds = new HashSet<int>(blocks.SelectMany(block => block.SourceSurfaceIds));
+            // As on a shell, a submapped source whose turns were found by search keeps the spacing of its edges
             SubmapFace[] submapSources =
-                _sources.Submaps.Values.Where(face => !_sources.FallbackLenses.ContainsKey(face.FaceId)).ToArray();
+                _sources.Submaps.Values.Where(face => !_sources.FallbackLenses.ContainsKey(face.FaceId) &&
+                                                      !face.HasSearchedTurns).ToArray();
             TransfiniteFace[] sourceFaces = (_gmshData.TransfiniteFaces ?? new TransfiniteFace[0])
                 .Where(face => face.NumberOfSides == 4 && sourceSurfaceIds.Contains(face.FaceId) &&
                                _transfiniteSurfaceIds.Contains(face.FaceId)).ToArray();
@@ -5641,8 +5621,9 @@ namespace CaeMesh
                     problem.AddEqualSums("Structured Surface " + face.FaceId + " polar sides", IntervalRowTierEnum.Structured,
                                          pair.SideA, pair.SideB, face.FaceId);
                 }
-                else if (face.NumberOfSides == 3)
-                    problem.AddThreeSided("Structured Surface " + face.FaceId + " three blocks", IntervalRowTierEnum.Structured,
+                else
+                    problem.AddThreeSided("Structured Surface " + face.FaceId + " " +
+                                          GetSideNumberWord(face.NumberOfSides) + " blocks", IntervalRowTierEnum.Structured,
                                           face.SideEdgeIds, face.FaceId);
             }
             // The submapped sources: the edges along each direction against those along the opposite one, and the
@@ -5651,8 +5632,12 @@ namespace CaeMesh
             // source is meshed free, never refused
             foreach (var face in _sources.Submaps.Values)
             {
+                // As on a shell: the rows along the arcs of a plane face only, a rounded corner with room for them
+                // inside its curve, and none for a face whose turns were found by search
                 face.WithoutArcStrips = !GmshQuadSurface.IsPlane(face.FaceId) ||
-                                        face.GetBalancedArcStripRoundedEdgeIds().Length > 0;
+                                        face.GetBalancedArcStripRoundedEdgeIds().Any(edgeId =>
+                                            SweepWallTopology.GetElementCount(edgeId) < MinRoundedStripCount) ||
+                                        face.HasSearchedTurns;
                 int bound = _fullQuadSourceIds.Contains(face.FaceId) ? 2 : 1;
                 SubmapFace[] loops = face.Loops;
                 for (int l = 0; l < loops.Length; l++)

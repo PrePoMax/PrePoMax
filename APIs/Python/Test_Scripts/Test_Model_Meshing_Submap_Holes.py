@@ -31,7 +31,8 @@
 #  - submap_holes_sweep.brep: a rectangular tube 60 x 40 with walls 10 and with walls 2, a box section with a web (two
 #    holes), the L with its square hole and the tube with filleted inner corners, extruded by 30 mm and swept:
 #    hexahedra only, the source a grid with four quads around every inner node, the hexahedra a multiple of its quads;
-#    the thin tube at the element size 5 is one element through its wall.
+#    the thin tube at the element size 5 is one element through its wall, submapped as the same face of a shell is,
+#    which keeps a submap of sharp corners over a thin ring (240 hexahedra as a ring before).
 #  - The filleted hole and the hole of the filleted tube are loops without corners, so two ring layers run around
 #    each (rings along smooth loops, Test_Model_Meshing_Submap_Round): the four inner nodes where the outer ring meets
 #    the corners of the lattice are the only ones without four quads.
@@ -74,7 +75,7 @@ EXPECTED = {"centred hole": (1, [1], [], 72), "off-centre hole": (1, [1], [], 88
             "L with hole": (1, [1], [], 68), "U with hole": (1, [1], [], 84), "sheared": (1, [1], [], 73),
             "mirrored L with hole": (1, [1], [], 68), "thin border": (1, [1], [], 80)}
 # The hexahedra of the swept solids at the element size 5
-EXPECTED_HEXAHEDRA = {"tube": 384, "thin tube": 240, "box section": 312, "L with hole": 408, "filleted tube": 910}
+EXPECTED_HEXAHEDRA = {"tube": 384, "thin tube": 336, "box section": 312, "L with hole": 408, "filleted tube": 910}
 # By shape: the inner nodes without four quads where the ring around a hole without corners meets the lattice
 RINGED_HOLES = {"filleted hole": 4, "filleted tube": 4}
 

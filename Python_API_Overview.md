@@ -1344,7 +1344,12 @@ A submapped source is found and laid as the same face of a shell is: where its l
 changes nothing, its turns are those a shell face gets (a half circle cut into a side, as half of a round hole split
 by the part, turns twice, so that it has a multiple of four elements), and one whose turns were found by search keeps
 no straight lattice lines and is meshed free, with a message, where its grid is poorer or less even than the search
-asked for; only its numbers of elements are settled with the walls.
+asked for; only its numbers of elements are settled with the walls. So are the other choices of a plane source: a
+source of five or six sides is laid as that many blocks of quads around one inner node, a source none of the kinds
+takes is searched for turns before it is split into patches, a thin ring takes precedence over a submap only when the
+submap turns on a curve or has a round loop, the rows along a rounded corner are laid where it has at least four
+elements and not on a face whose turns were found by search (which also keeps the spacing of its edges), and a patch
+source keeps its patches unless they fold or have a quad corner below 0.3.
 `algorithm_recombine` of a Gmsh item is `None`, `Simple`, `Blossom`, `SimpleFullQuad`, `BlossomFullQuad` or
 `QuadDominant`.
 `QuadDominant`, for `shell_gmsh`, meshes like `Blossom` - gmsh then gives every edge it meshes itself an even number of
