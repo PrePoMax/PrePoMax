@@ -5868,7 +5868,9 @@ namespace CaeMesh
         /// Finds the mirror planes of the swept part and adds what they ask of the counts to the problem, at the
         /// preferred tier: the same count on a piece of an edge and on its image, and the sums a mirrored grid needs on
         /// the structured sources. The pieces of the edges that are split for the planes join the problem under
-        /// negative ids, with the numbers they aim at. The sources QuadWild meshes are not mirrored.
+        /// negative ids, with the numbers they aim at. The stretches the circles of a flat ring face each other along,
+        /// between the points both have, carry as many elements, at the structured tier above the mirror. The sources
+        /// QuadWild meshes are not mirrored.
         /// </summary>
         private void AddSweepMirrorRows(IntervalProblem problem, Dictionary<int, int> pieceTargetCounts)
         {
@@ -5895,6 +5897,18 @@ namespace CaeMesh
             for (int i = 0; i < rows.MultipleSides.Count; i++)
                 problem.AddEvenSum("Mirrored total " + i, IntervalRowTierEnum.Preferred, rows.MultipleSides[i].Item1,
                                    rows.MultipleSides[i].Item2);
+            // The circles of a flat ring carry as many elements between the points both have, the image of a vertex
+            // split into one circle among them: a circle its own mirror image would split its count evenly there,
+            // where the other circle, not mirrored alike, does not
+            GmshMirrorSplits splits = _mirrorPlanes[0].Splits;
+            int stretchIndex = 0;
+            foreach (var stretch in GmshRingLoopSpacing.GetFacingStretches(
+                         _sweepBlocks.SelectMany(block => block.SourceSurfaceIds.Concat(block.TargetSurfaceIds)), splits))
+            {
+                if (!stretch.Item2.Concat(stretch.Item3).All(id => edgeIds.Contains(splits.GetEdgeId(id)))) continue;
+                problem.AddEqualSums(_ringRowPrefix + stretch.Item1 + " stretch " + stretchIndex++,
+                                     IntervalRowTierEnum.Structured, stretch.Item2, stretch.Item3, stretch.Item1);
+            }
         }
         /// <summary>
         /// The graph of the counts, walked back: the edges of the source sides every edge of a wall's target side is

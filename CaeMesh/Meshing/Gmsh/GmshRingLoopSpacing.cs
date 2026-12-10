@@ -34,6 +34,7 @@ namespace CaeMesh
         private const int NumOfCircleSamples = 9;
         private const double FixedNodeShare = 0.01;
         private const double AngleTolerance = 1E-6;
+        private const double BreakAngleTolerance = 1E-4;
 
 
         // Methods                                                                                                                  
@@ -86,6 +87,27 @@ namespace CaeMesh
                 movedEdgeIds.UnionWith(second.Move(secondAngles, ring.GetPoint));
             }
             return movedEdgeIds;
+        }
+        /// <summary>
+        /// The stretches of the two circles of every flat ring among the surfaces that face each other, each as the
+        /// pieces of its edges, with the surface. A stretch runs between two points both circles have at one angle, a
+        /// vertex or a mirror split on each: the two stretches carry as many elements, or the nodes of the circles cannot
+        /// face each other there, as a point that cannot move on each pins one node of either. A ring with fewer than two
+        /// such points has none.
+        /// </summary>
+        public static List<Tuple<int, int[], int[]>> GetFacingStretches(IEnumerable<int> surfaceIds,
+                                                                        GmshMirrorSplits mirrorSplits)
+        {
+            List<Tuple<int, int[], int[]>> stretches = new List<Tuple<int, int[], int[]>>();
+            Dictionary<int, HashSet<int>> noFacingEdges = new Dictionary<int, HashSet<int>>();
+            foreach (var surfaceId in surfaceIds.Distinct().OrderBy(id => id))
+            {
+                Ring ring = Ring.Create(surfaceId, noFacingEdges, null);
+                if (ring == null) continue;
+                foreach (var pair in ring.GetFacingStretches(mirrorSplits))
+                    stretches.Add(new Tuple<int, int[], int[]>(surfaceId, pair[0], pair[1]));
+            }
+            return stretches;
         }
         /// <summary>
         /// The angles of the nodes of the two circles, node k of the first facing node k of the second. False when no
@@ -379,6 +401,85 @@ namespace CaeMesh
                 double angle = GetAngle(point);
                 if (_fixedPoints[loop].Any(other => Math.Abs(Wrap(GetAngle(other) - angle)) < AngleTolerance)) return;
                 _fixedPoints[loop].Add(point);
+            }
+            /// <summary>
+            /// The pairs of stretches of the two circles between the points both have at one angle, the vertices and the
+            /// mirror splits of their edges, each as the pieces along it.
+            /// </summary>
+            public List<int[][]> GetFacingStretches(GmshMirrorSplits mirrorSplits)
+            {
+                List<double>[] breakAngles = new List<double>[2];
+                List<int>[] pieceIds = new List<int>[2];
+                List<double>[] pieceAngles = new List<double>[2];
+                int[] vertexIds;
+                double[] coor;
+                double first;
+                double last;
+                for (int l = 0; l < 2; l++)
+                {
+                    breakAngles[l] = new List<double>();
+                    pieceIds[l] = new List<int>();
+                    pieceAngles[l] = new List<double>();
+                    foreach (var edgeId in _loopEdgeIds[l])
+                    {
+                        Gmsh.Model.GetAdjacencies(1, edgeId, out _, out vertexIds);
+                        foreach (var vertexId in vertexIds)
+                        {
+                            Gmsh.Model.GetValue(0, vertexId, new double[0], out coor);
+                            AddBreakAngle(breakAngles[l], GetAngle(coor));
+                        }
+                        if (mirrorSplits != null)
+                        {
+                            foreach (var point in mirrorSplits.GetSplitPoints(edgeId))
+                                AddBreakAngle(breakAngles[l], GetAngle(point));
+                        }
+                        int[] edgePieceIds = mirrorSplits != null ? mirrorSplits.GetPieceIds(edgeId) : new int[] { edgeId };
+                        foreach (var pieceId in edgePieceIds)
+                        {
+                            if (pieceId > 0)
+                            {
+                                Gmsh.Model.GetParametrizationBounds(1, edgeId, out double[] min, out double[] max);
+                                first = min[0];
+                                last = max[0];
+                            }
+                            else mirrorSplits.GetSpan(pieceId, out first, out last);
+                            Gmsh.Model.GetValue(1, edgeId, new double[] { 0.5 * (first + last) }, out coor);
+                            if (coor.Length != 3) return new List<int[][]>();
+                            pieceIds[l].Add(pieceId);
+                            pieceAngles[l].Add(GetAngle(coor));
+                        }
+                    }
+                }
+                double[] shared = breakAngles[0].Where(angle => breakAngles[1].Any(other =>
+                    Math.Abs(Wrap(other - angle)) < BreakAngleTolerance)).OrderBy(angle => angle).ToArray();
+                List<int[][]> stretches = new List<int[][]>();
+                if (shared.Length < 2) return stretches;
+                for (int i = 0; i < shared.Length; i++)
+                {
+                    double start = shared[i];
+                    double span = Turn(shared[(i + 1) % shared.Length] - start);
+                    int[][] pair = new int[2][];
+                    for (int l = 0; l < 2; l++)
+                    {
+                        pair[l] = Enumerable.Range(0, pieceIds[l].Count)
+                                            .Where(k => Turn(pieceAngles[l][k] - start) < span)
+                                            .Select(k => pieceIds[l][k]).ToArray();
+                    }
+                    if (pair[0].Length > 0 && pair[1].Length > 0) stretches.Add(pair);
+                }
+                return stretches;
+            }
+            private static void AddBreakAngle(List<double> angles, double angle)
+            {
+                if (!angles.Any(other => Math.Abs(Wrap(other - angle)) < BreakAngleTolerance)) angles.Add(angle);
+            }
+            /// <summary>
+            /// The angle turned forward, from 0 up to a full turn.
+            /// </summary>
+            private static double Turn(double angle)
+            {
+                angle %= 2 * Math.PI;
+                return angle < 0 ? angle + 2 * Math.PI : angle;
             }
             public LoopNodes GetLoopNodes(int loop, HashSet<int> fixedEdgeIds)
             {
