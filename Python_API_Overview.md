@@ -1340,6 +1340,11 @@ when the numbers of elements set on its edges make the grid impossible, and the 
 message, as is one whose grid would fold or have a quad corner below 0.2; under
 `algorithm_2d='QuadWild'` a submapped, ring or lens source is left to gmsh. A curved submapped or ring source and,
 under `algorithm_2d='QuasiStructuredQuad'`, a lens source are not structured this way.
+A submapped source is found and laid as the same face of a shell is: where its loops start and which way they run
+changes nothing, its turns are those a shell face gets (a half circle cut into a side, as half of a round hole split
+by the part, turns twice, so that it has a multiple of four elements), and one whose turns were found by search keeps
+no straight lattice lines and is meshed free, with a message, where its grid is poorer or less even than the search
+asked for; only its numbers of elements are settled with the walls.
 `algorithm_recombine` of a Gmsh item is `None`, `Simple`, `Blossom`, `SimpleFullQuad`, `BlossomFullQuad` or
 `QuadDominant`.
 `QuadDominant`, for `shell_gmsh`, meshes like `Blossom` - gmsh then gives every edge it meshes itself an even number of

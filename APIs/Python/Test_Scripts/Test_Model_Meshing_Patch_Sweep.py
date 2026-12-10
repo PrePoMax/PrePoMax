@@ -10,8 +10,10 @@
 #  - patch_sweep.brep: prisms 20 long along +z from plane faces in z = 0, one part each at x = 150 i: a rod of a shaft
 #    20 wide and an eye of the radius 15 with a hole of the radius 7, and a square of 100 with a semicircular notch of
 #    the radius 20 in its top side.
-#  - Every prism at the element size 3 is hexahedra only, its source quadrilaterals with every inner node in four of
-#    them, as many as recorded, the hexahedra with a worst scaled Jacobian as recorded, and no message.
+#  - Every prism at the element size 3 is hexahedra only, its source quadrilaterals as many as recorded, the hexahedra
+#    with a worst scaled Jacobian as recorded, and no message. The rod's source has every inner node in four
+#    quadrilaterals. The notched square is laid as the same face of a shell is: its half circle turns twice, as a notch,
+#    and the two inner nodes at those turns lie in five quadrilaterals.
 #  The model is written by Models/Generators/Make_Patch_Sweep.py.
 #
 #  PrePoMax.com -f patch_sweep.brep -u MM_TON_S_C --script Test_Model_Meshing_Patch_Sweep.py -g No -x Yes -w <dir>
@@ -26,10 +28,10 @@ from System.Windows.Forms import Application
 MAX_SIZE = 3.0
 SPACING = 150.0
 NAMES = ["rod", "notched square"]
-# By prism: the quadrilaterals of the source and the floor of the worst scaled Jacobian of the hexahedra; filled from a
-# run of the script with RECORD set
-EXPECTED = {"rod": (250, 0.79),
-            "notched square": (1394, 0.70)}
+# By prism: the quadrilaterals of the source, the floor of the worst scaled Jacobian of the hexahedra and the valences
+# of the inner nodes of the source not in four quadrilaterals; filled from a run of the script with RECORD set
+EXPECTED = {"rod": (250, 0.79, []),
+            "notched square": (1140, 0.80, [5, 5])}
 RECORD = os.environ.get("PMX_PATCH_RECORD") == "1"
 
 
@@ -146,11 +148,12 @@ def main():
               written)
         check(hexahedra == len(mesh.elements), "the " + name + " is not hexahedra only")
         check(not written, "the " + name + " wrote: " + str(written))
-        check(irregular == [], "the source of the " + name + " has the irregular inner nodes " + str(irregular))
         expected = EXPECTED[name]
         if expected is None:
             check(False, "no values are recorded for the " + name)
             continue
+        check(irregular == expected[2], "the source of the " + name + " has the irregular inner nodes " +
+              str(irregular) + " instead of " + str(expected[2]))
         check(len(source) == expected[0], "the source of the " + name + " has " + str(len(source)) +
               " quadrilaterals instead of " + str(expected[0]))
         check(quality >= expected[1], "the " + name + " has a hexahedron of the scaled Jacobian " + str(quality) +

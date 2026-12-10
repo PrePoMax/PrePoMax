@@ -5292,8 +5292,8 @@ namespace CaeMesh
                 // Only the wanted faces are judged: a face with holes may take seconds
                 Func<int, bool> isWanted = null;
                 if (faceTopologyIds != null) isWanted = i => faceTopologyIds.Contains(GmshTopologyId(i, part.PartId));
-                foreach (var face in SubmapFaceDetector.Detect(this, part, gmshSetupItem.TransfiniteAngleDeg,
-                                                               faceTopologyIds == null, isWanted))
+                foreach (var face in SubmapFaceDetector.Detect(this, part, gmshSetupItem.TransfiniteAngleDeg, true,
+                                                               isWanted))
                 {
                     int faceId = GmshTopologyId(face.FaceId, part.PartId);
                     if (transfiniteFaceIds.Contains(faceId)) continue;

@@ -3434,7 +3434,19 @@ namespace CaeMesh
             LensFace fallbackLensFace;
             foreach (var face in _sources.Submaps.Values.ToArray())
             {
-                bool keepOrthogonal = !_sources.FallbackLenses.ContainsKey(face.FaceId);
+                // As the submapped faces of a shell are: a source whose turns were found by search has corners on its
+                // sides, which straight lattice lines would shear the whole grid to meet, and is kept with a grid as
+                // good and as even as the search asked for
+                bool keepOrthogonal = !_sources.FallbackLenses.ContainsKey(face.FaceId) && !face.HasSearchedTurns;
+                if (face.HasSearchedTurns)
+                {
+                    string searchedReason = GetSearchedGridReason(face, keepOrthogonal);
+                    if (searchedReason != null)
+                    {
+                        FreeSubmapSource(face.FaceId, searchedReason);
+                        continue;
+                    }
+                }
                 if (GmshSubmapMesher.Mesh(face, sourceQuads, out reason, keepOrthogonal)) continue;
                 if (!_sources.FallbackLenses.TryGetValue(face.FaceId, out fallbackLensFace))
                     FreeSubmapSource(face.FaceId, reason);

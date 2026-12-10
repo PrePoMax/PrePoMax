@@ -112,11 +112,6 @@ namespace CaeMesh
         /// The worst scaled Jacobian of the grid of a face whose turns are found by search (DetectByTurnSearch).
         /// </summary>
         public const double MinSearchedGridQuality = 0.5;
-        /// <summary>
-        /// The least scaled Jacobian of the trial grid of a searched lattice that runs along a face where the lattice
-        /// of its angles turns back inside a concave arc.
-        /// </summary>
-        public const double MinFanSearchedGridQuality = 0.4;
         internal const double StraightToleranceDeg = 20;
         /// <summary>
         /// The largest ratio of the lengths of the sides of a direction of the lattice on its two sides for a face
@@ -145,11 +140,11 @@ namespace CaeMesh
             return Detect(mesh, part, transfiniteAngleDeg, true);
         }
         /// <summary>
-        /// With anyLoopStart, as the shells are detected, what is found does not depend on where the loops of a face
-        /// start or which way they run (TurnLoop), and a face of one loop whose grid is poor from its first vertex is
-        /// judged from every vertex of its loop, the best kept; without it, as the sources of a sweep are detected,
-        /// every loop runs from
-        /// where the edges of the face start it. With isWanted only the faces it takes are judged.
+        /// With anyLoopStart, as the shells and the sources of a sweep are detected, so that both get the same mapping,
+        /// what is found does not depend on where the loops of a face start or which way they run (TurnLoop), and a face
+        /// of one loop whose grid is poor from its first vertex is judged from every vertex of its loop, the best kept;
+        /// without it every loop runs from where the edges of the face start it. With isWanted only the faces it takes
+        /// are judged.
         /// </summary>
         public static SubmapFace[] Detect(FeMesh mesh, BasePart part, double transfiniteAngleDeg, bool anyLoopStart,
                                           Func<int, bool> isWanted = null)
@@ -328,17 +323,6 @@ namespace CaeMesh
         {
             SubmapFace face = DetectFaceByAngles(mesh, vis, faceId, transfiniteAngleDeg, edgeIdVertexIds, anyLoopStart);
             if (face == null || face.HasHoles) return face;
-            // A lattice that turns back inside a concave arc fans its lines out from there across the face, as a fork
-            // does from its crotch; on a sweep source, whose counts its walls set, a lattice that takes that turn on a
-            // vertex runs along the face instead and is preferred, its trial grid allowed down to
-            // MinFanSearchedGridQuality, as the trial on the counts of the lengths judges it worse than the face is
-            // meshed. A shell face leaves such a face to the patches
-            if (!anyLoopStart && face.EdgeTurns != null && face.EdgeTurns.Any(turn => turn < 0))
-            {
-                SubmapFace alongFace = DetectFaceByTurnSearch(mesh, vis, faceId, edgeIdVertexIds,
-                                                              MinFanSearchedGridQuality);
-                if (alongFace != null) return alongFace;
-            }
             if (IsGridEven(mesh, vis, face)) return face;
             return DetectFaceByTurnSearch(mesh, vis, faceId, edgeIdVertexIds, MinSearchedGridQuality);
         }
