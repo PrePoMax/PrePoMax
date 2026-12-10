@@ -1394,10 +1394,12 @@ grid is refused keeps gmsh's triangles, with its message), and a free face of su
 fold the transfinite grid) fails the meshing as before. A structured face whose parameter range runs over the seam of
 its periodic surface without being closed (a patch of a cylinder, a cone, a sphere or a torus lying across the seam) is
 meshed as the same face with the seam at an edge.
-`tetrahedral_gmsh` takes `QuadDominant` as `Simple`, and a sweep meshes with it as with `Simple`. A recombined sweep
-turns its free sources into quads in the same way by default, with no setting, and asks the sweep counts for an even
-total around each such source at the weakest tier, so that a block whose free source becomes quads only is swept into
-hexahedra only.
+`tetrahedral_gmsh` takes `QuadDominant` as `Simple`. A sweep with `QuadDominant`, the default of a new
+`add_sweep_mesh` item and what a QuadWild sweep uses for the parts gmsh meshes, has gmsh recombine its sources with the
+simple algorithm and then turns its free sources into quads in the same way as a shell face, asking the sweep counts
+for an even total around each such source at the weakest tier, so that a block whose free source becomes quads only is
+swept into hexahedra only. With `Simple`, as with a shell, the triangles gmsh does not join stay and sweep into
+wedges.
 A part that is its own mirror image is meshed as one, by `shell_gmsh` and by a sweep. Up to three planes
 perpendicular to each other are found from the geometry alone, across which the part as a shape is its own image.
 Its edges need not be split alike on both sides of a plane: where the image of a vertex - the seam of a circle, the
