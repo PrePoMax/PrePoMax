@@ -11,12 +11,15 @@
 #    to 30 degrees of latitude, each with a round hole off its middle; and two faces that other grids cover and that stay
 #    so: the cylinder with a round notch in the middle of its top rim, and an arched bicubic B-spline sheet with a round
 #    hole; then the cylinder, the cone and the sphere again with the rim of the hole made of four quarter circles.
-#    A rim of four edges is split into patches whose cuts end at its vertices, two elements at every node of the
-#    rim. A rim of one closed edge leaves the lattices only points inside it to turn at, three elements at a smooth
-#    point, which the boundary rule refuses: those faces are meshed free with that message.
+#    The holes of the cylinder and of the sphere are round in their own planes, so those faces are submapped with a
+#    ring of quads round the hole (Test_Model_Meshing_Submap_Hole_Ring), as is the B-spline sheet, whatever the rim is
+#    made of. The rim of the hole of the cone is not round in its plane: of four edges it is split into patches whose
+#    cuts end at its vertices, two elements at every node of the rim; of one closed edge it leaves the lattices only
+#    points inside it to turn at, three elements at a smooth point, which the boundary rule refuses, and the face is
+#    meshed free with that message.
 #    Every face is quadrilaterals only, every node of a surface of revolution close to it; every other face has as many
-#    as recorded, every inner node in four of them but four nodes in five round the hole of the B-spline sheet, with a
-#    worst corner sine as recorded and no message.
+#    as recorded, every inner node in four of them but four nodes in five round a ringed hole, with a worst corner
+#    sine as recorded and no message.
 #  The model is written by Models/Generators/Make_Curved_Patch_Faces.py.
 #
 #  PrePoMax.com -f curved_patch_faces.brep -u MM_TON_S_C --script Test_Model_Meshing_Curved_Patch_Faces.py -g No -x Yes
@@ -47,13 +50,17 @@ SURFACES["sphere hole4"] = SURFACES["sphere hole"]
 MAX_SURFACE_DISTANCE = 0.5
 # By shape: the elements, the floor of the worst corner sine and the valences of the irregular inner nodes; filled
 # from a run of the script with RECORD set
+# (the cylinder and the sphere were split into patches before their holes were round, 764 and 572 elements without an
+# irregular inner node of four quarters, and meshed free of one closed edge)
 EXPECTED = {"cylinder notch": (768, 0.83, []),
+            "cylinder hole": (812, 0.8, [5, 5, 5, 5]),
+            "sphere hole": (600, 0.87, [5, 5, 5, 5]),
             "bspline hole": (974, 0.66, [5, 5, 5, 5]),
-            "cylinder hole4": (764, 0.77, []),
+            "cylinder hole4": (812, 0.76, [5, 5, 5, 5]),
             "cone hole4": (828, 0.74, []),
-            "sphere hole4": (572, 0.81, [])}
+            "sphere hole4": (600, 0.87, [5, 5, 5, 5])}
 # The faces whose rim is one closed edge, meshed free with the message that their lattices turn inside it
-DECLINED = ["cylinder hole", "cone hole", "sphere hole"]
+DECLINED = ["cone hole"]
 RECORD = os.environ.get("PMX_PATCH_RECORD") is not None
 
 
