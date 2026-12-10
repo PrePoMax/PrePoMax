@@ -58,10 +58,15 @@ namespace CaeMesh
     /// sets, the holes placed by SubmapHolePlacement.
     /// A hole whose loop is a circle is round, which is decided before the rules above: every vertex a side by its
     /// angle, and every point of the polylines of its edges as far from the centre of the circle fitted through them
-    /// in the plane as its radius within MaxRoundRadiusDeviation. A single closed edge, two half circles and four
-    /// quarters are round, and so is a circle of arcs of unequal length (SubmapFace.HasUnequalRoundEdges), whose arcs
-    /// each carry their own number of elements; an ellipse is not. A round hole needs no directions: in the lattice
-    /// it is a square whose corners SubmapHolePlacement puts where the lattice wants them.
+    /// in the plane of the outer loop, or else in the plane of the loop itself, as its radius within
+    /// MaxRoundRadiusDeviation: a hole drilled straight through a sloped face is round in the first, one drilled into
+    /// a cylinder off the middle of the face in the second. A single closed edge, two half circles and four quarters
+    /// are round, and so is a circle of arcs of unequal length (SubmapFace.HasUnequalRoundEdges), whose arcs each
+    /// carry their own number of elements; an ellipse is not. A round hole needs no directions: in the lattice it is a
+    /// square whose corners SubmapHolePlacement puts where the lattice wants them. A face that has no grid with its
+    /// round holes so has those round only in their own plane classified by the rules above instead, as before they
+    /// were taken as round: a hole of four quarters is then a square between the middles of its edges, which is
+    /// smaller.
     /// An outer loop that is round, a disc or an annulus of edges of the same length within MaxRoundLengthDeviation,
     /// leaves the face free.
     /// Where the edges of a face start its loops and which way they run them changes nothing on a shell (Detect with
@@ -514,14 +519,12 @@ namespace CaeMesh
                                         double[] anglesDeg, double transfiniteAngleDeg)
         {
             List<double[]>[] polylines = new List<double[]>[loopEdgeIds.Length];
-            List<double[]> points = new List<double[]>();
             for (int k = 0; k < loopEdgeIds.Length; k++)
             {
                 polylines[k] = TransfiniteFaceDetector.GetEdgePoints(mesh, vis, loopEdgeIds[k], loopVertexIds[k]);
                 if (polylines[k] == null) return false;
-                for (int i = 0; i < polylines[k].Count - 1; i++) points.Add(polylines[k][i]);
             }
-            double[][] frame = GetPlaneFrame(points);
+            double[][] frame = GetLoopFrame(polylines);
             bool hasUnequalEdges;
             return frame != null && IsRoundLoop(anglesDeg, polylines, frame, transfiniteAngleDeg, out hasUnequalEdges) &&
                    !hasUnequalEdges;
@@ -762,10 +765,18 @@ namespace CaeMesh
             List<int[][]>[] assignments = new List<int[][]>[numOfLoops];
             bool[] round = new bool[numOfLoops];
             bool[] unequalRound = new bool[numOfLoops];
+            bool[] roundInOwnPlane = new bool[numOfLoops];
             for (int o = 0; o < numOfLoops; o++)
             {
                 int l = order[o];
                 round[o] = IsRoundLoop(anglesDeg[l], polylines[o], frame, transfiniteAngleDeg, out unequalRound[o]);
+                if (!round[o] && o > 0)
+                {
+                    double[][] loopFrame = GetLoopFrame(polylines[o]);
+                    round[o] = loopFrame != null && IsRoundLoop(anglesDeg[l], polylines[o], loopFrame,
+                                                                transfiniteAngleDeg, out unequalRound[o]);
+                    roundInOwnPlane[o] = round[o];
+                }
                 if (o == 0 && unequalRound[o]) round[o] = false;
                 if (round[o] && o == 0) return null;
                 if (round[o])
@@ -777,65 +788,83 @@ namespace CaeMesh
                 if (assignments[o].Count == 0) return null;
             }
             //
-            SubmapFace best = null;
-            double bestQuality = double.NegativeInfinity;
-            int[] choice = new int[numOfLoops];
-            for (int alternative = 0; alternative < MaxNumOfAlternatives; alternative++)
+            // A hole round in its own plane but not in the plane of the outer loop that leaves the face no grid is
+            // classified by its turns as any other hole: its square, laid between the middles of its edges, is smaller
+            // than the one around its length
+            SubmapFace GetBestFace()
             {
-                int[][] outerAssignment = assignments[0][choice[0]];
-                double outerAngle = GetFrameAngle(polylines[0], outerAssignment[0], outerAssignment[1], frame);
-                SubmapFace[] holes = new SubmapFace[numOfLoops - 1];
-                for (int o = 1; o < numOfLoops && holes != null; o++)
+                SubmapFace best = null;
+                double bestQuality = double.NegativeInfinity;
+                int[] choice = new int[numOfLoops];
+                for (int alternative = 0; alternative < MaxNumOfAlternatives; alternative++)
                 {
-                    int l = order[o];
-                    int[][] assignment = assignments[o][choice[o]];
-                    if (round[o])
+                    int[][] outerAssignment = assignments[0][choice[0]];
+                    double outerAngle = GetFrameAngle(polylines[0], outerAssignment[0], outerAssignment[1], frame);
+                    SubmapFace[] holes = new SubmapFace[numOfLoops - 1];
+                    for (int o = 1; o < numOfLoops && holes != null; o++)
                     {
-                        holes[o - 1] = new SubmapFace(faceId, loopsVertexIds[l], loopsEdgeIds[l], assignment[0], anglesDeg[l],
-                                                      null, null, true, unequalRound[o]);
-                        continue;
+                        int l = order[o];
+                        int[][] assignment = assignments[o][choice[o]];
+                        if (round[o])
+                        {
+                            holes[o - 1] = new SubmapFace(faceId, loopsVertexIds[l], loopsEdgeIds[l], assignment[0], anglesDeg[l],
+                                                          null, null, true, unequalRound[o]);
+                            continue;
+                        }
+                        double angle = GetFrameAngle(polylines[o], assignment[0], assignment[1], frame);
+                        double difference = (angle - outerAngle) * 180 / Math.PI;
+                        double turn = Math.Round(difference / 90);
+                        if (double.IsNaN(difference) || (Math.Abs(difference - 90 * turn) > MaxHoleTurnDeviationDeg &&
+                            !(numOfLoops == 2 && vis.FaceTypes != null && faceId < vis.FaceTypes.Length &&
+                              vis.FaceTypes[faceId] == GeomFaceType.Plane &&
+                              SubmapSquareHole.TryGetPatch(polylines[0], polylines[o], outerAssignment[0][0],
+                                                           (assignment[0][0] + (int)turn + 8) % 4, out _))))
+                        {
+                            holes = null;
+                            break;
+                        }
+                        int[] directions = new int[assignment[0].Length];
+                        for (int k = 0; k < directions.Length; k++)
+                            directions[k] = (int)(((assignment[0][k] + (long)turn) % 4 + 4) % 4);
+                        holes[o - 1] = new SubmapFace(faceId, loopsVertexIds[l], loopsEdgeIds[l], directions, anglesDeg[l],
+                                                      assignment[1]);
                     }
-                    double angle = GetFrameAngle(polylines[o], assignment[0], assignment[1], frame);
-                    double difference = (angle - outerAngle) * 180 / Math.PI;
-                    double turn = Math.Round(difference / 90);
-                    if (double.IsNaN(difference) || (Math.Abs(difference - 90 * turn) > MaxHoleTurnDeviationDeg &&
-                        !(numOfLoops == 2 && vis.FaceTypes != null && faceId < vis.FaceTypes.Length &&
-                          vis.FaceTypes[faceId] == GeomFaceType.Plane &&
-                          SubmapSquareHole.TryGetPatch(polylines[0], polylines[o], outerAssignment[0][0],
-                                                       (assignment[0][0] + (int)turn + 8) % 4, out _))))
+                    if (holes != null)
                     {
-                        holes = null;
-                        break;
+                        SubmapFace face = new SubmapFace(faceId, loopsVertexIds[outer], loopsEdgeIds[outer], outerAssignment[0],
+                                                         anglesDeg[outer], outerAssignment[1], holes);
+                        double quality = GetGridQuality(mesh, vis, face, polylines, frame);
+                        if (quality > bestQuality)
+                        {
+                            best = face;
+                            bestQuality = quality;
+                        }
                     }
-                    int[] directions = new int[assignment[0].Length];
-                    for (int k = 0; k < directions.Length; k++)
-                        directions[k] = (int)(((assignment[0][k] + (long)turn) % 4 + 4) % 4);
-                    holes[o - 1] = new SubmapFace(faceId, loopsVertexIds[l], loopsEdgeIds[l], directions, anglesDeg[l],
-                                                  assignment[1]);
-                }
-                if (holes != null)
-                {
-                    SubmapFace face = new SubmapFace(faceId, loopsVertexIds[outer], loopsEdgeIds[outer], outerAssignment[0],
-                                                     anglesDeg[outer], outerAssignment[1], holes);
-                    double quality = GetGridQuality(mesh, vis, face, polylines, frame);
-                    if (quality > bestQuality)
+                    // The next combination of the alternatives of the loops
+                    int position = numOfLoops - 1;
+                    while (position >= 0 && choice[position] == assignments[position].Count - 1)
                     {
-                        best = face;
-                        bestQuality = quality;
+                        choice[position] = 0;
+                        position--;
                     }
+                    if (position < 0) break;
+                    choice[position]++;
                 }
-                // The next combination of the alternatives of the loops
-                int position = numOfLoops - 1;
-                while (position >= 0 && choice[position] == assignments[position].Count - 1)
-                {
-                    choice[position] = 0;
-                    position--;
-                }
-                if (position < 0) break;
-                choice[position]++;
+                return best != null && bestQuality >= MinScaledJacobian ? best : null;
             }
-            if (best != null && bestQuality >= MinScaledJacobian) return best;
-            return null;
+            SubmapFace roundFace = GetBestFace();
+            if (roundFace != null) return roundFace;
+            bool classified = false;
+            for (int o = 1; o < numOfLoops; o++)
+            {
+                if (!roundInOwnPlane[o]) continue;
+                int l = order[o];
+                round[o] = false;
+                assignments[o] = GetLoopAssignments(anglesDeg[l], edgeTurnsDeg[l], -4, transfiniteAngleDeg);
+                if (assignments[o].Count == 0) return null;
+                classified = true;
+            }
+            return classified ? GetBestFace() : null;
         }
         /// <summary>
         /// The classifications of one loop of a face whose turns must add up to the target, +4 for the outer loop and
@@ -1046,6 +1075,18 @@ namespace CaeMesh
         /// The frame of the plane of a closed polyline by Newell's method: its centre, its normal and two axes along
         /// it, turned so that the polyline runs counter-clockwise in them. Null when it has no area.
         /// </summary>
+        /// <summary>
+        /// The plane of a loop by Newell's method over the points of the polylines of its edges.
+        /// </summary>
+        private static double[][] GetLoopFrame(List<double[]>[] polylines)
+        {
+            List<double[]> points = new List<double[]>();
+            foreach (var polyline in polylines)
+            {
+                for (int i = 0; i < polyline.Count - 1; i++) points.Add(polyline[i]);
+            }
+            return GetPlaneFrame(points);
+        }
         internal static double[][] GetPlaneFrame(List<double[]> points)
         {
             double[] normal = new double[3];
