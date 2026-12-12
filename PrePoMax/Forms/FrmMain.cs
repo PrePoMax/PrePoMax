@@ -70,6 +70,8 @@ namespace PrePoMax
         private Controller _controller;
         private CommandLineOptions _cmdOptions;
         private bool _hideWindow;
+        private bool _openBehindAnotherApplication;
+        private bool _maximizeWhenActivated;
         private const int _numOfOutputDateChars = 20;
         private int _outputDateWidth = _numOfOutputDateChars;
         private const int _numOfOutputLines = 500;
@@ -267,6 +269,13 @@ namespace PrePoMax
         // Constructors                                                                                                             
         public FrmMain(CommandLineOptions cmdOptions)
         {
+            // The splash is shown before the form is built, so that it appears while the application that started
+            // PrePoMax is still the one in the foreground
+            if (cmdOptions.ShowGui == "Yes")
+            {
+                _splash = new FrmSplash { TopMostWhileApplicationIsInForeground = true };
+                Task.Run(() => _splash.ShowDialog());
+            }
             // Initialize               
             InitializeComponent();
             ToolStripMenuItem duplicateResultFieldOutputMenuItem = new ToolStripMenuItem();
@@ -324,7 +333,7 @@ namespace PrePoMax
             }
             PythonEngineManager.ExecutionsEnded += PythonEngineManager_ExecutionsEnded;
         }
-        protected override bool ShowWithoutActivation { get { return _hideWindow; } }
+        protected override bool ShowWithoutActivation { get { return _hideWindow || _openBehindAnotherApplication; } }
         protected override CreateParams CreateParams
         {
             get
@@ -364,6 +373,7 @@ namespace PrePoMax
         {
             if (TestWriteAccess() == false)
             {
+                CloseSplash();
                 MessageBoxes.ShowError("PrePoMax has no write access for the folder: " + Application.StartupPath +
                                        Environment.NewLine + Environment.NewLine +
                                        "To run PrePoMax, move the base PrePoMax folder to another, non-protected folder.");
@@ -381,13 +391,6 @@ namespace PrePoMax
             //    this.WindowState = FormWindowState.Maximized;
             //}
             Text = Globals.ProgramName;
-            if (!_hideWindow) this.TopMost = true;
-            //
-            if (_cmdOptions.ShowGui == "Yes")
-            {
-                _splash = new FrmSplash { TopMost = true };
-                Task.Run(() => _splash.ShowDialog());
-            }
             //
             try
             {
@@ -749,12 +752,16 @@ namespace PrePoMax
             catch
             {
                 // If no error the splash is closed latter
-                _splash?.BeginInvoke((MethodInvoker)delegate () { _splash.Close(); });
+                CloseSplash();
             }
             finally
             {
-                // Set form size if visible - after top most
-                if (_cmdOptions.ShowGui == "Yes") _controller.Settings.General.ApplyFormSize(this);
+                // Set form size if visible
+                if (_cmdOptions.ShowGui == "Yes")
+                {
+                    _controller.Settings.General.ApplyFormSize(this);
+                    PrepareToOpenBehindAnotherApplication();
+                }
             }
             //
 #if !DEBUG
@@ -764,8 +771,54 @@ namespace PrePoMax
 #endif
         }
         //
+        // When the user has switched to another application while PrePoMax was starting, the main form opens behind
+        // it without taking the focus and its taskbar button flashes. A maximized form cannot be shown without being
+        // activated, so it is maximized when the user activates it
+        private void PrepareToOpenBehindAnotherApplication()
+        {
+            IntPtr foregroundWindow = ForegroundWindowTools.GetForegroundWindowOfAnotherApplication();
+            if (foregroundWindow == IntPtr.Zero) return;
+            //
+            _openBehindAnotherApplication = true;
+            if (WindowState == FormWindowState.Maximized)
+            {
+                _maximizeWhenActivated = true;
+                WindowState = FormWindowState.Normal;
+            }
+            ForegroundWindowTools.PlaceBehind(Handle, foregroundWindow);
+        }
+        private void MaximizeIfPostponed()
+        {
+            if (!_maximizeWhenActivated) return;
+            //
+            _maximizeWhenActivated = false;
+            WindowState = FormWindowState.Maximized;
+        }
+        private void ActivateIfApplicationIsInForeground()
+        {
+            if (!_hideWindow && !ForegroundWindowTools.IsAnotherApplicationInForeground()) this.Activate();
+        }
+        private void CloseSplash()
+        {
+            if (_splash == null) return;
+            // Closing the active splash would otherwise leave the choice of the next active window to Windows
+            if (IsHandleCreated && Visible) ActivateIfApplicationIsInForeground();
+            _splash.CloseThreadSafe();
+        }
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            _openBehindAnotherApplication = false;
+            MaximizeIfPostponed();
+        }
         private async void FrmMain_Shown(object sender, EventArgs e)
         {
+            if (_openBehindAnotherApplication)
+            {
+                IntPtr foregroundWindow = ForegroundWindowTools.GetForegroundWindowOfAnotherApplication();
+                if (foregroundWindow != IntPtr.Zero) ForegroundWindowTools.PlaceBehind(Handle, foregroundWindow);
+                ForegroundWindowTools.FlashTaskbarButtonUntilActivated(Handle);
+            }
             // Set vtk control size
             UpdateVtkControlSize();
             Application.DoEvents(); // draws the menus
@@ -785,8 +838,8 @@ namespace PrePoMax
             Application.DoEvents(); // draws the vtk
             _vtk.Visible = false;
             _vtk.Left = left;
-            // Close splash 
-            if (_splash != null) _splash.BeginInvoke((MethodInvoker)delegate () { _splash.Close(); });
+            // Close splash
+            CloseSplash();
             // At the end when vtk is loaded open the file
             string fileName = null;
             UnitSystemType unitSystemType = UnitSystemType.Undefined;
@@ -857,8 +910,7 @@ namespace PrePoMax
                 else
                 {
                     // must be here - otherwise the main form is hidden when started from debugger
-                    if (!_hideWindow) this.Activate();
-                    this.TopMost = false;
+                    ActivateIfApplicationIsInForeground();
                     //
                     string parameters = null;
                     bool scriptMode = _cmdOptions.ScriptFileName != null;
@@ -987,8 +1039,7 @@ namespace PrePoMax
             {
                 _startupCompleted = true;
                 // must be here - otherwise the main form is hidden when started from debugger
-                if (!_hideWindow) this.Activate();
-                this.TopMost = false;
+                ActivateIfApplicationIsInForeground();
                 //
                 if (_isFirstRunInFolder)
                 {
@@ -1141,6 +1192,7 @@ namespace PrePoMax
                     //
                     if (!_controller.BatchRegenerationMode)
                     {
+                        MaximizeIfPostponed();
                         SettingsContainer settings = _controller.Settings;  // get a clone
                         settings.General.SaveFormSize(this);                // save form size
                         _controller.Settings = settings;                    // update values and save to file

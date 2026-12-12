@@ -1018,6 +1018,7 @@
     </Compile>
     <Compile Include="Forms\51_Step\ViewStaticStep.cs" />
     <Compile Include="Forms\51_Step\ViewStep.cs" />
+    <Compile Include="Forms\ForegroundWindowTools.cs" />
     <Compile Include="Forms\FrmSplash.cs">
       <SubType>Form</SubType>
     </Compile>
