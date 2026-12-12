@@ -16432,7 +16432,15 @@ namespace PrePoMax
                 // Annotations
                 _annotations.DrawAnnotations();
                 if (_currentView == ViewGeometryModelResults.Model) RedrawItemIds();
+                //
+                RedrawElementQualityForShownParts();
             });
+        }
+        // The element quality colors span the values of the shown parts only
+        private void RedrawElementQualityForShownParts()
+        {
+            if (_annotateWithColor == AnnotateWithColorEnum.ElementQuality &&
+                _currentView == ViewGeometryModelResults.Model) Redraw();
         }
         public void ShowModelParts(string[] partNames)
         {
@@ -16459,6 +16467,8 @@ namespace PrePoMax
                 // Annotations
                 _annotations.DrawAnnotations();
                 if (_currentView == ViewGeometryModelResults.Model) RedrawItemIds();
+                //
+                RedrawElementQualityForShownParts();
             });
         }
         public void SetColorForModelParts(string[] partNames, Color color)
@@ -33644,8 +33654,21 @@ namespace PrePoMax
         {
             Dictionary<int, double> elementIdValue = FilterElementQualitiesByShape(GetElementQualityValues(),
                                                                                    _elementQualityShapes);
-            double min = elementIdValue.Count > 0 ? elementIdValue.Values.Min() : 0;
-            double max = elementIdValue.Count > 0 ? elementIdValue.Values.Max() : 0;
+            List<double> shownValues = new List<double>();
+            double shownValue;
+            foreach (string partName in GetElementQualityPartNames())
+            {
+                BasePart part = _model.Mesh.Parts[partName];
+                if (!(part.Active && part.Visible)) continue;
+                //
+                foreach (int elementId in part.Labels)
+                {
+                    if (elementIdValue.TryGetValue(elementId, out shownValue)) shownValues.Add(shownValue);
+                }
+            }
+            if (shownValues.Count == 0) shownValues.AddRange(elementIdValue.Values);
+            double min = shownValues.Count > 0 ? shownValues.Min() : 0;
+            double max = shownValues.Count > 0 ? shownValues.Max() : 0;
             vtkControl.vtkMaxColorSpectrum colorSpectrum = _settings.Post.ColorSpectrum;
             int numberOfColors = max > min ? Math.Max(2, colorSpectrum.NumberOfColors) : 1;
             double colorWidth = (max - min) / numberOfColors;
@@ -33673,7 +33696,8 @@ namespace PrePoMax
                     }
                     else if (colorWidth > 0)
                     {
-                        colorId = numberOfColors - 1 - Math.Min((int)((value - min) / colorWidth), numberOfColors - 1);
+                        colorId = numberOfColors - 1 - Math.Max(0, Math.Min((int)Math.Floor((value - min) / colorWidth),
+                                                                            numberOfColors - 1));
                     }
                     else colorId = 0;
                     elementIdColorId[elementId] = colorId;
