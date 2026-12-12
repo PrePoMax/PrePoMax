@@ -121,8 +121,8 @@ namespace vtkn
     }
 
     // The selected lines drawn as the lines of the mouse highlight: with round joints and ends, and with the halo
-    // under them. The added actors are cut by the clipping planes of the lines and follow their visibility. A halo
-    // around the silhouette of a symbol would outline the whole symbol as one shape, so its silhouette edges are drawn
+    // under them, and the selected nodes with a halo in the size the dot itself gave up for it. The added actors are
+    // cut by the clipping planes of the lines and follow their visibility. A halo around the silhouette of a symbol would outline the whole symbol as one shape, so its silhouette edges are drawn
     // in the color of the halo instead, which sets off each edge of the symbol
     void View::AddSelectionHalo(PartActor& actor)
     {
@@ -142,12 +142,21 @@ namespace vtkn
         }
         if (vtkTrivialProducer::SafeDownCast(mapper->GetInputAlgorithm()) == nullptr) return;
         vtkPolyData* polyData = actor.GetPolyData();
-        if (polyData == nullptr || polyData->GetNumberOfLines() == 0 || polyData->GetNumberOfPolys() > 0 ||
-            polyData->GetNumberOfStrips() > 0 || polyData->GetNumberOfVerts() > 0) return;
+        if (polyData == nullptr || polyData->GetNumberOfPolys() > 0 || polyData->GetNumberOfStrips() > 0) return;
+        bool onlyLines = polyData->GetNumberOfLines() > 0 && polyData->GetNumberOfVerts() == 0;
+        bool onlyNodes = polyData->GetNumberOfVerts() > 0 && polyData->GetNumberOfLines() == 0;
+        if (!onlyLines && !onlyNodes) return;
         if (mapper->GetClippingPlanes() == nullptr)
         {
             vtkNew<vtkPlaneCollection> planes;
             mapper->SetClippingPlanes(planes);
+        }
+        if (onlyNodes)
+        {
+            double haloPointSize = geometry->GetProperty()->GetPointSize() + PartActor::SelectionNodeHaloSize;
+            AddSelectionHaloActor(CreateUnlitActor(polyData, haloColor, haloPointSize, haloPointSize), HaloRenderer,
+                                  geometry);
+            return;
         }
         double lineWidth = geometry->GetProperty()->GetLineWidth();
         double haloLineWidth = lineWidth + HaloWidth;

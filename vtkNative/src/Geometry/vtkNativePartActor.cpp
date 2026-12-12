@@ -1445,8 +1445,8 @@ namespace vtkn
     }
 
     // Nodes, edges and symbols in the full highlight color, selected surfaces as a lit see-through tint of it that
-    // leaves the shape beneath readable, elements and parts solid and darker, every point larger and a line of the
-    // default width as thick as the outline of a selection
+    // leaves the shape beneath readable, elements and parts solid and lit as the mouse highlight, every point larger
+    // and a line of the default width as thick as the outline of a selection
     void PartActor::ApplySelectionFormatting(const HighlightColors& colors)
     {
         if (Style.keep_own_color) return;
@@ -1464,20 +1464,22 @@ namespace vtkn
                 if (cellType != VTK_VERTEX) onlyNodes = false;
             }
         }
-        double lighting = onlyNodes || onlyEdges ? 1 : 0.6;
         bool tint = !onlyNodes && !onlyEdges && Style.selection_tint != 0;
+        double ambient = onlyNodes || onlyEdges ? 1 : tint ? 0.6 : 0.5;
+        double diffuse = onlyNodes || onlyEdges ? 1 : tint ? 0.6 : 1;
         vtkProperty* property = Geometry->GetProperty();
         if (UnformattedPointSize < 0)
         {
             UnformattedPointSize = property->GetPointSize();
             UnformattedLineWidth = property->GetLineWidth();
         }
-        property->SetPointSize(UnformattedPointSize + 2);
+        float pointSize = UnformattedPointSize + 2;
+        if (onlyNodes && !Style.draw_on_geometry) pointSize = std::max(1.0f, pointSize - SelectionNodeHaloSize);
+        property->SetPointSize(pointSize);
         const double* color = Style.use_secondary_highlight_color ? colors.Secondary : colors.Primary;
-        double k = onlyNodes || onlyEdges || tint ? 1 : 0.7;
-        property->SetColor(color[0] * k, color[1] * k, color[2] * k);
-        property->SetAmbient(lighting);
-        property->SetDiffuse(lighting);
+        property->SetColor(color[0], color[1], color[2]);
+        property->SetAmbient(ambient);
+        property->SetDiffuse(diffuse);
         // Lines and dots in the full highlight color: VTK 9 adds the ambient and the diffuse part of an unlit actor,
         // and of a lit line with both at one, which doubled the highlight color to white (the secondary violet; the
         // primary red only saturated), where VTK 5.8 drew it as it is

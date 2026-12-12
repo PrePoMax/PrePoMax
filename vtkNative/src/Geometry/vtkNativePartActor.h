@@ -59,6 +59,8 @@ namespace vtkn
         // ApplyEdgeVisibilityAndBackfaceCullingToActor and ...ToActorEdges for the given layer
         void ApplyEdgesVisibility(vtkn_edges_visibility edgesVisibility, vtkn_layer layer, bool sectionViewActive);
         void ApplySelectionFormatting(const HighlightColors& colors);
+        // How much smaller a selected node dot is drawn, to leave room for its halo within its size
+        static constexpr float SelectionNodeHaloSize = 2;
 
         vtkActor* GetGeometry() { return Geometry; }
         vtkActor* GetElementEdges() { return ElementEdges; }
