@@ -32611,7 +32611,6 @@ namespace PrePoMax
                 List<vtkMaxActor> actorsList = new List<vtkMaxActor>();
                 //
                 bool shell;
-                List<int[]> edgeCells = new List<int[]>();
                 foreach (BasePart part in parts)
                 {
                     shell = part.PartType == PartType.Shell;
@@ -32636,25 +32635,16 @@ namespace PrePoMax
                         //
                         ApplyLighting(data);
                         actorsList.Add(_form.Add3DCells(data));
-                        //if (shell)
+                        if (part.Visualization.EdgeCells != null && part.Visualization.EdgeCells.Length > 0)
                         {
-                            // Data
                             data = new vtkMaxActorData();
-                            HashSet<int> freeEdgeIds = part.Visualization.GetFreeEdgeIds();
-                            edgeCells.Clear();
-                            foreach (var freeEdgeId in freeEdgeIds)
-                            {
-                                foreach (var edgeCellId in part.Visualization.EdgeCellIdsByEdge[freeEdgeId])
-                                {
-                                    edgeCells.Add(part.Visualization.EdgeCells[edgeCellId]);
-                                }
-                                
-                            }
-                            DisplayedMesh.GetNodesAndCellsForEdges(edgeCells.ToArray(), out data.Geometry.Nodes.Ids,
+                            DisplayedMesh.GetNodesAndCellsForEdges(part.Visualization.EdgeCells,
+                                                                   out data.Geometry.Nodes.Ids,
                                                                    out data.Geometry.Nodes.Coor,
                                                                    out data.Geometry.Cells.CellNodeIds,
                                                                    out data.Geometry.Cells.Types);
                             data.Name = prefixName + Globals.NameSeparator + "element_edges";
+                            data.LineWidth = 2;
                             data.Color = color;
                             data.Layer = layer;
                             data.CanHaveElementEdges = true;
