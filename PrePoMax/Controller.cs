@@ -34466,8 +34466,8 @@ namespace PrePoMax
                 }
                 else
                 {
-                    HighlightSurface(tmp[0]);
-                    HighlightSurface(tmp[1], true);
+                    HighlightSurface(tmp[1]);
+                    HighlightSurface(tmp[0], true);
                 }
             }
         }
