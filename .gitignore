@@ -267,7 +267,5 @@ Tests/
 AGENTS.md
 CLAUDE.md
 .claude/
-/Dev/_Codex/
-/Dev/Notes/
+/Dev/
 /CaeMesh/Meshing/Gmsh/Sweep/Roadmap.md
-/Dev/Plans/Vtk/Vtk_Native_Pilot_Plan.md
