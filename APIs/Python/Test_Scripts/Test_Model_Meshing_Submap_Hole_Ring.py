@@ -9,7 +9,7 @@
 #in the lattice, inner nodes of five quads, lie on the outer side of the rings, so they are the only inner nodes
 #without four quads.
 #
-#  - written by gmsh into the work folder as a BREP, one part each, 300 apart along x:
+#  - written by gmsh into a temporary folder as a BREP, one part each, 300 apart along x:
 #      0  a band, the quarter of a thick cylinder of r 80 to 100, 100 high, from -45 to 45 degrees about the z axis,
 #         with a hole of r 12 drilled radially through it 22 below its top, -15 degrees off its middle, its rims four
 #         quarter circles, swept from its inner face (Test_Model_Meshing_Sweep_Shell_Parity); the rim lies 2.3 % of
@@ -40,6 +40,8 @@
 
 import math
 import os
+import shutil
+import tempfile
 import clr
 clr.AddReference('GmshCommon')
 from GmshCommon import Gmsh
@@ -342,9 +344,13 @@ def main():
     if not pmx.model.is_open() or str(pmx.model.properties.model_space) in ("Undefined", "None"):
         pmx.model.properties.model_space = "ThreeD"
         pmx.model.properties.unit_system = "MM_TON_S_C"
-    path = os.path.join(os.getcwd(), "submap_hole_ring.brep")
-    write_model(path)
-    pmx.import_file(path)
+    folder = tempfile.mkdtemp(prefix="pytest_submap_hole_ring_")
+    try:
+        path = os.path.join(folder, "submap_hole_ring.brep")
+        write_model(path)
+        pmx.import_file(path)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
     parts = parts_by_x()
     # The centred plate as a shell and as the source of a sweep
     elements, xyz = generate(parts[2])

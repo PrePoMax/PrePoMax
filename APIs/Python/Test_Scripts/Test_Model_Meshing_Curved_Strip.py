@@ -9,7 +9,7 @@
 #each, so that every crown vertex keeps one element (39 -> 33 -> 27 elements, a node of five elements at every turn of
 #the second), then three transitions of one element to three in reverse (27 -> 33) and a row to the arc.
 #
-#  - the boundary of the solid is written by gmsh as a BREP into the work folder, imported and meshed by the shell item
+#  - the boundary of the solid is written by gmsh as a BREP into a temporary folder, imported and meshed by the shell item
 #    with the quad-dominant recombination at the size of the corpus (bounding box diagonal / 40, 1.64);
 #  - both band faces are quadrilaterals only, as many as recorded, with the irregular inner nodes of the collar and
 #    the transitions only - six of three elements and nine of five - none of them a node of an element on the
@@ -22,7 +22,9 @@
 
 import math
 import os
+import shutil
 import sys
+import tempfile
 import clr
 clr.AddReference('GmshCommon')
 from GmshCommon import Gmsh
@@ -116,10 +118,13 @@ def main():
     if not pmx.model.is_open() or str(pmx.model.properties.model_space) in ("Undefined", "None"):
         pmx.model.properties.model_space = "ThreeD"
         pmx.model.properties.unit_system = "MM_TON_S_C"
-    work = os.getcwd()
-    boundary = os.path.join(work, "component8_boundary.brep")
-    write_boundary(boundary)
-    pmx.import_file(boundary)
+    folder = tempfile.mkdtemp(prefix="pytest_curved_strip_")
+    try:
+        boundary = os.path.join(folder, "component8_boundary.brep")
+        write_boundary(boundary)
+        pmx.import_file(boundary)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
     parts = list(pmx.model.geometry.parts)
     check(len(parts) == 1, "the boundary is not one shell part: " + str([p.name for p in parts]))
     part = parts[0]

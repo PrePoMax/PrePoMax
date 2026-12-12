@@ -5,7 +5,7 @@
 #the numbers of elements the sweep gave its edges is laid by the same mapper and gets the same mesh, the same
 #quadrilaterals between nodes at the same places, as the source of the sweep, or both are declined for the same reason.
 #
-#  - written by gmsh into the work folder as a BREP, one part each, 300 apart along x:
+#  - written by gmsh into a temporary folder as a BREP, one part each, 300 apart along x:
 #      0  a band, the quarter of a thick cylinder of r 80 to 100, 100 high, from -45 to 45 degrees about the z axis,
 #         with a hole of the radius 12 drilled radially through it 22 below its top, -15 degrees off its middle, the rim
 #         of the hole four quarter circles: swept from its inner face, a curved face submapped round its hole, to its
@@ -37,7 +37,9 @@
 import json
 import math
 import os
+import shutil
 import sys
+import tempfile
 import clr
 clr.AddReference('GmshCommon')
 from GmshCommon import Gmsh
@@ -449,9 +451,13 @@ def main():
     if not pmx.model.is_open() or str(pmx.model.properties.model_space) in ("Undefined", "None"):
         pmx.model.properties.model_space = "ThreeD"
         pmx.model.properties.unit_system = "MM_TON_S_C"
-    path = os.path.join(os.getcwd(), "sweep_shell_parity.brep")
-    write_model(path)
-    pmx.import_file(path)
+    folder = tempfile.mkdtemp(prefix="pytest_sweep_shell_parity_")
+    try:
+        path = os.path.join(folder, "sweep_shell_parity.brep")
+        write_model(path)
+        pmx.import_file(path)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
     parts = parts_by_x()
     band_source, band_centroid = source_face(parts[0], 12114.0)
     compare("band", parts[0], parts[1], band_source, band_centroid, BAND_SIZE, [], EXPECTED["band"], False)
