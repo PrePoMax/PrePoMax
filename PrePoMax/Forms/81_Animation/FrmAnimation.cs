@@ -341,8 +341,8 @@ namespace PrePoMax.Forms
             // This calls UpdateFrame
             InitializeVariables();
             //
-            LegendSettings legend = _controller.Settings.Legend;
-            gbColorSpectrumLimits.Enabled = legend.ColorSpectrum.MinMaxType == vtkControl.vtkColorSpectrumMinMaxType.Automatic;
+            vtkControl.vtkMaxColorSpectrum colorSpectrum = _controller.Settings.Post.ColorSpectrum;
+            gbColorSpectrumLimits.Enabled = colorSpectrum.MinMaxType == vtkControl.vtkColorSpectrumMinMaxType.Automatic;
             //
             if (!gbColorSpectrumLimits.Enabled)
             {

@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -82,18 +83,20 @@ namespace PrePoMax
         public static string ViewportImageBaseName = "Viewport";
         // Settings
         public static string GeneralSettingsName = "General";
-        public static string NumberFormatSettingsName = "Number formatting";
-        public static string GraphicsSettingsName = "Graphics";
         public static string NavigationSettingsName = "Navigation";
-        public static string ColorSettingsName = "Default Colors";
-        public static string AnnotationSettingsName = "Annotations";
-        public static string MeshingSettingsName = "Meshing";
+        public static string GraphicsSettingsName = "Graphics";
+        public static string WidgetSettingsName = "Widgets";
+        public static string ColorSettingsName = "Colors";
+        public static string MeshingSettingsName = "Geometry and meshing";
         public static string PreSettingsName = "Pre-processing";
         public static string SolverSettingsName = "Solver";
         public static string PostSettingsName = "Post-processing";
-        public static string LegendSettingsName = "Legend";
-        public static string StatusBlockSettingsName = "Status Block";
+        public static string AnnotationSettingsName = "Annotations";
         public static string UnitSystemSettingsName = "Unit System";
+        // The regional culture of the user, taken before the program switches every thread to the invariant culture
+        public static CultureInfo SystemCulture = CultureInfo.InvariantCulture;
+        public static string DateTimeFormat = "yyyy-MM-dd HH:mm:ss";
+        public static IFormatProvider DateTimeFormatProvider = CultureInfo.InvariantCulture;
         public static string AutomationSettingsName = "Automation";
         // Work files
         public static string NetGenMesher = @"\Meshers\Netgen\NetGenMesher.exe";

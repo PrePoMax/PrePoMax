@@ -2186,6 +2186,10 @@ namespace vtkControl
         {
             _statusBlockWidget.SetNumberFormat(numberFormat);
         }
+        public void SetStatusBlockDateTimeFormat(string dateFormat, string timeFormat, IFormatProvider formatProvider)
+        {
+            _statusBlockWidget.SetDateTimeFormat(dateFormat, timeFormat, formatProvider);
+        }
         public void DrawStatusBlockBackground(bool drawBackground)
         {
             _statusBlockWidget.SetBackgroundColor(1, 1, 1);

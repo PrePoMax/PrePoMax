@@ -3670,9 +3670,9 @@ namespace PrePoMax
             return "BREP_VISUALIZATION " +
                    "\"" + brepFileName.ToUTF8() + "\" " +
                    "\"" + visFileName + "\" " +
-                   _settings.Graphics.LinearDeflection.ToString() + " " +
-                   Convert.ToInt32(_settings.Graphics.LinearDeflectionRelative) + " " +
-                   _settings.Graphics.AngularDeflectionRad.ToString();
+                   _settings.Meshing.LinearDeflection.ToString() + " " +
+                   Convert.ToInt32(_settings.Meshing.LinearDeflectionRelative) + " " +
+                   _settings.Meshing.AngularDeflectionRad.ToString();
         }
         public string CreateVisFile(string brepFileName, bool showError = true)
         {
@@ -8532,7 +8532,7 @@ namespace PrePoMax
                 // The preview is highlighted as the other previews are, so a pick that changes the selection
                 // also takes it off the screen
                 data.Layer = vtkRendererLayer.Selection;
-                data.Color = _settings.Pre.PrimaryHighlightColor;
+                data.Color = _settings.Color.PrimaryHighlightColor;
                 data.LineWidth = 2;
                 data.CanHaveElementEdges = false;
                 data.BackfaceCulling = false;
@@ -10049,7 +10049,7 @@ namespace PrePoMax
                     DrawSplitGeometryToolBorder("splitGeometryCommandBorder" + i, toolSymbol.BorderNodeCoor[i],
                                                 toolSymbol.BorderCells[i]);
                 if (toolSymbol.Points.Count > 0)
-                    DrawNodes("splitGeometryPoints", toolSymbol.Points.ToArray(), _settings.Pre.PrimaryHighlightColor,
+                    DrawNodes("splitGeometryPoints", toolSymbol.Points.ToArray(), _settings.Color.PrimaryHighlightColor,
                               vtkRendererLayer.Selection, _settings.Pre.NodeSymbolSize);
             }
             _form.UpdateScalarsAndRedraw();
@@ -10370,7 +10370,7 @@ namespace PrePoMax
             //
             vtkMaxActorData data = new vtkMaxActorData();
             data.Name = name;
-            data.Color = _settings.Pre.SecondaryHighlightColor;
+            data.Color = _settings.Color.SecondaryHighlightColor;
             data.UseSecondaryHighlightColor = true;
             data.Layer = vtkRendererLayer.Selection;
             data.LineWidth = 2;
@@ -10909,7 +10909,7 @@ namespace PrePoMax
             // A point that has been taken is part of the selection, so it is drawn on the selection layer:
             // that gives it the primary highlight color and the same two point sizes the hovered one gets,
             // and the clear that precedes every redraw of the feature takes it away again.
-            DrawNodes("splitGeometryPoints", coor.ToArray(), _settings.Pre.PrimaryHighlightColor,
+            DrawNodes("splitGeometryPoints", coor.ToArray(), _settings.Color.PrimaryHighlightColor,
                       vtkRendererLayer.Selection, _settings.Pre.NodeSymbolSize);
         }
         private void DrawSplitGeometryPlaneSymbol(double[] origin, double[] normal, double[] extent,
@@ -10973,7 +10973,7 @@ namespace PrePoMax
             //
             vtkMaxActorData data = new vtkMaxActorData();
             data.Name = name;
-            data.Color = _settings.Pre.SplitToolSymbolColor;
+            data.Color = _settings.Color.SplitToolSymbolColor;
             data.Layer = vtkRendererLayer.Selection;
             data.KeepOwnColor = true;
             data.Pickable = false;
@@ -11544,7 +11544,7 @@ namespace PrePoMax
             data.Name = name;
             nodeCoor = GetSplitGeometrySymbolCoor(nodeCoor);
             data.Color = Color.FromArgb((int)Math.Round(255 * vtkMaxWidgetHighlight.WidgetBorderOpacity),
-                                        _settings.Pre.SplitToolSymbolColor);
+                                        _settings.Color.SplitToolSymbolColor);
             data.Layer = vtkRendererLayer.Selection;
             data.DrawOnGeometry = true;
             data.KeepOwnColor = true;
@@ -12240,7 +12240,7 @@ namespace PrePoMax
             //
             vtkMaxActorData data = new vtkMaxActorData();
             data.Name = name;
-            data.Color = _settings.Pre.SecondaryHighlightColor;
+            data.Color = _settings.Color.SecondaryHighlightColor;
             data.UseSecondaryHighlightColor = true;
             data.Layer = vtkRendererLayer.Selection;
             data.NodeSize = _settings.Pre.HighlightNodeSymbolSize;
@@ -21798,20 +21798,27 @@ namespace PrePoMax
             // Called on property Settings Set when the user changes the setting values
 
             // General settings
-            CaeMesh.Globals.EdgeAngle = _settings.General.EdgeAngle;
-            DynamicTypeDescriptor.DynamicCustomTypeDescriptor.ShowAllProperties = _settings.General.ShowAllProperties;
+            GeneralSettings ges = _settings.General;
+            DynamicTypeDescriptor.DynamicCustomTypeDescriptor.ShowAllProperties = ges.ShowAllProperties;
+            Globals.DateTimeFormat = ges.GetDateFormat() + " " + ges.GetTimeFormat();
+            Globals.DateTimeFormatProvider = ges.GetDateTimeFormatProvider();
+            _form.SetStatusBlockDateTimeFormat(ges.GetDateFormat(), ges.GetTimeFormat(), ges.GetDateTimeFormatProvider());
             // Graphics settings
             GraphicsSettings gs = _settings.Graphics;
             _form.SetBackground(gs.BackgroundType == BackgroundType.Gradient, gs.TopColor, gs.BottomColor, false);
-            _form.SetCoorSysVisibility(gs.CoorSysVisibility);
-            _form.SetScaleWidgetVisibility(gs.ScaleWidgetVisibility);
-            _form.SetWidgetHighlightEnabled(gs.WidgetHighlightEnabled);
-            _form.SetTextFont(gs.TextFontFamily, gs.TextFontSize);
             _form.SetSelectionDistance(_selectionDistanceInPixels);
             _form.SetLighting(gs.AmbientComponent, gs.DiffuseComponent, false);
             _form.SetSmoothing(gs.PointSmoothing, gs.LineSmoothing, false);
             _form.SetAmbientOcclusion(gs.AmbientOcclusion, gs.AmbientOcclusionRadius, gs.AmbientOcclusionKernelSize,
                                       false);
+            // Widget settings
+            WidgetSettings ws = _settings.Widgets;
+            _form.SetCoorSysVisibility(ws.CoorSysVisibility);
+            _form.SetScaleWidgetVisibility(ws.ScaleWidgetVisibility);
+            _form.SetWidgetHighlightEnabled(ws.WidgetHighlightEnabled);
+            _form.SetTextFont(ws.TextFontFamily, ws.TextFontSize);
+            _form.DrawColorBarBackground(ws.ColorBarBackgroundType == AnnotationBackgroundType.White);
+            _form.DrawColorBarBorder(ws.ColorBarDrawBorder);
             // Navigation settings
             NavigationSettings ns = _settings.Navigation;
             _form.SetNavigationSensitivity(ns.RotateSensitivity, ns.ZoomSensitivity, ns.InvertZoom, ns.SmoothZoom);
@@ -21819,16 +21826,16 @@ namespace PrePoMax
                                         ns.TwoFingerDrag == TwoFingerDragEnum.Pan, ns.PanSensitivity,
                                         ns.InvertX, ns.InvertY);
             // Color settings
-            CaeMesh.Globals.ColorTable = _settings.Color.ColorTable;
+            ColorSettings cs = _settings.Color;
+            CaeMesh.Globals.ColorTable = cs.ColorTable;
+            _form.SetHighlightColor(cs.PrimaryHighlightColor, cs.SecondaryHighlightColor);
+            _form.SetMouseHighlightColor(cs.MouseHighlightColor);
+            // Geometry and meshing settings
+            CaeMesh.Globals.EdgeAngle = _settings.Meshing.EdgeAngle;
             // Pre-processing settings
             PreSettings ps = _settings.Pre;
-            _form.SetHighlightColor(ps.PrimaryHighlightColor, ps.SecondaryHighlightColor);
             _form.SetSelectionGlow(ps.GlowSmallSelectedItems);
-            _form.SetMouseHighlightColor(ps.MouseHighlightColor);
             _form.SetDrawSymbolEdges(ps.DrawSymbolEdges);
-            //
-            _form.DrawColorBarBackground(ps.ColorBarBackgroundType == AnnotationBackgroundType.White);
-            _form.DrawColorBarBorder(ps.ColorBarDrawBorder);
             // Job settings
             if (_jobs != null)
             {
@@ -28593,10 +28600,10 @@ namespace PrePoMax
                 }
             }
             _form.SetColorBarTitle(GetColorBarTitle());
-            // Pre-processing settings
-            PreSettings ps = _settings.Pre;
-            _form.DrawColorBarBackground(ps.ColorBarBackgroundType == AnnotationBackgroundType.White);
-            _form.DrawColorBarBorder(ps.ColorBarDrawBorder);
+            // Widget settings
+            WidgetSettings ws = _settings.Widgets;
+            _form.DrawColorBarBackground(ws.ColorBarBackgroundType == AnnotationBackgroundType.White);
+            _form.DrawColorBarBorder(ws.ColorBarDrawBorder);
             //
         }
         // Items
@@ -33227,7 +33234,7 @@ namespace PrePoMax
             }
             //
             GeometryPart[] parts = GetGeometryParts();
-            Color color = Settings.Pre.PrimaryHighlightColor;
+            Color color = Settings.Color.PrimaryHighlightColor;
             vtkRendererLayer layer = vtkRendererLayer.Selection;
             //
             bool solidError;
@@ -33622,7 +33629,7 @@ namespace PrePoMax
                                                                                    _elementQualityShapes);
             double min = elementIdValue.Count > 0 ? elementIdValue.Values.Min() : 0;
             double max = elementIdValue.Count > 0 ? elementIdValue.Values.Max() : 0;
-            vtkControl.vtkMaxColorSpectrum colorSpectrum = _settings.Legend.ColorSpectrum;
+            vtkControl.vtkMaxColorSpectrum colorSpectrum = _settings.Post.ColorSpectrum;
             int numberOfColors = max > min ? Math.Max(2, colorSpectrum.NumberOfColors) : 1;
             double colorWidth = (max - min) / numberOfColors;
             // The elements the metric is not shown for take the colors after the spectrum
@@ -33841,7 +33848,7 @@ namespace PrePoMax
             if (elementIds == null || elementIds.Length == 0) return;
             //
             DrawElementOutline(materialOrientation.Name + Globals.NameSeparator + "Outline", elementIds,
-                               _settings.Pre.PrimaryHighlightColor, vtkRendererLayer.Selection);
+                               _settings.Color.PrimaryHighlightColor, vtkRendererLayer.Selection);
             DrawMaterialAxes(elementIds, element => materialOrientation, 0, materialOrientation.SymbolDensity);
         }
         // Highlights the outline of the region of the composite shell section and draws the material axes of the layer,
@@ -33853,7 +33860,7 @@ namespace PrePoMax
             if (layerIndex < 0 || layerIndex >= section.Layers.Count) return;
             //
             DrawElementOutline(section.Name + Globals.NameSeparator + "Outline", elementIds,
-                               _settings.Pre.PrimaryHighlightColor, vtkRendererLayer.Selection);
+                               _settings.Color.PrimaryHighlightColor, vtkRendererLayer.Selection);
             double angle;
             try { angle = section.Layers[layerIndex].Angle.Value; }
             catch { return; }
@@ -34953,7 +34960,7 @@ namespace PrePoMax
                     _allResults.CurrentResult.SetMeshDeformation(scale, _currentFieldData.StepId,
                                                                  _currentFieldData.StepIncrementId);
                     DrawAllResultParts(_currentFieldData, _settings.Post.UndeformedModelType,
-                                       _settings.Post.UndeformedModelColor);
+                                       _settings.Color.GetUndeformedModelColor(_settings.Post.UndeformedModelType));
                     if (_viewResultsType == ViewResultsTypeEnum.VectorPlot) DrawVectorPlot(_currentFieldData);
                     else if (_viewResultsType == ViewResultsTypeEnum.TensorPlot) DrawTensorPlot(_currentFieldData);
                     // Transformation
@@ -35717,7 +35724,7 @@ namespace PrePoMax
                     // Undeformed
                     if (postSettings.UndeformedModelType != UndeformedModelTypeEnum.None)
                         DrawUndeformedPartCopy(resultPart, postSettings.UndeformedModelType,
-                                               postSettings.UndeformedModelColor, layer);
+                                               _settings.Color.GetUndeformedModelColor(postSettings.UndeformedModelType), layer);
                     // Deformed
                     data = GetScaleFactorAnimationDataFromPart(resultPart, _currentFieldData, scale, numFrames);
                     vtkMaxActorData plotData =
@@ -35827,7 +35834,7 @@ namespace PrePoMax
                     // Undeformed shape
                     if (postSettings.UndeformedModelType != UndeformedModelTypeEnum.None)
                         DrawUndeformedPartCopy(resultPart, postSettings.UndeformedModelType,
-                                               postSettings.UndeformedModelColor, layer);
+                                               _settings.Color.GetUndeformedModelColor(postSettings.UndeformedModelType), layer);
                     // Results
                     data = GetTimeIncrementAnimationDataFromPart(resultPart, _currentFieldData, scale);
                     vtkMaxActorData plotData =
@@ -36098,7 +36105,7 @@ namespace PrePoMax
                     // Undeformed
                     if (postSettings.UndeformedModelType != UndeformedModelTypeEnum.None)
                         DrawUndeformedPartCopy(resultPart, postSettings.UndeformedModelType,
-                                               postSettings.UndeformedModelColor, layer);
+                                               _settings.Color.GetUndeformedModelColor(postSettings.UndeformedModelType), layer);
                     // Deformed
                     data = partData[resultPart];
                     // Min max
@@ -36235,11 +36242,11 @@ namespace PrePoMax
             if (resultPlotActive)
             {
                 SettingsContainer settings = Settings;    // use Settings property to account for the results view
-                LegendSettings legendSettings = settings.Legend;
-                NumberFormatSettings numberFormatSettings = settings.NumberFormat;
-                StatusBlockSettings statusBlockSettings = settings.StatusBlock;
+                vtkMaxColorSpectrum colorSpectrum = settings.Post.ColorSpectrum;
+                WidgetSettings widgetSettings = settings.Widgets;
+                string numberFormat = settings.General.GetNumberFormat();
                 // Legend settings
-                _form.SetScalarBarColorSpectrum(legendSettings.ColorSpectrum);
+                _form.SetScalarBarColorSpectrum(colorSpectrum);
                 string complexComponent;
                 Field field = _allResults.CurrentResult.GetField(_currentFieldData);
                 if (field != null && field.Complex)
@@ -36257,16 +36264,16 @@ namespace PrePoMax
                 _form.SetScalarBarText(_currentFieldData.Name, _currentFieldData.Component,
                                        GetCurrentResultsUnitAbbreviation(),
                                        complexComponent,
-                                       legendSettings.ColorSpectrum.MinMaxType.ToString());
+                                       colorSpectrum.MinMaxType.ToString());
                 //
-                _form.SetScalarBarNumberFormat(numberFormatSettings.GetNumberFormat());
-                _form.DrawLegendBackground(legendSettings.BackgroundType == AnnotationBackgroundType.White);
-                _form.DrawLegendBorder(legendSettings.DrawBorder);
+                _form.SetScalarBarNumberFormat(numberFormat);
+                _form.DrawLegendBackground(widgetSettings.LegendBackgroundType == AnnotationBackgroundType.White);
+                _form.DrawLegendBorder(widgetSettings.LegendDrawBorder);
                 // Status block
-                _form.SetStatusBlockNumberFormat(numberFormatSettings.GetNumberFormat());
-                _form.SetStatusBlockVisibility(statusBlockSettings.Visible);
-                _form.DrawStatusBlockBackground(statusBlockSettings.BackgroundType == AnnotationBackgroundType.White);
-                _form.DrawStatusBlockBorder(statusBlockSettings.DrawBorder);
+                _form.SetStatusBlockNumberFormat(numberFormat);
+                _form.SetStatusBlockVisibility(widgetSettings.StatusBlockVisibility);
+                _form.DrawStatusBlockBackground(widgetSettings.StatusBlockBackgroundType == AnnotationBackgroundType.White);
+                _form.DrawStatusBlockBorder(widgetSettings.StatusBlockDrawBorder);
             }
         }
         private void SetStatusBlock(float scale)

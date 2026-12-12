@@ -333,7 +333,7 @@ namespace PrePoMax.Forms
                                                      string[] distributionNames)
         {
             ListViewItem item;
-            System.Drawing.Color color = _controller.Settings.Pre.InitialConditionSymbolColor;
+            System.Drawing.Color color = _controller.Settings.Color.InitialConditionSymbolColor;
             bool twoD = _controller.Model.Properties.ModelSpace.IsTwoD();
             // Initial temperature
             string name = "Temperature";

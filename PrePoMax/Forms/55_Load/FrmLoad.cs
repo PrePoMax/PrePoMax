@@ -826,7 +826,7 @@ namespace PrePoMax.Forms
                                          string[] coordinateSystemNames)
         {
             Step step = _controller.GetStep(_stepName);
-            System.Drawing.Color color = _controller.Settings.Pre.LoadSymbolColor;
+            System.Drawing.Color color = _controller.Settings.Color.LoadSymbolColor;
             bool twoD = _controller.Model.Properties.ModelSpace.IsTwoD();
             bool complex = step is SteadyStateDynamicsStep;
             // Populate list view

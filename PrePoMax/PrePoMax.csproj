@@ -796,12 +796,9 @@
     <Compile Include="Forms\56_DefinedField\ViewDefinedTemperature.cs" />
     <Compile Include="Forms\61_Settings\ViewSolverSettings.cs" />
     <Compile Include="Forms\61_Settings\ViewColorSettings.cs" />
-    <Compile Include="Forms\61_Settings\ViewNumberFormatSettings.cs" />
     <Compile Include="Forms\61_Settings\ViewAnnotationSettings.cs" />
     <Compile Include="Forms\61_Settings\ViewMeshingSettings.cs" />
     <Compile Include="Forms\61_Settings\ViewUnitSystemlSettings.cs" />
-    <Compile Include="Forms\61_Settings\ViewStatusBlockSettings.cs" />
-    <Compile Include="Forms\61_Settings\ViewLegendSettings.cs" />
     <Compile Include="Annotations\MaxValueAnnotation.cs" />
     <Compile Include="Annotations\MinValueAnnotation.cs" />
     <Compile Include="Annotations\TextAnnotation.cs" />
@@ -983,6 +980,7 @@
     <Compile Include="Forms\61_Settings\ViewNavigationSettings.cs" />
     <Compile Include="Forms\61_Settings\ViewPostSettings.cs" />
     <Compile Include="Forms\61_Settings\ViewSettings.cs" />
+    <Compile Include="Forms\61_Settings\ViewWidgetSettings.cs" />
     <Compile Include="Forms\62_Query\FrmQuery.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -1063,7 +1061,6 @@
     <Compile Include="Settings.cs" />
     <Compile Include="Settings\SolverSettings.cs" />
     <Compile Include="Settings\ColorSettings.cs" />
-    <Compile Include="Settings\NumberFormatSettings.cs" />
     <Compile Include="Settings\AnnotationSettings.cs" />
     <Compile Include="Settings\MeshingSettings.cs" />
     <Compile Include="Settings\UnitSystemSettings.cs" />
@@ -1071,9 +1068,8 @@
     <Compile Include="Settings\GraphicsSettings.cs" />
     <Compile Include="Settings\NavigationSettings.cs" />
     <Compile Include="Forms\61_Settings\IReset.cs" />
-    <Compile Include="Settings\StatusBlockSettings.cs" />
-    <Compile Include="Settings\LegendSettings.cs" />
     <Compile Include="Settings\SettingsContainer.cs" />
+    <Compile Include="Settings\WidgetSettings.cs" />
     <Compile Include="Settings\PreSettings.cs" />
     <Compile Include="Settings\PostSettings.cs" />
     <Compile Include="Settings\ISettings.cs" />

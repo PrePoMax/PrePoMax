@@ -739,7 +739,7 @@ namespace PrePoMax.Forms
                                                string[] surfaceNames, string[] cyclicSurfaceNames,
                                                string[] partNames, string[] elementSetNames)
         {
-            Color color = _controller.Settings.Pre.ConstraintSymbolColor;
+            Color color = _controller.Settings.Color.ConstraintSymbolColor;
             bool twoD = _controller.Model.Properties.ModelSpace.IsTwoD();
             // Populate list view
             ListViewItem item;

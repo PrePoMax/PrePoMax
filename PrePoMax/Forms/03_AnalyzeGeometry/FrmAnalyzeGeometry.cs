@@ -92,7 +92,7 @@ namespace PrePoMax
                 //
                 string unitLength = " " + _controller.Model.UnitSystem.LengthUnitAbbreviation;
                 string unitArea = " " + _controller.Model.UnitSystem.AreaUnitAbbreviation;
-                string numberFormat = _controller.Settings.NumberFormat.GetNumberFormat();
+                string numberFormat = _controller.Settings.General.GetNumberFormat();
                 labShortestEdge.Text = "Model min: " + shortestEdge.ToString(numberFormat) + unitLength;
                 if (shortestEdge > 0) tbMinEdgeLen.Text = Math.Pow(10, Math.Ceiling(Math.Log10(shortestEdge))).ToString();
                 else tbMinEdgeLen.Text = "0.0";

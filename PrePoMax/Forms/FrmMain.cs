@@ -71,6 +71,7 @@ namespace PrePoMax
         private CommandLineOptions _cmdOptions;
         private bool _hideWindow;
         private const int _numOfOutputDateChars = 20;
+        private int _outputDateWidth = _numOfOutputDateChars;
         private const int _numOfOutputLines = 500;
         private List<string> _outputLines = new List<string>();
         // Whether each output line is an error or a warning, which are the lines whose geometry names are links
@@ -2241,7 +2242,7 @@ namespace PrePoMax
         private void WriteSessionJournal(List<PrePoMax.Commands.Command> commands, string fileName, string source)
         {
             PythonJournalReport report = PythonJournalExporter.Export(commands, fileName, source,
-                                                                      _controller.Settings.General.NumOfSplitFaces,
+                                                                      _controller.Settings.Meshing.NumOfSplitFaces,
                                                                       _controller.Settings.GetWorkDirectory());
             //
             WriteDataToOutput(report.GetSummary());
@@ -8882,18 +8883,7 @@ namespace PrePoMax
         //
         private void ShowColorBarSettings()
         {
-            if (_controller.AnnotateWithColor == AnnotateWithColorEnum.FaceOrientation ||
-                _controller.AnnotateWithColor == AnnotateWithColorEnum.Parts ||
-                _controller.AnnotateWithColor == AnnotateWithColorEnum.Materials ||
-                _controller.AnnotateWithColor == AnnotateWithColorEnum.Sections ||
-                _controller.AnnotateWithColor == AnnotateWithColorEnum.SectionThicknesses)
-            {
-                _frmSettings.SetSettingsToShow(Globals.ColorSettingsName);
-            }
-            else
-            {
-                _frmSettings.SetSettingsToShow(Globals.PreSettingsName);
-            }
+            _frmSettings.SetSettingsToShow(Globals.ColorSettingsName);
             tsmiSettings_Click(null, null);
         }
         private void ShowAnnotationSettings()
@@ -8903,7 +8893,7 @@ namespace PrePoMax
         }
         private void ShowLegendSettings()
         {
-            _frmSettings.SetSettingsToShow(Globals.LegendSettingsName);
+            _frmSettings.SetSettingsToShow(Globals.PostSettingsName);
             tsmiSettings_Click(null, null);
         }
         private void ShowResultWidgetContextMenu(vtkResultWidgetContextMenuTypeEnum contextMenuType,
@@ -8917,7 +8907,7 @@ namespace PrePoMax
             bool statusBlock = contextMenuType == vtkResultWidgetContextMenuTypeEnum.StatusBlock;
             bool colorBar = contextMenuType == vtkResultWidgetContextMenuTypeEnum.ColorBar;
             // Min/max limit colors: only when the manual limit clips the data (a color band exists)
-            vtkMaxColorSpectrum colorSpectrum = _controller.Settings.Legend.ColorSpectrum;
+            vtkMaxColorSpectrum colorSpectrum = _controller.Settings.Post.ColorSpectrum;
             bool maxColor = legend && _vtk.ScalarBarAddMaxColor;
             bool minColor = legend && _vtk.ScalarBarAddMinColor;
             //
@@ -9087,7 +9077,7 @@ namespace PrePoMax
         private void ShowViewportContextMenu(Point vtkPoint)
         {
             UpdateViewportUserViews();
-            _tsmiViewportCoorSys.Text = _controller.Settings.Graphics.CoorSysVisibility
+            _tsmiViewportCoorSys.Text = _controller.Settings.Widgets.CoorSysVisibility
                 ? "Hide Coordinate System"
                 : "Show Coordinate System";
             UpdateMirroredMenuItemsState(_cmsViewport.Items);
@@ -9126,7 +9116,7 @@ namespace PrePoMax
             try
             {
                 SettingsContainer settings = _controller.Settings;
-                settings.Graphics.CoorSysVisibility = !settings.Graphics.CoorSysVisibility;
+                settings.Widgets.CoorSysVisibility = !settings.Widgets.CoorSysVisibility;
                 _controller.Settings = settings;
             }
             catch (Exception ex)
@@ -9136,7 +9126,7 @@ namespace PrePoMax
         }
         private void tsmiCoorSysSettings_Click(object sender, EventArgs e)
         {
-            _frmSettings.SetSettingsToShow(Globals.GraphicsSettingsName);
+            _frmSettings.SetSettingsToShow(Globals.WidgetSettingsName);
             tsmiSettings_Click(null, null);
         }
         private void tsmiEditLegendValue_Click(object sender, EventArgs e)
@@ -9156,7 +9146,7 @@ namespace PrePoMax
         private void tsmiMaxColorVisible_Click(object sender, EventArgs e)
         {
             SettingsContainer settings = _controller.Settings;
-            settings.Legend.ColorSpectrum.MaxColorVisible = !settings.Legend.ColorSpectrum.MaxColorVisible;
+            settings.Post.ColorSpectrum.MaxColorVisible = !settings.Post.ColorSpectrum.MaxColorVisible;
             _controller.Settings = settings;
         }
         private void tsmiSetMinColor_Click(object sender, EventArgs e)
@@ -9166,7 +9156,7 @@ namespace PrePoMax
         private void tsmiMinColorVisible_Click(object sender, EventArgs e)
         {
             SettingsContainer settings = _controller.Settings;
-            settings.Legend.ColorSpectrum.MinColorVisible = !settings.Legend.ColorSpectrum.MinColorVisible;
+            settings.Post.ColorSpectrum.MinColorVisible = !settings.Post.ColorSpectrum.MinColorVisible;
             _controller.Settings = settings;
         }
         private void tsmiResultWidgetSettings_Click(object sender, EventArgs e)
@@ -9192,7 +9182,8 @@ namespace PrePoMax
             if (_resultWidgetContextMenuType != vtkResultWidgetContextMenuTypeEnum.Legend) return;
             //
             SettingsContainer settings = _controller.Settings;
-            settings.Legend.Reset();
+            settings.Post.ResetColorSpectrum();
+            settings.Widgets.ResetLegend();
             _controller.Settings = settings;
         }
         private void SetLegendColor(bool minimumColor)
@@ -9200,7 +9191,7 @@ namespace PrePoMax
             if (_frmQuery.Visible) return;
             //
             SettingsContainer settings = _controller.Settings;
-            vtkMaxColorSpectrum colorSpectrum = settings.Legend.ColorSpectrum;
+            vtkMaxColorSpectrum colorSpectrum = settings.Post.ColorSpectrum;
             Color color = minimumColor ? colorSpectrum.MinColor : colorSpectrum.MaxColor;
             string title = minimumColor ? "Set Below Minimum Color" : "Set Above Maximum Color";
             //
@@ -9219,7 +9210,7 @@ namespace PrePoMax
         }
         private void ShowStatusBlockSettings()
         {
-            _frmSettings.SetSettingsToShow(Globals.StatusBlockSettingsName);
+            _frmSettings.SetSettingsToShow(Globals.WidgetSettingsName);
             tsmiSettings_Click(null, null);
         }
         // Viewport text editing
@@ -9406,8 +9397,8 @@ namespace PrePoMax
                     if (minimum >= maximum) throw new FormatException();
                     //
                     SettingsContainer settings = _controller.Settings;
-                    settings.Legend.ColorSpectrum.SetUserMinMax(minimum, maximum);
-                    settings.Legend.ColorSpectrum.MinMaxType = vtkColorSpectrumMinMaxType.Manual;
+                    settings.Post.ColorSpectrum.SetUserMinMax(minimum, maximum);
+                    settings.Post.ColorSpectrum.MinMaxType = vtkColorSpectrumMinMaxType.Manual;
                     //
                     EndViewportEdit();
                     _controller.Settings = settings;
@@ -12998,6 +12989,10 @@ namespace PrePoMax
         {
             InvokeIfRequired(_vtk.SetStatusBlockNumberFormat, numberFormat);
         }
+        public void SetStatusBlockDateTimeFormat(string dateFormat, string timeFormat, IFormatProvider formatProvider)
+        {
+            InvokeIfRequired(_vtk.SetStatusBlockDateTimeFormat, dateFormat, timeFormat, formatProvider);
+        }
         public void DrawStatusBlockBackground(bool drawBackground)
         {
             InvokeIfRequired(_vtk.DrawStatusBlockBackground, drawBackground);
@@ -13718,7 +13713,7 @@ namespace PrePoMax
             if (data == null) return;
             // An empty line contains only the date
             if (data.Length == 0 && _outputLines.Count > 0 &&
-                _outputLines.Last().Length == _numOfOutputDateChars) return;
+                _outputLines.Last().Length == _outputDateWidth) return;
             //
             InvokeIfRequired(() =>
             {
@@ -13738,7 +13733,9 @@ namespace PrePoMax
         }
         private void WriteLineToOutputWithDate(string data, bool isError)
         {
-            _outputLines.Add(DateTime.Now.ToString("MM/dd/yy HH:mm:ss").PadRight(_numOfOutputDateChars) + data);
+            string date = DateTime.Now.ToString(Globals.DateTimeFormat, Globals.DateTimeFormatProvider);
+            _outputDateWidth = Math.Max(_numOfOutputDateChars, date.Length + 3);
+            _outputLines.Add(date.PadRight(_outputDateWidth) + data);
             _outputLineIsMessage.Add(isError || IsWarningOrErrorLine(data));
             //
             if (_outputLines.Count > _numOfOutputLines)

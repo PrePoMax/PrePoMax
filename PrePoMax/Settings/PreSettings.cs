@@ -26,23 +26,9 @@ namespace PrePoMax
     {
         // Variables                                                                                                                
         [PmxKey(0)] private GeometrySelectModeEnum _geometrySelectMode;
-        [PmxKey(1)] private Color _primaryHighlightColor;
-        [PmxKey(2)] private Color _secondaryHighlightColor;
-        [PmxKey(3)] private Color _mouseHighlightColor;
-        [PmxKey(4)] private Color _constraintSymbolColor;
-        [PmxKey(5)] private Color _initialConditionSymbolColor;
-        [PmxKey(6)] private Color _boundaryConditionSymbolColor;
-        [PmxKey(7)] private Color _loadSymbolColor;
-        [PmxKey(8)] private Color _definedFieldSymbolColor;
-        [PmxKey(9)] private Color _splitToolSymbolColor;
         [PmxKey(10)] private int _symbolSize;
         [PmxKey(11)] private int _nodeSymbolSize;
         [PmxKey(12)] private bool _drawSymbolEdges;
-        //
-        [PmxKey(13)] private AnnotationBackgroundType _colorBarBackgroundType;
-        [PmxKey(14)] private bool _colorBarDrawBorder;
-        // The default colors a settings file was written with are brought up to date once when the defaults change
-        [PmxKey(15)] [OptionalField] private int _defaultColorsRevision;
         [PmxKey(16)] private bool _glowSmallSelectedItems;
 
 
@@ -52,55 +38,10 @@ namespace PrePoMax
             get { return _geometrySelectMode; }
             set { _geometrySelectMode = value; }
         }
-        public Color PrimaryHighlightColor
-        {
-            get { return _primaryHighlightColor; }
-            set { _primaryHighlightColor = value; }
-        }
-        public Color SecondaryHighlightColor
-        {
-            get { return _secondaryHighlightColor; }
-            set { _secondaryHighlightColor = value; }
-        }
-        public Color MouseHighlightColor
-        {
-            get { return _mouseHighlightColor; }
-            set { _mouseHighlightColor = value; }
-        }
         public bool GlowSmallSelectedItems
         {
             get { return _glowSmallSelectedItems; }
             set { _glowSmallSelectedItems = value; }
-        }
-        public Color ConstraintSymbolColor
-        {
-            get { return _constraintSymbolColor; }
-            set { _constraintSymbolColor = value; }
-        }
-        public Color InitialConditionSymbolColor
-        {
-            get { return _initialConditionSymbolColor; }
-            set { _initialConditionSymbolColor = value; }
-        }
-        public Color BoundaryConditionSymbolColor
-        {
-            get { return _boundaryConditionSymbolColor; }
-            set { _boundaryConditionSymbolColor = value; }
-        }
-        public Color LoadSymbolColor
-        {
-            get { return _loadSymbolColor; }
-            set { _loadSymbolColor = value; }
-        }
-        public Color DefinedFieldSymbolColor
-        {
-            get { return _definedFieldSymbolColor; }
-            set { _definedFieldSymbolColor = value; }
-        }
-        public Color SplitToolSymbolColor
-        {
-            get { return _splitToolSymbolColor; }
-            set { _splitToolSymbolColor = value; }
         }
         public int SymbolSize
         {
@@ -126,20 +67,6 @@ namespace PrePoMax
             get { return _drawSymbolEdges; }
             set { _drawSymbolEdges = value; }
         }
-        //
-        public AnnotationBackgroundType ColorBarBackgroundType
-        {
-            get { return _colorBarBackgroundType; }
-            set
-            {
-                if (value != _colorBarBackgroundType)
-                {
-                    _colorBarBackgroundType = value;
-                    if (_colorBarBackgroundType == AnnotationBackgroundType.White) _colorBarDrawBorder = true;
-                }
-            }
-        }
-        public bool ColorBarDrawBorder { get { return _colorBarDrawBorder; } set { _colorBarDrawBorder = value; } }
 
 
         // Constructors                                                                                                             
@@ -153,44 +80,13 @@ namespace PrePoMax
         public void CheckValues()
         {
         }
-        public void UpgradeDefaultColors()
-        {
-            if (_defaultColorsRevision < 1 && _primaryHighlightColor.ToArgb() == Color.Red.ToArgb())
-                _primaryHighlightColor = Color.DodgerBlue;
-            if (_defaultColorsRevision < 2)
-            {
-                if (_constraintSymbolColor.ToArgb() == Color.Yellow.ToArgb())
-                    _constraintSymbolColor = CaeModel.Constraint.DefaultColor;
-                if (_initialConditionSymbolColor.ToArgb() == Color.Orange.ToArgb())
-                    _initialConditionSymbolColor = CaeModel.InitialCondition.DefaultColor;
-                if (_boundaryConditionSymbolColor.ToArgb() == Color.Lime.ToArgb())
-                    _boundaryConditionSymbolColor = CaeModel.BoundaryCondition.DefaultColor;
-                if (_loadSymbolColor.ToArgb() == Color.RoyalBlue.ToArgb())
-                    _loadSymbolColor = CaeModel.Load.DefaultColor;
-                if (_definedFieldSymbolColor.ToArgb() == Color.Tomato.ToArgb())
-                    _definedFieldSymbolColor = CaeModel.DefinedField.DefaultColor;
-            }
-            _defaultColorsRevision = 2;
-        }
         public void Reset()
         {
-            _primaryHighlightColor = Color.DodgerBlue;
-            _secondaryHighlightColor = Color.Violet;
-            _mouseHighlightColor = Color.Orange;
             _glowSmallSelectedItems = true;
             _geometrySelectMode = GeometrySelectModeEnum.SelectLocation;
-            _constraintSymbolColor = CaeModel.Constraint.DefaultColor;
-            _initialConditionSymbolColor = CaeModel.InitialCondition.DefaultColor;
-            _boundaryConditionSymbolColor = CaeModel.BoundaryCondition.DefaultColor;
-            _loadSymbolColor = CaeModel.Load.DefaultColor;
-            _definedFieldSymbolColor = CaeModel.DefinedField.DefaultColor;
-            _splitToolSymbolColor = vtkControl.vtkMaxWidgetHighlight.BorderColor;
             _symbolSize = 50;
             _nodeSymbolSize = 5;
             _drawSymbolEdges = true;
-            //
-            _colorBarBackgroundType = AnnotationBackgroundType.None;
-            _colorBarDrawBorder = true;
         }
       
     }
