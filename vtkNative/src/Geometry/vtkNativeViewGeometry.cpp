@@ -463,7 +463,7 @@ namespace vtkn
             if (entry != OverlayParts.end()) entry->second->SetVisible(true);
         }
         ApplyEdgesVisibilityAndBackfaceCulling();
-        AdjustCameraDistanceAndClipping();
+        AdjustCameraAfterAdd();
     }
 
     void View::HideShowActor(PartActor* actor, bool visible)

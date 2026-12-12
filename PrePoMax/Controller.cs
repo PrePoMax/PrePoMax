@@ -107,6 +107,7 @@ namespace PrePoMax
         [NonSerialized] protected ShowItemIdsEnum _showItemIds;
         [NonSerialized] protected bool _itemIdsSuppressed;
         [NonSerialized] protected string _drawSymbolName;
+        [NonSerialized] protected List<string> _deferredSymbolFacePrefixesUnderHighlight;
         // Selection
         [NonSerialized] protected vtkSelectBy _selectBy;
         [NonSerialized] protected GeometrySelectModeEnum _geometrySelectMode;
@@ -14849,6 +14850,11 @@ namespace PrePoMax
             }
             //
             return relatedNames.ToArray();
+        }
+        public NamedClass[] GetRelatedModelItems(NamedClass[] items)
+        {
+            if (_model == null) return null;
+            return _model.GetRelatedItems(items);
         }
         public void ActivateDeactivateMeshSetupItem(string meshSetupItemName, bool active)
         {
@@ -33039,7 +33045,23 @@ namespace PrePoMax
             //
             if (obj != null && obj.Length > 0)
             {
-                foreach (var item in obj) Highlight3DObject(view, item, mouseOver);
+                // Hiding the symbol faces under a highlight walks every actor of the view, so the faces of all the
+                // highlighted items are hidden in one call, and the camera is adjusted once at the end
+                bool deferHiding = _deferredSymbolFacePrefixesUnderHighlight == null;
+                if (deferHiding) _deferredSymbolFacePrefixesUnderHighlight = new List<string>();
+                _form.SuspendCameraAdjustment();
+                try
+                {
+                    foreach (var item in obj) Highlight3DObject(view, item, mouseOver);
+                    //
+                    if (deferHiding && _deferredSymbolFacePrefixesUnderHighlight.Count > 0)
+                        _form.HideActorsUnderHighlight(_deferredSymbolFacePrefixesUnderHighlight.ToArray());
+                }
+                finally
+                {
+                    if (deferHiding) _deferredSymbolFacePrefixesUnderHighlight = null;
+                    _form.ResumeCameraAdjustment();
+                }
                 //
                 _form.AdjustCameraDistanceAndClipping();
             }
@@ -33130,6 +33152,14 @@ namespace PrePoMax
                     else if (obj is ContactPair cp)
                     {
                         HighlightContactPair(cp.Name);
+                    }
+                    else if (obj is SurfaceInteraction si)
+                    {
+                        HighlightSurfaceInteraction(si);
+                    }
+                    else if (obj is Material material)
+                    {
+                        HighlightMaterial(material);
                     }
                     else if (obj is InitialCondition ic)
                     {
@@ -34061,14 +34091,20 @@ namespace PrePoMax
         }
         private void HideSymbolFacesUnderHighlight(string symbolType, string itemName)
         {
-            _form.HideActorsUnderHighlight(new string[] { GetSymbolPrefixName(null, symbolType, itemName) });
+            HideSymbolFacesUnderHighlight(new string[] { GetSymbolPrefixName(null, symbolType, itemName) });
+        }
+        private void HideSymbolFacesUnderHighlight(string[] prefixNames)
+        {
+            if (_deferredSymbolFacePrefixesUnderHighlight != null)
+                _deferredSymbolFacePrefixesUnderHighlight.AddRange(prefixNames);
+            else _form.HideActorsUnderHighlight(prefixNames);
         }
         // An item edited in a form is in no step yet, so its faces are looked for under its name in every step
         private void HideStepSymbolFacesUnderHighlight(Step step, string symbolType, string itemName)
         {
             IEnumerable<Step> steps = step != null ? new Step[] { step } : _model.StepCollection.StepsList.ToArray();
             string[] prefixNames = steps.Select(s => GetSymbolPrefixName(s.Name, symbolType, itemName)).ToArray();
-            if (prefixNames.Length > 0) _form.HideActorsUnderHighlight(prefixNames);
+            if (prefixNames.Length > 0) HideSymbolFacesUnderHighlight(prefixNames);
         }
         public void HighlightConstraint(string constraintName)
         {
@@ -34138,6 +34174,85 @@ namespace PrePoMax
             {
                 HideSymbolFacesUnderHighlight("CONTACT_PAIR", contactPair.Name);
                 DrawContactPair(contactPair, Color.Red, Color.Red, vtkRendererLayer.Selection, false);
+            }
+        }
+        // A surface interaction may be used by hundreds of contact pairs, so the faces of all of them are drawn as one
+        // surface with one outline instead of as two surfaces per contact pair
+        public void HighlightSurfaceInteraction(SurfaceInteraction surfaceInteraction)
+        {
+            FeMesh mesh = DisplayedMesh;
+            HashSet<string> surfaceNames = new HashSet<string>();
+            foreach (NamedClass item in _model.GetRelatedItems(new NamedClass[] { surfaceInteraction }))
+            {
+                if (item is ContactPair contactPair)
+                {
+                    HideSymbolFacesUnderHighlight("CONTACT_PAIR", contactPair.Name);
+                    surfaceNames.Add(contactPair.MasterRegionName);
+                    surfaceNames.Add(contactPair.SlaveRegionName);
+                }
+            }
+            //
+            HashSet<Tuple<int, FeFaceName>> addedFaces = new HashSet<Tuple<int, FeFaceName>>();
+            List<int[]> cells = new List<int[]>();
+            List<ElementFaceType> elementFaceTypes = new List<ElementFaceType>();
+            HashSet<int> nodeIds = new HashSet<int>();
+            foreach (string surfaceName in surfaceNames)
+            {
+                if (surfaceName == null || !mesh.Surfaces.TryGetValue(surfaceName, out FeSurface surface)) continue;
+                //
+                if (surface.Type == FeSurfaceType.Element && surface.ElementFaces != null)
+                {
+                    ElementFaceType elementFaceType = surface.SurfaceFaceTypes == FeSurfaceFaceTypes.ShellEdgeFaces ?
+                                                      ElementFaceType.Edge : ElementFaceType.Face;
+                    foreach (var entry in surface.ElementFaces)
+                    {
+                        if (!mesh.ElementSets.TryGetValue(entry.Value, out FeElementSet elementSet)) continue;
+                        foreach (int elementId in elementSet.Labels)
+                        {
+                            if (!addedFaces.Add(new Tuple<int, FeFaceName>(elementId, entry.Key))) continue;
+                            cells.Add(mesh.Elements[elementId].GetVtkCellFromFaceName(entry.Key));
+                            elementFaceTypes.Add(elementFaceType);
+                        }
+                    }
+                }
+                else if (surface.Type == FeSurfaceType.Node &&
+                         mesh.NodeSets.TryGetValue(surface.NodeSetName, out FeNodeSet nodeSet))
+                    nodeIds.UnionWith(nodeSet.Labels);
+            }
+            //
+            if (cells.Count > 0) HighlightSurface(cells.ToArray(), elementFaceTypes.ToArray(), false);
+            if (nodeIds.Count > 0)
+                DrawNodes("Highlight", nodeIds.ToArray(), Color.Red, vtkRendererLayer.Selection, out _, -1, false);
+        }
+        // The regions of all the sections that use the material are drawn as one set of elements
+        public void HighlightMaterial(Material material)
+        {
+            FeMesh mesh = DisplayedMesh;
+            HashSet<int> elementIds = new HashSet<int>();
+            foreach (NamedClass item in _model.GetRelatedItems(new NamedClass[] { material }))
+            {
+                if (!(item is Section section)) continue;
+                //
+                if (section.RegionType == RegionTypeEnum.PartName)
+                    AddPartElementIds(mesh, new string[] { section.RegionName }, elementIds);
+                else if (section.RegionType == RegionTypeEnum.ElementSetName &&
+                         mesh.ElementSets.TryGetValue(section.RegionName, out FeElementSet elementSet))
+                {
+                    if (elementSet.CreatedFromParts)
+                        AddPartElementIds(mesh, mesh.GetPartNamesFromPartIds(elementSet.Labels), elementIds);
+                    else elementIds.UnionWith(elementSet.Labels);
+                }
+            }
+            //
+            if (elementIds.Count > 0) HighlightElements(elementIds.ToArray());
+        }
+        private static void AddPartElementIds(FeMesh mesh, string[] partNames, HashSet<int> elementIds)
+        {
+            if (partNames == null) return;
+            foreach (string partName in partNames)
+            {
+                if (partName != null && mesh.Parts.TryGetValue(partName, out BasePart part))
+                    elementIds.UnionWith(part.Labels);
             }
         }
         public void HighlightInitialCondition(string initialConditionName)

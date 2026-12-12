@@ -390,6 +390,8 @@ namespace UserControls
         // Returns the names of the geometry items related to the given focused items
         // (a part -> the mesh setup items that reference it, and a mesh setup item -> the parts it references).
         public Func<NamedClass[], string[]> GetRelatedGeometryItemNames;
+        // Returns the model items the given focused items use and the model items that use them
+        public Func<NamedClass[], NamedClass[]> GetRelatedModelItems;
         // Returns the names of the parts the given mesh setup items are defined on, as they are meshed
         public Func<string[], string[]> GetPartNamesToMeshFromMeshSetupItems;
         // Returns whether the given geometry part, or a part of the given compound, has small features
@@ -2333,11 +2335,13 @@ namespace UserControls
         {
             CodersLabTreeView tree = (CodersLabTreeView)sender;
             foreach (TreeNode node in tree.Nodes) SetAllNodesStatusIcons(node);
+            if (tree == cltvModel) UpdateRelatedNodesHighlight();
         }
         private void cltv_AfterExpand(object sender, TreeViewEventArgs e)
         {
             CodersLabTreeView tree = (CodersLabTreeView)sender;
             foreach (TreeNode node in tree.Nodes) SetAllNodesStatusIcons(node);
+            if (tree == cltvModel) UpdateRelatedNodesHighlight();
         }
         public void cltv_KeyDown(object sender, KeyEventArgs e)
         {
@@ -2502,20 +2506,57 @@ namespace UserControls
             //
             timerMouseMove.Stop();
         }
-        // Highlights the geometry items related to the currently focused items (selected + mouse-over)
-        // with the related (light green) highlight. Only the geometry tree shows part <-> mesh-setup-item
-        // relations; on the other trees any related highlight is cleared.
+        // Highlights the items related to the currently focused items (selected + mouse-over) with the related
+        // highlight: in the geometry tree part <-> mesh setup item relations, in the model tree the items an item
+        // uses and the items that use it. On the results tree any related highlight is cleared.
         private void UpdateRelatedNodesHighlight()
         {
             CodersLabTreeView tree = GetActiveTree();
-            if (tree != cltvGeometry || GetRelatedGeometryItemNames == null)
+            if (tree != cltvGeometry) cltvGeometry.SetRelatedNodes(null);
+            if (tree != cltvModel) cltvModel.SetRelatedNodes(null);
+            //
+            if (tree == cltvGeometry) UpdateRelatedGeometryNodesHighlight();
+            else if (tree == cltvModel) UpdateRelatedModelNodesHighlight();
+        }
+        private void UpdateRelatedModelNodesHighlight()
+        {
+            List<NamedClass> focusItems = GetRelatedHighlightFocusItems(cltvModel);
+            NamedClass[] relatedItems = null;
+            if (focusItems.Count > 0 && GetRelatedModelItems != null) relatedItems = GetRelatedModelItems(focusItems.ToArray());
+            if (relatedItems == null || relatedItems.Length == 0)
             {
-                cltvGeometry.SetRelatedNodes(null);
+                cltvModel.SetRelatedNodes(null);
                 return;
             }
-            // Gather the focused items. When nodes are selected, the related highlight tracks the
-            // selection only; the node under the mouse contributes only when nothing is selected (otherwise
-            // an item could be highlighted both from the selection and from the hover).
+            //
+            HashSet<NamedClass> relatedItemSet = new HashSet<NamedClass>(relatedItems);
+            HashSet<TreeNode> relatedNodes = new HashSet<TreeNode>();
+            AddRelatedModelNodes(cltvModel.Nodes, relatedItemSet, relatedNodes);
+            cltvModel.SetRelatedNodes(relatedNodes);
+        }
+        private void AddRelatedModelNodes(TreeNodeCollection nodes, HashSet<NamedClass> relatedItems,
+                                          HashSet<TreeNode> relatedNodes)
+        {
+            foreach (TreeNode node in nodes)
+            {
+                if (node.Tag is NamedClass item && relatedItems.Contains(item))
+                {
+                    // A related node inside a collapsed branch is shown on the collapsed node that hides it
+                    TreeNode visibleNode = node;
+                    for (TreeNode parent = node.Parent; parent != null; parent = parent.Parent)
+                    {
+                        if (!parent.IsExpanded) visibleNode = parent;
+                    }
+                    relatedNodes.Add(visibleNode);
+                }
+                AddRelatedModelNodes(node.Nodes, relatedItems, relatedNodes);
+            }
+        }
+        // When nodes are selected, the related highlight tracks the selection only; the node under the mouse
+        // contributes only when nothing is selected (otherwise an item could be highlighted both from the selection
+        // and from the hover).
+        private List<NamedClass> GetRelatedHighlightFocusItems(CodersLabTreeView tree)
+        {
             List<NamedClass> focusItems = new List<NamedClass>();
             foreach (TreeNode selectedNode in tree.SelectedNodes)
             {
@@ -2530,7 +2571,17 @@ namespace UserControls
                     focusItems.AddRange(GetSplitSubPartCellItems(overNode));
                 else if (overNode != null && overNode.Tag is NamedClass overItem) focusItems.Add(overItem);
             }
-            //
+            return focusItems;
+        }
+        private void UpdateRelatedGeometryNodesHighlight()
+        {
+            CodersLabTreeView tree = cltvGeometry;
+            if (GetRelatedGeometryItemNames == null)
+            {
+                tree.SetRelatedNodes(null);
+                return;
+            }
+            List<NamedClass> focusItems = GetRelatedHighlightFocusItems(tree);
             if (focusItems.Count == 0)
             {
                 tree.SetRelatedNodes(null);

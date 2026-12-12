@@ -1371,6 +1371,127 @@ namespace CaeModel
             }
             return elementOrientations;
         }
+        // Returns the items that the given items use and the items that use them, one level deep in both directions,
+        // so that the model tree can show the connections between items
+        public NamedClass[] GetRelatedItems(NamedClass[] items)
+        {
+            if (items == null || items.Length == 0) return new NamedClass[0];
+            //
+            HashSet<NamedClass> focusItems = new HashSet<NamedClass>(items);
+            HashSet<NamedClass> relatedItems = new HashSet<NamedClass>();
+            foreach (NamedClass item in GetItemsThatReferenceOtherItems())
+            {
+                List<NamedClass> referencedItems = GetReferencedItems(item);
+                if (focusItems.Contains(item)) relatedItems.UnionWith(referencedItems);
+                //
+                foreach (NamedClass referencedItem in referencedItems)
+                {
+                    if (focusItems.Contains(referencedItem))
+                    {
+                        relatedItems.Add(item);
+                        break;
+                    }
+                }
+            }
+            relatedItems.ExceptWith(focusItems);
+            //
+            return relatedItems.ToArray();
+        }
+        private List<NamedClass> GetItemsThatReferenceOtherItems()
+        {
+            List<NamedClass> items = new List<NamedClass>();
+            if (_mesh != null)
+            {
+                items.AddRange(_mesh.Surfaces.Values);
+                items.AddRange(_mesh.ReferencePoints.Values);
+            }
+            items.AddRange(_sections.Values);
+            items.AddRange(_materialOrientations.Values);
+            items.AddRange(_constraints.Values);
+            items.AddRange(_contactPairs.Values);
+            items.AddRange(_distributions.Values);
+            items.AddRange(_initialConditions.Values);
+            foreach (Step step in _stepCollection.StepsList)
+            {
+                items.AddRange(step.HistoryOutputs.Values);
+                items.AddRange(step.BoundaryConditions.Values);
+                items.AddRange(step.Loads.Values);
+                items.AddRange(step.DefinedFields.Values);
+            }
+            return items;
+        }
+        private List<NamedClass> GetReferencedItems(NamedClass item)
+        {
+            List<NamedClass> referencedItems = new List<NamedClass>();
+            //
+            if (item is IMultiRegion multiRegion)
+                AddRegionItem(multiRegion.RegionType, multiRegion.RegionName, referencedItems);
+            if (item is IMasterSlaveMultiRegion masterSlaveMultiRegion)
+            {
+                AddRegionItem(masterSlaveMultiRegion.MasterRegionType, masterSlaveMultiRegion.MasterRegionName,
+                              referencedItems);
+                AddRegionItem(masterSlaveMultiRegion.SlaveRegionType, masterSlaveMultiRegion.SlaveRegionName,
+                              referencedItems);
+            }
+            if (item is IDistribution distributionItem)
+                AddNamedItem(_distributions, distributionItem.DistributionName, referencedItems);
+            //
+            if (item is CompositeShellSection compositeShellSection)
+            {
+                foreach (string materialName in compositeShellSection.GetMaterialNames())
+                    AddNamedItem(_materials, materialName, referencedItems);
+            }
+            else if (item is Section section) AddNamedItem(_materials, section.MaterialName, referencedItems);
+            else if (item is ContactPair contactPair)
+                AddNamedItem(_surfaceInteractions, contactPair.SurfaceInteractionName, referencedItems);
+            else if (item is BoundaryCondition boundaryCondition)
+            {
+                AddNamedItem(_amplitudes, boundaryCondition.AmplitudeName, referencedItems);
+                if (_mesh != null)
+                    AddNamedItem(_mesh.CoordinateSystems, boundaryCondition.CoordinateSystemName, referencedItems);
+            }
+            else if (item is Load load)
+            {
+                AddNamedItem(_amplitudes, load.AmplitudeName, referencedItems);
+                if (_mesh != null) AddNamedItem(_mesh.CoordinateSystems, load.CoordinateSystemName, referencedItems);
+            }
+            else if (item is DefinedField definedField)
+                AddNamedItem(_amplitudes, definedField.AmplitudeName, referencedItems);
+            else if (item is MaterialOrientation materialOrientation)
+            {
+                if (_mesh != null)
+                    AddNamedItem(_mesh.CoordinateSystems, materialOrientation.CoordinateSystemName, referencedItems);
+            }
+            else if (item is Distribution distribution)
+            {
+                if (_mesh != null)
+                    AddNamedItem(_mesh.CoordinateSystems, distribution.CoordinateSystemName, referencedItems);
+            }
+            else if (item is FeSurface surface && surface.CreatedFrom == FeSurfaceCreatedFrom.NodeSet)
+            {
+                if (_mesh != null) AddNamedItem(_mesh.NodeSets, surface.CreatedFromNodeSetName, referencedItems);
+            }
+            //
+            return referencedItems;
+        }
+        private void AddRegionItem(RegionTypeEnum regionType, string regionName, List<NamedClass> items)
+        {
+            if (regionType == RegionTypeEnum.ContactPair) AddNamedItem(_contactPairs, regionName, items);
+            if (_mesh == null) return;
+            //
+            if (regionType == RegionTypeEnum.PartName) AddNamedItem(_mesh.Parts, regionName, items);
+            else if (regionType == RegionTypeEnum.NodeSetName) AddNamedItem(_mesh.NodeSets, regionName, items);
+            else if (regionType == RegionTypeEnum.ElementSetName) AddNamedItem(_mesh.ElementSets, regionName, items);
+            else if (regionType == RegionTypeEnum.SurfaceName) AddNamedItem(_mesh.Surfaces, regionName, items);
+            else if (regionType == RegionTypeEnum.ReferencePointName)
+                AddNamedItem(_mesh.ReferencePoints, regionName, items);
+        }
+        private static void AddNamedItem<T>(IDictionary<string, T> dictionary, string name, List<NamedClass> items)
+            where T : NamedClass
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            if (dictionary.TryGetValue(name, out T item)) items.Add(item);
+        }
         public bool RegionValid(IMultiRegion multiRegion)
         {
             if (multiRegion.RegionType == RegionTypeEnum.NodeSetName && _mesh.NodeSets.ContainsKey(multiRegion.RegionName))

@@ -422,6 +422,7 @@ namespace PrePoMax
                 _modelTree.GetNextPartGroupName = _controller.GetNextPartGroupName;
                 _modelTree.CheckPartGroupName = _controller.CheckPartGroupName;
                 _modelTree.GetRelatedGeometryItemNames = _controller.GetRelatedGeometryItemNames;
+                _modelTree.GetRelatedModelItems = _controller.GetRelatedModelItems;
                 _modelTree.GetPartNamesToMeshFromMeshSetupItems = _controller.GetPartNamesToMeshFromMeshSetupItems;
                 _modelTree.HasSmallFeatures = _controller.HasSmallFeatures;
                 _modelTree.IsApplicationBusy = IsBusyForUserInput;

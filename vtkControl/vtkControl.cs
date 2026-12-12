@@ -3341,14 +3341,24 @@ namespace vtkControl
         // blend with that face, so the face of the highlighted item is hidden until the selection is cleared
         public void HideActorsUnderHighlight(string[] actorNamePrefixes)
         {
+            HashSet<string> exactNames = new HashSet<string>(actorNamePrefixes);
+            string[] prefixesWithSeparator = new string[actorNamePrefixes.Length];
+            for (int i = 0; i < actorNamePrefixes.Length; i++)
+                prefixesWithSeparator[i] = actorNamePrefixes[i] + Globals.NameSeparator;
+            //
             List<string> names = new List<string>();
             foreach (var entry in _actors)
             {
                 if (entry.Value.IsAPart || !entry.Value.VtkMaxActorVisible ||
                     _actorsHiddenUnderHighlight.ContainsKey(entry.Key)) continue;
-                foreach (var prefix in actorNamePrefixes)
+                if (exactNames.Contains(entry.Key))
                 {
-                    if (entry.Key == prefix || entry.Key.StartsWith(prefix + Globals.NameSeparator))
+                    names.Add(entry.Key);
+                    continue;
+                }
+                foreach (var prefix in prefixesWithSeparator)
+                {
+                    if (entry.Key.StartsWith(prefix, StringComparison.Ordinal))
                     {
                         names.Add(entry.Key);
                         break;
