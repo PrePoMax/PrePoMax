@@ -36,6 +36,8 @@ namespace CaeMesh
         private const int MinNumberOfLineElements = 2;
         // A lens face is thin when its line must carry more elements than this times the number its length asks for
         private const double ThinLineFactor = 1.25;
+        // The equal counts a thin lens face asks for raise the side of fewer elements at most this many times
+        private const double MaxThinSideRaiseFactor = 2;
         // The pieces round a reentrant pole take their counts from the lines between them, which can stretch them
         private const double MaxFanEdgeSizeFactor = 2;
 
@@ -215,6 +217,20 @@ namespace CaeMesh
             int difference = Math.Abs(counts[0] - counts[1]);
             int numOfLineElements = (difference + difference % 2) / 2 + MinNumberOfLineElements;
             return numOfLineElements > ThinLineFactor * Math.Max(MinNumberOfLineElements, width / meanLength);
+        }
+        /// <summary>
+        /// Why the thin two-sided face (IsThin) takes no lens grid as fine as the counts of its sides ask for,
+        /// null when it does: the side of more carries more than MaxThinSideRaiseFactor times the elements of the
+        /// other, which the equal counts that keep its line as coarse as it is long raise to about its own, as the
+        /// elements of the longer side are not made longer than the maximum element size. Either way its grid is far
+        /// finer than the size asks, across or along the side of fewer.
+        /// </summary>
+        public static string GetUnequalSidesReason(LensFace face, Dictionary<int, int> edgeIdCount)
+        {
+            int[] counts = face.SideEdgeIds.Select(side => side.Sum(edgeId => edgeIdCount[edgeId])).ToArray();
+            if (Math.Max(counts[0], counts[1]) <= MaxThinSideRaiseFactor * Math.Min(counts[0], counts[1])) return null;
+            return "its sides carry " + counts[0] + " and " + counts[1] + " elements, too unequal for a grid as fine " +
+                   "as they ask";
         }
         /// <summary>
         /// Whether a corner of the three- or four-sided face, which carries gmsh ids, is a pole of its surface.

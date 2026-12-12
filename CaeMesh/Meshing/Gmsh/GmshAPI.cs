@@ -73,6 +73,8 @@ namespace CaeMesh
         // surface
         private List<LensFace> _lensFaces = new List<LensFace>();
         private Dictionary<int, LensFace> _lensFallbackFaces = new Dictionary<int, LensFace>();
+        // The lens faces of a shell whose grid, laid on the face alone, was refused before the balance
+        private HashSet<int> _refusedLensFaceIds = new HashSet<int>();
         private Dictionary<int, string> _quadDominantOddTotalReasons = new Dictionary<int, string>();
         // The planes a shell is its own mirror image across, with the mesh sizes set on it, which its element counts
         // and its nodes are mirrored across
@@ -873,9 +875,9 @@ namespace CaeMesh
             // Recombine all. gmsh refuses a full-quad recombination of a periodic surface ("Full-quad recombination not
             // ready yet for periodic surfaces"), so the tubes, whose mesh GmshTubeMesher replaces, and the caps whose grid
             // was refused are left out of it, and so are the lens faces and the three- and four-sided faces with a pole
-            // on a periodic surface, a sphere or a cone, whose grid was refused or that wait for the grid of their
-            // submapped face to be refused, and the three-sided, submapped and ring faces on a periodic surface - a
-            // cylinder -, whose grid replaces gmsh's mesh after it
+            // on a periodic surface, a sphere or a cone, whose grid was refused, on the face alone as well, or that wait
+            // for the grid of their submapped face to be refused, and the three-sided, submapped and ring faces on a
+            // periodic surface - a cylinder -, whose grid replaces gmsh's mesh after it
             HashSet<int> unrecombinedSurfaceIds = new HashSet<int>();
             bool fullQuad = IsFullQuad(gmshSetupItem.AlgorithmRecombine);
             if (fullQuad)
@@ -883,6 +885,7 @@ namespace CaeMesh
                 unrecombinedSurfaceIds.UnionWith(_tubeFaces.Select(face => face.FaceId));
                 unrecombinedSurfaceIds.UnionWith(_capFaces.Select(face => face.FaceId));
                 unrecombinedSurfaceIds.UnionWith(_lensFaces.Select(face => face.FaceId).Concat(_lensFallbackFaces.Keys)
+                                                           .Concat(_refusedLensFaceIds)
                                                            .Concat(poleThreeBlockSurfaceIds)
                                                            .Concat(_poleFourSidedFaces.Select(face => face.FaceId))
                                                            .Concat(_threeBlockFaces.Select(face => face.FaceId))
@@ -6965,10 +6968,11 @@ namespace CaeMesh
         }
         /// <summary>
         /// Settles, once the edges carry their first 1D mesh, which two-sided lens sources are thin
-        /// (GmshLensMesher.IsThin) and the kind of every submapped source that is a lens face as well, by the trial of
-        /// the shell faces (IsBetterAsLensFace) on its own edges: one that becomes a lens source leaves the submapped
-        /// sources. The edges meshed for the trials are meshed again with the counts they had, which the interval
-        /// assignment then reads.
+        /// (GmshLensMesher.IsThin), which lens sources are laid as such, and the kind of every submapped source that is a
+        /// lens face as well, by the trials of the shell faces on their own edges: a lens source whose grid is not kept
+        /// (IsLensGridKept) is meshed free, before any row of the interval assignment asks for its counts, and a
+        /// submapped one that is better as a lens face (IsBetterAsLensFace) becomes a lens source. The edges meshed for
+        /// the trials are meshed again with the counts they had, which the interval assignment then reads.
         /// </summary>
         private void ChooseSubmapLensSweepSources()
         {
@@ -6983,7 +6987,6 @@ namespace CaeMesh
                                                        _sources.Submaps[faceId].AllEdgeIds)).Distinct())
                 naturalCounts[edgeId] = SweepWallTopology.GetElementCount(edgeId);
             _sources.MarkThinLenses(naturalCounts);
-            if (_sources.FallbackLenses.Count == 0) return;
             //
             HashSet<int> pinnedEdgeIds = new HashSet<int>(naturalCounts.Keys.Where(edgeId => IsFixedEdgeCount(edgeId)));
             Dictionary<int, int> maxSizeCounts = GetMaxSizeCounts(naturalCounts);
@@ -6994,6 +6997,13 @@ namespace CaeMesh
                 return length;
             };
             HashSet<int> trialEdgeIds = new HashSet<int>();
+            string reason;
+            foreach (var face in _sources.Lenses.Values.OrderBy(face => face.FaceId).ToArray())
+            {
+                if (!IsLensGridKept(face, _sources.IsThinLens(face.FaceId), naturalCounts, pinnedEdgeIds, maxSizeCounts,
+                                    _fullQuadSourceIds.Contains(face.FaceId), trialEdgeIds, out _, out _, out reason))
+                    FreeLensSource(face.FaceId, reason);
+            }
             foreach (var surfaceId in _sources.FallbackLenses.Keys.OrderBy(id => id).ToArray())
             {
                 LensFace lensFace = _sources.FallbackLenses[surfaceId];
@@ -7284,7 +7294,9 @@ namespace CaeMesh
         /// of its sides, or LensFace.MinNumberOfElementsInLoop on its loop when it has one corner or none, with the
         /// tier of the pairs, and is meshed by GmshLensMesher before gmsh meshes the surfaces; one the balance cannot
         /// keep is meshed free like a cap. A thin two-sided lens face (GmshLensMesher.IsThin) also asks for equal
-        /// counts on its two sides, at the weakest tier. A lens face with no straight edge is not submapped at all. A
+        /// counts on its two sides, at the weakest tier. A lens face joins only when its grid, laid on the face alone,
+        /// is kept (IsLensGridKept); otherwise it is meshed free before it asks for any count, as a thin face whose
+        /// sides are too unequal for its grid is. A lens face with no straight edge is not submapped at all. A
         /// lens face the submapping also keeps joins the balance as the kind whose grid, laid on the face alone, is
         /// the better one (IsBetterAsLensFace). One that stays submapped and whose grid the balanced counts refuse
         /// joins one more balance as a lens face, as does one dropped by the balance as a submapped face; a submapped
@@ -7586,6 +7598,17 @@ namespace CaeMesh
                 if (face.HasSearchedTurns) face.WithoutArcStrips = true;
             }
             HashSet<int> trialEdgeIds = new HashSet<int>();
+            // A lens face whose grid, laid on the face alone, is not kept is meshed free before it asks for any count
+            string lensReason;
+            foreach (var face in lenses.ToArray())
+            {
+                if (IsLensGridKept(face, thinLensFaceIds.Contains(face.FaceId), naturalCounts, pinnedEdgeIds,
+                                   maxSizeCounts, fullQuad, trialEdgeIds, out _, out _, out lensReason)) continue;
+                lenses.Remove(face);
+                thinLensFaceIds.Remove(face.FaceId);
+                _refusedLensFaceIds.Add(face.FaceId);
+                WriteLensFreeMessage(face.FaceId, lensReason);
+            }
             foreach (var face in submapped.Where(face => _lensFallbackFaces.ContainsKey(face.FaceId)).ToArray())
             {
                 LensFace lensFace = _lensFallbackFaces[face.FaceId];
@@ -8713,10 +8736,9 @@ namespace CaeMesh
         /// submapped grid is laid on the counts the submapping asks for the face balanced alone, and when these cannot
         /// be balanced or the grid is refused it is a lens face; when the worst corner of the grid in space is
         /// _minKeptSubmapLensScaledJacobian at least, and no corner of it on a fine convex arc had to be meshed again,
-        /// it stays submapped; otherwise its lens grid is laid on the counts a lens face asks for alone, and it is a
-        /// lens face when that grid is kept with a better worst corner and no element edge longer than
-        /// _maxChosenLensEdgeSizeFactor times the maximum element size. The edges are meshed again for each trial, and
-        /// gathered in trialEdgeIds.
+        /// it stays submapped; otherwise it is a lens face when its lens grid is kept (IsLensGridKept) with a better
+        /// worst corner and no element edge longer than _maxChosenLensEdgeSizeFactor times the maximum element size.
+        /// The edges are meshed again for each trial, and gathered in trialEdgeIds.
         /// </summary>
         private bool IsBetterAsLensFace(SubmapFace submapFace, LensFace lensFace, bool thin,
                                         Dictionary<int, int> naturalCounts, HashSet<int> pinnedEdgeIds,
@@ -8733,17 +8755,36 @@ namespace CaeMesh
             if (!GmshSubmapMesher.Evaluate(submapFace, out submapMinScaledJacobian, out reason, out refinedCorners))
                 return true;
             if (submapMinScaledJacobian >= _minKeptSubmapLensScaledJacobian && !refinedCorners) return false;
-            Dictionary<int, int> lensCounts = GetLensTrialCounts(lensFace, thin, naturalCounts, pinnedEdgeIds,
-                                                                 maxSizeCounts, fullQuad);
-            if (lensCounts == null) return false;
-            MeshTrialEdges(lensCounts, trialEdgeIds);
             double lensMinScaledJacobian;
             double lensLongestEdgeLength;
-            if (!GmshLensMesher.Evaluate(lensFace, out lensMinScaledJacobian, out lensLongestEdgeLength, out reason))
-                return false;
+            if (!IsLensGridKept(lensFace, thin, naturalCounts, pinnedEdgeIds, maxSizeCounts, fullQuad, trialEdgeIds,
+                                out lensMinScaledJacobian, out lensLongestEdgeLength, out reason)) return false;
             double maxSize = GetMaxElementSize();
             if (maxSize > 0 && lensLongestEdgeLength > _maxChosenLensEdgeSizeFactor * maxSize) return false;
             return lensMinScaledJacobian > submapMinScaledJacobian;
+        }
+        /// <summary>
+        /// Whether the lens face is laid as one, by a trial on the face alone before its counts are balanced with the
+        /// faces beside it: a thin two-sided face whose sides are too unequal for its grid
+        /// (GmshLensMesher.GetUnequalSidesReason) is none, and the grid of another, laid on the counts a lens face asks
+        /// for alone, must be kept (GmshLensMesher.Evaluate). Also the worst scaled Jacobian of a quad corner of the grid
+        /// and the length of its longest element edge, or the reason it is none. The edges are meshed again for the
+        /// trial, and gathered in trialEdgeIds.
+        /// </summary>
+        private bool IsLensGridKept(LensFace face, bool thin, Dictionary<int, int> naturalCounts,
+                                    HashSet<int> pinnedEdgeIds, Dictionary<int, int> maxSizeCounts, bool fullQuad,
+                                    HashSet<int> trialEdgeIds, out double minScaledJacobian,
+                                    out double longestEdgeLength, out string reason)
+        {
+            minScaledJacobian = double.NaN;
+            longestEdgeLength = double.NaN;
+            Dictionary<int, int> lensCounts = GetLensTrialCounts(face, thin, naturalCounts, pinnedEdgeIds, maxSizeCounts,
+                                                                 fullQuad, out reason);
+            if (lensCounts == null) return false;
+            reason = thin ? GmshLensMesher.GetUnequalSidesReason(face, naturalCounts) : null;
+            if (reason != null) return false;
+            MeshTrialEdges(lensCounts, trialEdgeIds);
+            return GmshLensMesher.Evaluate(face, out minScaledJacobian, out longestEdgeLength, out reason);
         }
         /// <summary>
         /// Whether the submapped grid of the face is kept on the given counts of its edges, which are meshed again with
@@ -9002,11 +9043,12 @@ namespace CaeMesh
             return IsSubmapGridKept(face, raisedCounts, trialEdgeIds);
         }
         /// <summary>
-        /// The counts the edges of the lens face are balanced to alone, or null when its rows cannot be kept.
+        /// The counts the edges of the lens face are balanced to alone, or null, with the reason, when its rows cannot be
+        /// kept.
         /// </summary>
         private Dictionary<int, int> GetLensTrialCounts(LensFace face, bool thin, Dictionary<int, int> naturalCounts,
                                                         HashSet<int> pinnedEdgeIds, Dictionary<int, int> maxSizeCounts,
-                                                        bool fullQuad)
+                                                        bool fullQuad, out string reason)
         {
             Dictionary<int, int> edgeIdCount = GetTrialStartCounts(face.AllEdgeIds, naturalCounts, pinnedEdgeIds);
             Dictionary<int, int> edgeIdMultiples = new Dictionary<int, int>();
@@ -9029,13 +9071,15 @@ namespace CaeMesh
                                                      face.NumberOfSides != 2 ? loops : null,
                                                      LensFace.MinNumberOfElementsInLoop);
             }
-            catch (CaeException)
+            catch (CaeException ex)
             {
+                reason = GmshLensMesher.ToReason(ex.Message);
                 return null;
             }
-            if (face.GetCountReason(edgeIdCount) != null ||
-                (fullQuad && edgeIdCount.Values.Any(count => count % 2 != 0))) return null;
-            return edgeIdCount;
+            reason = face.GetCountReason(edgeIdCount);
+            if (reason == null && fullQuad && edgeIdCount.Values.Any(count => count % 2 != 0))
+                reason = "the full-quad recombination halves an edge of an odd number of elements";
+            return reason == null ? edgeIdCount : null;
         }
         private Dictionary<int, int> GetTrialStartCounts(int[] edgeIds, Dictionary<int, int> naturalCounts,
                                                          HashSet<int> pinnedEdgeIds)

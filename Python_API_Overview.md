@@ -1224,7 +1224,12 @@ at least, the loop of a face with one corner or none 8 at least, with the other 
 half cylinder carries the count of the cylinder. A thin lens face, whose line would otherwise carry far
 more elements than its length asks for because its sides carry different counts (a flat circular segment, whose arc is
 given more elements than its chord), also asks for equal counts on its two sides, at the weakest tier, which never
-changes a number set on an edge or a structured face. Once its pieces are laid, the nodes inside the face (those of the
+changes a number set on an edge or a structured face. A lens face joins the balance only when its grid, laid first on
+the face alone on the counts it asks for there, is kept; otherwise it is meshed free on the counts its size asks for,
+with the lens message, before it moves any count. So is a thin face whose sides are too unequal for its grid, one side
+carrying more than twice the elements of the other, which the equal counts would raise to about its own (a hook-shaped plate with a short straight back
+edge and a long smooth outline, whose back edge was raised to the count of the outline): its grid would be far finer
+than the size asks either way. Once its pieces are laid, the nodes inside the face (those of the
 line included) are smoothed together on the surface itself, in space, so that the grid lines run on smoothly across
 the line on any surface, a pole or a seam of it no obstacle; the smoothed grid is kept only when it is no worse in
 space. The grid of a submapped, a ring and a 3-sided face on a curved surface is smoothed on the surface the same way
@@ -1345,7 +1350,9 @@ a disc, an ellipse, a half disc, a teardrop, a stadium, the lune of a sphere - a
 submapping as on a shell (one with no straight edge is never submapped): the rows that tie the counts
 of such a source are given up at a price rather than refuse the sweep, also
 when the numbers of elements set on its edges make the grid impossible, and the source is then meshed free with a
-message, as is one whose grid would fold or have a quad corner below 0.2; under
+message, as is one whose grid would fold or have a quad corner below 0.2 - judged, as on a shell, on the source alone
+before the interval assignment, so such a source and a thin one with sides too unequal for its grid keep the counts
+their size asks for; under
 `algorithm_2d='QuadWild'` a submapped, ring or lens source is left to gmsh. A curved submapped or ring source and,
 under `algorithm_2d='QuasiStructuredQuad'`, a lens source are not structured this way.
 A submapped source is found and laid as the same face of a shell is: where its loops start and which way they run

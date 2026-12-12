@@ -205,7 +205,7 @@ def check_baseline(label, grid):
         "hole plate": "9a70daade7aa049577d0d3137d71f2e4f2fc79c2a531b59c86b56386162033b0",
         "below threshold with fixed vertices": "6112b70cbf9f86544be1a2e3e3ec852c4a5f64c8844fd6afb359ea1e46fbc850",
         "below threshold with a free neighbour": "6b6d169a22a7db65f868e428050c51715a0bfd1f1bf6e11c9d5023ed484920da",
-        "all edges fixed": "f4db3849465e14aab4aa14e0e43a39e7a916f375e608f28caea3fd3bc9aeafe3",
+        "all edges fixed": "7719c0008b532c7572242f6cf7b104b882e1680fe5849bb0bc5c2410788e3c83",
     }
     check(grid.fingerprint() == fingerprints[label], label + " differs from its baseline mesh")
 
@@ -482,7 +482,7 @@ check(3.4 < lean < 3.45, "the chain with an initial lean of 6.49 degrees did not
 
 grid, lean, worst, output = measure("all edges fixed", 3450, ((30, 0, 12),),
                                    lambda g: fractions_lean([g.row(0), g.row(40)], 40))
-check(17 < lean < 18, "the fixed chain did not retain its above-threshold lean")
+check(21 < lean < 22, "the fixed chain did not retain its above-threshold lean")
 check_baseline("all edges fixed", grid)
 
 
