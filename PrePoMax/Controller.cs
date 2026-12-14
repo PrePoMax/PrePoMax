@@ -2990,6 +2990,8 @@ namespace PrePoMax
                     }
                     //
                     if (File.Exists(partFileName)) File.Delete(partFileName);
+                    string colorsFileName = Path.ChangeExtension(partFileName, ".colors");
+                    if (File.Exists(colorsFileName)) File.Delete(colorsFileName);
                 }
                 if (nodeIdElementIdsOutdated) _model.Geometry?.UpdateNodeIdElementIds();
             }
@@ -3034,7 +3036,8 @@ namespace PrePoMax
                 foreach (var fileName in allFiles)
                 {
                     brepFile = Path.GetFileName(fileName);
-                    if (brepFile.StartsWith(outFileNameNoExtension)) brepFiles.Add(fileName);
+                    if (brepFile.StartsWith(outFileNameNoExtension) &&
+                        Path.GetExtension(brepFile).ToLower() == ".brep") brepFiles.Add(fileName);
                 }
                 //
                 return brepFiles.ToArray();
