@@ -1076,7 +1076,8 @@ namespace PrePoMax.Commands
         {
             if (command is CClear) return;
             string data = command.GetCommandString();
-            if (data.Length > 20) data = data.Substring(20);    // Remove date and time for the write to form
+            string dateTimePrefix = command.GetDateTime();
+            if (data.StartsWith(dateTimePrefix)) data = data.Substring(dateTimePrefix.Length).TrimStart(' ');
             WriteOutput?.Invoke(data);
         }
         private void WriteToFile()
