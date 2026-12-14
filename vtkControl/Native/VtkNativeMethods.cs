@@ -65,7 +65,7 @@ namespace vtkControl.Native
         public static extern VtkNativeStatus vtkn_view_set_background(IntPtr view, int gradient, double[] topRgb,
                                                                       double[] bottomRgb);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern VtkNativeStatus vtkn_view_set_smoothing(IntPtr view, int pointSmoothing, int lineSmoothing);
+        public static extern VtkNativeStatus vtkn_view_set_anti_aliasing(IntPtr view, int antiAliasing);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_render(IntPtr view);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

@@ -127,8 +127,8 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_set_event_callback(vtkn_view view, vtkn
                                                              void* user_data);
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_background(vtkn_view view, int32_t gradient, const double* top_rgb,
                                                          const double* bottom_rgb);
-VTKN_API vtkn_status VTKN_CALL vtkn_view_set_smoothing(vtkn_view view, int32_t point_smoothing,
-                                                        int32_t line_smoothing);
+/* Multisampling, 8 samples or none, which smooths the edges of lines, faces and the round point dots */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_set_anti_aliasing(vtkn_view view, int32_t anti_aliasing);
 VTKN_API vtkn_status VTKN_CALL vtkn_view_render(vtkn_view view);
 /* The OpenGL vendor, renderer and version the view's context reports, as text */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_get_render_info(vtkn_view view, char* buffer, int32_t capacity,

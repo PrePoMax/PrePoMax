@@ -4762,11 +4762,10 @@ F 10531.1 System.Drawing.Color _topColor
 F 10531.2 System.Drawing.Color _bottomColor
 F 10531.6 System.Double _ambientComponent
 F 10531.7 System.Double _diffuseComponent
-F 10531.8 System.Boolean _pointSmoothing
-F 10531.9 System.Boolean _lineSmoothing
 F 10531.14 System.Boolean _ambientOcclusion
 F 10531.15 System.Double _ambientOcclusionRadius
 F 10531.16 System.Int32 _ambientOcclusionKernelSize
+F 10531.19 System.Boolean _antiAliasing
 T 10532 enum PrePoMax.AnnotationBackgroundType
 E 10532.0 member None
 E 10532.1 member White
@@ -4916,6 +4915,8 @@ F 10557.11 System.Boolean _colorBarDrawBorder
 T 10558 class PrePoMax.Settings.ViewWidgetSettings
 F 10558.0 #10557 _widgetSettings
 F 10558.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
+R F 10531.8 System.Boolean _pointSmoothing
+R F 10531.9 System.Boolean _lineSmoothing
 R F 10481.2 System.Boolean _splitPeriodicFaces
 R T 10484 class PrePoMax.Settings.ViewLegendSettings
 R F 10484.0 #10533 _legendSettings

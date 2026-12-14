@@ -105,10 +105,9 @@ namespace vtkControl.Native
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_background(Handle(), gradient ? 1 : 0, topRgb,
                                                                               bottomRgb));
         }
-        public void SetSmoothing(bool pointSmoothing, bool lineSmoothing)
+        public void SetAntiAliasing(bool antiAliasing)
         {
-            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_smoothing(Handle(), pointSmoothing ? 1 : 0,
-                                                                             lineSmoothing ? 1 : 0));
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_anti_aliasing(Handle(), antiAliasing ? 1 : 0));
         }
         public void Render()
         {

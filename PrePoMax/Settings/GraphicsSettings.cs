@@ -43,11 +43,10 @@ namespace PrePoMax
         [PmxKey(2)] private Color _bottomColor;
         [PmxKey(6)] private double _ambientComponent;
         [PmxKey(7)] private double _diffuseComponent;
-        [PmxKey(8)] private bool _pointSmoothing;
-        [PmxKey(9)] private bool _lineSmoothing;
         [PmxKey(14)] private bool _ambientOcclusion;
         [PmxKey(15)] private double _ambientOcclusionRadius;
         [PmxKey(16)] private int _ambientOcclusionKernelSize;
+        [PmxKey(19)] private bool _antiAliasing;
 
 
         // Properties                                                                                                               
@@ -94,8 +93,7 @@ namespace PrePoMax
                 else if (_diffuseComponent > 1) _diffuseComponent = 1;
             }
         }
-        public bool PointSmoothing { get { return _pointSmoothing; } set { _pointSmoothing = value; } }
-        public bool LineSmoothing { get { return _lineSmoothing; } set { _lineSmoothing = value; } }
+        public bool AntiAliasing { get { return _antiAliasing; } set { _antiAliasing = value; } }
         public bool AmbientOcclusion { get { return _ambientOcclusion; } set { _ambientOcclusion = value; } }
         public double AmbientOcclusionRadius
         {
@@ -137,11 +135,10 @@ namespace PrePoMax
             _bottomColor = Color.WhiteSmoke;
             _ambientComponent = 0.6;
             _diffuseComponent = 0.6;
-            _pointSmoothing = true;
-            _lineSmoothing = true;
             _ambientOcclusion = false;
             _ambientOcclusionRadius = 0.05;
             _ambientOcclusionKernelSize = 64;
+            _antiAliasing = true;
         }
     }
 }

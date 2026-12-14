@@ -21869,7 +21869,7 @@ namespace PrePoMax
             _form.SetBackground(gs.BackgroundType == BackgroundType.Gradient, gs.TopColor, gs.BottomColor, false);
             _form.SetSelectionDistance(_selectionDistanceInPixels);
             _form.SetLighting(gs.AmbientComponent, gs.DiffuseComponent, false);
-            _form.SetSmoothing(gs.PointSmoothing, gs.LineSmoothing, false);
+            _form.SetAntiAliasing(gs.AntiAliasing, false);
             _form.SetAmbientOcclusion(gs.AmbientOcclusion, gs.AmbientOcclusionRadius, gs.AmbientOcclusionKernelSize,
                                       false);
             // Widget settings

@@ -13100,9 +13100,9 @@ namespace PrePoMax
             InvokeIfRequired(() => _vtk.SetTrackpadNavigation(enabled, useWheelFallback, twoFingerDragPans,
                                                               panSensitivity, invertX, invertY));
         }
-        public void SetSmoothing(bool pointSmoothing, bool lineSmoothing, bool redraw)
+        public void SetAntiAliasing(bool antiAliasing, bool redraw)
         {
-            InvokeIfRequired(_vtk.SetSmoothing, pointSmoothing, lineSmoothing, redraw);
+            InvokeIfRequired(_vtk.SetAntiAliasing, antiAliasing, redraw);
         }
         // Highlight
         public void SetHighlightColor(Color primaryHighlightColor, Color secondaryHighlightColor)

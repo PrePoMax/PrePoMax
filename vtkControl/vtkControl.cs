@@ -2250,11 +2250,10 @@ namespace vtkControl
             if (_nativeMirror != null) _nativeMirror.SetAmbientOcclusion(enabled, relativeRadius, kernelSize);
             if (redraw) RenderScene();
         }
-        public void SetSmoothing(bool pointSmoothing, bool lineSmoothing, bool redraw)
+        public void SetAntiAliasing(bool antiAliasing, bool redraw)
         {
-            _pointSmoothing = pointSmoothing;
-            _lineSmoothing = lineSmoothing;
-            if (_nativeMirror != null) _nativeMirror.SetSmoothing(pointSmoothing, lineSmoothing);
+            _antiAliasing = antiAliasing;
+            if (_nativeMirror != null) _nativeMirror.SetAntiAliasing(antiAliasing);
             //
             if (redraw) RenderScene();
         }
@@ -4211,13 +4210,13 @@ namespace vtkControl
         {
             return _nativeMirrorNames == null ? new string[0] : _nativeMirrorNames.ToArray();
         }
-        // The window size, the background, the smoothing and the edges mode follow this control
+        // The window size, the background, the anti-aliasing and the edges mode follow this control
         public void SyncNativeMirror()
         {
             if (_nativeMirror == null) return;
             _nativeMirror.SetSize(Math.Max(1, _nativeHost.ClientSize.Width), Math.Max(1, _nativeHost.ClientSize.Height));
             _nativeMirror.SetBackground(_gradientBackground, _backgroundTop, _backgroundBottom);
-            _nativeMirror.SetSmoothing(_pointSmoothing, _lineSmoothing);
+            _nativeMirror.SetAntiAliasing(_antiAliasing);
             _nativeMirror.SetEdgesVisibility(_edgesVisibility);
             _nativeMirror.SetNodesVisibility(_nodesVisibility);
             _nativeMirror.SetAmbientOcclusion(_ambientOcclusion, _ambientOcclusionRelativeRadius,

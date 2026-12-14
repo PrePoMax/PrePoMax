@@ -25,8 +25,7 @@ namespace vtkControl
         private bool _gradientBackground = true;
         private double[] _backgroundTop = new double[] { 0.8, 0.8, 0.8 };
         private double[] _backgroundBottom = new double[] { 0.4, 0.4, 0.4 };
-        private bool _pointSmoothing = true;
-        private bool _lineSmoothing = true;
+        private bool _antiAliasing = true;
         private double[] _scalarRange;
 
 

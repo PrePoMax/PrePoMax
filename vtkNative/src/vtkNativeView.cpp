@@ -32,6 +32,7 @@ namespace vtkn
     {
         std::mutex registryMutex;
         std::set<View*> liveViews;
+        const int AntiAliasingSamples = 8;
     }
 
     // The renderer setup of vtkControl.OnHandleCreated and InitializeControl: layered renderers sharing one camera,
@@ -54,11 +55,9 @@ namespace vtkn
         RenderWindow->AddRenderer(Renderer);
         RenderWindow->AddRenderer(OverlayRenderer);
         RenderWindow->AddRenderer(WidgetRenderer);
-        RenderWindow->PointSmoothingOn();
-        RenderWindow->LineSmoothingOn();
-        // VTK 9 has no line smoothing in its core profile, so the lines are smoothed only by multisampling, and
+        // VTK 9 has no point or line smoothing in its core profile, so the anti-aliasing is the multisampling, and
         // two samples leave lines thinner than a pixel dotted
-        RenderWindow->SetMultiSamples(8);
+        RenderWindow->SetMultiSamples(AntiAliasingSamples);
         // VTK 5.8 blended the translucent geometry into the multisampled frame as it came; the order independent
         // translucency of VTK 9 draws it into a buffer of its own without multisampling, where its lines come out
         // jagged and where it does not lose ties of depth to what is already drawn as it did in VTK 5.8
@@ -221,10 +220,9 @@ namespace vtkn
         Renderer->SetGradientBackground(gradient);
     }
 
-    void View::SetSmoothing(bool pointSmoothing, bool lineSmoothing)
+    void View::SetAntiAliasing(bool antiAliasing)
     {
-        RenderWindow->SetPointSmoothing(pointSmoothing);
-        RenderWindow->SetLineSmoothing(lineSmoothing);
+        RenderWindow->SetMultiSamples(antiAliasing ? AntiAliasingSamples : 0);
     }
 
     void View::Render()

@@ -133,10 +133,10 @@ extern "C"
         });
     }
 
-    vtkn_status VTKN_CALL vtkn_view_set_smoothing(vtkn_view view, int32_t point_smoothing, int32_t line_smoothing)
+    vtkn_status VTKN_CALL vtkn_view_set_anti_aliasing(vtkn_view view, int32_t anti_aliasing)
     {
         return GuardVtk([&]() {
-            View::FromHandle(view)->SetSmoothing(point_smoothing != 0, line_smoothing != 0);
+            View::FromHandle(view)->SetAntiAliasing(anti_aliasing != 0);
             return VTKN_OK;
         });
     }

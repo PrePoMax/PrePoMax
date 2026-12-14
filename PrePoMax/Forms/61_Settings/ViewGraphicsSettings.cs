@@ -147,21 +147,13 @@ namespace PrePoMax.Settings
         }
         // Smoothing                                                                                
         [CategoryAttribute("Smoothing")]
-        [OrderedDisplayName(0, 10, "Point smoothing")]
-        [DescriptionAttribute("Enable/disable point smoothing.")]
-        public bool PointSmoothing
+        [OrderedDisplayName(0, 10, "Anti-aliasing")]
+        [DescriptionAttribute("Enable/disable the smoothing of the jagged edges of lines, points and faces " +
+                              "(8x multisampling). Turn it off on slow graphics cards.")]
+        public bool AntiAliasing
         {
-            get { return _graphicsSettings.PointSmoothing; }
-            set { _graphicsSettings.PointSmoothing = value; }
-        }
-        //
-        [CategoryAttribute("Smoothing")]
-        [OrderedDisplayName(1, 10, "Line smoothing")]
-        [DescriptionAttribute("Enable/disable line smoothing.")]
-        public bool LineSmoothing
-        {
-            get { return _graphicsSettings.LineSmoothing; }
-            set { _graphicsSettings.LineSmoothing = value; }
+            get { return _graphicsSettings.AntiAliasing; }
+            set { _graphicsSettings.AntiAliasing = value; }
         }
 
 
@@ -174,8 +166,7 @@ namespace PrePoMax.Settings
             BackgroundType = _graphicsSettings.BackgroundType;  // add this also to Reset()
             // Now lets display On/Off instead of True/False
             _dctd.RenameBooleanPropertyToOnOff(nameof(AmbientOcclusion));
-            _dctd.RenameBooleanPropertyToOnOff(nameof(PointSmoothing));
-            _dctd.RenameBooleanPropertyToOnOff(nameof(LineSmoothing));
+            _dctd.RenameBooleanPropertyToOnOff(nameof(AntiAliasing));
             //
             UpdateVisibilities();
         }

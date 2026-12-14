@@ -78,7 +78,7 @@ namespace vtkn
         void GetSize(int& width, int& height);
         void SetEventCallback(vtkn_event_callback callback, void* userData);
         void SetBackground(bool gradient, const double* top, const double* bottom);
-        void SetSmoothing(bool pointSmoothing, bool lineSmoothing);
+        void SetAntiAliasing(bool antiAliasing);
         void Render();
         std::string GetRenderInfo();
 
