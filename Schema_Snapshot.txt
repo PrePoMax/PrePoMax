@@ -1013,6 +1013,7 @@ F 2135.7 System.Double[] _offset
 F 2135.8 #2142 _massProperties
 F 2135.9 #2086 _geometryMetadata
 F 2135.10 #1000 _geometryToMeshTransform
+F 2135.11 System.Nullable`1<System.Drawing.Color> _cadColor
 T 2136 class CaeMesh.CompoundGeometryPart
 F 2136.0 System.String[] _createdFromPartNames
 F 2136.1 System.String[] _subPartNames
@@ -4727,6 +4728,7 @@ F 10527.18 System.Drawing.Color _loadSymbolColor
 F 10527.19 System.Drawing.Color _definedFieldSymbolColor
 F 10527.20 System.Drawing.Color _undeformedWireModelColor
 F 10527.21 System.Drawing.Color _undeformedSolidModelColor
+F 10527.22 System.Boolean _useCADColors
 T 10528 enum PrePoMax.RunPostProcessingEnum
 E 10528.0 member Yes
 E 10528.1 member No

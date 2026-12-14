@@ -96,6 +96,7 @@ namespace PrePoMax
         [PmxKey(19)] private Color _definedFieldSymbolColor;
         [PmxKey(20)] private Color _undeformedWireModelColor;
         [PmxKey(21)] private Color _undeformedSolidModelColor;
+        [PmxKey(22)] [OptionalField] private bool _useCADColors;
 
         // Properties                                                                                                               
         public ColorPaletteEnum ColorPalette
@@ -112,6 +113,11 @@ namespace PrePoMax
         {
             get { return _colorTable; }
             set { _colorTable = value; }
+        }
+        public bool UseCADColors
+        {
+            get { return _useCADColors; }
+            set { _useCADColors = value; }
         }
         public Color FrontFaceColor
         {
@@ -230,6 +236,7 @@ namespace PrePoMax
             _colorPalette = ColorPaletteEnum.Default;
             _saturation = DefaultSaturation;
             ApplyColorPalette();
+            _useCADColors = true;
             //
             _frontFaceColor = Color.Coral;
             _backFaceColor = Color.PowderBlue;

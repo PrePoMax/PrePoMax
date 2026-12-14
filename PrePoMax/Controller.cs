@@ -178,12 +178,14 @@ namespace PrePoMax
                 try
                 {
                     Color[] previousColorTable = CaeMesh.Globals.ColorTable;
+                    bool previousUseCADColors = _settings.Color.UseCADColors;
                     //
                     _settings.Set(value, _currentView, _currentFieldData);
                     _settings.SaveToFile();
                     //
                     ApplySettings();
                     UpdatePartColorsFromColorTable(previousColorTable);
+                    UpdatePartColorsForCADColors(previousUseCADColors);
                     // Redraw model with new settings
                     Redraw();
                 }
@@ -2863,11 +2865,11 @@ namespace PrePoMax
                 }
             }
             else if (extension == ".stp" || extension == ".step")
-                ImportCADAssemblyFile(fileName, "STEP_ASSEMBLY_SPLIT_TO_COMPOUNDS");
+                ApplyCADColorsOfImportedParts(ImportCADAssemblyFile(fileName, "STEP_ASSEMBLY_SPLIT_TO_COMPOUNDS"));
             else if (extension == ".igs" || extension == ".iges")
-                ImportCADAssemblyFile(fileName, "IGES_ASSEMBLY_SPLIT_TO_COMPOUNDS");
+                ApplyCADColorsOfImportedParts(ImportCADAssemblyFile(fileName, "IGES_ASSEMBLY_SPLIT_TO_COMPOUNDS"));
             else if (extension == ".brep")
-                ImportCADAssemblyFile(fileName, "BREP_ASSEMBLY_SPLIT_TO_COMPOUNDS");
+                ApplyCADColorsOfImportedParts(ImportCADAssemblyFile(fileName, "BREP_ASSEMBLY_SPLIT_TO_COMPOUNDS"));
             else if (extension == ".vol")
                 _model.ImportMeshFromVolFile(fileName);
             else if (extension == ".mesh")
@@ -13816,6 +13818,12 @@ namespace PrePoMax
                                 ShellSubPart shellSubPart = geometryPart.GetShellSubPart(partName);
                                 if (shellSubPart != null) meshPart.Color = shellSubPart.Color;
                                 else if (geometryPart.Name != partName) meshPart.Color = geometryPart.Color;
+                                if (shellSubPart == null && geometryPart.CADColor.HasValue)
+                                {
+                                    meshPart.CADColor = geometryPart.CADColor;
+                                    if (UseCADColor(meshPart))
+                                        meshPart.Color = Color.FromArgb(meshPart.Color.A, meshPart.CADColor.Value);
+                                }
                             }
                             //
                             if (oldMeshPartNames.Contains(partName) && meshPart is MeshPart modelPart &&
@@ -16493,7 +16501,7 @@ namespace PrePoMax
                 foreach (var name in partNames)
                 {
                     part = _model.Mesh.Parts[name];
-                    _model.Mesh.SetPartColorFromColorTable(part);
+                    SetModelPartColorFromColorTable(_model.Mesh, part);
                     _form.UpdateActor(name, name, part.Color);
                     _form.UpdateTreeNode(ViewGeometryModelResults.Model, name, part, null, false);
                 }
@@ -21910,8 +21918,85 @@ namespace PrePoMax
         }
         private void SetGeometryPartColorFromColorTable(BasePart part)
         {
+            if (UseCADColor(part))
+            {
+                part.Color = part.CADColor.Value;
+                return;
+            }
             Color[] colorTable = CaeMesh.Globals.ColorTable;
             part.Color = colorTable[(GetColorTablePartId(part) - 1) % colorTable.Length];
+        }
+        private void SetModelPartColorFromColorTable(FeMesh mesh, BasePart part)
+        {
+            if (UseCADColor(part)) part.Color = part.CADColor.Value;
+            else mesh.SetPartColorFromColorTable(part);
+        }
+        private bool UseCADColor(BasePart part)
+        {
+            return _settings.Color.UseCADColors && part.CADColor.HasValue;
+        }
+        /// <summary>
+        /// The parts imported from one CAD file keep the colors the file gave them only when the file gave them more
+        /// than one color, counting no color as one. A file that gives every part the same color was most often only
+        /// written with the default color of the program that wrote it.
+        /// </summary>
+        private void ApplyCADColorsOfImportedParts(string[] partNames)
+        {
+            if (partNames == null || partNames.Length == 0) return;
+            //
+            List<BasePart> parts = new List<BasePart>();
+            HashSet<int> argbColors = new HashSet<int>();
+            BasePart part;
+            foreach (string partName in partNames)
+            {
+                if (!_model.Geometry.Parts.TryGetValue(partName, out part) || part is CompoundGeometryPart) continue;
+                //
+                parts.Add(part);
+                argbColors.Add(part.CADColor.HasValue ? part.CADColor.Value.ToArgb() : Color.Empty.ToArgb());
+            }
+            //
+            foreach (BasePart importedPart in parts)
+            {
+                if (argbColors.Count <= 1) importedPart.CADColor = null;
+                else if (UseCADColor(importedPart)) importedPart.Color = importedPart.CADColor.Value;
+            }
+        }
+        private void UpdatePartColorsForCADColors(bool previousUseCADColors)
+        {
+            if (_model == null || previousUseCADColors == _settings.Color.UseCADColors) return;
+            //
+            UpdateTreeInOneStep(() =>
+            {
+                UpdatePartColorsForCADColors(_model.Geometry, previousUseCADColors, ViewGeometryModelResults.Geometry);
+                UpdatePartColorsForCADColors(_model.Mesh, previousUseCADColors, ViewGeometryModelResults.Model);
+                if (_model.Geometry != null) UpdateCompoundTransparency();
+            });
+        }
+        // Only the parts still showing the color the previous choice gave them are recolored
+        private void UpdatePartColorsForCADColors(FeMesh mesh, bool previousUseCADColors, ViewGeometryModelResults view)
+        {
+            if (mesh == null) return;
+            //
+            Color previousColor;
+            Color[] colorTable = CaeMesh.Globals.ColorTable;
+            foreach (var entry in mesh.Parts)
+            {
+                if (entry.Value is CompoundGeometryPart || !entry.Value.CADColor.HasValue) continue;
+                //
+                int colorPartId = view == ViewGeometryModelResults.Geometry ? GetColorTablePartId(entry.Value)
+                                                                            : entry.Value.PartId;
+                if (previousUseCADColors) previousColor = entry.Value.CADColor.Value;
+                else previousColor = colorTable[(colorPartId - 1) % colorTable.Length];
+                if (entry.Value.Color.R != previousColor.R || entry.Value.Color.G != previousColor.G ||
+                    entry.Value.Color.B != previousColor.B) continue;
+                //
+                byte alpha = entry.Value.Color.A;
+                if (view == ViewGeometryModelResults.Geometry) SetGeometryPartColorFromColorTable(entry.Value);
+                else SetModelPartColorFromColorTable(mesh, entry.Value);
+                entry.Value.Color = Color.FromArgb(alpha, entry.Value.Color);
+                //
+                _form.UpdateTreeNode(view, entry.Key, entry.Value, null, false);
+            }
         }
         private void UpdatePartColorsFromColorTable(Color[] previousColorTable)
         {
@@ -21953,7 +22038,7 @@ namespace PrePoMax
                 //
                 alpha = entry.Value.Color.A;
                 if (view == ViewGeometryModelResults.Geometry) SetGeometryPartColorFromColorTable(entry.Value);
-                else mesh.SetPartColorFromColorTable(entry.Value);
+                else SetModelPartColorFromColorTable(mesh, entry.Value);
                 entry.Value.Color = Color.FromArgb(alpha, entry.Value.Color);
                 //
                 _form.UpdateTreeNode(view, entry.Key, entry.Value, null, false);

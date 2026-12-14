@@ -34,6 +34,8 @@ namespace CaeMesh
         protected GeometryMetadata _geometryMetadata;
         [PmxKey(10)] [OptionalField]
         protected AffineTransform _geometryToMeshTransform;
+        [PmxKey(11)] [OptionalField]
+        protected System.Drawing.Color? _cadColor;
         //
         [NonSerialized]
         protected VisualizationData _visualization;
@@ -50,6 +52,8 @@ namespace CaeMesh
         public Type[] ElementTypes { get { return _elementTypes; } }
         public int[] NodeLabels { get { return _nodeLabels; } set { _nodeLabels = value; } }
         public bool SmoothShaded { get { return _smoothShaded; } set { _smoothShaded = value; } }
+        // The color the CAD file gave the part; null when the file gave it none
+        public System.Drawing.Color? CADColor { get { return _cadColor; } set { _cadColor = value; } }
         public BoundingBox BoundingBox { get { return _boundingBox; } set { _boundingBox = value; } }
         public double[] Offset { get { return _offset; } set { _offset = value; } }
         public PartMassProperties MassProperties { get { return _massProperties; } set { _massProperties = value; } }
@@ -79,6 +83,7 @@ namespace CaeMesh
             _massProperties = new PartMassProperties(false);
             _geometryMetadata = null;
             _geometryToMeshTransform = null;
+            _cadColor = null;
             //
             if (IsSolid()) _partType = PartType.Solid;
             else if (IsShell()) _partType = PartType.Shell;
@@ -93,6 +98,7 @@ namespace CaeMesh
             _partType = part.PartType;
             //
             _color = part.Color;
+            _cadColor = part.CADColor;
             //
             _elementTypes = part.ElementTypes != null ? part.ElementTypes.ToArray() : null;
             //

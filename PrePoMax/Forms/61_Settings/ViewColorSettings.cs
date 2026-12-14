@@ -143,6 +143,18 @@ namespace PrePoMax.Settings
         }
         //
         [CategoryAttribute("Palette")]
+        [OrderedDisplayName(12, 20, "Use CAD colors")]
+        [DescriptionAttribute("Color the parts imported from a CAD file by the colors the file gives them. Parts " +
+                              "without one and the parts of a file that gives all of them the same color take the " +
+                              "palette colors. Reset Color returns a part to the color chosen here.")]
+        [Id(13, 1)]
+        public bool UseCADColors
+        {
+            get { return _colorSettings.UseCADColors; }
+            set { _colorSettings.UseCADColors = value; }
+        }
+        //
+        [CategoryAttribute("Palette")]
         [OrderedDisplayName(2, 20, "Color 1")]
         [DescriptionAttribute("Select the first color.")]
         [Id(3, 1)]

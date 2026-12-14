@@ -120,6 +120,7 @@ namespace FileInOut.Input
                                                                           localFaceIdSourceFaceId,
                                                                           localEdgeIdSourceEdgeId);
                             GeometryMetadataReader.ApplyCanonicalMeasurements(entry.Value);
+                            entry.Value.CADColor = GeometryMetadataReader.GetCADColor(entry.Value.GeometryMetadata);
                         }
                     }
                     return mesh;

@@ -165,6 +165,56 @@ namespace FileInOut.Input
             if (solids.Length > 0) ApplySolidMassProperties(part, solids);
             else ApplyShellMassProperties(part, metadata.GetEntities("shell"));
         }
+        /// <summary>
+        /// The color of the part from the colors its solids, shells or faces were given in the CAD file, taken from
+        /// the first of these levels that has any. Where they differ, the color covering the largest volume or area
+        /// wins. The components are between 0 and 1, an optional fourth one is the opacity.
+        /// </summary>
+        public static System.Drawing.Color? GetCADColor(GeometryMetadata metadata)
+        {
+            if (metadata == null) return null;
+            //
+            System.Drawing.Color? color = GetDominantColor(metadata.GetEntities("solid"), "volume");
+            if (color == null) color = GetDominantColor(metadata.GetEntities("shell"), "area");
+            if (color == null) color = GetDominantColor(metadata.GetEntities("face"), "area");
+            return color;
+        }
+        private static System.Drawing.Color? GetDominantColor(GeometryMetadataEntity[] entities, string sizeName)
+        {
+            Dictionary<int, double> argbSize = new Dictionary<int, double>();
+            foreach (GeometryMetadataEntity entity in entities)
+            {
+                System.Drawing.Color color;
+                if (!TryGetColor(entity, out color)) continue;
+                //
+                double[] values;
+                double size = 1;
+                if (entity.TryGetCanonicalNumbers(sizeName, out values) && values.Length == 1 && values[0] > 0)
+                    size = values[0];
+                //
+                double sum;
+                argbSize.TryGetValue(color.ToArgb(), out sum);
+                argbSize[color.ToArgb()] = sum + size;
+            }
+            if (argbSize.Count == 0) return null;
+            return System.Drawing.Color.FromArgb(argbSize.OrderByDescending(entry => entry.Value).First().Key);
+        }
+        private static bool TryGetColor(GeometryMetadataEntity entity, out System.Drawing.Color color)
+        {
+            color = System.Drawing.Color.Empty;
+            double[] values;
+            if (!entity.TryGetNumbers("color", out values) || (values.Length != 3 && values.Length != 4) ||
+                values.Any(value => Double.IsNaN(value) || value < 0 || value > 1)) return false;
+            //
+            int alpha = values.Length == 4 ? ToColorComponent(values[3]) : 255;
+            color = System.Drawing.Color.FromArgb(alpha, ToColorComponent(values[0]), ToColorComponent(values[1]),
+                                                  ToColorComponent(values[2]));
+            return true;
+        }
+        private static int ToColorComponent(double value)
+        {
+            return (int)Math.Round(255 * value, MidpointRounding.AwayFromZero);
+        }
         private static bool TryParseNumbers(string[] values, out double[] numbers)
         {
             numbers = new double[values.Length];
