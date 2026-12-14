@@ -2525,6 +2525,16 @@ namespace PrePoMax
                 //
                 if (files != null && files.Length > 0)
                 {
+                    if (files.Any(IsCADFileToImport))
+                    {
+                        string workDirectory = _controller.GetWorkDirectory();
+                        if (string.IsNullOrWhiteSpace(workDirectory) || !Directory.Exists(workDirectory))
+                        {
+                            MessageBoxes.ShowWorkDirectoryError(workDirectory);
+                            return;
+                        }
+                    }
+                    //
                     _controller.ClearErrors();
                     _controller.ClearWarnings();
                     //
@@ -2546,6 +2556,12 @@ namespace PrePoMax
             {
                 SetStateReady(Globals.ImportingText);
             }
+        }
+        private static bool IsCADFileToImport(string fileName)
+        {
+            string extension = Path.GetExtension(fileName).ToLower();
+            return extension == ".stp" || extension == ".step" || extension == ".igs" || extension == ".iges" ||
+                   extension == ".brep";
         }
         private void OutputImportErrorsAndWarnings()
         {

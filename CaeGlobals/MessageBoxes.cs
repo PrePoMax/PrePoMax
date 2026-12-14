@@ -222,5 +222,14 @@ namespace CaeGlobals
         {
             Show("The work directory does not exist.", "Error", MessageBoxButtons.OK, MessageBoxIcon.None);
         }
+        public static void ShowWorkDirectoryError(string workDirectory)
+        {
+            if (string.IsNullOrWhiteSpace(workDirectory))
+                Show("No work directory is selected. Select it in Tools -> Settings -> Solver.", "Error",
+                     MessageBoxButtons.OK, MessageBoxIcon.None);
+            else
+                Show("The work directory '" + workDirectory + "' does not exist.", "Error",
+                     MessageBoxButtons.OK, MessageBoxIcon.None);
+        }
     }
 }
