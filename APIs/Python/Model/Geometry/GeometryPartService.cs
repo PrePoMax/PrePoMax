@@ -221,7 +221,9 @@ namespace APIs.Python.Model
                                              oldName + "'.");
             PythonNameComparer.ValidateFormat(newName, "new_name", storedOldName);
             // The names are compared the way the tree compares them, so two that differ in case only clash
-            HashSet<string> reservedNames = ModelResolver.GetModel().GetReservedPartNames();
+            HashSet<string> reservedNames = compoundPart.GetSingleSplitSubPartName() == storedOldName ?
+                ModelResolver.GetModel().GetReservedPartNamesForWholeSplitSubPart(compoundPart) :
+                ModelResolver.GetModel().GetReservedPartNames();
             if (!PythonNameComparer.AreSame(newName, storedOldName) && reservedNames.Contains(newName))
                 throw new PythonAPIException("The name '" + newName + "' is already used by another part.");
             //
@@ -259,7 +261,11 @@ namespace APIs.Python.Model
             {
                 string existingSubPartName = FindName(subPartNames, subPartName);
                 PythonNameComparer.ValidateFormat(subPartName, "sub_part_name", existingSubPartName);
+                // All the cells of the compound may go under a sub part named after it
+                bool wholeCompound = storedNames.Length == compoundPart.SubPartNames.Length &&
+                                     PythonNameComparer.AreSame(subPartName, compoundPart.Name);
                 if (existingSubPartName != null) storedSubPartName = existingSubPartName;
+                else if (wholeCompound) storedSubPartName = compoundPart.Name;
                 else if (ModelResolver.GetModel().GetReservedPartNames().Contains(subPartName))
                     throw new PythonAPIException("The name '" + subPartName + "' is already used by another part.");
             }

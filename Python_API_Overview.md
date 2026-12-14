@@ -1596,7 +1596,8 @@ cells. `part.split_sub_part_names` lists them as a `StringList`, empty for any o
 `add_compound` compound not grouped yet included. `get_split_cell_names` and `rename_split_sub_part` refuse such a
 part, and `rename_split_sub_part(part_name, old_name, new_name)` renames one the way renaming it in
 the tree does: its cells are renamed after it, and so is the mesh part it was meshed into. A name
-another part already uses is refused, compared regardless of case as the tree compares it. The sub-part
+another part already uses is refused, compared regardless of case as the tree compares it, except the
+name of the compound for a sub-part that holds all its cells, which the compound is shown as. The sub-part
 and cell names `rename_split_sub_part`, `group_split_cells` and `fuse_bodies` take are matched regardless
 of case, a body named twice in any spelling is refused, and a new name is checked as every name is.
 `part.cell_names` lists the solids of any compound part as a `StringList`, in the order the compound holds
@@ -1619,7 +1620,9 @@ named after it, as a split leaves a part it does not cut, and once grouped the c
 compound has it and created with a part id of its own otherwise, listed after the sub-parts the
 compound already has. Without a name it is the largest sub-part whose cells are all among the named
 ones, so a sub-part given whole together with further cells takes them in, and otherwise a new
-sub-part named after the one the first cell belongs to. The
+sub-part named after the one the first cell belongs to. The first grouping of all the sub-parts of an
+imported or `add_compound` compound takes the name of the compound, and all the cells of any compound may
+be grouped under its name; that sub-part keeps the part id and color of the largest sub-part it took in. The
 cells that join a sub-part take its color, a sub-part left without cells is gone, and the method
 returns the name of the sub-part. A grouping that would change nothing is refused, and so is putting
 all the cells of one sub-part under a new name, which is what `rename_split_sub_part` does.

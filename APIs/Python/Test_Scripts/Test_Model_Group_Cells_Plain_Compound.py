@@ -7,8 +7,9 @@
 #  - The compound lists no split sub-parts until its sub-parts are grouped.
 #  - A grouping of one sub-part alone would change nothing, or only its name, and is refused before
 #    anything is recorded.
-#  - The two boxes grouped without a name go under the first, whose name and part id the mesh part keeps;
-#    the boxes become its cells, named after it.
+#  - The two boxes grouped without a name go under the name of the compound, which shows as that sub-part;
+#    the mesh part keeps the part id of the first box, and the boxes become cells named after the sub-part.
+#  - The sub-part that holds every cell may be renamed away from the name of the compound and back to it.
 #  - cell_names lists the sub-parts of the compound before the grouping and its cells after it, and is
 #    empty for a part that is not a compound.
 #
@@ -60,19 +61,28 @@ def main():
           str(list(compound.split_sub_part_names)))
     #
     name = parts.group_split_cells(compound.name, [box_1, box_2])
-    check(name == box_1, "the boxes must go under the first: " + name)
-    check(list(compound.split_sub_part_names) == [box_1],
+    check(name == compound.name, "the boxes must go under the name of the compound: " + name)
+    check(list(compound.split_sub_part_names) == [name],
           "the compound must list one sub-part: " + str(list(compound.split_sub_part_names)))
-    cells = list(compound.get_split_cell_names(box_1))
+    cells = list(compound.get_split_cell_names(name))
     check(sorted(compound.cell_names) == sorted(cells),
           "the cell names must follow the grouping: " + str(list(compound.cell_names)))
-    check(sorted(cells) == [box_1 + "_cell-1", box_1 + "_cell-2"],
+    check(sorted(cells) == [name + "_cell-1", name + "_cell-2"],
           "the boxes must be cells named after their sub-part: " + str(cells))
     #
     grouped_mesh_ids = mesh(compound)
-    check(list(grouped_mesh_ids) == [box_1], "the sub-part must be one mesh part: " + str(grouped_mesh_ids))
-    check(grouped_mesh_ids[box_1] == mesh_ids[box_1],
-          "the mesh part must keep the id of the box: " + str(grouped_mesh_ids) + " before " + str(mesh_ids))
+    check(list(grouped_mesh_ids) == [name], "the sub-part must be one mesh part: " + str(grouped_mesh_ids))
+    check(grouped_mesh_ids[name] == mesh_ids[box_1],
+          "the mesh part must keep the id of the first box: " + str(grouped_mesh_ids) + " before " + str(mesh_ids))
+    #
+    parts.rename_split_sub_part(compound.name, name, 'Boxes')
+    check(list(compound.split_sub_part_names) == ['Boxes'],
+          "the sub-part must be renamed: " + str(list(compound.split_sub_part_names)))
+    check(sorted(part.name for part in pmx.model.parts) == ['Boxes'],
+          "the mesh part must follow the sub-part: " + str([part.name for part in pmx.model.parts]))
+    parts.rename_split_sub_part(compound.name, 'Boxes', compound.name.upper())
+    check(list(compound.split_sub_part_names) == [compound.name.upper()],
+          "the sub-part must take the name of the compound back: " + str(list(compound.split_sub_part_names)))
     print("TEST PASSED")
 
 

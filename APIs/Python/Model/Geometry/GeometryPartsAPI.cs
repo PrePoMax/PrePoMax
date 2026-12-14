@@ -158,7 +158,9 @@ namespace APIs.Python.Model
                    "it. The geometry is not changed. The sub-part is the one named, " +
                    "joined if the compound has it and created otherwise, and a new one is listed last; " +
                    "without a name it is the largest sub-part whose cells are all among the named ones, or " +
-                   "else a new sub-part named after the one the first cell belongs to. A sub-part left " +
+                   "else a new sub-part named after the one the first cell belongs to; the first grouping of " +
+                   "all the sub-parts of a compound not made by split_solid takes the name of the compound. " +
+                   "All the cells of a compound may be grouped under its name. A sub-part left " +
                    "without cells is gone. Grouping cells that " +
                    "already belong to that sub-part, or all the cells of one sub-part under a new name, is " +
                    "refused - rename_split_sub_part renames, and so is a cell named twice in any spelling. " +

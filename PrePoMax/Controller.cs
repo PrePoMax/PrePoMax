@@ -5751,13 +5751,20 @@ namespace PrePoMax
                                        " does not exist.");
             if (newSubPartName == oldSubPartName) return;
             //
-            HashSet<string> reservedNames = new HashSet<string>(_model.GetReservedPartNames(),
-                                                                StringComparer.OrdinalIgnoreCase);
+            HashSet<string> reservedNames = compoundPart.GetSingleSplitSubPartName() == oldSubPartName ?
+                                            _model.GetReservedPartNamesForWholeSplitSubPart(compoundPart) :
+                                            _model.GetReservedPartNames();
             reservedNames.Remove(oldSubPartName);
             CheckName(oldSubPartName, newSubPartName, reservedNames, "part");
             //
             SetSplitSubPartName(compoundPart, oldSubPartName, newSubPartName);
-            // The mesh part the sub part was meshed into carries its name
+            RenameSplitSubPartMeshPart(oldSubPartName, newSubPartName);
+            //
+            _form.RegenerateTree();
+        }
+        // The mesh part the sub part was meshed into carries its name
+        private void RenameSplitSubPartMeshPart(string oldSubPartName, string newSubPartName)
+        {
             if (_model.Mesh != null && _model.Mesh.Parts.ContainsKey(oldSubPartName))
             {
                 MeshPart meshPart = GetModelPart(oldSubPartName);
@@ -5766,8 +5773,6 @@ namespace PrePoMax
                 _form.UpdateActor(oldSubPartName, meshPart.Name, meshPart.Color);
                 UpdateAfterPartsChanged();
             }
-            //
-            _form.RegenerateTree();
         }
         /// <summary>
         /// Moves the selected faces of a shell part to its sub part of the given name, made when the part has none of
@@ -5977,6 +5982,16 @@ namespace PrePoMax
             subPartName = GetGroupSplitCellsSubPartName(compoundPartName, cellNames, subPartName);
             CompoundGeometryPart compoundPart = (CompoundGeometryPart)_model.Geometry.Parts[compoundPartName];
             if (!compoundPart.HasCellSubParts) SetOwnCellSubParts(compoundPart);
+            // A sub part named after the compound takes all its cells into the largest sub part and is then renamed,
+            // so that it keeps the part id, the color and the mesh part of that sub part
+            string renamedSubPartName = null;
+            if (subPartName == compoundPart.Name && !compoundPart.CellSubPartNames.Contains(subPartName))
+            {
+                renamedSubPartName = subPartName;
+                subPartName = compoundPart.GetSplitSubPartNames()
+                                          .OrderByDescending(name => compoundPart.GetCellNames(name).Length)
+                                          .First();
+            }
             //
             string[] cellSubPartNames = compoundPart.CellSubPartNames;
             int[] cellSubPartIds = new int[cellSubPartNames.Length];
@@ -6014,7 +6029,13 @@ namespace PrePoMax
             compoundPart.CellSubPartNames = cellSubPartNames;
             compoundPart.CellSubPartIds = cellSubPartIds;
             compoundPart.SplitSubPartOrder = subPartOrder.Where(name => cellSubPartNames.Contains(name)).ToArray();
-            RenameSplitCells(compoundPart);
+            if (renamedSubPartName != null)
+            {
+                SetSplitSubPartName(compoundPart, subPartName, renamedSubPartName);
+                RenameSplitSubPartMeshPart(subPartName, renamedSubPartName);
+                subPartName = renamedSubPartName;
+            }
+            else RenameSplitCells(compoundPart);
             //
             foreach (string cellName in compoundPart.GetCellNames(subPartName))
             {
@@ -6045,7 +6066,8 @@ namespace PrePoMax
                 throw new CaeException("Group cells: no cells of the compound part " + compoundPartName +
                                        " were selected.");
             // The check reads the sub parts the grouping would give a compound that has none, and leaves it as it is
-            if (!compoundPart.HasCellSubParts)
+            bool plainCompound = !compoundPart.HasCellSubParts;
+            if (plainCompound)
             {
                 compoundPart = new CompoundGeometryPart(compoundPart);
                 SetOwnCellSubParts(compoundPart);
@@ -6072,6 +6094,19 @@ namespace PrePoMax
                 .Where(name => compoundPart.GetCellNames(name).All(cellName => groupedCellNames.Contains(cellName)))
                 .OrderByDescending(name => compoundPart.GetCellNames(name).Length)
                 .ToArray();
+            // All the cells of a compound under one sub part show as the compound, so the sub part may take its name,
+            // and the first grouping of the sub parts of a plain compound takes it unasked
+            bool wholeCompound = groupedCellNames.Count == compoundPart.SubPartNames.Length &&
+                                 compoundPart.CellSubPartNames.All(name => name != null);
+            if (wholeCompound && groupedSubPartNames.Count > 1 &&
+                !subPartNames.Contains(subPartName ?? compoundPart.Name, StringComparer.OrdinalIgnoreCase) &&
+                ((subPartName == null && plainCompound) ||
+                 string.Equals(subPartName, compoundPart.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                CheckName(null, compoundPart.Name, _model.GetReservedPartNamesForWholeSplitSubPart(compoundPart),
+                          "part");
+                return compoundPart.Name;
+            }
             if (subPartName == null)
             {
                 if (wholeSubPartNames.Length > 0) subPartName = wholeSubPartNames[0];
@@ -9739,7 +9774,9 @@ namespace PrePoMax
                 if (subPartName == null) { newCellNames[i] = cellNames[i]; continue; }
                 //
                 string newCellName;
-                if (compoundPart.GetCellNames(subPartName).Length == 1) newCellName = subPartName;
+                if (compoundPart.GetCellNames(subPartName).Length == 1 &&
+                    !string.Equals(subPartName, compoundPart.Name, StringComparison.OrdinalIgnoreCase))
+                    newCellName = subPartName;
                 else
                 {
                     int count;

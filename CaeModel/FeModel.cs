@@ -2880,6 +2880,19 @@ namespace CaeModel
             reservedPartNames.UnionWith(GetAllMeshEntityNames());
             return reservedPartNames;
         }
+        /// <summary>
+        /// The part names reserved for a sub part that holds every cell of the compound. The compound is then shown
+        /// as that sub part, so its own name is left to the sub part, unless a mesh part, a set or a surface uses it.
+        /// </summary>
+        public HashSet<string> GetReservedPartNamesForWholeSplitSubPart(CompoundGeometryPart compoundPart)
+        {
+            HashSet<string> reservedPartNames = GetReservedPartNames();
+            bool usedByMesh = (_mesh?.Parts != null &&
+                               _mesh.Parts.Keys.Contains(compoundPart.Name, StringComparer.OrdinalIgnoreCase)) ||
+                              GetAllMeshEntityNames().Contains(compoundPart.Name, StringComparer.OrdinalIgnoreCase);
+            if (!usedByMesh) reservedPartNames.Remove(compoundPart.Name);
+            return reservedPartNames;
+        }
         public HashSet<string> GetPartAndPartGroupNames(Guid? excludedLinkedGroupId = null)
         {
             HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
