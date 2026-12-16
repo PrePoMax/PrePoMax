@@ -169,6 +169,8 @@ namespace PrePoMax
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.AddMessageFilter(new UserControls.NoBeepMessageFilter());
                 //
+                CheckGraphics(cmdOptions);
+                //
                 using (FrmMain mainForm = new FrmMain(cmdOptions))
                 {
                     _mainForm = mainForm;
@@ -199,6 +201,20 @@ namespace PrePoMax
             catch (Exception ex)
             {
                 FinishedWithException(ex);
+            }
+        }
+        // A graphics driver without OpenGL 3.2 crashes VTK when the main form embeds the 3D view
+        private static void CheckGraphics(CommandLineOptions cmdOptions)
+        {
+            try
+            {
+                vtkControl.Native.VtkNativeLibrary.EnsureOpenGL();
+            }
+            catch (vtkControl.Native.VtkNativeException ex)
+            {
+                if (cmdOptions.ShowGui != "No")
+                    MessageBox.Show(ex.Message, "PrePoMax", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                throw;
             }
         }
         private static void Application_ThreadException(object sender, ThreadExceptionEventArgs e)

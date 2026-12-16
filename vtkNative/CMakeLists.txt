@@ -46,6 +46,8 @@ add_library(vtkNative SHARED
     src/vtkNativeFonts.cpp
     src/vtkNativeFonts.h
     src/vtkNativeGuard.h
+    src/vtkNativeOpenGL.cpp
+    src/vtkNativeOpenGL.h
     src/vtkNativeOutputWindow.cpp
     src/vtkNativeOutputWindow.h
     src/vtkNativeRenderWindow.cpp
@@ -115,7 +117,7 @@ add_library(vtkNative SHARED
     src/Widgets/vtkNativeWidgetSet.h)
 target_include_directories(vtkNative PRIVATE include src src/Geometry src/Selection src/Widgets)
 target_compile_definitions(vtkNative PRIVATE VTKNATIVE_EXPORTS)
-target_link_libraries(vtkNative PRIVATE ${VTK_LIBRARIES})
+target_link_libraries(vtkNative PRIVATE ${VTK_LIBRARIES} opengl32)
 if(MSVC)
     target_compile_options(vtkNative PRIVATE /W4 /permissive- /utf-8)
 endif()

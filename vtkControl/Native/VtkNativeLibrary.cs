@@ -91,6 +91,31 @@ namespace vtkControl.Native
             EnsureLoaded();
             return GetString(VtkNativeMethods.vtkn_get_vtk_version);
         }
+        // VTK crashes inside a graphics driver without OpenGL 3.2 when the first view is embedded, so the driver is
+        // checked before, once, and a missing support ends with a message instead
+        public static string CheckOpenGL(out bool supported)
+        {
+            EnsureLoaded();
+            int isSupported = 0;
+            string description = GetString((byte[] buffer, int capacity, out int required) =>
+                VtkNativeMethods.vtkn_check_opengl(out isSupported, buffer, capacity, out required));
+            supported = isSupported != 0;
+            return description;
+        }
+        public static void EnsureOpenGL()
+        {
+            bool supported;
+            string description = CheckOpenGL(out supported);
+            if (supported) return;
+            //
+            throw new VtkNativeException(VtkNativeStatus.OpenGLNotSupported,
+                                         "The 3D view needs OpenGL 3.2 or newer, which the graphics driver of this " +
+                                         "computer does not provide." + Environment.NewLine + Environment.NewLine +
+                                         description + Environment.NewLine + Environment.NewLine +
+                                         "Update the graphics driver from the website of the graphics card maker " +
+                                         "(NVIDIA, AMD or Intel). Remote Desktop and virtual machines often offer " +
+                                         "only the basic Windows OpenGL 1.1, which is not enough.");
+        }
         //
         internal static void Check(VtkNativeStatus status)
         {

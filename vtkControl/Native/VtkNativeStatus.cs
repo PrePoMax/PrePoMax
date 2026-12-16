@@ -19,6 +19,7 @@ namespace vtkControl.Native
         NotFound = 4,
         Vtk = 5,
         Internal = 6,
-        LibraryNotLoaded = -1
+        LibraryNotLoaded = -1,
+        OpenGLNotSupported = -2
     }
 }

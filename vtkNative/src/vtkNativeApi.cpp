@@ -4,6 +4,7 @@
 // inside the guard of vtkNativeGuard.h.
 #include "vtkNativeFonts.h"
 #include "vtkNativeGuard.h"
+#include "vtkNativeOpenGL.h"
 #include "vtkNativeOutputWindow.h"
 #include "vtkNativeView.h"
 
@@ -65,6 +66,16 @@ extern "C"
                                            italic != nullptr ? italic : "", bold_italic != nullptr ? bold_italic : "" };
             Fonts::SetFiles(files);
             return VTKN_OK;
+        });
+    }
+
+    vtkn_status VTKN_CALL vtkn_check_opengl(int32_t* supported, char* buffer, int32_t capacity, int32_t* required)
+    {
+        return Guard([&]() {
+            Require(supported != nullptr, "The argument 'supported' must not be null.");
+            const OpenGLSupport& support = CheckOpenGL();
+            *supported = support.Supported ? 1 : 0;
+            return CopyOut(support.Description, buffer, capacity, required);
         });
     }
 

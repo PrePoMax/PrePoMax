@@ -57,6 +57,7 @@ namespace vtkControl.Native
             base.OnHandleCreated(e);
             if (DesignMode) return;
             //
+            VtkNativeLibrary.EnsureOpenGL();
             _view = VtkNativeView.CreateEmbedded(Handle, Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height));
             ViewCreated?.Invoke(this, EventArgs.Empty);
         }

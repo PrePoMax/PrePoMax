@@ -41,7 +41,7 @@ extern "C" {
 #endif
 
 /* Raised whenever the C API changes incompatibly; the managed side refuses a library with another value */
-#define VTKN_API_VERSION 7
+#define VTKN_API_VERSION 8
 
 typedef enum vtkn_status
 {
@@ -116,6 +116,11 @@ VTKN_API vtkn_status VTKN_CALL vtkn_set_log_callback(vtkn_log_callback callback,
    embeds. Text drawn before the call keeps its font until it is styled again */
 VTKN_API vtkn_status VTKN_CALL vtkn_set_font_files(const char* regular, const char* bold, const char* italic,
                                                     const char* bold_italic);
+/* Whether the graphics driver creates the OpenGL 3.2 core context the views need, checked once in a hidden test
+   window, and a description: the OpenGL version, vendor and renderer, or why there is no such context. A crash of
+   the driver during the check is caught and reported as no support. Call it before the first view is embedded */
+VTKN_API vtkn_status VTKN_CALL vtkn_check_opengl(int32_t* supported, char* buffer, int32_t capacity,
+                                                 int32_t* required);
 
 /* View: one render window with one renderer, either embedded in a parent window or off screen */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_create(int32_t off_screen, vtkn_view* view);
