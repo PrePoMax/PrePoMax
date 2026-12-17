@@ -24,7 +24,8 @@ namespace GmshCommon
 
         // Callbacks                                                                                                                
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        public delegate double SizeCallbackNative(int dim, int tag, double x, double y, double z, double lc, IntPtr data);
+        public delegate double SizeCallbackNative(int dim, int tag, double x, double y, double z, double lc,
+                                                  IntPtr data);
 
 
         // Constructors                                                                                                             

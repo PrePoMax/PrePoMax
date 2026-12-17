@@ -317,8 +317,8 @@ namespace GmshCommon
                 IntPtr minCount;
                 IntPtr maxNative;
                 IntPtr maxCount;
-                GmshNativeMethods.gmshModelGetParametrizationBounds(dim, tag, out minNative, out minCount, out maxNative,
-                                                                    out maxCount, out ierr);
+                GmshNativeMethods.gmshModelGetParametrizationBounds(dim, tag, out minNative, out minCount,
+                                                                    out maxNative, out maxCount, out ierr);
                 try
                 {
                     GmshMarshal.Check(ierr);
@@ -368,8 +368,9 @@ namespace GmshCommon
                 IntPtr closestCoordCount;
                 IntPtr parametricCoordNative;
                 IntPtr parametricCoordCount;
-                GmshNativeMethods.gmshModelGetClosestPoint(dim, tag, coord, (IntPtr)coord.Length, out closestCoordNative,
-                                                           out closestCoordCount, out parametricCoordNative,
+                GmshNativeMethods.gmshModelGetClosestPoint(dim, tag, coord, (IntPtr)coord.Length,
+                                                           out closestCoordNative, out closestCoordCount,
+                                                           out parametricCoordNative,
                                                            out parametricCoordCount, out ierr);
                 try
                 {
