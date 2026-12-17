@@ -217,7 +217,7 @@ namespace UserControls
                     _value &= ~item.Value;
                 }
 
-                BeginInvoke(new MethodInvoker(UpdateCheckStates));
+                BeginInvoke(new System.Windows.Forms.MethodInvoker(UpdateCheckStates));
             }
 
             private void CheckedListBox_SelectedIndexChanged(object sender, EventArgs e)

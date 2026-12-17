@@ -545,7 +545,7 @@ namespace UserControls
         {
             ClearConsole();
         }
-        private void HighlightPythonSyntax(Range range)
+        private void HighlightPythonSyntax(FastColoredTextBoxNS.Range range)
         {
             _syntaxHighlighter.Highlight(range);
         }

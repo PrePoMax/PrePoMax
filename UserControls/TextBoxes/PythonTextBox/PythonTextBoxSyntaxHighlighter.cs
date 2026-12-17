@@ -24,7 +24,7 @@ namespace UserControls
 
 
         // Methods                                                                                                                  
-        public void Highlight(Range range)
+        public void Highlight(FastColoredTextBoxNS.Range range)
         {
             range.ClearStyle(_keywordStyle, _stringStyle, _commentStyle, _numberStyle);
 

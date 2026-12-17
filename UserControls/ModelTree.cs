@@ -19,7 +19,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.Remoting.Metadata.W3cXsd2001;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -2165,7 +2164,7 @@ namespace UserControls
             // A right click on another part shows the menu again before this close is handled, and the nodes it
             // was shown for are then the ones that stay
             TreeNode[] closedNodes = _contextMenuNodes;
-            BeginInvoke((MethodInvoker)(() =>
+            BeginInvoke((System.Windows.Forms.MethodInvoker)(() =>
             {
                 if (_contextMenuNodes != closedNodes || cmsTree.Visible) return;
                 _contextMenuNodes = null;
@@ -2400,7 +2399,7 @@ namespace UserControls
                     //
                     // Rebuilding the tree before the native label-edit message completes can
                     // transfer its final Enter processing to a node in the rebuilt tree.
-                    BeginInvoke((MethodInvoker)(() =>
+                    BeginInvoke((System.Windows.Forms.MethodInvoker)(() =>
                     {
                         try
                         {
@@ -2420,7 +2419,7 @@ namespace UserControls
                     // Renaming the sub part renames its cells and rebuilds the tree, which has to wait until
                     // the native label-edit message has completed. The rebuild keeps the expanded nodes by their
                     // names, so the node carries its new name into it and stays as it was.
-                    BeginInvoke((MethodInvoker)(() =>
+                    BeginInvoke((System.Windows.Forms.MethodInvoker)(() =>
                     {
                         try
                         {
@@ -2440,7 +2439,7 @@ namespace UserControls
                     CompoundGeometryPart compoundPart = (CompoundGeometryPart)selectedNode.Tag;
                     string compoundPartName = compoundPart.Name;
                     string oldSubPartName = compoundPart.GetSingleSplitSubPartName();
-                    BeginInvoke((MethodInvoker)(() =>
+                    BeginInvoke((System.Windows.Forms.MethodInvoker)(() =>
                     {
                         try
                         {
@@ -2462,7 +2461,7 @@ namespace UserControls
                         // finite element group, and the sub part rename rebuilds the tree. Wait until the native
                         // label-edit message has completed.
                         TreeNode editedNode = e.Node;
-                        BeginInvoke((MethodInvoker)(() =>
+                        BeginInvoke((System.Windows.Forms.MethodInvoker)(() =>
                         {
                             try
                             {
