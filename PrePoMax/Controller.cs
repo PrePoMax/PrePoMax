@@ -145,6 +145,7 @@ namespace PrePoMax
         [NonSerialized] protected string[] _lastExtractedPartNames;
         [NonSerialized] private int _numOfAutomaticSplitFaces;
         [NonSerialized] private Dictionary<string, MeshTypeEnum[]> _effectiveMeshTypes;
+        [NonSerialized] private bool _meshTypesDetectionDeferred;
         [NonSerialized] private Dictionary<string, KeyValuePair<string, SweepMesh>> _defaultSweepMeshes;
         [NonSerialized] private int _openedPmxVersion;
         [NonSerialized] private bool _defaultMeshTypesDisabled;
@@ -1076,7 +1077,9 @@ namespace PrePoMax
             if (ResultsInitialized)
                 CurrentFieldData = _allResults.CurrentResult.GetFirstComponentOfTheFirstFieldAtDefaultIncrement();
             //
-            UpdateAfterPartsChanged(); // must be here before any drawing
+            // The recognition of the mesh types is needed only by the geometry view and by meshing, so an opened
+            // model is shown without waiting for it
+            UpdateAfterPartsChanged(true); // must be here before any drawing
             //
             UpdateExplodedView(false);
             // Settings
@@ -14735,6 +14738,8 @@ namespace PrePoMax
         /// </summary>
         private MeshTypeEnum GetMeshTypeOfMeshedPart(string partName)
         {
+            if (_meshTypesDetectionDeferred) DetectMeshTypes();
+            //
             string[] meshablePartNames = GetMeshablePartNames(new string[] { partName });
             if (meshablePartNames == null || meshablePartNames.Length == 0) return MeshTypeEnum.Unknown;
             //
@@ -15022,6 +15027,7 @@ namespace PrePoMax
         /// </summary>
         private void DetectMeshTypes()
         {
+            _meshTypesDetectionDeferred = false;
             if (_model == null || _model.AreMeshTypesDetected()) return;
             _effectiveMeshTypes = null;
             _defaultSweepMeshes = null;
@@ -15100,6 +15106,7 @@ namespace PrePoMax
         /// </summary>
         private MeshTypeEnum[] GetEffectiveFaceMeshTypes(string partName)
         {
+            if (_meshTypesDetectionDeferred) DetectMeshTypes();
             if (_effectiveMeshTypes == null) _effectiveMeshTypes = GetEffectiveMeshTypes();
             //
             MeshTypeEnum[] faceMeshTypes;
@@ -16949,12 +16956,13 @@ namespace PrePoMax
                 }
             }
         }
-        internal void UpdateAfterPartsChanged()
+        internal void UpdateAfterPartsChanged(bool deferMeshTypesDetection = false)
         {
             ClearSelectionBuffer();
             //
             _effectiveMeshTypes = null;
-            DetectMeshTypes();
+            if (deferMeshTypesDetection) _meshTypesDetectionDeferred = true;
+            else DetectMeshTypes();
             //
             UpdateNCalcParameters(false);
         }
