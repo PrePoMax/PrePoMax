@@ -365,13 +365,7 @@ namespace CaeMesh
         }
         private static void ReadFromBinaryStream(out int[] data, System.IO.BinaryReader br)
         {
-            int numOfEntries = br.ReadInt32();
-            if (numOfEntries <= -1) data = null;
-            else
-            {
-                data = new int[numOfEntries];
-                for (int i = 0; i < data.Length; i++) data[i] = br.ReadInt32();
-            }
+            ReadWrite.ReadFromBinaryStream(out data, br);
         }
 
 

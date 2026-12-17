@@ -65,7 +65,9 @@ namespace PrePoMax
                 PmxChunk meshChunk = _meshChunk;
                 _meshDataTask = Task.Run(() =>
                 {
-                    using (BinaryReader br = new BinaryReader(new MemoryStream(meshChunk.GetRawBytes())))
+                    byte[] meshBytes = meshChunk.GetRawBytes();
+                    // A visible buffer lets the arrays of the mesh be copied from it as blocks
+                    using (BinaryReader br = new BinaryReader(new MemoryStream(meshBytes, 0, meshBytes.Length, false, true)))
                         return FeModel.ReadBinaryData(br, version);
                 });
             }

@@ -65,7 +65,10 @@ namespace CaeResults
             int numValues = br.ReadInt32();
             //
             float[] values = new float[numValues];
-            for (int i = 0; i < numValues; i++) values[i] = br.ReadSingle();
+            if (!ReadWrite.TryCopyFromMemoryStream(br, values, 4 * numValues))
+            {
+                for (int i = 0; i < numValues; i++) values[i] = br.ReadSingle();
+            }
             //
             return new FieldComponent(name, values, invariant);
         }

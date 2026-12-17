@@ -416,7 +416,7 @@ namespace CaeResults
                 //
                 Task meshTask = Task.Run(() =>
                 {
-                    using (MemoryStream memoryStream = new MemoryStream(meshData))
+                    using (MemoryStream memoryStream = new MemoryStream(meshData, 0, meshData.Length, false, true))
                     using (BinaryReader br = new BinaryReader(blocksCompressed ? Tools.Decompress(memoryStream) : memoryStream))
                     {
                         FeMesh.ReadFromBinaryReader(results.Mesh, br, version);
@@ -453,7 +453,7 @@ namespace CaeResults
                     {
                         FieldData oneFieldData;
                         Field oneField;
-                        using (MemoryStream memoryStream = new MemoryStream(fieldBlocks[i]))
+                        using (MemoryStream memoryStream = new MemoryStream(fieldBlocks[i], 0, fieldBlocks[i].Length, false, true))
                         using (BinaryReader br = new BinaryReader(blocksCompressed ? Tools.Decompress(memoryStream) : memoryStream))
                         {
                             try

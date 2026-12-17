@@ -1,4 +1,4 @@
-// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
+﻿// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
 //
 // Licensed under the terms defined in the LICENSE file located in the root directory of this source code.
 //
@@ -38,7 +38,10 @@ namespace CaeGlobals
             else
             {
                 data = new int[numOfEntries];
-                for (int i = 0; i < data.Length; i++) data[i] = br.ReadInt32();
+                if (!TryCopyFromMemoryStream(br, data, 4 * numOfEntries))
+                {
+                    for (int i = 0; i < data.Length; i++) data[i] = br.ReadInt32();
+                }
             }
         }
         // Double[]
@@ -61,7 +64,10 @@ namespace CaeGlobals
             else
             {
                 data = new double[numOfEntries];
-                for (int i = 0; i < data.Length; i++) data[i] = br.ReadDouble();
+                if (!TryCopyFromMemoryStream(br, data, 8 * numOfEntries))
+                {
+                    for (int i = 0; i < data.Length; i++) data[i] = br.ReadDouble();
+                }
             }
         }
         // Int[][]
@@ -84,8 +90,50 @@ namespace CaeGlobals
             else
             {
                 data = new int[numOfEntries][];
-                for (int i = 0; i < data.Length; i++) ReadFromBinaryStream(out data[i], br);
+                if (!TryCopyFromMemoryStream(br, data))
+                {
+                    for (int i = 0; i < data.Length; i++) ReadFromBinaryStream(out data[i], br);
+                }
             }
+        }
+        private static bool TryCopyFromMemoryStream(BinaryReader br, int[][] data)
+        {
+            MemoryStream stream = br.BaseStream as MemoryStream;
+            ArraySegment<byte> buffer;
+            if (!BitConverter.IsLittleEndian || stream == null || !stream.TryGetBuffer(out buffer)) return false;
+            //
+            byte[] bytes = buffer.Array;
+            int end = buffer.Offset + buffer.Count;
+            int position = buffer.Offset + (int)stream.Position;
+            int numOfEntries;
+            for (int i = 0; i < data.Length; i++)
+            {
+                if (position + 4 > end) throw new EndOfStreamException();
+                numOfEntries = BitConverter.ToInt32(bytes, position);
+                position += 4;
+                if (numOfEntries <= -1) continue;
+                //
+                if (position + 4L * numOfEntries > end) throw new EndOfStreamException();
+                data[i] = new int[numOfEntries];
+                Buffer.BlockCopy(bytes, position, data[i], 0, 4 * numOfEntries);
+                position += 4 * numOfEntries;
+            }
+            stream.Position = position - buffer.Offset;
+            return true;
+        }
+        // An array read from memory is copied as a block of bytes rather than value by value, which the values written
+        // in the byte order of the machine allow
+        public static bool TryCopyFromMemoryStream(BinaryReader br, Array data, int numOfBytes)
+        {
+            MemoryStream stream = br.BaseStream as MemoryStream;
+            ArraySegment<byte> buffer;
+            if (!BitConverter.IsLittleEndian || stream == null || !stream.TryGetBuffer(out buffer)) return false;
+            //
+            long position = stream.Position;
+            if (position + numOfBytes > buffer.Count) throw new EndOfStreamException();
+            Buffer.BlockCopy(buffer.Array, buffer.Offset + (int)position, data, 0, numOfBytes);
+            stream.Position = position + numOfBytes;
+            return true;
         }
     }
 }

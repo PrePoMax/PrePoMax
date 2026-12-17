@@ -473,13 +473,25 @@ namespace CaeMesh
         }
         private static Dictionary<int, FeElement> ReadElements(BinaryReader br)
         {
+            int numOfElements = br.ReadInt32();
+            Dictionary<int, FeElement> elements = new Dictionary<int, FeElement>(Math.Max(numOfElements, 0));
+            MemoryStream stream = br.BaseStream as MemoryStream;
+            ArraySegment<byte> buffer;
+            if (numOfElements >= 10000 && stream != null && stream.TryGetBuffer(out buffer))
+            {
+                foreach (FeElement parsedElement in ParseElements(stream, buffer, numOfElements))
+                {
+                    if (parsedElement != null) elements.Add(parsedElement.Id, parsedElement);
+                }
+                return elements;
+            }
+            //
             int id;
             int partId;
             int numOfNodes;
             int[] nodeIds;
             vtkCellType cellType;
-            int numOfElements = br.ReadInt32();
-            Dictionary<int, FeElement> elements = new Dictionary<int, FeElement>(Math.Max(numOfElements, 0));
+            FeElement element;
             for (int i = 0; i < numOfElements; i++)
             {
                 partId = br.ReadInt32();
@@ -493,56 +505,75 @@ namespace CaeMesh
                     nodeIds[j] = br.ReadInt32();
                 }
                 //
-                switch (cellType)
-                {
-                    case vtkCellType.VTK_LINE:
-                        elements.Add(id, new LinearBeamElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_QUADRATIC_EDGE:
-                        elements.Add(id, new ParabolicBeamElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_TRIANGLE:
-                        elements.Add(id, new LinearTriangleElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_QUAD:
-                        elements.Add(id, new LinearQuadrilateralElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_QUADRATIC_TRIANGLE:
-                        elements.Add(id, new ParabolicTriangleElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_QUADRATIC_QUAD:
-                        elements.Add(id, new ParabolicQuadrilateralElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_TETRA:
-                        elements.Add(id, new LinearTetraElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_PYRAMID:
-                        elements.Add(id, new LinearPyramidElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_WEDGE:
-                        elements.Add(id, new LinearWedgeElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_HEXAHEDRON:
-                        elements.Add(id, new LinearHexaElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_QUADRATIC_TETRA:
-                        elements.Add(id, new ParabolicTetraElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_QUADRATIC_PYRAMID:
-                        elements.Add(id, new ParabolicPyramidElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_QUADRATIC_WEDGE:
-                        elements.Add(id, new ParabolicWedgeElement(id, nodeIds) { PartId = partId });
-                        break;
-                    case vtkCellType.VTK_QUADRATIC_HEXAHEDRON:
-                        elements.Add(id, new ParabolicHexaElement(id, nodeIds) { PartId = partId });
-                        break;
-                    default:
-                        if (Debugger.IsAttached) Debugger.Break();
-                        break;
-                }
+                element = CreateElement(id, partId, cellType, nodeIds);
+                if (element != null) elements.Add(id, element);
             }
             return elements;
+        }
+        // An element is written as its part id, id, cell type, number of nodes and node ids; the records are found by one
+        // pass over the numbers of nodes and turned into elements in parallel, in the order they were written
+        private static FeElement[] ParseElements(MemoryStream stream, ArraySegment<byte> buffer, int numOfElements)
+        {
+            byte[] bytes = buffer.Array;
+            int end = buffer.Offset + buffer.Count;
+            int position = buffer.Offset + (int)stream.Position;
+            int[] offsets = new int[numOfElements];
+            for (int i = 0; i < numOfElements; i++)
+            {
+                if (position + 16 > end) throw new EndOfStreamException();
+                offsets[i] = position;
+                position += 16 + 4 * BitConverter.ToInt32(bytes, position + 12);
+            }
+            if (position > end) throw new EndOfStreamException();
+            //
+            FeElement[] elements = new FeElement[numOfElements];
+            Parallel.For(0, numOfElements, i =>
+            {
+                int offset = offsets[i];
+                int[] nodeIds = new int[BitConverter.ToInt32(bytes, offset + 12)];
+                Buffer.BlockCopy(bytes, offset + 16, nodeIds, 0, 4 * nodeIds.Length);
+                elements[i] = CreateElement(BitConverter.ToInt32(bytes, offset + 4), BitConverter.ToInt32(bytes, offset),
+                                            (vtkCellType)BitConverter.ToInt32(bytes, offset + 8), nodeIds);
+            });
+            stream.Position = position - buffer.Offset;
+            return elements;
+        }
+        private static FeElement CreateElement(int id, int partId, vtkCellType cellType, int[] nodeIds)
+        {
+            switch (cellType)
+            {
+                case vtkCellType.VTK_LINE:
+                    return new LinearBeamElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_QUADRATIC_EDGE:
+                    return new ParabolicBeamElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_TRIANGLE:
+                    return new LinearTriangleElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_QUAD:
+                    return new LinearQuadrilateralElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_QUADRATIC_TRIANGLE:
+                    return new ParabolicTriangleElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_QUADRATIC_QUAD:
+                    return new ParabolicQuadrilateralElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_TETRA:
+                    return new LinearTetraElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_PYRAMID:
+                    return new LinearPyramidElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_WEDGE:
+                    return new LinearWedgeElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_HEXAHEDRON:
+                    return new LinearHexaElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_QUADRATIC_TETRA:
+                    return new ParabolicTetraElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_QUADRATIC_PYRAMID:
+                    return new ParabolicPyramidElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_QUADRATIC_WEDGE:
+                    return new ParabolicWedgeElement(id, nodeIds) { PartId = partId };
+                case vtkCellType.VTK_QUADRATIC_HEXAHEDRON:
+                    return new ParabolicHexaElement(id, nodeIds) { PartId = partId };
+                default:
+                    if (Debugger.IsAttached) Debugger.Break();
+                    return null;
+            }
         }
 
 
