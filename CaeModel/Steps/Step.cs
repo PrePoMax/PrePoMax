@@ -46,11 +46,11 @@ namespace CaeModel
     public abstract class Step : NamedClass
     {
         // Variables                                                                                                                
-        [PmxKey(0)] protected OrderedDictionary<string, HistoryOutput> _historyOutputs;             //ISerializable
-        [PmxKey(1)] protected OrderedDictionary<string, FieldOutput> _fieldOutputs;                 //ISerializable
-        [PmxKey(2)] protected OrderedDictionary<string, BoundaryCondition> _boundaryConditions;     //ISerializable
-        [PmxKey(3)] protected OrderedDictionary<string, Load> _loads;                               //ISerializable
-        [PmxKey(4)] protected OrderedDictionary<string, DefinedField> _definedFields;               //ISerializable
+        [PmxKey(0)] protected CaeGlobals.OrderedDictionary<string, HistoryOutput> _historyOutputs;             //ISerializable
+        [PmxKey(1)] protected CaeGlobals.OrderedDictionary<string, FieldOutput> _fieldOutputs;                 //ISerializable
+        [PmxKey(2)] protected CaeGlobals.OrderedDictionary<string, BoundaryCondition> _boundaryConditions;     //ISerializable
+        [PmxKey(3)] protected CaeGlobals.OrderedDictionary<string, Load> _loads;                               //ISerializable
+        [PmxKey(4)] protected CaeGlobals.OrderedDictionary<string, DefinedField> _definedFields;               //ISerializable
         [PmxKey(5)] protected bool _runAnalysis;                                                    //ISerializable
         [PmxKey(6)] protected bool _perturbation;                                                   //ISerializable
         [PmxKey(7)] protected bool _nlgeom;                                                         //ISerializable
@@ -62,11 +62,11 @@ namespace CaeModel
 
 
         // Properties                                                                                                               
-        public OrderedDictionary<string, HistoryOutput> HistoryOutputs { get { return _historyOutputs; } }
-        public OrderedDictionary<string, FieldOutput> FieldOutputs { get { return _fieldOutputs; } }
-        public OrderedDictionary<string, BoundaryCondition> BoundaryConditions { get { return _boundaryConditions; } }
-        public OrderedDictionary<string, Load> Loads { get { return _loads; } }
-        public OrderedDictionary<string, DefinedField> DefinedFields { get { return _definedFields; } }
+        public CaeGlobals.OrderedDictionary<string, HistoryOutput> HistoryOutputs { get { return _historyOutputs; } }
+        public CaeGlobals.OrderedDictionary<string, FieldOutput> FieldOutputs { get { return _fieldOutputs; } }
+        public CaeGlobals.OrderedDictionary<string, BoundaryCondition> BoundaryConditions { get { return _boundaryConditions; } }
+        public CaeGlobals.OrderedDictionary<string, Load> Loads { get { return _loads; } }
+        public CaeGlobals.OrderedDictionary<string, DefinedField> DefinedFields { get { return _definedFields; } }
         public bool RunAnalysis { get { return _runAnalysis; } set { _runAnalysis = value; } }
         public bool Perturbation { get { return _perturbation; } set { _perturbation = value; } }
         public bool Nlgeom { get { return _nlgeom; } set { _nlgeom = value; } }
@@ -95,11 +95,11 @@ namespace CaeModel
         {
             StringComparer sc = StringComparer.OrdinalIgnoreCase;
             //
-            _historyOutputs = new OrderedDictionary<string, HistoryOutput>("History Outputs", sc);
-            _fieldOutputs = new OrderedDictionary<string, FieldOutput>("Field Outputs", sc);
-            _boundaryConditions = new OrderedDictionary<string, BoundaryCondition>("Boundary Conditions", sc);
-            _loads = new OrderedDictionary<string, Load>("Loads", sc);
-            _definedFields = new OrderedDictionary<string, DefinedField>("Defined Fields", sc);
+            _historyOutputs = new CaeGlobals.OrderedDictionary<string, HistoryOutput>("History Outputs", sc);
+            _fieldOutputs = new CaeGlobals.OrderedDictionary<string, FieldOutput>("Field Outputs", sc);
+            _boundaryConditions = new CaeGlobals.OrderedDictionary<string, BoundaryCondition>("Boundary Conditions", sc);
+            _loads = new CaeGlobals.OrderedDictionary<string, Load>("Loads", sc);
+            _definedFields = new CaeGlobals.OrderedDictionary<string, DefinedField>("Defined Fields", sc);
             _runAnalysis = true;
             _perturbation = false;
             _nlgeom = false;
@@ -122,16 +122,16 @@ namespace CaeModel
                 switch (entry.Name)
                 {
                     case "_historyOutputs":
-                        _historyOutputs = (OrderedDictionary<string, HistoryOutput>)entry.Value; break;
+                        _historyOutputs = (CaeGlobals.OrderedDictionary<string, HistoryOutput>)entry.Value; break;
                     case "_fieldOutputs":
-                        _fieldOutputs = (OrderedDictionary<string, FieldOutput>)entry.Value; break;
+                        _fieldOutputs = (CaeGlobals.OrderedDictionary<string, FieldOutput>)entry.Value; break;
                     case "_boundayConditions":  // Compatibility for version v.1.3.5
                     case "_boundaryConditions":
-                        _boundaryConditions = (OrderedDictionary<string, BoundaryCondition>)entry.Value; break;
+                        _boundaryConditions = (CaeGlobals.OrderedDictionary<string, BoundaryCondition>)entry.Value; break;
                     case "_loads":
-                        _loads = (OrderedDictionary<string, Load>)entry.Value; break;
+                        _loads = (CaeGlobals.OrderedDictionary<string, Load>)entry.Value; break;
                     case "_definedFields":
-                        _definedFields = (OrderedDictionary<string, DefinedField>)entry.Value; break;
+                        _definedFields = (CaeGlobals.OrderedDictionary<string, DefinedField>)entry.Value; break;
                     case "_runAnalysis":
                         _runAnalysis = (bool)entry.Value; break;
                     case "_perturbation":
@@ -154,7 +154,7 @@ namespace CaeModel
             }
             // Compatibility for version v.1.0.0
             if (_definedFields == null)
-                _definedFields = new OrderedDictionary<string, DefinedField>("Defined Fields", StringComparer.OrdinalIgnoreCase);
+                _definedFields = new CaeGlobals.OrderedDictionary<string, DefinedField>("Defined Fields", StringComparer.OrdinalIgnoreCase);
             // Compatibility for version v.2.0.9
             if (_stepControls == null) _stepControls = new StepControls();
         }

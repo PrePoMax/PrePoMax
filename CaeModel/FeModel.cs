@@ -26,7 +26,6 @@ using System.Net.NetworkInformation;
 using System.Xml.Linq;
 using FileInOut.Input;
 using CaeResults;
-using System.CodeDom;
 using System.Collections.Concurrent;
 
 namespace CaeModel
@@ -39,19 +38,19 @@ namespace CaeModel
         [PmxKey(1)] private string _hashName;                                                               //ISerializable
         [PmxKey(2)] private FeMesh _geometry;                                                               //ISerializable
         [PmxKey(3)] private FeMesh _mesh;                                                                   //ISerializable
-        [PmxKey(4)] protected OrderedDictionary<string, UserViewParameters> _userViews;                     //ISerializable
+        [PmxKey(4)] protected CaeGlobals.OrderedDictionary<string, UserViewParameters> _userViews;                     //ISerializable
         [PmxKey(5)] private EquationParameterCollection _parameters;                                        //ISerializable
-        [PmxKey(6)] private OrderedDictionary<string, Material> _materials;                                 //ISerializable
-        [PmxKey(7)] private OrderedDictionary<string, Section> _sections;                                   //ISerializable
-        [PmxKey(8)] private OrderedDictionary<string, MaterialOrientation> _materialOrientations;           //ISerializable
-        [PmxKey(9)] private OrderedDictionary<string, Constraint> _constraints;                             //ISerializable
-        [PmxKey(10)] private OrderedDictionary<string, SurfaceInteraction> _surfaceInteractions;             //ISerializable
-        [PmxKey(11)] private OrderedDictionary<string, ContactPair> _contactPairs;                           //ISerializable
-        [PmxKey(12)] private OrderedDictionary<string, Distribution> _distributions;                         //ISerializable
-        [PmxKey(13)] private OrderedDictionary<string, Amplitude> _amplitudes;                               //ISerializable
-        [PmxKey(14)] private OrderedDictionary<string, InitialCondition> _initialConditions;                 //ISerializable
+        [PmxKey(6)] private CaeGlobals.OrderedDictionary<string, Material> _materials;                                 //ISerializable
+        [PmxKey(7)] private CaeGlobals.OrderedDictionary<string, Section> _sections;                                   //ISerializable
+        [PmxKey(8)] private CaeGlobals.OrderedDictionary<string, MaterialOrientation> _materialOrientations;           //ISerializable
+        [PmxKey(9)] private CaeGlobals.OrderedDictionary<string, Constraint> _constraints;                             //ISerializable
+        [PmxKey(10)] private CaeGlobals.OrderedDictionary<string, SurfaceInteraction> _surfaceInteractions;             //ISerializable
+        [PmxKey(11)] private CaeGlobals.OrderedDictionary<string, ContactPair> _contactPairs;                           //ISerializable
+        [PmxKey(12)] private CaeGlobals.OrderedDictionary<string, Distribution> _distributions;                         //ISerializable
+        [PmxKey(13)] private CaeGlobals.OrderedDictionary<string, Amplitude> _amplitudes;                               //ISerializable
+        [PmxKey(14)] private CaeGlobals.OrderedDictionary<string, InitialCondition> _initialConditions;                 //ISerializable
         [PmxKey(15)] private StepCollection _stepCollection;                                                 //ISerializable
-        [PmxKey(16)] private OrderedDictionary<int[], Calculix.CalculixUserKeyword> _calculixUserKeywords;   //ISerializable
+        [PmxKey(16)] private CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword> _calculixUserKeywords;   //ISerializable
         [PmxKey(17)] private List<Calculix.CalculixKeywordOverride> _calculixKeywordOverrides;                //ISerializable
         [PmxKey(18)] private ModelProperties _properties;                                                    //ISerializable
         [PmxKey(19)] private UnitSystem _unitSystem;                                                         //ISerializable
@@ -68,19 +67,19 @@ namespace CaeModel
         public string HashName { get { return _hashName; } }
         public FeMesh Geometry { get { return _geometry; } set { _geometry = value; } }
         public FeMesh Mesh { get { return _mesh; } }
-        public OrderedDictionary<string, UserViewParameters> UserViews { get { return _userViews; } }
+        public CaeGlobals.OrderedDictionary<string, UserViewParameters> UserViews { get { return _userViews; } }
         public EquationParameterCollection Parameters { get { return _parameters; } }
-        public OrderedDictionary<string, Material> Materials { get { return _materials; } }
-        public OrderedDictionary<string, Section> Sections { get { return _sections; } }
-        public OrderedDictionary<string, MaterialOrientation> MaterialOrientations { get { return _materialOrientations; } }
-        public OrderedDictionary<string, Constraint> Constraints { get { return _constraints; } }
-        public OrderedDictionary<string, SurfaceInteraction> SurfaceInteractions { get { return _surfaceInteractions; } }
-        public OrderedDictionary<string, ContactPair> ContactPairs { get { return _contactPairs; } }
-        public OrderedDictionary<string, Distribution> Distributions { get { return _distributions; } }
-        public OrderedDictionary<string, Amplitude> Amplitudes { get { return _amplitudes; } }
-        public OrderedDictionary<string, InitialCondition> InitialConditions { get { return _initialConditions; } }
+        public CaeGlobals.OrderedDictionary<string, Material> Materials { get { return _materials; } }
+        public CaeGlobals.OrderedDictionary<string, Section> Sections { get { return _sections; } }
+        public CaeGlobals.OrderedDictionary<string, MaterialOrientation> MaterialOrientations { get { return _materialOrientations; } }
+        public CaeGlobals.OrderedDictionary<string, Constraint> Constraints { get { return _constraints; } }
+        public CaeGlobals.OrderedDictionary<string, SurfaceInteraction> SurfaceInteractions { get { return _surfaceInteractions; } }
+        public CaeGlobals.OrderedDictionary<string, ContactPair> ContactPairs { get { return _contactPairs; } }
+        public CaeGlobals.OrderedDictionary<string, Distribution> Distributions { get { return _distributions; } }
+        public CaeGlobals.OrderedDictionary<string, Amplitude> Amplitudes { get { return _amplitudes; } }
+        public CaeGlobals.OrderedDictionary<string, InitialCondition> InitialConditions { get { return _initialConditions; } }
         public StepCollection StepCollection { get { return _stepCollection; } }
-        public OrderedDictionary<int[], Calculix.CalculixUserKeyword> CalculixUserKeywords 
+        public CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword> CalculixUserKeywords 
         { 
             get { return _calculixUserKeywords; } 
             set 
@@ -106,7 +105,7 @@ namespace CaeModel
 
         // Constructors                                                                                                             
         public FeModel(string name, UnitSystem unitSystem, bool resetGlobalNCalcParameters,
-                       OrderedDictionary<string, EquationParameter> overriddenParameters = null)
+                       CaeGlobals.OrderedDictionary<string, EquationParameter> overriddenParameters = null)
         {
             StringComparer sc = StringComparer.OrdinalIgnoreCase;
             //
@@ -114,17 +113,17 @@ namespace CaeModel
             _hashName = Tools.GetRandomString(8);
             _geometry = new FeMesh(MeshRepresentation.Geometry);
             _mesh = new FeMesh(MeshRepresentation.Mesh);
-            _userViews = new OrderedDictionary<string, UserViewParameters>("User Views", sc);
+            _userViews = new CaeGlobals.OrderedDictionary<string, UserViewParameters>("User Views", sc);
             _parameters = new EquationParameterCollection();
-            _materials = new OrderedDictionary<string, Material>("Materials", sc);
-            _sections = new OrderedDictionary<string, Section>("Sections", sc);
-            _materialOrientations = new OrderedDictionary<string, MaterialOrientation>("Material Orientations", sc);
-            _constraints = new OrderedDictionary<string, Constraint>("Constraints", sc);
-            _surfaceInteractions = new OrderedDictionary<string, SurfaceInteraction>("Surface Tractions", sc);
-            _contactPairs = new OrderedDictionary<string, ContactPair>("Contact Pairs", sc);
-            _initialConditions = new OrderedDictionary<string, InitialCondition>("Initial Conditions", sc);
-            _distributions = new OrderedDictionary<string, Distribution>("Distributions", sc);
-            _amplitudes = new OrderedDictionary<string, Amplitude>("Amplitudes", sc);
+            _materials = new CaeGlobals.OrderedDictionary<string, Material>("Materials", sc);
+            _sections = new CaeGlobals.OrderedDictionary<string, Section>("Sections", sc);
+            _materialOrientations = new CaeGlobals.OrderedDictionary<string, MaterialOrientation>("Material Orientations", sc);
+            _constraints = new CaeGlobals.OrderedDictionary<string, Constraint>("Constraints", sc);
+            _surfaceInteractions = new CaeGlobals.OrderedDictionary<string, SurfaceInteraction>("Surface Tractions", sc);
+            _contactPairs = new CaeGlobals.OrderedDictionary<string, ContactPair>("Contact Pairs", sc);
+            _initialConditions = new CaeGlobals.OrderedDictionary<string, InitialCondition>("Initial Conditions", sc);
+            _distributions = new CaeGlobals.OrderedDictionary<string, Distribution>("Distributions", sc);
+            _amplitudes = new CaeGlobals.OrderedDictionary<string, Amplitude>("Amplitudes", sc);
             _stepCollection = new StepCollection();
             _calculixKeywordOverrides = new List<Calculix.CalculixKeywordOverride>();
             _properties = new ModelProperties();
@@ -166,26 +165,26 @@ namespace CaeModel
         {
             StringComparer sc = StringComparer.OrdinalIgnoreCase;
             // Compatibility for version v.0.6.0
-            _surfaceInteractions = new OrderedDictionary<string, SurfaceInteraction>("Surface Tractions", sc);
-            _contactPairs = new OrderedDictionary<string, ContactPair>("Contact Pairs", sc);
+            _surfaceInteractions = new CaeGlobals.OrderedDictionary<string, SurfaceInteraction>("Surface Tractions", sc);
+            _contactPairs = new CaeGlobals.OrderedDictionary<string, ContactPair>("Contact Pairs", sc);
             // Compatibility for version v.0.7.0
             _unitSystem = new UnitSystem();
             // Compatibility for version v.0.8.0
             _hashName = Tools.GetRandomString(8);
             // Compatibility for version v.1.0.0
-            _initialConditions = new OrderedDictionary<string, InitialCondition>("Initial Conditions", sc);
+            _initialConditions = new CaeGlobals.OrderedDictionary<string, InitialCondition>("Initial Conditions", sc);
             // Compatibility for version v.2.3.3
-            _distributions = new OrderedDictionary<string, Distribution>("Distributions", sc);
+            _distributions = new CaeGlobals.OrderedDictionary<string, Distribution>("Distributions", sc);
             // Compatibility for version v.1.2.1
-            _amplitudes = new OrderedDictionary<string, Amplitude>("Amplitudes", sc);
+            _amplitudes = new CaeGlobals.OrderedDictionary<string, Amplitude>("Amplitudes", sc);
             // Compatibility for version v.1.4.0
             _parameters = new EquationParameterCollection();
             // Compatibility for version v.2.3.9
-            _userViews = new OrderedDictionary<string, UserViewParameters>("User Views", sc);
+            _userViews = new CaeGlobals.OrderedDictionary<string, UserViewParameters>("User Views", sc);
             // Compatibility for models saved before CalculiX keyword overrides were introduced
             _calculixKeywordOverrides = new List<Calculix.CalculixKeywordOverride>();
             // Compatibility for models saved before material orientations were introduced
-            _materialOrientations = new OrderedDictionary<string, MaterialOrientation>("Material Orientations", sc);
+            _materialOrientations = new CaeGlobals.OrderedDictionary<string, MaterialOrientation>("Material Orientations", sc);
             //
             foreach (SerializationEntry entry in info)
             {
@@ -199,10 +198,10 @@ namespace CaeModel
                     case "_mesh":
                         _mesh = (FeMesh)entry.Value; break;
                     case "_userViews":
-                        _userViews = (OrderedDictionary<string, UserViewParameters>)entry.Value;
+                        _userViews = (CaeGlobals.OrderedDictionary<string, UserViewParameters>)entry.Value;
                         break;
                     case "_parameters":                         // Compatibility for version v.2.1.11
-                        if (entry.Value is OrderedDictionary<string, EquationParameter> dic)
+                        if (entry.Value is CaeGlobals.OrderedDictionary<string, EquationParameter> dic)
                         {
                             dic.OnDeserialization(null);
                             _parameters = new EquationParameterCollection(dic);
@@ -214,9 +213,9 @@ namespace CaeModel
                         {
                             // Compatibility for version v.0.5.1
                             md.OnDeserialization(null);
-                            _materials = new OrderedDictionary<string, Material>("Materials", md, sc);
+                            _materials = new CaeGlobals.OrderedDictionary<string, Material>("Materials", md, sc);
                         }
-                        else if (entry.Value is OrderedDictionary<string, Material> mod) _materials = mod;
+                        else if (entry.Value is CaeGlobals.OrderedDictionary<string, Material> mod) _materials = mod;
                         else if (entry.Value == null) _materials = null;
                         else throw new NotSupportedException();
                         break;
@@ -225,9 +224,9 @@ namespace CaeModel
                         {
                             // Compatibility for version v.0.5.1
                             sd.OnDeserialization(null);
-                            _sections = new OrderedDictionary<string, Section>("Sections", sd, sc);
+                            _sections = new CaeGlobals.OrderedDictionary<string, Section>("Sections", sd, sc);
                         }
-                        else if (entry.Value is OrderedDictionary<string, Section> sod) _sections = sod;
+                        else if (entry.Value is CaeGlobals.OrderedDictionary<string, Section> sod) _sections = sod;
                         else if (entry.Value == null) _sections = null;
                         else throw new NotSupportedException();
                         break;
@@ -236,24 +235,24 @@ namespace CaeModel
                         {
                             // Compatibility for version v.0.5.1
                             cd.OnDeserialization(null);
-                            _constraints = new OrderedDictionary<string, Constraint>("Constraints", cd, sc);
+                            _constraints = new CaeGlobals.OrderedDictionary<string, Constraint>("Constraints", cd, sc);
                         }
-                        else if (entry.Value is OrderedDictionary<string, Constraint> cod) _constraints = cod;
+                        else if (entry.Value is CaeGlobals.OrderedDictionary<string, Constraint> cod) _constraints = cod;
                         else if (entry.Value == null) _constraints = null;
                         else throw new NotSupportedException();
                         break;
                     case "_surfaceInteractions":
-                        _surfaceInteractions = (OrderedDictionary<string, SurfaceInteraction>)entry.Value; break;
+                        _surfaceInteractions = (CaeGlobals.OrderedDictionary<string, SurfaceInteraction>)entry.Value; break;
                     case "_contactPairs":
-                        _contactPairs = (OrderedDictionary<string, ContactPair>)entry.Value; break;
+                        _contactPairs = (CaeGlobals.OrderedDictionary<string, ContactPair>)entry.Value; break;
                     case "_distributions":
-                        _distributions = (OrderedDictionary<string, Distribution>)entry.Value; break;
+                        _distributions = (CaeGlobals.OrderedDictionary<string, Distribution>)entry.Value; break;
                     case "_materialOrientations":
-                        _materialOrientations = (OrderedDictionary<string, MaterialOrientation>)entry.Value; break;
+                        _materialOrientations = (CaeGlobals.OrderedDictionary<string, MaterialOrientation>)entry.Value; break;
                     case "_amplitudes":
-                        _amplitudes = (OrderedDictionary<string, Amplitude>)entry.Value; break;
+                        _amplitudes = (CaeGlobals.OrderedDictionary<string, Amplitude>)entry.Value; break;
                     case "_initialConditions":
-                        _initialConditions = (OrderedDictionary<string, InitialCondition>)entry.Value; break;
+                        _initialConditions = (CaeGlobals.OrderedDictionary<string, InitialCondition>)entry.Value; break;
                     case "_stepCollection":
                         _stepCollection = (StepCollection)entry.Value; break;
                     case "_calculixUserKeywords":
@@ -261,9 +260,9 @@ namespace CaeModel
                         {
                             // Compatibility for version v.0.5.1
                             cukd.OnDeserialization(null);
-                            _calculixUserKeywords = new OrderedDictionary<int[], Calculix.CalculixUserKeyword>("Keywords", cukd);
+                            _calculixUserKeywords = new CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword>("Keywords", cukd);
                         }
-                        else if (entry.Value is OrderedDictionary<int[], Calculix.CalculixUserKeyword> cukod)
+                        else if (entry.Value is CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword> cukod)
                             _calculixUserKeywords = cukod;
                         else if (entry.Value == null) _calculixUserKeywords = null;
                         else throw new NotSupportedException();
@@ -2708,7 +2707,7 @@ namespace CaeModel
         }
         public List<string> ImportModelFromInpFile(string fileName, Action<string> WriteDataToOutput)
         {
-            OrderedDictionary<int[], Calculix.CalculixUserKeyword> indexedUserKeywords;
+            CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword> indexedUserKeywords;
             InpFileReader.Read(fileName,
                                ElementsToImport.Solid | ElementsToImport.Shell, 
                                this,
@@ -2738,7 +2737,7 @@ namespace CaeModel
                                ElementsToImport.Solid | ElementsToImport.Shell,
                                model,
                                WriteDataToOutput,
-                               out OrderedDictionary<int[], Calculix.CalculixUserKeyword>  indexedUserKeywords);
+                               out CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword>  indexedUserKeywords);
             //
             CalculixUserKeywords = indexedUserKeywords;
             // Remove existing model materials

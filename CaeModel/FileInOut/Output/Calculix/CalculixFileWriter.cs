@@ -127,8 +127,8 @@ namespace FileInOut.Output
                                                              bool referencePointMassNodes = true)
         {
             // Clone surfaces
-            OrderedDictionary<string, FeSurface> originalSurfaces = model.Mesh.Surfaces;
-            OrderedDictionary<string, FeElementSet> originalElementSets = model.Mesh.ElementSets;
+            CaeGlobals.OrderedDictionary<string, FeSurface> originalSurfaces = model.Mesh.Surfaces;
+            CaeGlobals.OrderedDictionary<string, FeElementSet> originalElementSets = model.Mesh.ElementSets;
             //
             model.Mesh.Surfaces = originalSurfaces.DeepClone();
             model.Mesh.ElementSets = originalElementSets.DeepClone();
@@ -150,7 +150,7 @@ namespace FileInOut.Output
                 List<SectionData> additionalSectionData = new List<SectionData>();
                 List<Material> additionalMaterials = new List<Material>();
                 List<BoundaryCondition> additionalBoundaryConditions = new List<BoundaryCondition>();
-                OrderedDictionary<string, List<PreTensionLoad>> preTensionLoads;
+                CaeGlobals.OrderedDictionary<string, List<PreTensionLoad>> preTensionLoads;
                 List<double[]> equationParameters = new List<double[]>();
                 //
                 // Collect pre-tension loads to use them in reference point preparation
@@ -279,12 +279,12 @@ namespace FileInOut.Output
                 foreach (var entry in replacedElements) model.Mesh.Elements[entry.Key] = entry.Value;
             }
         }
-        static private void GetPretensionLoads(FeModel model, out OrderedDictionary<string, List<PreTensionLoad>> preTensionLoads)
+        static private void GetPretensionLoads(FeModel model, out CaeGlobals.OrderedDictionary<string, List<PreTensionLoad>> preTensionLoads)
         {
             string name;
             List<PreTensionLoad> preTensionLoadsList;
             preTensionLoads =
-                new OrderedDictionary<string, List<PreTensionLoad>>("Pretension Loads", StringComparer.OrdinalIgnoreCase);
+                new CaeGlobals.OrderedDictionary<string, List<PreTensionLoad>>("Pretension Loads", StringComparer.OrdinalIgnoreCase);
             foreach (var step in model.StepCollection.StepsList)
             {
                 if (step.Active)
@@ -303,7 +303,7 @@ namespace FileInOut.Output
                 }
             }
         }
-        static private void GetReferencePoints(FeModel model, OrderedDictionary<string, List<PreTensionLoad>> preTensionLoads,
+        static private void GetReferencePoints(FeModel model, CaeGlobals.OrderedDictionary<string, List<PreTensionLoad>> preTensionLoads,
                                                ref int maxNodeId, ref List<FeNodeSet> additionalNodeSets,
                                                out Dictionary<string, CalReferencePoint> referencePoints)
         {
@@ -1538,7 +1538,7 @@ namespace FileInOut.Output
         // Those inside a material move with it and those of a removed material are removed. A user keyword between the
         // materials belongs to the material before it, unless it starts a material of its own
         static public bool GetKeywordsForReplacedMaterials(FeModel model, IList<Material> materials,
-                                                           out OrderedDictionary<int[], CalculixUserKeyword> userKeywords,
+                                                           out CaeGlobals.OrderedDictionary<int[], CalculixUserKeyword> userKeywords,
                                                            out List<CalculixKeywordOverride> keywordOverrides)
         {
             userKeywords = null;
@@ -1678,7 +1678,7 @@ namespace FileInOut.Output
                 }
             }
             //
-            userKeywords = new OrderedDictionary<int[], CalculixUserKeyword>("User CalculiX keywords");
+            userKeywords = new CaeGlobals.OrderedDictionary<int[], CalculixUserKeyword>("User CalculiX keywords");
             AddInsertedUserKeywords(keywords, new List<int>(), insertedUserKeywords, userKeywords);
             foreach (var entry in otherUserKeywords)
             {
@@ -1711,7 +1711,7 @@ namespace FileInOut.Output
         }
         static private void AddInsertedUserKeywords(List<CalculixKeyword> keywords, List<int> parentIndices,
                                                     Dictionary<CalculixKeyword, CalculixUserKeyword> insertedUserKeywords,
-                                                    OrderedDictionary<int[], CalculixUserKeyword> userKeywords)
+                                                    CaeGlobals.OrderedDictionary<int[], CalculixUserKeyword> userKeywords)
         {
             List<int> indices;
             CalculixUserKeyword userKeyword;
@@ -2342,7 +2342,7 @@ namespace FileInOut.Output
             }
             return materialNames;
         }
-        static private void AppendPreTensionSections(OrderedDictionary<string, List<PreTensionLoad>> preTensionLoads,
+        static private void AppendPreTensionSections(CaeGlobals.OrderedDictionary<string, List<PreTensionLoad>> preTensionLoads,
                                                      Dictionary<string, CalReferencePoint> referencePoints,
                                                      CalculixKeyword parent)
         {
