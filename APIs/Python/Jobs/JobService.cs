@@ -302,7 +302,7 @@ namespace APIs.Python
             try
             {
                 string resultsFileName = job.ResultsFileName;
-                Path.GetFullPath(resultsFileName);
+                Tools.GetFullPath(resultsFileName);
                 return resultsFileName;
             }
             catch (Exception exception) when (IsPathException(exception))
@@ -342,7 +342,7 @@ namespace APIs.Python
             string path = AsString(value, argumentName);
             try
             {
-                Path.GetFullPath(path);
+                Tools.GetFullPath(path);
             }
             catch (Exception exception) when (IsPathException(exception))
             {

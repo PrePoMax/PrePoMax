@@ -880,7 +880,7 @@ namespace PrePoMax.Python
             //
             try
             {
-                string folder = Path.GetDirectoryName(Path.GetFullPath(scriptFileName));
+                string folder = Path.GetDirectoryName(CaeGlobals.Tools.GetFullPath(scriptFileName));
                 return string.IsNullOrEmpty(folder) ? null : folder;
             }
             catch (Exception)

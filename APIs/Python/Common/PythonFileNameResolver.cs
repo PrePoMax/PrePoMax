@@ -36,7 +36,7 @@ namespace APIs.Python
             //
             try
             {
-                if (Path.IsPathRooted(fileName)) return Path.GetFullPath(fileName);
+                if (Path.IsPathRooted(fileName)) return CaeGlobals.Tools.GetFullPath(fileName);
                 //
                 string workDirectory = _jobGateway == null ? null : _jobGateway.GetWorkDirectory();
                 if (string.IsNullOrWhiteSpace(workDirectory))
@@ -44,7 +44,7 @@ namespace APIs.Python
                                                  fileName + "', which is taken from pmx.work_directory, but there " +
                                                  "is no work directory: pass -w or set it in Settings - Solver, or " +
                                                  "give a full path.");
-                return Path.GetFullPath(Path.Combine(workDirectory, fileName));
+                return CaeGlobals.Tools.GetFullPath(Path.Combine(workDirectory, fileName));
             }
             catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException ||
                                        ex is PathTooLongException || ex is System.Security.SecurityException)

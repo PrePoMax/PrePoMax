@@ -162,8 +162,8 @@ namespace PrePoMax.Commands
             if (firstDirectory == null || secondDirectory == null) return false;
             //
             char[] separators = new char[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
-            string first = Path.GetFullPath(firstDirectory).TrimEnd(separators);
-            string second = Path.GetFullPath(secondDirectory).TrimEnd(separators);
+            string first = Tools.GetFullPath(firstDirectory).TrimEnd(separators);
+            string second = Tools.GetFullPath(secondDirectory).TrimEnd(separators);
             return string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
         }
         private static bool AddConstant(List<string> arguments, string argumentName, double value)

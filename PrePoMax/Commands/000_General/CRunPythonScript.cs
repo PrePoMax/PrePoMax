@@ -128,7 +128,7 @@ namespace PrePoMax.Commands
             //
             try
             {
-                string folder = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_fileName));
+                string folder = System.IO.Path.GetDirectoryName(Tools.GetFullPath(_fileName));
                 return string.IsNullOrEmpty(folder) ? null : PythonValueFormatter.Path(folder);
             }
             catch (Exception)

@@ -181,7 +181,7 @@ namespace PrePoMax.Python.Journal
             string globalFileName = Tools.GetGlobalPath(fileName);
             try
             {
-                return System.IO.Path.GetFullPath(globalFileName);
+                return Tools.GetFullPath(globalFileName);
             }
             catch (Exception)
             {

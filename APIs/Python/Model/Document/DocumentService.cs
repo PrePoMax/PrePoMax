@@ -253,8 +253,8 @@ namespace APIs.Python.Model
                 if (!Path.IsPathRooted(fileName)) return fileName;
                 //
                 char[] separators = new char[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
-                string fileDirectory = Path.GetFullPath(Path.GetDirectoryName(fileName)).TrimEnd(separators);
-                string fullWorkDirectory = Path.GetFullPath(workDirectory).TrimEnd(separators);
+                string fileDirectory = Tools.GetFullPath(Path.GetDirectoryName(fileName)).TrimEnd(separators);
+                string fullWorkDirectory = Tools.GetFullPath(workDirectory).TrimEnd(separators);
                 string bareFileName = Path.GetFileName(fileName);
                 if (string.Equals(fileDirectory, fullWorkDirectory, StringComparison.OrdinalIgnoreCase) &&
                     bareFileName.Length > 0 && IsGlobalResultsFileNameWithoutPath(bareFileName))

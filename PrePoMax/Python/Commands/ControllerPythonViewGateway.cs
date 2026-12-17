@@ -309,7 +309,7 @@ namespace PrePoMax.Python
                 if (fileName == null) path = GetTemporaryFileName();
                 else if (System.IO.Path.IsPathRooted(fileName)) path = fileName;
                 else path = System.IO.Path.Combine(GetTemporaryDirectory(), fileName);
-                System.IO.Path.GetFullPath(path);
+                Tools.GetFullPath(path);
                 extension = System.IO.Path.GetExtension(path);
                 directory = System.IO.Path.GetDirectoryName(path);
             }

@@ -224,7 +224,7 @@ namespace PrePoMax
                     // Use current directory if no work directory is specified
                     cmdOptions.WorkDirectory = Directory.GetCurrentDirectory();
                 }
-                cmdOptions.WorkDirectory = Path.GetFullPath(cmdOptions.WorkDirectory);
+                cmdOptions.WorkDirectory = Tools.GetFullPath(cmdOptions.WorkDirectory);
                 // Options
                 if (cmdOptions == null)
                     throw new CaeException("The command line parameters are null.");
