@@ -23,14 +23,31 @@ namespace CaeMesh
         // The entities as the block of bytes WriteEntities makes, held only while the metadata is stored, for the
         // same reason the binary formatter is given one block
         [PmxKey(5)] private byte[] _entityData;
+        // The block of bytes of a read file is turned into the entities when they are first used, since most of them
+        // are never asked for and reading them all made the opening of a large assembly slower
+        [NonSerialized] private volatile byte[] _unreadEntityData;
 
 
         // Properties
         public int FormatVersion { get { return _formatVersion; } }
         public string CoordinateSystem { get { return _coordinateSystem; } }
         public string LengthUnit { get { return _lengthUnit; } }
-        public string[] EntityKinds { get { return _entities.Keys.OrderBy(item => item).ToArray(); } }
-        public bool IsEmpty { get { return _entities.Values.All(items => items.Count == 0); } }
+        public string[] EntityKinds
+        {
+            get
+            {
+                ReadUnreadEntities();
+                return _entities.Keys.OrderBy(item => item).ToArray();
+            }
+        }
+        public bool IsEmpty
+        {
+            get
+            {
+                ReadUnreadEntities();
+                return _entities.Values.All(items => items.Count == 0);
+            }
+        }
 
 
         // Constructors
@@ -81,7 +98,8 @@ namespace CaeMesh
         [OnSerializing]
         private void OnSerializing(StreamingContext context)
         {
-            _entityData = WriteEntities();
+            byte[] unreadEntityData = _unreadEntityData;
+            _entityData = unreadEntityData != null ? unreadEntityData : WriteEntities();
         }
         [OnSerialized]
         private void OnSerialized(StreamingContext context)
@@ -93,15 +111,31 @@ namespace CaeMesh
         {
             if (_entityData == null) return;
             //
-            _entities = ReadEntities(_entityData);
-            _kindIdEntity = CreateKindIdEntity(_entities);
+            _unreadEntityData = _entityData;
             _entityData = null;
         }
         public void OnDeserialization(object sender)
         {
+            if (_entities == null) return;
+            //
             // An entity dictionary saved as an object is filled only once the formatter calls it back
             ((IDeserializationCallback)_entities).OnDeserialization(sender);
             if (_kindIdEntity == null) _kindIdEntity = CreateKindIdEntity(_entities);
+        }
+        private void ReadUnreadEntities()
+        {
+            byte[] unreadEntityData = _unreadEntityData;
+            if (unreadEntityData == null) return;
+            // Two threads may ask for the entities of one part at once
+            lock (unreadEntityData)
+            {
+                if (_unreadEntityData == null) return;
+                //
+                Dictionary<string, List<GeometryMetadataEntity>> entities = ReadEntities(unreadEntityData);
+                _kindIdEntity = CreateKindIdEntity(entities);
+                _entities = entities;
+                _unreadEntityData = null;
+            }
         }
         private static Dictionary<string, Dictionary<int, GeometryMetadataEntity>>
             CreateKindIdEntity(Dictionary<string, List<GeometryMetadataEntity>> entities)
@@ -211,6 +245,8 @@ namespace CaeMesh
         }
         public void AddEntity(GeometryMetadataEntity entity)
         {
+            ReadUnreadEntities();
+            //
             List<GeometryMetadataEntity> entities;
             Dictionary<int, GeometryMetadataEntity> idEntity;
             if (!_entities.TryGetValue(entity.Kind, out entities))
@@ -231,12 +267,16 @@ namespace CaeMesh
         }
         public GeometryMetadataEntity[] GetEntities(string kind)
         {
+            ReadUnreadEntities();
+            //
             List<GeometryMetadataEntity> entities;
             if (kind == null || !_entities.TryGetValue(kind, out entities)) return new GeometryMetadataEntity[0];
             return entities.OrderBy(item => item.Id).ToArray();
         }
         public GeometryMetadataEntity GetEntity(string kind, int id)
         {
+            ReadUnreadEntities();
+            //
             Dictionary<int, GeometryMetadataEntity> idEntity;
             GeometryMetadataEntity entity;
             if (kind == null || !_kindIdEntity.TryGetValue(kind, out idEntity)) return null;
