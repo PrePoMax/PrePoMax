@@ -41,6 +41,18 @@ At last change the active solution platform using the main menu: **Build** -> **
 
 Start the compilation and execution of the project by pressing the Start button...
 
+## Build from the command line
+The projects are SDK style projects targeting .NET Framework 4.8, with their NuGet packages as `PackageReference`
+items. Visual Studio restores the packages by itself; on the command line `-restore` does it, once after a clone or a
+package change and harmlessly on every build. Use the MSBuild of Visual Studio, not `dotnet build`:
+
+```
+"C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe" PrePoMax.sln -restore -p:Configuration=Debug -p:Platform=x64 -m
+```
+
+Use `-p:Configuration=Release` for a release build. The output is `PrePoMax\bin\x64\<Configuration>`. Settings that
+all projects share are in [Directory.Build.props](Directory.Build.props).
+
 Compiling PrePoMax produces a working meshing setup on its own. The Netgen, Mmg and Gmsh binaries
 are vendored in [ThirdParty/](ThirdParty/) and the build copies them into `Meshers\Netgen`,
 `Meshers\Mmg` and `lib`, together with the license texts from [Licenses/](Licenses/). Nothing has to
