@@ -152,6 +152,7 @@ namespace CaeMesh
         private const string _patchRowPrefix = "Patch Surface ";
         private bool _graded;
         private double _gradingMaxSize;
+        private bool _singleElementCurvesGradeNothing;
         private GmshSizeGrading _sizeGrading;
 
 
@@ -441,6 +442,8 @@ namespace CaeMesh
         /// The sizes it grades from are those of a curve mesh made without the grading, the first time it is applied:
         /// the curve mesh there is, or one made for it and cleared again. The edges along a sweep are left out: their length
         /// is the length of the sweep, a thin plate's thickness, and graded from them its source would be meshed as finely.
+        /// A transfinite mesh leaves out the curves meshed with a single element for the same reason: the thickness of a
+        /// thin cell in a compound is no size to grade from, and its neighbours would get several elements through theirs.
         ///
         /// The quasi-structured quad algorithm, which meshes with sizes of its own, is not graded.
         /// </summary>
@@ -460,10 +463,18 @@ namespace CaeMesh
                     return elementTags.Any(tags => tags != null && tags.Length > 0);
                 });
                 if (!meshed) GenerateAtCountPrecision(() => Gmsh.Model.Mesh.Generate(1));
-                HashSet<int> sweepLayerEdgeIds = _gmshData.EdgeIdsBySweepLayer == null ? null :
+                HashSet<int> excludedEdgeIds = _gmshData.EdgeIdsBySweepLayer == null ? null :
                     new HashSet<int>(_gmshData.EdgeIdsBySweepLayer.SelectMany(layer => layer));
+                if (_singleElementCurvesGradeNothing)
+                {
+                    if (excludedEdgeIds == null) excludedEdgeIds = new HashSet<int>();
+                    foreach (var curveDimTag in curveDimTags)
+                    {
+                        if (SweepWallTopology.GetElementCount(curveDimTag.Item2) == 1) excludedEdgeIds.Add(curveDimTag.Item2);
+                    }
+                }
                 _sizeGrading = GmshSizeGrading.FromCurveMesh(_gmshData.PartMeshingParameters.Grading, _gradingMaxSize,
-                                                             sweepLayerEdgeIds, _gmshData.LocalSizePointCoor,
+                                                             excludedEdgeIds, _gmshData.LocalSizePointCoor,
                                                              _gmshData.LocalSizePointSizes);
                 if (!meshed) Gmsh.Model.Mesh.Clear();
             }
@@ -509,6 +520,7 @@ namespace CaeMesh
             //foreach (var surfaceDimTag in surfaceDimTags) Gmsh.Mesh.SetSizeFromBoundary(2, surfaceDimTag.Item2, 0);
             //
             double sf = GetMeshSizeFactor(algorithm2D);
+            _singleElementCurvesGradeNothing = gmshSetupItem is TransfiniteMesh;
             SetGlobalMeshSizes(algorithm2D);
             // A vertex with no size of its own is given one by gmsh from the edges at it, so the end of a short edge along
             // a sweep - a thin plate's thickness - would mesh its source as finely. A sweep gives such vertices the maximum
