@@ -14,6 +14,7 @@
     <DisableImplicitConfigurationDefines>true</DisableImplicitConfigurationDefines>
     <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
     <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
     <Deterministic>false</Deterministic>
     <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
@@ -29,4 +30,10 @@
     <DebugType>pdbonly</DebugType>
     <Optimize>true</Optimize>
   </PropertyGroup>
+  <!-- MessagePack brings its source generator and analyzers with it; the packages.config build never ran them -->
+  <Target Name="RemoveMessagePackAnalyzers" AfterTargets="ResolveLockFileAnalyzers" Condition="'$(UsingMicrosoftNETSdk)' == 'true'">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Analyzer.NuGetPackageId)' == 'MessagePackAnalyzer'" />
+    </ItemGroup>
+  </Target>
 </Project>
