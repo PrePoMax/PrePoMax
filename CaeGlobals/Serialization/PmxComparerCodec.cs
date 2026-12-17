@@ -29,7 +29,7 @@ namespace CaeGlobals
         // Methods                                                                                                                  
         public static void Write<T>(ref MessagePackWriter writer, IEqualityComparer<T> comparer, PmxWriteContext context)
         {
-            if (comparer == null || comparer.GetType() == EqualityComparer<T>.Default.GetType())
+            if (comparer == null || comparer.GetType() == EqualityComparer<T>.Default.GetType() || IsFrameworkDefault(comparer))
             {
                 writer.Write(DefaultComparer);
                 return;
@@ -48,6 +48,18 @@ namespace CaeGlobals
             if (!PmxClassPlan.IsStoredType(comparer.GetType()))
                 throw new PmxStorageException("The comparer " + comparer.GetType().FullName + " has no storage schema.");
             PmxFormatterCache<object>.Formatter.Write(ref writer, comparer, context);
+        }
+        // A dictionary read from a file of an older version holds the default comparer .NET Framework named in the file,
+        // GenericEqualityComparer<string>, which on .NET is not the type of EqualityComparer<string>.Default
+        private static bool IsFrameworkDefault<T>(IEqualityComparer<T> comparer)
+        {
+#if NET
+            Type type = comparer.GetType();
+            return type.Assembly == typeof(object).Assembly && type.IsGenericType &&
+                   type.GetGenericTypeDefinition().Name == "GenericEqualityComparer`1";
+#else
+            return false;
+#endif
         }
         public static IEqualityComparer<T> Read<T>(ref MessagePackReader reader, PmxReadContext context)
         {
