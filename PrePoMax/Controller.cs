@@ -2488,6 +2488,14 @@ namespace PrePoMax
                             return FeModel.ReadBinaryData(br, version);
                     });
                 }
+                // So are the checksums of the results, which are read only when a result is first used
+                List<Task> resultChunkChecks = new List<Task>();
+                foreach (PmxChunk containerChunk in container.Chunks)
+                {
+                    PmxChunk resultChunk = containerChunk;
+                    if (resultChunk.Name.StartsWith(_pmxResultChunkPrefix))
+                        resultChunkChecks.Add(Task.Run(() => resultChunk.IsIntact()));
+                }
                 byte[] bytes = chunk.GetRawBytes();
                 PmxDocument document = (PmxDocument)new PmxObjectSerializer().DeserializeFromBytes(bytes, 0, bytes.Length);
                 model = document.Model;
@@ -2503,6 +2511,7 @@ namespace PrePoMax
                         FeModel.ReadFromBinaryReader(model, br, version);
                 }
                 // Results
+                Task.WaitAll(resultChunkChecks.ToArray());
                 List<string> damagedResultNames = new List<string>();
                 foreach (var resultName in allResults.GetResultNames())
                 {
@@ -2533,6 +2542,9 @@ namespace PrePoMax
                     _form.WriteDataToOutput("Warning: The file holds damaged results, which were not loaded: " +
                                             string.Join(", ", damagedResultNames));
                 }
+                // The shown result is read while the rest of the model is set up and drawn
+                string shownResultName = allResults.GetCurrentResultName();
+                if (shownResultName != null) allResults.LoadInBackground(shownResultName);
                 //
                 model.UpdateMeshPartsElementTypes(true);
                 UpdateNCalcParameters(false);

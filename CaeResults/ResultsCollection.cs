@@ -25,7 +25,8 @@ namespace CaeResults
         // Variables                                                                                                                
         [PmxKey(0)] private FeResults _currentResult;
         [PmxKey(1)] private CaeGlobals.OrderedDictionary<string, FeResults> _results;
-        [NonSerialized] private Dictionary<object, Func<FeResults, bool>> _pendingLoads;
+        [NonSerialized] private Dictionary<object, Lazy<bool>> _pendingLoads;
+        [NonSerialized] private HashSet<object> _equationUpdatesAfterLoad;
 
 
         // Properties                                                                                                               
@@ -125,39 +126,115 @@ namespace CaeResults
             return failedResultNames.Count == 0;
         }
         //
+        // A result whose field data is not read yet has its equations updated once it is read, which a model with
+        // several results would otherwise read whole at every change of a parameter, and at the opening of the file
         public void UpdateResultEquations()
         {
-            LoadAll();
-            foreach (var entry in _results) entry.Value.UpdateResultEquations();
+            foreach (var entry in _results)
+            {
+                Dictionary<object, Lazy<bool>> pendingLoads = _pendingLoads;
+                if (pendingLoads != null)
+                {
+                    lock (pendingLoads)
+                    {
+                        if (pendingLoads.ContainsKey(entry.Value))
+                        {
+                            if (_equationUpdatesAfterLoad == null)
+                                _equationUpdatesAfterLoad = new HashSet<object>(PmxReferenceComparer.Instance);
+                            _equationUpdatesAfterLoad.Add(entry.Value);
+                            continue;
+                        }
+                    }
+                }
+                entry.Value.UpdateResultEquations();
+            }
         }
         // The field data of a result read from a file is read the first time the result is used, so that opening a
-        // file reads only the result it shows
+        // file reads only the result it shows. A result being read is pending until it is read, so that every reader
+        // that asks for it meanwhile waits for it
         public void SetPendingLoad(string name, Func<FeResults, bool> load)
         {
             FeResults result;
             if (!_results.TryGetValue(name, out result)) return;
-            if (_pendingLoads == null) _pendingLoads = new Dictionary<object, Func<FeResults, bool>>(PmxReferenceComparer.Instance);
-            lock (_pendingLoads) _pendingLoads[result] = load;
+            if (_pendingLoads == null) _pendingLoads = new Dictionary<object, Lazy<bool>>(PmxReferenceComparer.Instance);
+            Dictionary<object, Lazy<bool>> pendingLoads = _pendingLoads;
+            Lazy<bool> pendingLoad = new Lazy<bool>(() =>
+            {
+                load(result);
+                CompleteLoad(pendingLoads, result);
+                return true;
+            });
+            lock (pendingLoads) pendingLoads[result] = pendingLoad;
+        }
+        private void CompleteLoad(Dictionary<object, Lazy<bool>> pendingLoads, FeResults result)
+        {
+            while (true)
+            {
+                lock (pendingLoads)
+                {
+                    if (_equationUpdatesAfterLoad == null || !_equationUpdatesAfterLoad.Remove(result))
+                    {
+                        pendingLoads.Remove(result);
+                        return;
+                    }
+                }
+                result.UpdateResultEquations();
+            }
         }
         public bool IsLoaded(string name)
         {
             FeResults result;
-            if (!_results.TryGetValue(name, out result) || _pendingLoads == null) return true;
-            lock (_pendingLoads) return !_pendingLoads.ContainsKey(result);
+            Dictionary<object, Lazy<bool>> pendingLoads = _pendingLoads;
+            if (!_results.TryGetValue(name, out result) || pendingLoads == null) return true;
+            lock (pendingLoads) return !pendingLoads.ContainsKey(result);
         }
         private FeResults GetLoaded(FeResults result)
         {
-            if (result == null || _pendingLoads == null) return result;
-            Func<FeResults, bool> load;
-            lock (_pendingLoads)
+            Dictionary<object, Lazy<bool>> pendingLoads = _pendingLoads;
+            if (result == null || pendingLoads == null) return result;
+            Lazy<bool> pendingLoad;
+            lock (pendingLoads)
             {
-                if (_pendingLoads.TryGetValue(result, out load))
+                if (!pendingLoads.TryGetValue(result, out pendingLoad)) return result;
+            }
+            try
+            {
+                bool loaded = pendingLoad.Value;
+            }
+            catch
+            {
+                // As a read on this thread, a failed read fails its first reader and leaves the result as far as it was read
+                lock (pendingLoads)
                 {
-                    _pendingLoads.Remove(result);
-                    load(result);
+                    Lazy<bool> current;
+                    if (pendingLoads.TryGetValue(result, out current) && current == pendingLoad) pendingLoads.Remove(result);
                 }
+                throw;
             }
             return result;
+        }
+        // Reads the field data of a result on a thread pool thread, so that it is read while the model is drawn
+        public void LoadInBackground(string name)
+        {
+            FeResults result;
+            Dictionary<object, Lazy<bool>> pendingLoads = _pendingLoads;
+            if (pendingLoads == null || !_results.TryGetValue(name, out result)) return;
+            Lazy<bool> pendingLoad;
+            lock (pendingLoads)
+            {
+                if (!pendingLoads.TryGetValue(result, out pendingLoad)) return;
+            }
+            Task.Run(() =>
+            {
+                try
+                {
+                    bool loaded = pendingLoad.Value;
+                }
+                catch
+                {
+                    // The reader that asks for the result next is given the exception
+                }
+            });
         }
         public void LoadAll()
         {
@@ -169,6 +246,7 @@ namespace CaeResults
             _currentResult = null;
             _results.Clear();
             _pendingLoads = null;
+            _equationUpdatesAfterLoad = null;
         }
         public string[] GetResultNames()
         {
