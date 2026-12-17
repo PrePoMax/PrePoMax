@@ -49,10 +49,8 @@ namespace PrePoMax.Forms
             
 
             InitializeComponent();
-#if NET
             // The empty part of a grid is ControlDark on .NET 9 and later, AppWorkspace on .NET Framework
             dgvEnvironmentVariables.BackgroundColor = System.Drawing.SystemColors.AppWorkspace;
-#endif
 
             _valueChanged = false;
             if (environmentVariables != null) _environmentVariables = environmentVariables;

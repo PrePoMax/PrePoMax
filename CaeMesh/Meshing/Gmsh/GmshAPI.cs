@@ -243,12 +243,8 @@ namespace CaeMesh
             {
                 _error = ex.Message;
                 _writeOutput?.Invoke(_error);
-#if NET
                 // .NET cannot abort a thread; the worker is waited for before the finally block finalizes gmsh
                 _thread?.Join();
-#else
-                _thread?.Abort();
-#endif
                 //
                 return _error;
             }

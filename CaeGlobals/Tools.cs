@@ -117,29 +117,22 @@ namespace CaeGlobals
         // main assembly, which is lib, with a trailing separator
         public static string GetStartupPath()
         {
-#if NET
             return Path.GetDirectoryName(Environment.ProcessPath);
-#else
-            return System.Windows.Forms.Application.StartupPath;
-#endif
         }
         // The Path methods of .NET Framework refuse a path with a character Windows does not allow in it, and its
         // GetFullPath also one with a colon after the volume; the callers rely on that to validate a path, while .NET
-        // leaves both to the file system. On net48 the Path method that follows does the check
+        // leaves both to the file system
         public static void CheckPathCharacters(string path)
         {
-#if NET
             if (path == null) return;
             foreach (char character in path)
             {
                 if (character < 32 || character == '"' || character == '<' || character == '>' || character == '|')
                     throw new ArgumentException("Illegal characters in path.");
             }
-#endif
         }
         public static string GetFullPath(string path)
         {
-#if NET
             if (path != null)
             {
                 CheckPathCharacters(path);
@@ -147,7 +140,6 @@ namespace CaeGlobals
                 if (path.Length > volumeEnd && path.IndexOf(':', volumeEnd) >= 0)
                     throw new NotSupportedException("The given path's format is not supported.");
             }
-#endif
             return Path.GetFullPath(path);
         }
         public static string GetLocalPath(string path)

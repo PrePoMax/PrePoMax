@@ -96,13 +96,11 @@ public sealed class ViewObjectTypeDescriptor : ICustomTypeDescriptor
     public object GetEditor(Type editorBaseType) => null;
     public EventDescriptorCollection GetEvents() => EventDescriptorCollection.Empty;
     public EventDescriptorCollection GetEvents(Attribute[] attributes) => EventDescriptorCollection.Empty;
-#if NET
     // C# 7.3 cannot leave the members .NET 9 added to the interface to their default implementations
     TypeConverter ICustomTypeDescriptor.GetConverterFromRegisteredType() { return GetConverter(); }
     EventDescriptorCollection ICustomTypeDescriptor.GetEventsFromRegisteredType() { return GetEvents(); }
     PropertyDescriptorCollection ICustomTypeDescriptor.GetPropertiesFromRegisteredType() { return GetProperties(); }
     bool? ICustomTypeDescriptor.RequireRegisteredTypes { get { return null; } }
-#endif
 }
 
 
@@ -322,13 +320,11 @@ public sealed class ViewListTypeDescriptor : ICustomTypeDescriptor
     public object GetEditor(Type editorBaseType) => null;
     public EventDescriptorCollection GetEvents() => EventDescriptorCollection.Empty;
     public EventDescriptorCollection GetEvents(Attribute[] attributes) => EventDescriptorCollection.Empty;
-#if NET
     // C# 7.3 cannot leave the members .NET 9 added to the interface to their default implementations
     TypeConverter ICustomTypeDescriptor.GetConverterFromRegisteredType() { return GetConverter(); }
     EventDescriptorCollection ICustomTypeDescriptor.GetEventsFromRegisteredType() { return GetEvents(); }
     PropertyDescriptorCollection ICustomTypeDescriptor.GetPropertiesFromRegisteredType() { return GetProperties(); }
     bool? ICustomTypeDescriptor.RequireRegisteredTypes { get { return null; } }
-#endif
 
     public override string ToString()
     {

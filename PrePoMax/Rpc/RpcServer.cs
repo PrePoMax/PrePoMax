@@ -342,15 +342,9 @@ namespace PrePoMax.Rpc
             // Asynchronous, because Windows serializes every request on a synchronous handle: closing the
             // stream of a client that sits idle between requests would queue behind its pending read and
             // never return, and the read only ends when that client speaks again
-#if NET
             return NamedPipeServerStreamAcl.Create(_pipeName, PipeDirection.InOut, MaximumConnections,
                                                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096,
                                                    security);
-#else
-            return new NamedPipeServerStream(_pipeName, PipeDirection.InOut, MaximumConnections,
-                                             PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096,
-                                             security);
-#endif
         }
         private void Serve(NamedPipeServerStream stream)
         {

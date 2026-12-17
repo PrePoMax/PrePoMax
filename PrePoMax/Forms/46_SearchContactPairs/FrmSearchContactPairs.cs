@@ -44,10 +44,8 @@ namespace PrePoMax.Forms
         public FrmSearchContactPairs(Controller controller)
         {
             InitializeComponent();
-#if NET
             // The empty part of a grid is ControlDark on .NET 9 and later, AppWorkspace on .NET Framework
             dgvData.BackgroundColor = System.Drawing.SystemColors.AppWorkspace;
-#endif
             //
             _controller = controller;
             //

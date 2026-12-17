@@ -53,13 +53,9 @@ namespace CaeGlobals
         // GenericEqualityComparer<string>, which on .NET is not the type of EqualityComparer<string>.Default
         private static bool IsFrameworkDefault<T>(IEqualityComparer<T> comparer)
         {
-#if NET
             Type type = comparer.GetType();
             return type.Assembly == typeof(object).Assembly && type.IsGenericType &&
                    type.GetGenericTypeDefinition().Name == "GenericEqualityComparer`1";
-#else
-            return false;
-#endif
         }
         public static IEqualityComparer<T> Read<T>(ref MessagePackReader reader, PmxReadContext context)
         {

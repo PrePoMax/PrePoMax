@@ -69,11 +69,7 @@ namespace UserControls
             BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
             _getGridEntryFromRow = gridViewType.GetMethod("GetGridEntryFromRow", flags);
             _getRectangle = gridViewType.GetMethod("GetRectangle", flags);
-#if NET
             _visibleRows = gridViewType.GetField("_visibleRows", flags);
-#else
-            _visibleRows = gridViewType.GetField("visibleRows", flags);
-#endif
             if (_getGridEntryFromRow == null || _getRectangle == null || _visibleRows == null) return;
             //
             _gridView.HandleCreated += GridView_HandleCreated;

@@ -1,40 +1,37 @@
 <Project>
   <!-- Shared by every SDK style project of PrePoMax.sln. A project file holds only what is its own. -->
-  <!-- The projects target net10.0-windows; PrePoMaxCmd alone stays net48. This file is read before the project body, so a project that sets
-       TargetFramework itself (one target, net48) sees it empty here; the inner builds of TargetFrameworks see it set. -->
-  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(TargetFramework)' != 'net10.0-windows'">
+  <!-- The projects target net10.0-windows. PrePoMaxCmd, the PrePoMax.com launcher, alone targets net48: it takes no implicit
+       framework references and none of what follows for .NET 10. -->
+  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(MSBuildProjectName)' == 'PrePoMaxCmd'">
     <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
     <DisableImplicitFrameworkDefines>true</DisableImplicitFrameworkDefines>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
   </PropertyGroup>
-  <!-- .NET 10: the implicit framework references and the NET defines; no analyzers, as on net48 -->
-  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(TargetFramework)' == 'net10.0-windows'">
+  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(MSBuildProjectName)' != 'PrePoMaxCmd'">
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <!-- SYSLIB0050/0051: the ISerializable constructors that LegacyImport reads old files through. WFO1000: the designer
-         serializes public control properties as it does on net48 -->
+         serializes public control properties -->
     <NoWarn>$(NoWarn);SYSLIB0050;SYSLIB0051;WFO1000</NoWarn>
   </PropertyGroup>
   <!-- .NET compares and sorts strings with ICU, which ignores characters NLS weighs - the zero width spaces that order the
-       categories of the property grid among them. The executables use NLS, as .NET Framework does -->
-  <ItemGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(TargetFramework)' == 'net10.0-windows'">
+       categories of the property grid among them. The executables use NLS -->
+  <ItemGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(MSBuildProjectName)' != 'PrePoMaxCmd'">
     <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />
   </ItemGroup>
-  <!-- C# 7.3 is what net48 compiles; the .NET 10 target must not allow more while net48 is a target -->
   <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true'">
     <LangVersion>7.3</LangVersion>
     <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
     <Platform Condition="'$(Platform)' == ''">x64</Platform>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
-    <OutputPath>bin\x64\$(Configuration)$(OutputFolderSuffix)\</OutputPath>
-    <IntermediateOutputPath Condition="'$(OutputFolderSuffix)' != ''">obj\x64\$(Configuration)$(OutputFolderSuffix)\</IntermediateOutputPath>
+    <OutputPath>bin\x64\$(Configuration)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <EmbeddedResourceUseDependentUponConvention>true</EmbeddedResourceUseDependentUponConvention>
     <DisableImplicitConfigurationDefines>true</DisableImplicitConfigurationDefines>
     <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
-    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
-    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
     <Deterministic>false</Deterministic>
     <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>

@@ -32,11 +32,7 @@ namespace UserControls
         private static extern short GetKeyState(int virtualKey);
         //
         // The grid view of the property grid is internal and reached by reflection; .NET renamed its field
-#if NET
         internal const string GridViewFieldName = "_gridView";
-#else
-        internal const string GridViewFieldName = "gridView";
-#endif
         //
         private AutocompleteMenu autocompleteMenu;
         private TextBox _editControl;
@@ -400,11 +396,7 @@ namespace UserControls
             //FieldInfo fi = view.GetType().GetField("labelWidth", BindingFlags.Instance | BindingFlags.NonPublic);
             //fi.SetValue(view, width);
 
-#if NET
             FieldInfo fi2 = view.GetType().GetField("_labelRatio");
-#else
-            FieldInfo fi2 = view.GetType().GetField("labelRatio");
-#endif
             fi2.SetValue(view, labelRatio);
 
             // refresh
