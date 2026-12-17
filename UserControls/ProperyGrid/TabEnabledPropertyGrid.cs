@@ -31,6 +31,13 @@ namespace UserControls
         [DllImport("user32.dll")]
         private static extern short GetKeyState(int virtualKey);
         //
+        // The grid view of the property grid is internal and reached by reflection; .NET renamed its field
+#if NET
+        internal const string GridViewFieldName = "_gridView";
+#else
+        internal const string GridViewFieldName = "gridView";
+#endif
+        //
         private AutocompleteMenu autocompleteMenu;
         private TextBox _editControl;
         private bool _tabInitialized;
@@ -386,14 +393,18 @@ namespace UserControls
         {
             // get the grid view
 
-            Control view = (Control)typeof(PropertyGrid).GetField("gridView", BindingFlags.Instance | BindingFlags.NonPublic).GetValue((PropertyGrid)this);
+            Control view = GetGridView();
             //Control view = (Control)typeof(PropertyGrid).GetField("gridView", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(grid);
 
             // set label width
             //FieldInfo fi = view.GetType().GetField("labelWidth", BindingFlags.Instance | BindingFlags.NonPublic);
             //fi.SetValue(view, width);
 
+#if NET
+            FieldInfo fi2 = view.GetType().GetField("_labelRatio");
+#else
             FieldInfo fi2 = view.GetType().GetField("labelRatio");
+#endif
             fi2.SetValue(view, labelRatio);
 
             // refresh
@@ -460,7 +471,7 @@ namespace UserControls
         }
         private Control GetGridView()
         {
-            return (Control)typeof(PropertyGrid).GetField("gridView", BindingFlags.Instance | BindingFlags.NonPublic)
+            return (Control)typeof(PropertyGrid).GetField(GridViewFieldName, BindingFlags.Instance | BindingFlags.NonPublic)
                                                 .GetValue(this);
         }
         private static bool IsTabKeyDown()

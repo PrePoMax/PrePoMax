@@ -28,7 +28,7 @@ namespace UserControls
         private const int WM_PAINT = 0x000F;
         private const int RowValueRectangle = 2;
         private static readonly FieldInfo _gridViewField =
-            typeof(PropertyGrid).GetField("gridView", BindingFlags.Instance | BindingFlags.NonPublic);
+            typeof(PropertyGrid).GetField(TabEnabledPropertyGrid.GridViewFieldName, BindingFlags.Instance | BindingFlags.NonPublic);
         //
         private readonly PropertyGrid _propertyGrid;
         private readonly Control _gridView;
@@ -69,7 +69,11 @@ namespace UserControls
             BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
             _getGridEntryFromRow = gridViewType.GetMethod("GetGridEntryFromRow", flags);
             _getRectangle = gridViewType.GetMethod("GetRectangle", flags);
+#if NET
+            _visibleRows = gridViewType.GetField("_visibleRows", flags);
+#else
             _visibleRows = gridViewType.GetField("visibleRows", flags);
+#endif
             if (_getGridEntryFromRow == null || _getRectangle == null || _visibleRows == null) return;
             //
             _gridView.HandleCreated += GridView_HandleCreated;
