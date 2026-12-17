@@ -58,8 +58,10 @@ namespace CaeModel
         [NonSerialized] private List<Section> _assignedSections;
         [NonSerialized] private int[] _unAssignedElementIds;
         [NonSerialized] private object[] _sectionAssignmentsState;
-        // The mesh types are saved with this stamp, so a change of how they are recognized must change its version
-        private const string MeshTypesStampVersion = "MeshTypes1";
+        // The mesh types are saved with a stamp that starts with the builds of the assemblies that recognize them, so a file
+        // written by another build recognizes them again rather than trusting a recognition that may have changed
+        private static readonly string _meshTypesStampVersion = typeof(FeMesh).Module.ModuleVersionId + "|" +
+                                                                 typeof(FeModel).Module.ModuleVersionId;
         [PmxKey(20)] private string _meshTypesStamp;
         [NonSerialized] private HashSet<int> _heldPartIds;
 
@@ -3097,7 +3099,7 @@ namespace CaeModel
         private string GetMeshTypesStamp()
         {
             StringBuilder sb = new StringBuilder();
-            sb.Append(MeshTypesStampVersion);
+            sb.Append(_meshTypesStampVersion);
             sb.Append(';');
             foreach (var entry in _geometry.Parts)
             {
