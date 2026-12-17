@@ -403,67 +403,80 @@ namespace CaeResults
         {
             int numItems;
             int numOfBytes;
-            FieldData fieldData;
-            Field field;
             HistoryResults history;
-            byte[] compressedData;
             // Read the result state
             int exists = Tools.ReadIntFromFileStream(fileStream);
             if (exists == 1)
             {
-                // Mesh
+                // Mesh - its block and the block of every field are read on threads of their own, since none of them
+                // needs another; the fields are then added in the order they were written
                 numOfBytes = Tools.ReadIntFromFileStream(fileStream);
-                compressedData = new byte[numOfBytes];
-                fileStream.Read(compressedData, 0, compressedData.Length);
+                byte[] meshData = new byte[numOfBytes];
+                fileStream.Read(meshData, 0, meshData.Length);
                 //
-                using (MemoryStream memoryStream = new MemoryStream(compressedData))
-                using (BinaryReader br = new BinaryReader(blocksCompressed ? Tools.Decompress(memoryStream) : memoryStream))
+                Task meshTask = Task.Run(() =>
                 {
-                    FeMesh.ReadFromBinaryReader(results.Mesh, br, version);
-                    //
-                    results.InitializeUndeformedNodes();
-                    // Node lookup
-                    exists = br.ReadInt32();
-                    if (exists == 1)
+                    using (MemoryStream memoryStream = new MemoryStream(meshData))
+                    using (BinaryReader br = new BinaryReader(blocksCompressed ? Tools.Decompress(memoryStream) : memoryStream))
                     {
-                        numItems = br.ReadInt32();
-                        results._nodeIdsLookUp = new Dictionary<int, int>();
-                        for (int i = 0; i < numItems; i++) results._nodeIdsLookUp.Add(br.ReadInt32(), br.ReadInt32());
+                        FeMesh.ReadFromBinaryReader(results.Mesh, br, version);
+                        //
+                        results.InitializeUndeformedNodes();
+                        // Node lookup
+                        if (br.ReadInt32() == 1)
+                        {
+                            int numOfNodes = br.ReadInt32();
+                            results._nodeIdsLookUp = new Dictionary<int, int>();
+                            for (int i = 0; i < numOfNodes; i++) results._nodeIdsLookUp.Add(br.ReadInt32(), br.ReadInt32());
+                        }
                     }
-                }
+                });
                 // Read the fields state
                 exists = Tools.ReadIntFromFileStream(fileStream);
-                if (exists == 1)
+                if (exists != 1) meshTask.GetAwaiter().GetResult();
+                else
                 {
                     numItems = Tools.ReadIntFromFileStream(fileStream);
                     results._fields = new CaeGlobals.OrderedDictionary<FieldData, Field>("Fields");
                     results._fieldDataHashField = new CaeGlobals.OrderedDictionary<string, Field>("HashFieldPairs");
+                    byte[][] fieldBlocks = new byte[numItems][];
                     for (int i = 0; i < numItems; i++)
                     {
                         numOfBytes = Tools.ReadIntFromFileStream(fileStream);
-                        compressedData = new byte[numOfBytes];
-                        fileStream.Read(compressedData, 0, compressedData.Length);
-                        //
-                        using (MemoryStream memoryStream = new MemoryStream(compressedData))
+                        fieldBlocks[i] = new byte[numOfBytes];
+                        fileStream.Read(fieldBlocks[i], 0, fieldBlocks[i].Length);
+                    }
+                    //
+                    FieldData[] fieldDatas = new FieldData[numItems];
+                    Field[] fields = new Field[numItems];
+                    Parallel.For(0, numItems, i =>
+                    {
+                        FieldData oneFieldData;
+                        Field oneField;
+                        using (MemoryStream memoryStream = new MemoryStream(fieldBlocks[i]))
                         using (BinaryReader br = new BinaryReader(blocksCompressed ? Tools.Decompress(memoryStream) : memoryStream))
                         {
                             try
                             {
-                                fieldData = FieldData.ReadFromBinaryReader(br, version);
-                                field = Field.ReadFromBinaryReader(br, version);
+                                oneFieldData = FieldData.ReadFromBinaryReader(br, version);
+                                oneField = Field.ReadFromBinaryReader(br, version);
                             }
                             catch
                             {
-                                fieldData = null;
-                                field = null;
+                                oneFieldData = null;
+                                oneField = null;
                             }
                         }
-                        //
-                        if (field != null)
-                        {
-                            field.ComputeInvariants();
-                            results.AddField(fieldData, field);
-                        }
+                        if (oneField != null) oneField.ComputeInvariants();
+                        fieldDatas[i] = oneFieldData;
+                        fields[i] = oneField;
+                        fieldBlocks[i] = null;
+                    });
+                    meshTask.GetAwaiter().GetResult();
+                    //
+                    for (int i = 0; i < numItems; i++)
+                    {
+                        if (fields[i] != null) results.AddField(fieldDatas[i], fields[i]);
                     }
                     // Prepare complex
                     results.PrepareComplexResults();
