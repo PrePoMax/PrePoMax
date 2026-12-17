@@ -1039,6 +1039,7 @@ namespace PrePoMax
             finally
             {
                 _startupCompleted = true;
+                Controller.DiscardStartedPmxFileRead();
                 // must be here - otherwise the main form is hidden when started from debugger
                 ActivateIfApplicationIsInForeground();
                 //

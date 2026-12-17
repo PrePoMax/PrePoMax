@@ -167,6 +167,8 @@ namespace PrePoMax
                 //
                 // The storage plans are built while the main form is created, so that the first file read finds them
                 Task.Run(() => PmxClassPlan.CreateAll());
+                // So is the file to open, unless it is regenerated
+                if (cmdOptions.RegenerationFileName == null) Controller.StartPmxFileRead(cmdOptions.FileName);
                 //
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);

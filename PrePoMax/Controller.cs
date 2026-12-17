@@ -57,6 +57,8 @@ namespace PrePoMax
         private const string _pmxDocumentChunkName = "document";
         private const string _pmxMeshChunkName = "mesh";
         private const string _pmxResultChunkPrefix = "results/";
+        // A file named on the command line is read while the main form is created
+        private static Task<PmxFileRead> _startedPmxFileRead;
         //
         [NonSerialized] protected FrmMain _form;
         [NonSerialized] protected SettingsContainer _settings;
@@ -2434,7 +2436,7 @@ namespace PrePoMax
             }
         }
         // The number of a program version: v3.0.1 is 3_000_001
-        private static int GetPmxVersion(string programmNameVersion)
+        internal static int GetPmxVersion(string programmNameVersion)
         {
             int major = 0;
             int minor = 0;
@@ -2454,6 +2456,36 @@ namespace PrePoMax
         }
         // A container file: the document, the mesh and one chunk per result, each checked by its CRC-32. A damaged
         // result chunk drops that result only; the field data of a result is read when the result is first used.
+        public static void StartPmxFileRead(string fileName)
+        {
+            if (fileName == null || Path.GetExtension(fileName).ToLower() != ".pmx" || !File.Exists(fileName)) return;
+            //
+            _startedPmxFileRead = Task.Run(() =>
+            {
+                if (!PmxContainer.IsContainer(fileName)) return null;
+                return PmxFileRead.Read(fileName, _pmxDocumentChunkName, _pmxMeshChunkName, _pmxResultChunkPrefix);
+            });
+        }
+        public static void DiscardStartedPmxFileRead()
+        {
+            System.Threading.Interlocked.Exchange(ref _startedPmxFileRead, null);
+        }
+        private static PmxFileRead TakeStartedPmxFileRead(string fileName)
+        {
+            Task<PmxFileRead> startedPmxFileRead = System.Threading.Interlocked.Exchange(ref _startedPmxFileRead, null);
+            if (startedPmxFileRead == null) return null;
+            //
+            try
+            {
+                PmxFileRead fileRead = startedPmxFileRead.GetAwaiter().GetResult();
+                if (fileRead != null && fileRead.IsReadOf(fileName)) return fileRead;
+            }
+            catch (Exception)
+            {
+                // The file is read again by the open, which reports what is wrong with it
+            }
+            return null;
+        }
         private PmxDocument TryReadPmxContainer(string fileName, out FeModel model, out ResultsCollection allResults,
                                                 out string error)
         {
@@ -2463,40 +2495,24 @@ namespace PrePoMax
             _openedPmxVersion = 0;
             try
             {
-                PmxContainer container = PmxContainer.Read(fileName);
+                PmxFileRead fileRead = TakeStartedPmxFileRead(fileName);
+                if (fileRead == null)
+                    fileRead = PmxFileRead.Read(fileName, _pmxDocumentChunkName, _pmxMeshChunkName, _pmxResultChunkPrefix);
+                PmxContainer container = fileRead.Container;
                 string programmNameVersion = container.ProgramName;
                 if (programmNameVersion != Globals.ProgramName)
                 {
                     _form.WriteDataToOutput("Warning: The opened file is from a different version: " + programmNameVersion);
                     _form.WriteDataToOutput("Some items might not be loaded correctly. Check the model.");
                 }
-                int version = GetPmxVersion(programmNameVersion);
+                int version = fileRead.Version;
                 _openedPmxVersion = version;
                 //
                 PmxChunk chunk;
-                if (!container.TryGetChunk(_pmxDocumentChunkName, out chunk))
-                    throw new PmxStorageException("The file holds no model.");
-                // The mesh chunk is decompressed and parsed while the document is deserialized, since neither needs the
-                // other until the parsed mesh is given to the model
-                PmxChunk meshChunk;
-                Task<FeMeshBinaryData[]> meshDataTask = null;
-                if (container.TryGetChunk(_pmxMeshChunkName, out meshChunk) && version >= 2_004_004)
-                {
-                    meshDataTask = Task.Run(() =>
-                    {
-                        using (BinaryReader br = new BinaryReader(new MemoryStream(meshChunk.GetRawBytes())))
-                            return FeModel.ReadBinaryData(br, version);
-                    });
-                }
-                // So are the checksums of the results, which are read only when a result is first used
-                List<Task> resultChunkChecks = new List<Task>();
-                foreach (PmxChunk containerChunk in container.Chunks)
-                {
-                    PmxChunk resultChunk = containerChunk;
-                    if (resultChunk.Name.StartsWith(_pmxResultChunkPrefix))
-                        resultChunkChecks.Add(Task.Run(() => resultChunk.IsIntact()));
-                }
-                byte[] bytes = chunk.GetRawBytes();
+                PmxChunk meshChunk = fileRead.MeshChunk;
+                Task<FeMeshBinaryData[]> meshDataTask = fileRead.MeshDataTask;
+                Task[] resultChunkChecks = fileRead.ResultChunkChecks;
+                byte[] bytes = fileRead.DocumentBytes;
                 PmxDocument document = (PmxDocument)new PmxObjectSerializer().DeserializeFromBytes(bytes, 0, bytes.Length);
                 model = document.Model;
                 allResults = document.AllResults;
@@ -2511,7 +2527,7 @@ namespace PrePoMax
                         FeModel.ReadFromBinaryReader(model, br, version);
                 }
                 // Results
-                Task.WaitAll(resultChunkChecks.ToArray());
+                Task.WaitAll(resultChunkChecks);
                 List<string> damagedResultNames = new List<string>();
                 foreach (var resultName in allResults.GetResultNames())
                 {
