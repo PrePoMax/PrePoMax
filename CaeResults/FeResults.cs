@@ -25,6 +25,7 @@ using System.Numerics;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.Serialization;
 using System.Security.AccessControl;
 using System.Text;
@@ -411,12 +412,12 @@ namespace CaeResults
                 // Mesh - its block and the block of every field are read on threads of their own, since none of them
                 // needs another; the fields are then added in the order they were written
                 numOfBytes = Tools.ReadIntFromFileStream(fileStream);
-                byte[] meshData = new byte[numOfBytes];
-                fileStream.Read(meshData, 0, meshData.Length);
+                ArraySegment<byte> meshData = ReadBlock(fileStream, numOfBytes);
                 //
                 Task meshTask = Task.Run(() =>
                 {
-                    using (MemoryStream memoryStream = new MemoryStream(meshData, 0, meshData.Length, false, true))
+                    using (MemoryStream memoryStream = new MemoryStream(meshData.Array, meshData.Offset, meshData.Count, false,
+                                                                        true))
                     using (BinaryReader br = new BinaryReader(blocksCompressed ? Tools.Decompress(memoryStream) : memoryStream))
                     {
                         FeMesh.ReadFromBinaryReader(results.Mesh, br, version);
@@ -439,40 +440,38 @@ namespace CaeResults
                     numItems = Tools.ReadIntFromFileStream(fileStream);
                     results._fields = new CaeGlobals.OrderedDictionary<FieldData, Field>("Fields");
                     results._fieldDataHashField = new CaeGlobals.OrderedDictionary<string, Field>("HashFieldPairs");
-                    byte[][] fieldBlocks = new byte[numItems][];
-                    for (int i = 0; i < numItems; i++)
+                    ArraySegment<byte>[] fieldBlocks = new ArraySegment<byte>[numItems];
+                    Exception fieldsException = null;
+                    try
                     {
-                        numOfBytes = Tools.ReadIntFromFileStream(fileStream);
-                        fieldBlocks[i] = new byte[numOfBytes];
-                        fileStream.Read(fieldBlocks[i], 0, fieldBlocks[i].Length);
+                        for (int i = 0; i < numItems; i++)
+                        {
+                            numOfBytes = Tools.ReadIntFromFileStream(fileStream);
+                            fieldBlocks[i] = ReadBlock(fileStream, numOfBytes);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        fieldsException = ex;
                     }
                     //
                     FieldData[] fieldDatas = new FieldData[numItems];
                     Field[] fields = new Field[numItems];
-                    Parallel.For(0, numItems, i =>
+                    if (fieldsException == null)
                     {
-                        FieldData oneFieldData;
-                        Field oneField;
-                        using (MemoryStream memoryStream = new MemoryStream(fieldBlocks[i], 0, fieldBlocks[i].Length, false, true))
-                        using (BinaryReader br = new BinaryReader(blocksCompressed ? Tools.Decompress(memoryStream) : memoryStream))
+                        try
                         {
-                            try
-                            {
-                                oneFieldData = FieldData.ReadFromBinaryReader(br, version);
-                                oneField = Field.ReadFromBinaryReader(br, version);
-                            }
-                            catch
-                            {
-                                oneFieldData = null;
-                                oneField = null;
-                            }
+                            Parallel.For(0, numItems, i => ReadField(fieldBlocks, i, blocksCompressed, version, fieldDatas, fields));
                         }
-                        if (oneField != null) oneField.ComputeInvariants();
-                        fieldDatas[i] = oneFieldData;
-                        fields[i] = oneField;
-                        fieldBlocks[i] = null;
-                    });
+                        catch (AggregateException ex)
+                        {
+                            fieldsException = ex.InnerExceptions.Count == 1 ? ex.InnerException : ex;
+                        }
+                    }
+                    // The mesh is waited for in any case, so that it is not written after the result is handed out, and
+                    // its error comes first, as the mesh was read first
                     meshTask.GetAwaiter().GetResult();
+                    if (fieldsException != null) ExceptionDispatchInfo.Capture(fieldsException).Throw();
                     //
                     for (int i = 0; i < numItems; i++)
                     {
@@ -501,6 +500,47 @@ namespace CaeResults
             if (results._resultHistoryOutputs == null)
                 results._resultHistoryOutputs = new CaeGlobals.OrderedDictionary<string, ResultHistoryOutput>("ResultHistoryOutputs",
                                                                                                    StringComparer.OrdinalIgnoreCase);
+        }
+        // A block of a stream over memory is a slice of its buffer, so that the blocks of a large result are not copied
+        private static ArraySegment<byte> ReadBlock(Stream stream, int numOfBytes)
+        {
+            MemoryStream memoryStream = stream as MemoryStream;
+            ArraySegment<byte> buffer;
+            if (memoryStream != null && memoryStream.TryGetBuffer(out buffer))
+            {
+                long position = memoryStream.Position;
+                if (numOfBytes < 0 || position + numOfBytes > buffer.Count) throw new EndOfStreamException();
+                memoryStream.Position = position + numOfBytes;
+                return new ArraySegment<byte>(buffer.Array, buffer.Offset + (int)position, numOfBytes);
+            }
+            byte[] block = new byte[numOfBytes];
+            stream.Read(block, 0, block.Length);
+            return new ArraySegment<byte>(block);
+        }
+        private static void ReadField(ArraySegment<byte>[] fieldBlocks, int i, bool blocksCompressed, int version,
+                                      FieldData[] fieldDatas, Field[] fields)
+        {
+            FieldData fieldData;
+            Field field;
+            ArraySegment<byte> block = fieldBlocks[i];
+            using (MemoryStream memoryStream = new MemoryStream(block.Array, block.Offset, block.Count, false, true))
+            using (BinaryReader br = new BinaryReader(blocksCompressed ? Tools.Decompress(memoryStream) : memoryStream))
+            {
+                try
+                {
+                    fieldData = FieldData.ReadFromBinaryReader(br, version);
+                    field = Field.ReadFromBinaryReader(br, version);
+                }
+                catch
+                {
+                    fieldData = null;
+                    field = null;
+                }
+            }
+            if (field != null) field.ComputeInvariants();
+            fieldDatas[i] = fieldData;
+            fields[i] = field;
+            fieldBlocks[i] = default(ArraySegment<byte>);
         }
         // Uncompressed - old version
         public static void ReadFromBinaryReader(FeResults results, BinaryReader br, int version)

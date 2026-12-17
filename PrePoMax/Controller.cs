@@ -2547,7 +2547,9 @@ namespace PrePoMax
                     PmxChunk resultChunk = chunk;
                     allResults.SetPendingLoad(resultName, result =>
                     {
-                        using (MemoryStream stream = new MemoryStream(resultChunk.GetRawBytes()))
+                        byte[] resultBytes = resultChunk.GetRawBytes();
+                        // A visible buffer lets the blocks of the result be read in place
+                        using (MemoryStream stream = new MemoryStream(resultBytes, 0, resultBytes.Length, false, true))
                             FeResults.ReadFromFileStream(result, stream, version, false);
                         resultChunk.Release();
                         return true;
