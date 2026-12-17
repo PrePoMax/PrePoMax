@@ -59,7 +59,11 @@ namespace CaeGlobals
                 memoryStream.Position = 0;
                 using (var gZipStream = new GZipStream(memoryStream, CompressionMode.Decompress))
                 {
-                    gZipStream.Read(buffer, 0, buffer.Length);
+                    // A read may return fewer bytes than asked for, as the decompression of .NET 6 and later does
+                    int count = 0;
+                    int read;
+                    while (count < buffer.Length && (read = gZipStream.Read(buffer, count, buffer.Length - count)) > 0)
+                        count += read;
                 }
 
                 return Encoding.UTF8.GetString(buffer);
