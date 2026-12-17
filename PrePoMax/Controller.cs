@@ -14650,6 +14650,8 @@ namespace PrePoMax
                 sb.Append(entry.Value.Valid);
                 sb.Append('|');
                 if (entry.Value.CreationIds != null) sb.Append(string.Join(",", entry.Value.CreationIds));
+                if (entry.Value is FaceMeshing faceMeshing)
+                    sb.Append('|').Append(faceMeshing.Type).Append('|').Append(faceMeshing.TrianglePattern);
                 sb.Append(';');
             }
             return sb.ToString();
@@ -15190,7 +15192,10 @@ namespace PrePoMax
             bool[] transfiniteFaces = null;
             // An stl part is meshed by the stl meshers, which lay no grid over its faces
             if (meshType == MeshTypeEnum.Free && part.IsCADPart)
+            {
                 transfiniteFaces = GetTransfiniteShellFaces(part, meshedPartName, mesherSetupItem);
+                ApplyFaceMeshingToFaceFlags(part, transfiniteFaces);
+            }
             //
             for (int i = 0; i < faceMeshTypes.Length; i++)
             {
@@ -15198,6 +15203,22 @@ namespace PrePoMax
                 else faceMeshTypes[i] = meshType;
             }
             return faceMeshTypes;
+        }
+        private void ApplyFaceMeshingToFaceFlags(GeometryPart part, bool[] transfiniteFaces)
+        {
+            if (transfiniteFaces == null) return;
+            //
+            foreach (var faceMeshing in _model.Geometry.MeshSetupItems.Values.OfType<FaceMeshing>())
+            {
+                if (!faceMeshing.Active || !faceMeshing.Valid || faceMeshing.CreationIds == null) continue;
+                //
+                foreach (var geometryId in faceMeshing.CreationIds)
+                {
+                    int[] itemTypePartIds = FeMesh.GetItemTypePartIdsFromGeometryId(geometryId);
+                    if (itemTypePartIds[2] == part.PartId && itemTypePartIds[0] < transfiniteFaces.Length)
+                        transfiniteFaces[itemTypePartIds[0]] = faceMeshing.Type == FaceMeshingTypeEnum.Transfinite;
+                }
+            }
         }
         private bool[] GetTransfiniteShellFaces(GeometryPart part, string meshedPartName, MeshSetupItem mesherSetupItem)
         {
@@ -33547,6 +33568,7 @@ namespace PrePoMax
                 meshSetupItem is TetrahedralGmsh || meshSetupItem is TransfiniteMesh)
                 HighlightMeshSetupItemParts(meshSetupItem, useSecondaryHighlightColor);
             else if (meshSetupItem is LocalMeshSize lms) HighlightLocalMeshSize(lms, highlightNodes, useSecondaryHighlightColor);
+            else if (meshSetupItem is FaceMeshing) HighlightShellInMeshSetupItem(meshSetupItem, useSecondaryHighlightColor);
             else if (meshSetupItem is SweepMesh sm) HighlightSweepMesh(sm, useSecondaryHighlightColor);
             else throw new NotSupportedException();
         }

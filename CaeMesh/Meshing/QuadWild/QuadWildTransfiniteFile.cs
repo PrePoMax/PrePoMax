@@ -8,6 +8,7 @@
 // Contributors:
 
 using System;
+using CaeGlobals;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -26,7 +27,8 @@ namespace CaeMesh
     {
         // Methods
         public static int Write(string fileName, FeMesh geometry, IEnumerable<BasePart> parts,
-                                TransfiniteThreeSidedEnum threeSided, bool fourSided, double transfiniteAngleDeg)
+                                TransfiniteThreeSidedEnum threeSided, bool fourSided, double transfiniteAngleDeg,
+                                FaceMeshingSettings faceMeshing = null)
         {
             List<string> lines = new List<string>();
             foreach (var part in parts)
@@ -35,11 +37,19 @@ namespace CaeMesh
                 //
                 VisualizationData vis = part.Visualization;
                 foreach (var face in TransfiniteFaceDetector.Detect(geometry, part, threeSided,
-                                                                    fourSided, transfiniteAngleDeg))
+                                                                    fourSided, transfiniteAngleDeg, false, faceMeshing))
                 {
                     int[] cellIds = vis.CellIdsByFace[face.FaceId];
                     if (cellIds == null || cellIds.Length == 0) continue;
-                    if (TransfiniteFaceDetector.HasInternalEdges(vis, face.FaceId)) continue;
+                    if (TransfiniteFaceDetector.HasInternalEdges(vis, face.FaceId))
+                    {
+                        if (faceMeshing != null && faceMeshing.IsTransfinite(face.FaceId, part))
+                            throw new CaeException(FaceMeshingSettings.GetRefusal("surface " + (face.FaceId + 1) + " of " +
+                                                                                  part.Name,
+                                                                                  FaceMeshingTypeEnum.Transfinite,
+                                                                                  "it has an edge inside it"));
+                        continue;
+                    }
                     // The centre of a cell of the face lies inside the face
                     int[] cell = vis.Cells[cellIds[cellIds.Length / 2]];
                     double[] inside = new double[3];

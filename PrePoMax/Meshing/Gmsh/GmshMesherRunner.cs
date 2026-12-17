@@ -172,10 +172,18 @@ namespace PrePoMax
             gmshData.Preview = true;
             gmshData.PreviewSweepSourceMesh = previewSweepSourceMesh;
             gmshData.QuadWildDirectory = GetQuadWildDirectory();
-            _controller.Model.Geometry.GetPartTopologyForGmsh(part.Name, ref gmshData);
-            _controller.GetMeshItemSizes(part.Name, ref gmshData, meshSetupItems);
-            gmshData.WriteToFile(gmshDataFileName);
-            _controller.ResumeExplodedViews(false);
+            try
+            {
+                _controller.Model.Geometry.GetPartTopologyForGmsh(part.Name, ref gmshData,
+                                                                  (meshSetupItems ??
+                                                                   _controller.Model.Geometry.MeshSetupItems).Values);
+                _controller.GetMeshItemSizes(part.Name, ref gmshData, meshSetupItems);
+                gmshData.WriteToFile(gmshDataFileName);
+            }
+            finally
+            {
+                _controller.ResumeExplodedViews(false);
+            }
             //
             string argument = Globals.GmshDataFileName + " " + CaeMesh.GmshCommandEnum.Mesh;
             //
@@ -568,7 +576,8 @@ namespace PrePoMax
                     gmshData.NetgenMesherFileName = Application.StartupPath + Globals.NetGenMesher;
                     gmshData.NetgenMeshParametersFileName = meshParametersFileName;
                 }
-                _controller.Model.Geometry.GetPartTopologyForGmsh(part.Name, ref gmshData);
+                _controller.Model.Geometry.GetPartTopologyForGmsh(part.Name, ref gmshData,
+                                                                  _controller.Model.Geometry.MeshSetupItems.Values);
                 _controller.GetMeshItemSizes(part.Name, ref gmshData);
                 gmshData.WriteToFile(gmshDataFileName);
             }

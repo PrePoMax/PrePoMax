@@ -38,7 +38,8 @@ namespace CaeMesh
         /// </summary>
         public static bool Write(string fileName, FeMesh geometry, BasePart[] parts, TransfiniteThreeSidedEnum threeSided,
                                  bool fourSided, double transfiniteAngleDeg, Dictionary<int, int> pinnedEdgeCounts,
-                                 Dictionary<int, int> sizedEdgeCounts = null)
+                                 Dictionary<int, int> sizedEdgeCounts = null,
+                                 FaceMeshingSettings faceMeshing = null)
         {
             Dictionary<int, int> faceKernelIds;
             Dictionary<int, int> edgeKernelIds;
@@ -72,9 +73,17 @@ namespace CaeMesh
             foreach (var part in parts)
             {
                 foreach (var face in TransfiniteFaceDetector.Detect(geometry, part, threeSided,
-                                                                    fourSided, transfiniteAngleDeg))
+                                                                    fourSided, transfiniteAngleDeg, false, faceMeshing))
                 {
-                    if (TransfiniteFaceDetector.HasInternalEdges(part.Visualization, face.FaceId)) continue;
+                    if (TransfiniteFaceDetector.HasInternalEdges(part.Visualization, face.FaceId))
+                    {
+                        if (faceMeshing != null && faceMeshing.IsTransfinite(face.FaceId, part))
+                            throw new CaeException(FaceMeshingSettings.GetRefusal("surface " + (face.FaceId + 1) + " of " +
+                                                                                  part.Name,
+                                                                                  FaceMeshingTypeEnum.Transfinite,
+                                                                                  "it has an edge inside it"));
+                        continue;
+                    }
                     // A face two solids share is meshed once
                     if (!faceIds.Add(faceKernelIds[FeMesh.GmshTopologyId(face.FaceId, part.PartId)])) continue;
                     //

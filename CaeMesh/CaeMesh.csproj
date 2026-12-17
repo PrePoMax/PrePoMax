@@ -140,6 +140,7 @@
     <Compile Include="Geometry\GeomVertex.cs" />
     <Compile Include="Geometry\GeomSurface.cs" />
     <Compile Include="Geometry\GeometryItem.cs" />
+    <Compile Include="Meshing\Base\FaceMeshing.cs" />
     <Compile Include="Meshing\Base\LocalMeshSize.cs" />
     <Compile Include="Meshing\Base\MessageGeometryReferences.cs" />
     <Compile Include="Meshing\Base\MessageInvertedElements.cs" />
@@ -212,6 +213,7 @@
     <Compile Include="Meshing\Transfinite\TransfiniteFace.cs" />
     <Compile Include="Meshing\Transfinite\TransfiniteFaceDetector.cs" />
     <Compile Include="Meshing\Transfinite\TransfiniteSidePair.cs" />
+    <Compile Include="Meshing\Transfinite\FaceMeshingSettings.cs" />
     <Compile Include="Meshing\Transfinite\FourSidedMapping.cs" />
     <Compile Include="Meshing\Transfinite\MirrorCountRows.cs" />
     <Compile Include="Meshing\Transfinite\ThreeBlockGrid.cs" />

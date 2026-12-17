@@ -338,7 +338,8 @@ namespace CaeMesh
                                                  IsFullQuad(algorithmRecombine),
                                                  algorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant,
                                                  !quasiStructured);
-                    else if (_isOCC && (gsi.IsTransfiniteThreeSided || gsi.TransfiniteFourSided || sweepMesh))
+                    else if (_isOCC && (gsi.IsTransfiniteThreeSided || gsi.TransfiniteFourSided || sweepMesh ||
+                                         _gmshData.TransfiniteFaceIdPattern != null || _gmshData.FreeFaceIds != null))
                         //Gmsh.Mesh.SetTransfiniteAutomatic(gsi.TransfiniteAngleRad, recombine);
                         SetTransfiniteSurfaces(gsi.IsTransfiniteThreeSided, gsi.TransfiniteFourSided, transfiniteVolume,
                                                gsi.TransfiniteAngleDeg, recombine, algorithmRecombine);
@@ -942,7 +943,7 @@ namespace CaeMesh
                                                            fixedSurfaceIds, getSurfaceArea, meshEdges, recombine, grid =>
                 {
                     // The grid of a face with an edge inside it is laid over its free mesh in any case
-                    if (blockSurfaceIds.Contains(grid.FaceId)) return;
+                    if (blockSurfaceIds.Contains(grid.FaceId) || IsSetTransfinite(grid.FaceId)) return;
                     trialGrids.Add(grid);
                     int surfaceId = grid.FaceId;
                     Gmsh.Model.Mesh.RemoveConstraints(new[] { Tuple.Create(2, surfaceId) });
@@ -977,6 +978,7 @@ namespace CaeMesh
                                                                     poleThreeBlockSurfaceIds.Contains(face.FaceId))
                                                      .Concat(_poleFourSidedFaces))
                 {
+                    RefuseTrianglePattern(face.FaceId, recombine);
                     if (GmshLensMesher.MeshPoleCornerFace(face, recombine, out reason)) laidSurfaceIds.Add(face.FaceId);
                     else WriteTransfiniteFreeMessage(face.FaceId, reason);
                 }
@@ -1000,6 +1002,7 @@ namespace CaeMesh
             foreach (var face in _threeBlockFaces)
             {
                 bool laid;
+                RefuseTrianglePattern(face.FaceId, recombine);
                 if (!poleThreeBlockSurfaceIds.Contains(face.FaceId))
                     laid = GmshThreeBlockMesher.Mesh(face, recombine, out reason);
                 else if (!quasiStructured) continue;
@@ -1614,10 +1617,14 @@ namespace CaeMesh
                 if (getSideCount(face.SideEdgeIds[0]) != getSideCount(face.SideEdgeIds[2]) ||
                     getSideCount(face.SideEdgeIds[1]) != getSideCount(face.SideEdgeIds[3]))
                 {
+                    RefuseTransfinite(face.FaceId, "its opposite sides carry " + getSideCount(face.SideEdgeIds[0]) +
+                                      " and " + getSideCount(face.SideEdgeIds[2]) + ", and " +
+                                      getSideCount(face.SideEdgeIds[1]) + " and " + getSideCount(face.SideEdgeIds[3]) +
+                                      " elements, which the sweep and the sizes set on its edges leave unequal");
                     numOfFreeFaces++;
                     continue;
                 }
-                Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, "AlternateLeft", face.CornerNodeIds);
+                Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, GetTrianglePattern(face.FaceId), face.CornerNodeIds);
                 _tetrahedralTransfiniteSurfaceIds.Add(face.FaceId);
             }
             _writeOutput?.Invoke("Sweep: " + _tetrahedralTransfiniteSurfaceIds.Count + " of the " + faces.Count +
@@ -1797,6 +1804,129 @@ namespace CaeMesh
                 }
                 _freeMeshedSurfaceIds.UnionWith(_quadWildSourceIds);
             }
+            CheckSweepFaceMeshing();
+        }
+        /// <summary>
+        /// Refuses what the face meshing items ask of the faces of the blocks that the sweep cannot give them: a wall is
+        /// always structured, and a target is the copy of its source.
+        /// </summary>
+        private void CheckSweepFaceMeshing()
+        {
+            foreach (var block in _sweepBlocks)
+            {
+                foreach (var surfaceId in block.WallSurfaceIds.Where(IsSetFree))
+                    throw new CaeException(FaceMeshingSettings.GetRefusal("Surface " + surfaceId, FaceMeshingTypeEnum.Free,
+                                                                          "it is a side of " + block.GetDescription() +
+                                                                          ", which needs the grid of its layers"));
+                foreach (var surfaceId in block.TargetSurfaceIds)
+                {
+                    if (!IsSetFree(surfaceId) && !IsSetTransfinite(surfaceId)) continue;
+                    throw new CaeException(FaceMeshingSettings.GetRefusal("Surface " + surfaceId,
+                        IsSetFree(surfaceId) ? FaceMeshingTypeEnum.Free : FaceMeshingTypeEnum.Transfinite,
+                        "it is the target of " + block.GetDescription() + " and takes the mesh of its source. Select " +
+                        string.Join(", ", block.SourceSurfaceIds.OrderBy(id => id).Select(id => "Surface " + id)) +
+                        " instead"));
+                }
+            }
+        }
+        // Face meshing
+        private bool IsSetFree(int surfaceId)
+        {
+            return _gmshData.FreeFaceIds != null && _gmshData.FreeFaceIds.Contains(surfaceId);
+        }
+        private bool IsSetTransfinite(int surfaceId)
+        {
+            return _gmshData.TransfiniteFaceIdPattern != null && _gmshData.TransfiniteFaceIdPattern.ContainsKey(surfaceId);
+        }
+        /// <summary>
+        /// The triangle pattern of a structured surface as gmsh names it.
+        /// </summary>
+        private string GetTrianglePattern(int surfaceId)
+        {
+            int pattern;
+            if (_gmshData.TransfiniteFaceIdPattern == null ||
+                !_gmshData.TransfiniteFaceIdPattern.TryGetValue(surfaceId, out pattern)) return "AlternateLeft";
+            return ((TrianglePatternEnum)pattern).ToString();
+        }
+        /// <summary>
+        /// Refuses the meshing when a surface that is about to be meshed free was set transfinite.
+        /// </summary>
+        private void RefuseTransfinite(int surfaceId, string reason)
+        {
+            if (!IsSetTransfinite(surfaceId)) return;
+            throw new CaeException(FaceMeshingSettings.GetRefusal("Surface " + surfaceId, FaceMeshingTypeEnum.Transfinite,
+                                                                  reason));
+        }
+        /// <summary>
+        /// Refuses a triangle pattern set on a surface whose grid is laid by blocks, which split their quads one way.
+        /// </summary>
+        private void RefuseTrianglePattern(int surfaceId, bool recombine)
+        {
+            if (recombine || GetTrianglePattern(surfaceId) == "AlternateLeft") return;
+            RefuseTransfinite(surfaceId, "its grid is laid in blocks, which take no triangle pattern. Set the pattern to " +
+                                         "Alternate left");
+        }
+        /// <summary>
+        /// Refuses the sweep when a surface set transfinite was left without a structured grid on the way.
+        /// </summary>
+        private void CheckSweepTransfiniteSurfaces(List<SweepBlock> blocks)
+        {
+            if (_gmshData.TransfiniteFaceIdPattern == null) return;
+            //
+            HashSet<int> structuredIds = new HashSet<int>(blocks.SelectMany(block => block.WallSurfaceIds));
+            structuredIds.UnionWith(_transfiniteSurfaceIds);
+            structuredIds.UnionWith(_tetrahedralTransfiniteSurfaceIds);
+            structuredIds.UnionWith(_sources.Structured.Keys);
+            structuredIds.UnionWith((_gmshData.TransfiniteFaces ?? new TransfiniteFace[0])
+                                    .Select(face => face.FaceId).Where(_quadWildSourceIds.Contains));
+            foreach (var surfaceId in _gmshData.TransfiniteFaceIdPattern.Keys.Where(id => !structuredIds.Contains(id)))
+            {
+                TransfiniteFace face = _gmshData.TransfiniteFaces?.FirstOrDefault(item => item.FaceId == surfaceId);
+                if (_tetrahedralSurfaceIds.Contains(surfaceId) && face != null && face.NumberOfSides != 4)
+                    RefuseTransfinite(surfaceId, "it bounds a cell left to tetrahedra, where only a surface with four sides " +
+                                                 "is structured");
+                RefuseTransfinite(surfaceId, "the sweep cannot lay a structured grid over it");
+            }
+        }
+        /// <summary>
+        /// Gives the surfaces of a solid meshed without a sweep what the face meshing items ask. With a surface set
+        /// transfinite, a kind of surface the mesher item leaves free is no longer tied to the edges beside it.
+        /// </summary>
+        private void ApplyFaceMeshing(Dictionary<int, GmshSurface> surfaceIdSurface, Dictionary<int, GmshVolume> volumeIdVolume,
+                                      HashSet<int> surfaceIdsWithInternalCurves, bool transfiniteThreeSided,
+                                      bool transfiniteFourSided)
+        {
+            foreach (var surface in surfaceIdSurface.Values)
+            {
+                if (IsSetFree(surface.Id))
+                {
+                    if (volumeIdVolume.Values.Any(volume => volume.Transfinite && volume.SurfaceIds.Contains(surface.Id)))
+                        throw new CaeException(FaceMeshingSettings.GetRefusal("Surface " + surface.Id,
+                                                                              FaceMeshingTypeEnum.Free,
+                                                                              "it bounds a transfinite volume, which " +
+                                                                              "needs a grid on all its surfaces"));
+                    surface.Transfinite = false;
+                }
+                else if (IsSetTransfinite(surface.Id))
+                {
+                    if (surface.Transfinite) continue;
+                    RefuseTransfinite(surface.Id, surfaceIdsWithInternalCurves.Contains(surface.Id) ?
+                                                  "it has an edge inside it" :
+                                                  "on a solid that is not swept the surface must have exactly three or " +
+                                                  "four edges around one loop, and it has " + surface.EdgeIds.Length);
+                }
+                else if (_gmshData.TransfiniteFaceIdPattern != null &&
+                         !HasTransfiniteKind(surface, transfiniteThreeSided, transfiniteFourSided)) surface.Transfinite = false;
+            }
+        }
+        /// <summary>
+        /// Whether the surface is of a kind the mesher item structures, or was set transfinite.
+        /// </summary>
+        private bool HasTransfiniteKind(GmshSurface surface, bool transfiniteThreeSided, bool transfiniteFourSided)
+        {
+            bool isSet = IsSetTransfinite(surface.Id);
+            return (surface.ThreeSided && (transfiniteThreeSided || isSet)) ||
+                   (surface.FourSided && (transfiniteFourSided || isSet));
         }
         /// <summary>
         /// Marks the blocks that close a ring: every target of such a block is the source of a block swept before
@@ -2557,6 +2687,20 @@ namespace CaeMesh
                 block.VolumeId = newVolumeId;
             }
             RemapGmshData(edgeIdMap, pointIdMap, GetSplitEdgePieces(layerEdgeIdSamples, edgeIdMap, diagonal));
+            // The pieces of a face the carried splits cut are meshed as the face was asked to be
+            if (_gmshData.FreeFaceIds != null)
+                _gmshData.FreeFaceIds = new HashSet<int>(oldSurfaceIdNewIds.Where(entry => IsSetFree(entry.Key))
+                                                                           .SelectMany(entry => entry.Value));
+            if (_gmshData.TransfiniteFaceIdPattern != null)
+            {
+                Dictionary<int, int> surfaceIdPattern = new Dictionary<int, int>();
+                foreach (var entry in oldSurfaceIdNewIds.Where(entry => IsSetTransfinite(entry.Key)))
+                {
+                    foreach (var newId in entry.Value)
+                        surfaceIdPattern[newId] = _gmshData.TransfiniteFaceIdPattern[entry.Key];
+                }
+                _gmshData.TransfiniteFaceIdPattern = surfaceIdPattern;
+            }
             // A structured face the carried splits cut into pieces, or whose edges they split, is structured no more
             if (_gmshData.TransfiniteFaces != null)
             {
@@ -3424,6 +3568,7 @@ namespace CaeMesh
             // later attempt keeps the constraints of the first
             if (setTransfiniteWalls) SetTransfiniteWalls(walls);
             SetTetrahedralStructuredFaces();
+            CheckSweepTransfiniteSurfaces(blocks);
             // gmsh reports a wall it could not mesh with a structured grid, meshes it free and carries on, so
             // its log is read for the report. A surface whose corners were nominated it refuses with an exception
             // instead, which is caught for the same report
@@ -3460,8 +3605,9 @@ namespace CaeMesh
             // inner node, as the same faces of a shell do
             foreach (var face in _sources.Structured.Values)
             {
-                if (face.NumberOfSides != 4 && !IsPolar(face))
-                    GmshThreeBlockMesher.Mesh(face, GetAlgorithmRecombine(sweepMesh) != GmshAlgorithmRecombineEnum.None);
+                if (face.NumberOfSides == 4 || IsPolar(face)) continue;
+                RefuseTrianglePattern(face.FaceId, _sweepRecombine);
+                GmshThreeBlockMesher.Mesh(face, GetAlgorithmRecombine(sweepMesh) != GmshAlgorithmRecombineEnum.None);
             }
             // The submapped sources likewise; one whose grid folds or is poor keeps the free mesh gmsh laid over it, or
             // the lens grid on the counts it has when it is a lens face as well
@@ -3927,6 +4073,9 @@ namespace CaeMesh
                 int[] others = Enumerable.Range(1, 3).Where(j => j != opposite).ToArray();
                 int[] counts = edgeIds.Select(getCount).ToArray();
                 if (counts[0] == counts[opposite] && counts[others[0]] == counts[others[1]]) continue;
+                RefuseTransfinite(surfaceId, "it is a source of " + revolvedBlock.Block.GetDescription() + " given " +
+                                             counts[0] + " and " + counts[opposite] + ", and " + counts[others[0]] + " and " +
+                                             counts[others[1]] + " elements on its opposite sides");
                 //
                 Gmsh.Model.Mesh.RemoveConstraints(new Tuple<int, int>[] { new Tuple<int, int>(2, surfaceId) });
                 _transfiniteSurfaceIds.Remove(surfaceId);
@@ -6559,6 +6708,8 @@ namespace CaeMesh
                     }
                 }
             }
+            if (_sweepBlocks == null) ApplyFaceMeshing(surfaceIdSurface, volumeIdVolume, surfaceIdsWithInternalCurves,
+                                                       transfiniteThreeSided, transfiniteFourSided);
             // Corner angles
             WithdrawTransfiniteOnCornerAngles(surfaceIdSurface, volumeIdVolume, transfiniteThreeSided, transfiniteFourSided,
                                               transfiniteAngleDeg);
@@ -6739,14 +6890,15 @@ namespace CaeMesh
                 if (surface.Transfinite)
                 {
                     // "Left", "Right", "AlternateLeft" and "AlternateRight"
-                    if (surface.ThreeSided && transfiniteThreeSided)
+                    bool transfiniteKind = HasTransfiniteKind(surface, transfiniteThreeSided, transfiniteFourSided);
+                    if (surface.ThreeSided && transfiniteKind)
                     {
-                        Gmsh.Model.Mesh.SetTransfiniteSurface(surface.Id, "AlternateLeft", surface.VertexIds);
+                        Gmsh.Model.Mesh.SetTransfiniteSurface(surface.Id, GetTrianglePattern(surface.Id), surface.VertexIds);
                         _transfiniteSurfaceIds.Add(surface.Id);
                     }
-                    else if (surface.FourSided && transfiniteFourSided)
+                    else if (surface.FourSided && transfiniteKind)
                     {
-                        Gmsh.Model.Mesh.SetTransfiniteSurface(surface.Id, "AlternateLeft");
+                        Gmsh.Model.Mesh.SetTransfiniteSurface(surface.Id, GetTrianglePattern(surface.Id));
                         _transfiniteSurfaceIds.Add(surface.Id);
                     }
                     //
@@ -6761,9 +6913,9 @@ namespace CaeMesh
             foreach (var face in _sources.Structured.Values)
             {
                 if (face.NumberOfSides == 4)
-                    Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, "AlternateLeft", face.CornerNodeIds);
+                    Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, GetTrianglePattern(face.FaceId), face.CornerNodeIds);
                 else if (IsPolar(face))
-                    Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, "AlternateLeft",
+                    Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, GetTrianglePattern(face.FaceId),
                                                           face.GetPolarCornerNodeIds(GetPolarCornerIndex(face)));
                 else continue;
                 _transfiniteSurfaceIds.Add(face.FaceId);
@@ -7062,6 +7214,7 @@ namespace CaeMesh
         /// </summary>
         private void FreeStructuredSource(int surfaceId, string message)
         {
+            RefuseTransfinite(surfaceId, message.TrimEnd('.'));
             Gmsh.Model.Mesh.RemoveConstraints(new Tuple<int, int>[] { new Tuple<int, int>(2, surfaceId) });
             _transfiniteSurfaceIds.Remove(surfaceId);
             _sources.RemoveStructured(surfaceId);
@@ -7353,6 +7506,7 @@ namespace CaeMesh
                 if (surfaceIdsWithInternalCurves.Contains(face.FaceId) &&
                     (IsPolar(face) || GmshLensMesher.HasPoleCorner(face)))
                 {
+                    RefuseTransfinite(face.FaceId, "it carries an edge inside it");
                     _writeOutput?.Invoke(NameGmshEntities("Transfinite: Surface " + face.FaceId + " is meshed without " +
                                                           "a structured grid - it carries an edge inside it."));
                 }
@@ -7368,6 +7522,7 @@ namespace CaeMesh
             {
                 if (isBounded(face.FaceId, face.SideEdgeIds.SelectMany(side => side))) continue;
                 faces.Remove(face);
+                RefuseTransfinite(face.FaceId, otherBoundaryReason);
                 _writeOutput?.Invoke(NameGmshEntities("Transfinite: Surface " + face.FaceId + " is meshed free - " +
                                                       otherBoundaryReason + "."));
             }
@@ -8441,7 +8596,7 @@ namespace CaeMesh
             foreach (var face in faces)
             {
                 if (IsPolar(face))
-                    Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, "AlternateLeft",
+                    Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, GetTrianglePattern(face.FaceId),
                                                           face.GetPolarCornerNodeIds(GetPolarCornerIndex(face)));
                 else if (face.NumberOfSides != 4 || surfaceIdsWithInternalCurves.Contains(face.FaceId))
                 {
@@ -8456,7 +8611,7 @@ namespace CaeMesh
                 }
                 else
                 {
-                    Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, "AlternateLeft", face.CornerNodeIds);
+                    Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, GetTrianglePattern(face.FaceId), face.CornerNodeIds);
                     if (_shellSpacingFaces == null &&
                         (face.SideEdgeIds.Any(side => side.Length > 1) || _submapFaces.Count > 0))
                         _shellSpacingFaces = faces;
@@ -9525,6 +9680,7 @@ namespace CaeMesh
         }
         private void WriteTransfiniteFreeMessage(int surfaceId, string reason)
         {
+            RefuseTransfinite(surfaceId, reason);
             _writeOutput?.Invoke(NameGmshEntities("Transfinite: Surface " + surfaceId + " is meshed free - " + reason +
                                                   "."));
         }
@@ -9639,7 +9795,7 @@ namespace CaeMesh
             //
             List<GmshSurface> gridSurfaces = surfaceIdSurface.Values.Where(surface =>
                 surface.Transfinite && !_freeMeshedSurfaceIds.Contains(surface.Id) &&
-                ((surface.ThreeSided && transfiniteThreeSided) || (surface.FourSided && transfiniteFourSided))).ToList();
+                HasTransfiniteKind(surface, transfiniteThreeSided, transfiniteFourSided)).ToList();
             // Union of the opposite edges
             Dictionary<int, int> edgeIdRootId = new Dictionary<int, int>();
             Func<int, int> getRootId = null;
@@ -9782,12 +9938,15 @@ namespace CaeMesh
             {
                 GmshSurface surface = entry.Value;
                 if (!surface.Transfinite || keptSurfaceIds.Contains(surface.Id)) continue;
-                if (!(surface.ThreeSided && transfiniteThreeSided) && !(surface.FourSided && transfiniteFourSided)) continue;
+                if (!HasTransfiniteKind(surface, transfiniteThreeSided, transfiniteFourSided)) continue;
                 //
                 Dictionary<int, double> vertexIdAngleDeg = GetCornerAnglesDeg(surface);
                 if (!surface.WithdrawTransfiniteOnCornerAngles(vertexIdAngleDeg, minAngleDeg, maxAngleDeg)) continue;
                 //
                 double worstAngleDeg = vertexIdAngleDeg.Values.OrderByDescending(a => Math.Abs(a - 90)).First();
+                RefuseTransfinite(surface.Id, "it has a corner of " + Math.Round(worstAngleDeg, 1) + " deg, outside the " +
+                                              "range from " + Math.Round(180 - transfiniteAngleDeg, 1) + " to " +
+                                              Math.Round(transfiniteAngleDeg, 1) + " deg of the transfinite angle");
                 _writeOutput?.Invoke(NameGmshEntities("Transfinite: Surface " + surface.Id + " is meshed without the " +
                                                       "transfinite constraint - it has a corner of " +
                                                       Math.Round(worstAngleDeg, 1) + " deg, outside the range from " +
@@ -10267,6 +10426,18 @@ namespace CaeMesh
                 }
                 _gmshData.EdgeIdNodes = edgeIdNodes;
             }
+            // Face meshing
+            if (_gmshData.FreeFaceIds != null)
+                _gmshData.FreeFaceIds = new HashSet<int>(_gmshData.FreeFaceIds.Select(id =>
+                    GetFaceMeshingSurfaceId(id, FaceMeshingTypeEnum.Free, netgenFaceIdGmshFaceId)));
+            if (_gmshData.TransfiniteFaceIdPattern != null)
+            {
+                Dictionary<int, int> surfaceIdPattern = new Dictionary<int, int>();
+                foreach (var entry in _gmshData.TransfiniteFaceIdPattern)
+                    surfaceIdPattern[GetFaceMeshingSurfaceId(entry.Key, FaceMeshingTypeEnum.Transfinite,
+                                                             netgenFaceIdGmshFaceId)] = entry.Value;
+                _gmshData.TransfiniteFaceIdPattern = surfaceIdPattern;
+            }
             // Transfinite faces. A structured face of a shell that gmsh does not have as the part shows it - its
             // surface, one of its edges or one of its vertices not found - is meshed free, and says so
             ShellGmsh shellGmsh = _gmshData.GmshSetupItems?.OfType<ShellGmsh>().FirstOrDefault();
@@ -10278,6 +10449,13 @@ namespace CaeMesh
                 int[] faceIds = _gmshData.TransfiniteFaces.Select(face => face.FaceId).ToArray();
                 _gmshData.TransfiniteFaces = RenumberTransfiniteFaces(_gmshData.TransfiniteFaces, netgenVertexIdGmshVertexId,
                                                                       netgenEdgeIdGmshEdgeId, netgenFaceIdGmshFaceId);
+                if (shellGmsh != null && _gmshData.TransfiniteFaceIdPattern != null)
+                {
+                    HashSet<int> mappedIds = new HashSet<int>(_gmshData.TransfiniteFaces.Select(face => face.FaceId));
+                    foreach (var surfaceId in _gmshData.TransfiniteFaceIdPattern.Keys.Where(id => !mappedIds.Contains(id)))
+                        RefuseTransfinite(surfaceId, "the surface gmsh meshes is bounded by other edges than the part " +
+                                                     "shows for it");
+                }
                 if (shellGmsh != null)
                     WriteUnmappedFaceMessages("Transfinite", faceIds,
                                               _gmshData.TransfiniteFaces.Select(face => face.FaceId),
@@ -10427,6 +10605,11 @@ namespace CaeMesh
             if (_gmshData.FaceIdNodes != null)
                 _gmshData.FaceIdNodes = _gmshData.FaceIdNodes.Where(entry => surfaceIds.Contains(entry.Key))
                                                              .ToDictionary(entry => entry.Key, entry => entry.Value);
+            if (_gmshData.FreeFaceIds != null) _gmshData.FreeFaceIds.IntersectWith(surfaceIds);
+            if (_gmshData.TransfiniteFaceIdPattern != null)
+                _gmshData.TransfiniteFaceIdPattern =
+                    _gmshData.TransfiniteFaceIdPattern.Where(entry => surfaceIds.Contains(entry.Key))
+                                                      .ToDictionary(entry => entry.Key, entry => entry.Value);
             if (_gmshData.TransfiniteFaces != null)
                 _gmshData.TransfiniteFaces = _gmshData.TransfiniteFaces
                                                       .Where(face => surfaceIds.Contains(face.FaceId) &&
@@ -10451,6 +10634,14 @@ namespace CaeMesh
             _writeOutput?.Invoke("Sweep: the compound is symmetric across " + sweepMesh.SymmetryPlanes.Length +
                                  " plane/s - " + keptVolumeIds.Count + " of its " + volumeDimTags.Length + " cells are " +
                                  "meshed and the mesh is mirrored onto the other " + removedDimTags.Length + ".");
+        }
+        private int GetFaceMeshingSurfaceId(int topologyId, FaceMeshingTypeEnum type,
+                                            Dictionary<int, int> netgenFaceIdGmshFaceId)
+        {
+            int surfaceId;
+            if (netgenFaceIdGmshFaceId.TryGetValue(topologyId, out surfaceId)) return surfaceId;
+            throw new CaeException(FaceMeshingSettings.GetRefusal(GetTopologyName("Surface", topologyId), type,
+                                                                  "gmsh does not find it on the part it meshes"));
         }
         // A face whose surface, corners or edges gmsh does not have is not on the meshed part. A face two cells share
         // is one surface in gmsh: listed by both cells - a face both blocks beside it are swept from - it is kept once,

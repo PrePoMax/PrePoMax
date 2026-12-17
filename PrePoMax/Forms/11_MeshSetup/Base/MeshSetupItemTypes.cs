@@ -53,6 +53,13 @@ namespace PrePoMax.Forms
             },
             new MeshSetupItemType()
             {
+                DisplayName = "Face Meshing", DefaultNameRoot = "Face_Meshing", AvailableInTwoD = true,
+                ItemType = typeof(FaceMeshing), ViewType = typeof(ViewFaceMeshing),
+                CreateDefaultView = (controller, name) => new ViewFaceMeshing(new FaceMeshing(name)),
+                CreateView = (controller, item) => new ViewFaceMeshing(((FaceMeshing)item).DeepClone())
+            },
+            new MeshSetupItemType()
+            {
                 DisplayName = "Shell Mmg", DefaultNameRoot = "Shell_Mmg", AvailableInTwoD = true,
                 ItemType = typeof(ShellMmg), ViewType = typeof(ViewShellMmg),
                 CreateDefaultView = (controller, name) => new ViewShellMmg(new ShellMmg(name)),

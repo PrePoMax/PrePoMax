@@ -544,6 +544,16 @@ namespace CaeMesh
                         invalidItems.Add(type + parameters.Name);
                     }
                 }
+                else if (entry.Value is FaceMeshing fm)
+                {
+                    valid = fm.Valid;               // this is set to invalid after deleting a part
+                    if (!valid) fm.Valid = true;    // set this to true to detect a change in validity
+                    if (fm.CreationIds.Length == 0 ||
+                        fm.CreationIds.Any(id => GetPartFromId(GetPartIdFromGeometryId(id)) == null)) valid &= false;
+                    //
+                    SetItemValidity(fm, valid, items);
+                    if (!valid && fm.Active) invalidItems.Add("Face meshing: " + fm.Name);
+                }
                 else if (entry.Value is LocalMeshSize lms)
                 {
                     valid = lms.Valid;              // this is set to invalid after deleting a part
@@ -5040,7 +5050,12 @@ namespace CaeMesh
             }
             return CADPartNames.ToArray();
         }
-        public void GetPartTopologyForGmsh(string partName, ref GmshData gmshData)
+        /// <summary>
+        /// The topology of the part by the ids the model knows it by, and its structured faces. The face meshing items
+        /// among meshSetupItems say which faces are structured and which are not whatever the mesher item asks.
+        /// </summary>
+        public void GetPartTopologyForGmsh(string partName, ref GmshData gmshData,
+                                           IEnumerable<MeshSetupItem> meshSetupItems = null)
         {
             CompareIntArray comparer = new CompareIntArray();
             gmshData.VertexNodes = new Dictionary<int, FeNode>();
@@ -5125,9 +5140,17 @@ namespace CaeMesh
                         gmshData.FaceVertexNodeIdsFaceId[vertexIds] = new List<GmshIdLocation>() { idLocation };
                 }
             }
+            FaceMeshingSettings faceMeshing = new FaceMeshingSettings(this, partNames.Select(name => _parts[name]).ToArray(),
+                                                                      meshSetupItems);
+            if (!faceMeshing.IsEmpty)
+            {
+                gmshData.FreeFaceIds = faceMeshing.FreeFaceIds;
+                gmshData.TransfiniteFaceIdPattern = faceMeshing.TransfiniteFaceIdPattern;
+            }
             // A shell is structured on the faces the one definition all meshers follow finds
             ShellGmsh shellGmsh = gmshData.GmshSetupItems?.OfType<ShellGmsh>().FirstOrDefault();
-            if (shellGmsh != null) gmshData.TransfiniteFaces = GetTransfiniteFacesForGmsh(partNames, shellGmsh, null);
+            if (shellGmsh != null) gmshData.TransfiniteFaces = GetTransfiniteFacesForGmsh(partNames, shellGmsh, null,
+                                                                                        faceMeshing);
             // and submapped on the faces whose corners lie near multiples of 90 degrees
             if (shellGmsh != null && shellGmsh.TransfiniteSubmapped)
             {
@@ -5136,6 +5159,7 @@ namespace CaeMesh
                 gmshData.TubeFaces = GetTubeFacesForGmsh(partNames, null);
                 gmshData.CapFaces = GetCapFacesForGmsh(partNames, null);
                 gmshData.LensFaces = GetLensFacesForGmsh(partNames, shellGmsh, null);
+                RemoveFreeFaces(gmshData);
                 // A face none of them found a grid for may be submapped with turns its angles alone do not tell
                 gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
                     GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData, null)).ToArray();
@@ -5148,7 +5172,11 @@ namespace CaeMesh
             {
                 HashSet<int> sourceSurfaceIds = new HashSet<int>(sweepMesh.BlockSourceSurfaceIds.SelectMany(ids => ids));
                 HashSet<int> structuredFaceIds = GetSweepStructuredFaceIds(partNames, sourceSurfaceIds);
-                gmshData.TransfiniteFaces = GetTransfiniteFacesForGmsh(partNames, sweepMesh, structuredFaceIds);
+                faceMeshing.LeaveToMesher((sweepMesh.BlockSideSurfaceIds ?? new int[0][])
+                                          .Concat(sweepMesh.BlockTargetSurfaceIds ?? new int[0][]).SelectMany(ids => ids),
+                                          this, partNames.Select(name => _parts[name]).ToArray());
+                gmshData.TransfiniteFaces = GetTransfiniteFacesForGmsh(partNames, sweepMesh, structuredFaceIds,
+                                                                       faceMeshing);
                 if (sweepMesh.TransfiniteSubmapped)
                 {
                     gmshData.SubmapFaces = GetSubmapFacesForGmsh(partNames, sweepMesh, gmshData.TransfiniteFaces,
@@ -5159,6 +5187,7 @@ namespace CaeMesh
                     gmshData.TubeFaces = GetTubeFacesForGmsh(partNames, sourceSurfaceIds);
                     gmshData.CapFaces = GetCapFacesForGmsh(partNames, sourceSurfaceIds);
                     gmshData.LensFaces = GetLensFacesForGmsh(partNames, sweepMesh, sourceSurfaceIds);
+                    RemoveFreeFaces(gmshData);
                     // A source none of them found a grid for may be submapped with turns its angles alone do not tell,
                     // as a shell face is
                     gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
@@ -5167,6 +5196,20 @@ namespace CaeMesh
                     gmshData.PatchFaces = GetPatchFacesForGmsh(partNames, gmshData, sourceSurfaceIds);
                 }
             }
+        }
+        /// <summary>
+        /// Takes the faces the face meshing items set free from the faces of every kind of structured grid.
+        /// </summary>
+        private static void RemoveFreeFaces(GmshData gmshData)
+        {
+            HashSet<int> freeFaceIds = gmshData.FreeFaceIds;
+            if (freeFaceIds == null || freeFaceIds.Count == 0) return;
+            //
+            gmshData.SubmapFaces = gmshData.SubmapFaces.Where(face => !freeFaceIds.Contains(face.FaceId)).ToArray();
+            gmshData.RingFaces = gmshData.RingFaces.Where(face => !freeFaceIds.Contains(face.FaceId)).ToArray();
+            gmshData.TubeFaces = gmshData.TubeFaces.Where(face => !freeFaceIds.Contains(face.FaceId)).ToArray();
+            gmshData.CapFaces = gmshData.CapFaces.Where(face => !freeFaceIds.Contains(face.FaceId)).ToArray();
+            gmshData.LensFaces = gmshData.LensFaces.Where(face => !freeFaceIds.Contains(face.FaceId)).ToArray();
         }
         /// <summary>
         /// The faces of a sweep that may be structured: every face of the parts. Which cells the sweep leaves to
@@ -5188,7 +5231,8 @@ namespace CaeMesh
         /// shells, or, where faceTopologyIds is given, those faces of any part.
         /// </summary>
         private TransfiniteFace[] GetTransfiniteFacesForGmsh(string[] partNames, GmshSetupItem gmshSetupItem,
-                                                             HashSet<int> faceTopologyIds)
+                                                             HashSet<int> faceTopologyIds,
+                                                             FaceMeshingSettings faceMeshing)
         {
             List<TransfiniteFace> transfiniteFaces = new List<TransfiniteFace>();
             foreach (var partName in partNames)
@@ -5201,7 +5245,7 @@ namespace CaeMesh
                 bool moreSided = gmshSetupItem.TransfiniteSubmapped;
                 foreach (var face in TransfiniteFaceDetector.Detect(this, part, gmshSetupItem.TransfiniteThreeSided,
                                                                     gmshSetupItem.TransfiniteFourSided,
-                                                                    gmshSetupItem.TransfiniteAngleDeg, moreSided))
+                                                                    gmshSetupItem.TransfiniteAngleDeg, moreSided, faceMeshing))
                 {
                     if (faceTopologyIds != null && !faceTopologyIds.Contains(GmshTopologyId(face.FaceId, part.PartId)))
                         continue;
@@ -5224,6 +5268,7 @@ namespace CaeMesh
                                                               HashSet<int> faceTopologyIds)
         {
             HashSet<int> foundFaceIds = new HashSet<int>();
+            if (gmshData.FreeFaceIds != null) foundFaceIds.UnionWith(gmshData.FreeFaceIds);
             if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
             if (gmshData.SubmapFaces != null) foundFaceIds.UnionWith(gmshData.SubmapFaces.Select(f => f.FaceId));
             if (gmshData.RingFaces != null) foundFaceIds.UnionWith(gmshData.RingFaces.Select(f => f.FaceId));
@@ -5254,6 +5299,7 @@ namespace CaeMesh
                                                  HashSet<int> faceTopologyIds = null)
         {
             HashSet<int> foundFaceIds = new HashSet<int>();
+            if (gmshData.FreeFaceIds != null) foundFaceIds.UnionWith(gmshData.FreeFaceIds);
             if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
             if (gmshData.SubmapFaces != null) foundFaceIds.UnionWith(gmshData.SubmapFaces.Select(f => f.FaceId));
             if (gmshData.RingFaces != null) foundFaceIds.UnionWith(gmshData.RingFaces.Select(f => f.FaceId));
@@ -9915,7 +9961,7 @@ namespace CaeMesh
                         }
                     }
                 }
-                else if (entry.Value is LocalMeshSize || entry.Value is SweepMesh)
+                else if (entry.Value is LocalMeshSize || entry.Value is FaceMeshing || entry.Value is SweepMesh)
                 {
                     if (!(keepGeometrySelections && entry.Value.CreationData.IsGeometryBased()))
                     {

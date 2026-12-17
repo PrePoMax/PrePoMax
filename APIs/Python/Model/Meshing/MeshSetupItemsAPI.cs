@@ -87,6 +87,12 @@ namespace APIs.Python.Model
                     names.Add("element_size", new string[] { "mesh_size" });
                 else ModelItemValueReader.AddArguments(names, "number_of_elements");
             }
+            else if (item is FaceMeshing)
+            {
+                names.Add("mesh_type", new string[] { "type" });
+                if (((FaceMeshing)item).Type == FaceMeshingTypeEnum.Transfinite)
+                    ModelItemValueReader.AddArguments(names, "triangle_pattern");
+            }
             else if (item is ShellMmg)
             {
                 // Only the distance the item uses is read, as the dialog shows only that one
@@ -312,6 +318,41 @@ namespace APIs.Python.Model
             SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", true);
             LocalMeshSize item = _service.CloneItem<LocalMeshSize>(oldName);
             ApplyLocalMeshSize(item, element_size, number_of_elements);
+            return Replace(oldName, nameText, item, selectionValue);
+        }
+
+        [PythonAPI("Adds a face meshing item, which says how the selected CAD surfaces are meshed whatever the mesher " +
+                   "item of their part asks. mesh_type is 'Transfinite', a structured grid on a surface with 3 or 4 " +
+                   "sides, or 'Free', no structured grid of any kind. triangle_pattern is 'AlternateLeft' (default), " +
+                   "'AlternateRight', 'Left' or 'Right', used only with 'Transfinite'; it changes triangles only, and " +
+                   "only gmsh lays the last three. A surface that cannot be meshed as asked is refused by generate, " +
+                   "with the reason.",
+                   Arguments = "name: str, selection: Selection, mesh_type: str = 'Transfinite', " +
+                               "triangle_pattern: str = None", Returns = "MeshSetupItem",
+                   Example = "pmx.model.mesh.setup_items.add_face_meshing('Face_Meshing-1', selection, mesh_type='Free')")]
+        public MeshSetupItemAPI add_face_meshing(object name, object selection, object mesh_type = null,
+                                                 object triangle_pattern = null)
+        {
+            string nameText = PythonValueConverter.ToText(name, "name", false);
+            SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", false);
+            _service.ValidateNewName(nameText);
+            FaceMeshing item = new FaceMeshing(nameText);
+            ApplyFaceMeshing(item, mesh_type, triangle_pattern);
+            _service.Add(item, nameText, selectionValue);
+            return this[nameText];
+        }
+
+        [PythonAPI("Replaces a face meshing item, keeping every value that is not given.",
+                   Arguments = "old_name: str, name: str = None, selection: Selection = None, " +
+                               "mesh_type: str = None, triangle_pattern: str = None", Returns = "MeshSetupItem")]
+        public MeshSetupItemAPI replace_face_meshing(object old_name, object name = null, object selection = null,
+                                                     object mesh_type = null, object triangle_pattern = null)
+        {
+            string oldName = PythonValueConverter.ToText(old_name, "old_name", false);
+            string nameText = PythonValueConverter.ToText(name, "name", true);
+            SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", true);
+            FaceMeshing item = _service.CloneItem<FaceMeshing>(oldName);
+            ApplyFaceMeshing(item, mesh_type, triangle_pattern);
             return Replace(oldName, nameText, item, selectionValue);
         }
 
@@ -952,6 +993,23 @@ namespace APIs.Python.Model
                 item.Type = LocalMeshSizeTypeEnum.NumberOfElements;
                 item.NumOfElements = count;
             }
+        }
+        private static void ApplyFaceMeshing(FaceMeshing item, object meshType, object trianglePattern)
+        {
+            FaceMeshingTypeEnum type = item.Type;
+            if (meshType != null)
+                type = PythonValueConverter.ToEnum<FaceMeshingTypeEnum>(
+                    PythonValueConverter.ToText(meshType, "mesh_type", false), "mesh_type");
+            if (trianglePattern != null)
+            {
+                if (type == FaceMeshingTypeEnum.Free)
+                    throw new PythonAPIException("The argument 'triangle_pattern' is used only with " +
+                                                 "mesh_type='Transfinite'" + (meshType == null ? ", and the item keeps " +
+                                                 "mesh_type='Free'." : "."));
+                item.TrianglePattern = PythonValueConverter.ToEnum<TrianglePatternEnum>(
+                    PythonValueConverter.ToText(trianglePattern, "triangle_pattern", false), "triangle_pattern");
+            }
+            item.Type = type;
         }
         private static void ApplyMeshingParameters(MeshingParameters item, object maxSize, object minSize,
                                                    object grading, object elementsPerEdge,

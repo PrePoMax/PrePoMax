@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CaeGlobals;
 
 namespace CaeMesh
 {
@@ -65,10 +66,41 @@ namespace CaeMesh
             for (int i = 0; i < vis.FaceCount; i++)
             {
                 TransfiniteFace transfiniteFace = DetectFace(mesh, vis, i, threeSided, fourSided, transfiniteAngleDeg,
-                                                             edgeIdVertexIds, moreSided);
+                                                             edgeIdVertexIds, moreSided, out _);
                 if (transfiniteFace != null) transfiniteFaces.Add(transfiniteFace);
             }
             return transfiniteFaces.ToArray();
+        }
+        /// <summary>
+        /// Detect with what the face meshing items ask: the faces set free are left out, and the faces set transfinite
+        /// are among them whatever the settings. A three-sided one is Mapped where the settings lay none. A face that is
+        /// set transfinite and can carry no grid is refused with the reason.
+        /// </summary>
+        public static TransfiniteFace[] Detect(FeMesh mesh, BasePart part, TransfiniteThreeSidedEnum threeSided,
+                                               bool fourSided, double transfiniteAngleDeg, bool moreSided,
+                                               FaceMeshingSettings faceMeshing)
+        {
+            TransfiniteFace[] faces = Detect(mesh, part, threeSided, fourSided, transfiniteAngleDeg, moreSided);
+            if (faceMeshing == null || faceMeshing.IsEmpty) return faces;
+            //
+            List<TransfiniteFace> faceList = faces.Where(face => !faceMeshing.IsFree(face.FaceId, part)).ToList();
+            HashSet<int> foundFaceIds = new HashSet<int>(faceList.Select(face => face.FaceId));
+            if (threeSided == TransfiniteThreeSidedEnum.No) threeSided = TransfiniteThreeSidedEnum.Mapped;
+            Dictionary<int, int[]> edgeIdVertexIds = new Dictionary<int, int[]>();
+            for (int i = 0; i < part.Visualization.FaceCount; i++)
+            {
+                if (foundFaceIds.Contains(i) || !faceMeshing.IsTransfinite(i, part) ||
+                    faceMeshing.IsLeftToMesher(i, part)) continue;
+                //
+                string reason;
+                TransfiniteFace face = DetectFace(mesh, part.Visualization, i, threeSided, true, transfiniteAngleDeg,
+                                                  edgeIdVertexIds, moreSided, out reason);
+                if (face == null)
+                    throw new CaeException(FaceMeshingSettings.GetRefusal("surface " + (i + 1) + " of " + part.Name,
+                                                                          FaceMeshingTypeEnum.Transfinite, reason));
+                faceList.Add(face);
+            }
+            return faceList.OrderBy(face => face.FaceId).ToArray();
         }
         public static bool[] GetTransfiniteFaceFlags(FeMesh mesh, BasePart part, TransfiniteThreeSidedEnum threeSided,
                                                      bool fourSided, double transfiniteAngleDeg, bool moreSided = false)
@@ -106,8 +138,9 @@ namespace CaeMesh
         private static TransfiniteFace DetectFace(FeMesh mesh, VisualizationData vis, int faceId,
                                                   TransfiniteThreeSidedEnum threeSided, bool fourSided,
                                                   double transfiniteAngleDeg, Dictionary<int, int[]> edgeIdVertexIds,
-                                                  bool moreSided)
+                                                  bool moreSided, out string reason)
         {
+            reason = "its edges do not form one boundary loop of three edges or more";
             int[] faceEdgeIds = GetBoundaryEdgeIds(vis, faceId);
             if (faceEdgeIds == null || faceEdgeIds.Length < 3) return null;
             //
@@ -117,10 +150,12 @@ namespace CaeMesh
             // loopVertexIds[k] is the vertex where loop edge k - 1 ends and loop edge k starts
             int n = loopEdgeIds.Length;
             double[] anglesDeg = GetLoopAnglesDeg(mesh, vis, faceId, loopEdgeIds, loopVertexIds);
+            reason = "the angles between its edges cannot be measured";
             if (anglesDeg == null) return null;
             //
             double maxCornerAngleDeg = transfiniteAngleDeg + _cornerAngleToleranceDeg;
             double minCornerAngleDeg = 180 - transfiniteAngleDeg - _cornerAngleToleranceDeg;
+            reason = "it has a corner that points into the surface";
             List<int> corners = new List<int>();
             for (int k = 0; k < n; k++)
             {
@@ -137,6 +172,8 @@ namespace CaeMesh
                 fan = edgeTurnsDeg != null &&
                       edgeTurnsDeg.All(turnDeg => turnDeg >= -SubmapFaceDetector.StraightToleranceDeg);
             }
+            reason = "it has " + corners.Count + " corners where its edges meet at the transfinite angle of " +
+                     Math.Round(transfiniteAngleDeg, 1) + " deg or sharper, and 3 or 4 are needed";
             if (!((corners.Count == 4 && fourSided) ||
                   (corners.Count == 3 && threeSided != TransfiniteThreeSidedEnum.No) || fan)) return null;
             //
@@ -145,6 +182,8 @@ namespace CaeMesh
             {
                 if (anglesDeg[k] >= minCornerAngleDeg) continue;
                 if (corners.Count == 3 && k == sharpest) continue;
+                reason = "it has a corner of " + Math.Round(anglesDeg[k], 1) + " deg, sharper than the " +
+                         Math.Round(180 - transfiniteAngleDeg, 1) + " deg the transfinite angle allows";
                 return null;
             }
             //
@@ -169,7 +208,9 @@ namespace CaeMesh
             }
             TransfiniteFace transfiniteFace = new TransfiniteFace(faceId, cornerNodeIds, cornerAnglesDeg, sideEdgeIds);
             bool polar = threeSided == TransfiniteThreeSidedEnum.Polar;
+            reason = "the grid between its sides folds";
             if (DoesGridFold(mesh, vis, loopEdgeIds, loopVertexIds, corners, transfiniteFace, polar)) return null;
+            reason = null;
             return transfiniteFace;
         }
         /// <summary>

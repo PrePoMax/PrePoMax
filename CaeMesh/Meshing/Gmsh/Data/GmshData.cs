@@ -53,6 +53,10 @@ namespace CaeMesh
         // Transfinite: the structured faces by the one definition all meshers follow - faces and edges by their gmsh
         // topology ids, corners by their vertex node ids
         [PmxKey(14)] public TransfiniteFace[] TransfiniteFaces;
+        // The faces the face meshing items set free, which no structured grid of any kind is laid over, and the faces
+        // they set transfinite with their triangle patterns (TrianglePatternEnum), by the same ids. Null without any
+        [PmxKey(37)] public HashSet<int> FreeFaceIds;
+        [PmxKey(38)] public Dictionary<int, int> TransfiniteFaceIdPattern;
         // Sweep
         [PmxKey(15)] public HashSet<int>[] EdgeIdsBySweepLayer;
         [PmxKey(16)] public string QuadWildDirectory;

@@ -20,6 +20,7 @@ namespace APIs.Python.Model
         {
             { typeof(MeshingParameters), "meshing_parameters" },
             { typeof(LocalMeshSize), "local_mesh_size" },
+            { typeof(FaceMeshing), "face_meshing" },
             { typeof(ShellMmg), "shell_mmg" },
             { typeof(ThickenShellMesh), "thicken_shell_mesh" },
             { typeof(NetgenMesh), "netgen_mesh" },

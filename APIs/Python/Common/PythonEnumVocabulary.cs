@@ -298,6 +298,8 @@ namespace APIs.Python
             types.Add("replace_sweep_mesh.algorithm_2d", typeof(SweepAlgorithmMesh2DEnum));
             types.Add("quad_wild_flow_profile", typeof(QuadWildFlowProfileEnum));
             types.Add("symmetry", typeof(SweepSymmetryEnum));
+            types.Add("mesh_type", typeof(FaceMeshingTypeEnum));
+            types.Add("triangle_pattern", typeof(TrianglePatternEnum));
             types.Add("transfinite_three_sided", typeof(TransfiniteThreeSidedEnum));
             types.Add("nodes_to_keep", typeof(NodesToKeepEnum));
             types.Add("metric", typeof(ElementQualityMetricEnum));

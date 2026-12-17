@@ -678,6 +678,7 @@
     <Compile Include="Forms\03_AnalyzeGeometry\FrmAnalyzeGeometry.Designer.cs">
       <DependentUpon>FrmAnalyzeGeometry.cs</DependentUpon>
     </Compile>
+    <Compile Include="Forms\11_MeshSetup\Base\ViewFaceMeshing.cs" />
     <Compile Include="Forms\11_MeshSetup\Base\ViewLocalMeshSize.cs" />
     <Compile Include="Forms\21_FEModel\FrmBoundaryLayer.cs">
       <SubType>Form</SubType>

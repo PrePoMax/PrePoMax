@@ -3111,6 +3111,7 @@ namespace CaeModel
         {
             if (meshSetupItem is MeshingParameters) return null;
             if (meshSetupItem is LocalMeshSize) return null;
+            if (meshSetupItem is FaceMeshing faceMeshing) return IsFaceMeshingProperlyDefined(faceMeshing);
             //
             string error;
             if (meshSetupItem is ShellMmg smmg) error = IsShellMmgProperlyDefined(smmg);
@@ -3209,6 +3210,21 @@ namespace CaeModel
                 if (part.HasErrors || part.Visualization.IsNonManifold())
                     return "The shell MMG mesh setup item can only be defined on manifold shell parts. " +
                            "Use the Netgen or Gmsh shell mesher for the part " + part.Name + ".";
+            }
+            return null;
+        }
+        private string IsFaceMeshingProperlyDefined(FaceMeshing faceMeshing)
+        {
+            foreach (var geometryId in faceMeshing.CreationIds)
+            {
+                int[] itemTypePartIds = FeMesh.GetItemTypePartIdsFromGeometryId(geometryId);
+                if (!((GeometryType)itemTypePartIds[1]).IsSurface())
+                    return "The face meshing setup item can only be defined on surfaces.";
+                //
+                BasePart part = _geometry.GetPartFromId(itemTypePartIds[2]);
+                if (!(part is GeometryPart geometryPart) || !geometryPart.IsCADPart)
+                    return "The face meshing setup item can only be defined on surfaces of CAD parts. The surfaces of an " +
+                           "stl part carry no structured grid.";
             }
             return null;
         }

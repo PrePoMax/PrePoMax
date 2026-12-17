@@ -212,10 +212,22 @@ namespace PrePoMax
                 flowOptions.Add("count_search " + shellQuadWild.CountSearch.ToString(CultureInfo.InvariantCulture));
             // 0 none, 1 holes, 2 every loop; the old algorithm has none
             flowOptions.Add("boundary_layer " + (shellQuadWild.OldAlgorithm ? 0 : (int)shellQuadWild.BoundaryLayer));
+            // The face meshing items override the settings of the faces they select
+            string[] meshedPartNames = _controller.GetMeshablePartNames(new string[] { part.Name });
+            FaceMeshingSettings faceMeshing =
+                new FaceMeshingSettings(_controller.Model.Geometry,
+                                        meshedPartNames.Select(name => _controller.Model.Geometry.Parts[name]).ToArray(),
+                                        _controller.Model.Geometry.MeshSetupItems.Values);
+            if (faceMeshing.HasTransfiniteFaces && shellQuadWild.OldAlgorithm)
+                throw new CaeException("The old algorithm of QuadWild lays no structured grid, so it cannot mesh the " +
+                                       "surfaces of " + part.Name + " set transfinite by a face meshing item.");
+            bool hasTransfiniteFaces = faceMeshing.HasTransfiniteFaces;
             // Transfinite faces, like gmsh: structured grids on the faces with 3 and 4 sides; the old algorithm has none
             if (!shellQuadWild.OldAlgorithm)
-                flowOptions.AddRange(QuadWildRuntime.GetTransfiniteFlowOptions(shellQuadWild.IsTransfiniteThreeSided,
-                                                                               shellQuadWild.TransfiniteFourSided,
+                flowOptions.AddRange(QuadWildRuntime.GetTransfiniteFlowOptions(shellQuadWild.IsTransfiniteThreeSided ||
+                                                                               hasTransfiniteFaces,
+                                                                               shellQuadWild.TransfiniteFourSided ||
+                                                                               hasTransfiniteFaces,
                                                                                shellQuadWild.TransfiniteAngleDeg));
             QuadWildRuntime.WriteFlowConfig(runtimeDirectory, flowConfigFileName, shellQuadWild.FlowProfile,
                                             shellQuadWild.Alpha, flowOptions);
@@ -224,9 +236,9 @@ namespace PrePoMax
             string transfiniteFileName = inputPrefix + ".tfaces";
             QuadWildRuntime.DeleteIfExists(transfiniteFileName);
             if (!shellQuadWild.OldAlgorithm && part.IsCADPart &&
-                (shellQuadWild.IsTransfiniteThreeSided || shellQuadWild.TransfiniteFourSided))
+                (shellQuadWild.IsTransfiniteThreeSided || shellQuadWild.TransfiniteFourSided || hasTransfiniteFaces))
             {
-                string[] partNames = _controller.GetMeshablePartNames(new string[] { part.Name });
+                string[] partNames = meshedPartNames;
                 int numOfFaces;
                 _controller.SuppressExplodedView(partNames);
                 try
@@ -236,7 +248,7 @@ namespace PrePoMax
                                                                    _controller.Model.Geometry.Parts[name]),
                                                                shellQuadWild.TransfiniteThreeSided,
                                                                shellQuadWild.TransfiniteFourSided,
-                                                               shellQuadWild.TransfiniteAngleDeg);
+                                                               shellQuadWild.TransfiniteAngleDeg, faceMeshing);
                 }
                 finally
                 {

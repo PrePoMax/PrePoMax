@@ -54,6 +54,15 @@ namespace PrePoMax.Python.Journal
                 else arguments.Add("element_size=" + PythonValueFormatter.Number(localMeshSize.MeshSize));
                 return "local_mesh_size";
             }
+            if (item is FaceMeshing faceMeshing)
+            {
+                arguments.Add("mesh_type=" + PythonValueFormatter.Text(faceMeshing.Type.ToString()));
+                if (faceMeshing.Type == FaceMeshingTypeEnum.Transfinite &&
+                    (replace || faceMeshing.TrianglePattern != TrianglePatternEnum.AlternateLeft))
+                    arguments.Add("triangle_pattern=" +
+                                  PythonValueFormatter.Text(faceMeshing.TrianglePattern.ToString()));
+                return "face_meshing";
+            }
             if (item is ThickenShellMesh thicken)
             {
                 arguments.Add(PythonValueFormatter.Number(thicken.Thickness));

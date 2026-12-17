@@ -82,6 +82,7 @@ namespace APIs.Python.Model
         {
             if (item is MeshingParameters) return new MeshingParameters((MeshingParameters)item);
             if (item is LocalMeshSize) return new LocalMeshSize((LocalMeshSize)item);
+            if (item is FaceMeshing) return new FaceMeshing((FaceMeshing)item);
             if (item is ShellMmg) return new ShellMmg((ShellMmg)item);
             if (item is ThickenShellMesh) return new ThickenShellMesh((ThickenShellMesh)item);
             if (item is NetgenMesh) return new NetgenMesh((NetgenMesh)item);
@@ -295,6 +296,7 @@ namespace APIs.Python.Model
                 //
                 return new string[] { "geometry" };
             }
+            if (item is FaceMeshing) return new string[] { "geometry_surfaces", "geometry" };
             if (item is SweepMesh) return new string[] { "geometry_surfaces", "parts", "geometry" };
             //
             return new string[] { "parts", "geometry" };

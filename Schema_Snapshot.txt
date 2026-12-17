@@ -797,6 +797,8 @@ F 2098.33 System.Collections.Generic.Dictionary`2<System.Int32,System.Double[]> 
 F 2098.34 #2156[] PatchFaces
 F 2098.35 System.Double[] LocalSizePointCoor
 F 2098.36 System.Double[] LocalSizePointSizes
+F 2098.37 System.Collections.Generic.HashSet`1<System.Int32> FreeFaceIds
+F 2098.38 System.Collections.Generic.Dictionary`2<System.Int32,System.Int32> TransfiniteFaceIdPattern
 T 2099 class CaeMesh.GmshEdge
 F 2099.0 System.Int32 Id
 F 2099.1 System.Int32[] VertexIds
@@ -1210,6 +1212,17 @@ F 2156.22 System.Boolean _charted
 F 2156.23 System.Double[] _cutTurnsDeg
 F 2156.24 System.Int32[] _stripCorners
 F 2156.25 System.Double[] _vertexAnglesDeg
+T 2157 enum CaeMesh.FaceMeshingTypeEnum
+E 2157.0 member Transfinite
+E 2157.1 member Free
+T 2158 enum CaeMesh.TrianglePatternEnum
+E 2158.0 member AlternateLeft
+E 2158.1 member AlternateRight
+E 2158.2 member Left
+E 2158.3 member Right
+T 2159 class CaeMesh.FaceMeshing
+F 2159.0 #2157 _type
+F 2159.1 #2158 _trianglePattern
 T 2170 enum CaeMesh.GmshBoundaryLayerEnum
 E 2170.0 member None
 E 2170.1 member Holes
@@ -4915,6 +4928,8 @@ F 10557.11 System.Boolean _colorBarDrawBorder
 T 10558 class PrePoMax.Settings.ViewWidgetSettings
 F 10558.0 #10557 _widgetSettings
 F 10558.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
+T 10559 class PrePoMax.Forms.ViewFaceMeshing
+F 10559.0 #2159 _faceMeshing
 R F 10531.8 System.Boolean _pointSmoothing
 R F 10531.9 System.Boolean _lineSmoothing
 R F 10481.2 System.Boolean _splitPeriodicFaces

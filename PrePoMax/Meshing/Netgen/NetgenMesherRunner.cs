@@ -290,13 +290,19 @@ namespace PrePoMax
             if (File.Exists(localMeshSizesFileName)) File.Delete(localMeshSizesFileName);
             //
             _controller.SuppressExplodedView(new string[] { part.Name });
-            File.WriteAllText(brepFileName, part.CADFileData);
-            _controller.CreateLocalMeshSizeFile(part, localMeshSizesFileName, meshSetupItems);
-            MeshingParameters meshingParameters = _controller.GetPartMeshingParameters(part.Name, meshSetupItems);
-            string transfiniteFileName = WriteTransfiniteFile(part, meshingParameters, workDirectory, meshSetupItems);
-            meshingParameters.WriteToFile(meshParametersFileName, part.BoundingBox.GetDiagonal(),
-                                          _controller.Settings.Meshing.ParallelMeshingThreads, transfiniteFileName);
-            _controller.ResumeExplodedViews(false);
+            try
+            {
+                File.WriteAllText(brepFileName, part.CADFileData);
+                _controller.CreateLocalMeshSizeFile(part, localMeshSizesFileName, meshSetupItems);
+                MeshingParameters meshingParameters = _controller.GetPartMeshingParameters(part.Name, meshSetupItems);
+                string transfiniteFileName = WriteTransfiniteFile(part, meshingParameters, workDirectory, meshSetupItems);
+                meshingParameters.WriteToFile(meshParametersFileName, part.BoundingBox.GetDiagonal(),
+                                              _controller.Settings.Meshing.ParallelMeshingThreads, transfiniteFileName);
+            }
+            finally
+            {
+                _controller.ResumeExplodedViews(false);
+            }
             //
             string argument = "BREP_EDGE_MESH " +
                               "\"" + brepFileName.ToUTF8() + "\" " +
@@ -341,14 +347,25 @@ namespace PrePoMax
                     else pinnedEdgeCounts[entry.Key] = entry.Value;
                 }
             }
-            bool transfinite = meshingParameters.IsTransfiniteThreeSided || meshingParameters.TransfiniteFourSided;
+            FaceMeshingSettings faceMeshing =
+                new FaceMeshingSettings(_controller.Model.Geometry, parts,
+                                        (meshSetupItems ?? _controller.Model.Geometry.MeshSetupItems).Values);
+            // Quadrilaterals have no diagonals
+            if (!meshingParameters.QuadDominated) faceMeshing.RefusePatterns(parts, "Netgen");
+            bool transfinite = meshingParameters.IsTransfiniteThreeSided || meshingParameters.TransfiniteFourSided ||
+                               faceMeshing.HasTransfiniteFaces;
             if (!transfinite && pinnedEdgeCounts.Count == 0) return null;
             //
             if (!NetgenTransfiniteFile.Write(fileName, _controller.Model.Geometry, parts,
                                              meshingParameters.TransfiniteThreeSided,
                                              meshingParameters.TransfiniteFourSided,
-                                             meshingParameters.TransfiniteAngleDeg, pinnedEdgeCounts, sizedEdgeCounts))
+                                             meshingParameters.TransfiniteAngleDeg, pinnedEdgeCounts, sizedEdgeCounts,
+                                             faceMeshing))
             {
+                if (faceMeshing.HasTransfiniteFaces)
+                    throw new CaeException("The surfaces of the compound part " + part.Name + " cannot be matched to the " +
+                                           "solids Netgen meshes, so Netgen cannot mesh the surfaces set transfinite by " +
+                                           "a face meshing item. Mesh the part by another mesher.");
                 if (pinnedEdgeCounts.Count > 0)
                     throw new CaeException("The edges of the compound part " + part.Name + " cannot be matched to the " +
                                            "solids Netgen meshes, so Netgen cannot keep the numbers of elements set on " +

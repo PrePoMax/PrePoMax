@@ -40,6 +40,8 @@ TRANSFINITE = PREFIX + "Transfinite"
 TRANSFINITE_OFF = PREFIX + "Transfinite_Off"
 SWEEP = PREFIX + "Sweep"
 SHELL = PREFIX + "Shell"
+FACE_FREE = PREFIX + "Face_Free"
+FACE_PATTERN = PREFIX + "Face_Pattern"
 SHELL_MODEL = "shell_end_chain.brep"
 PARAMETERS = PREFIX + "Parameters"
 HEAT_TRANSFER = PREFIX + "Heat_Transfer"
@@ -69,6 +71,11 @@ shell_selection = pmx.create.selection_by_ids('geometry', 'geometry', 'parts', [
 items.add_shell_gmsh('%(shell)s', shell_selection, transfinite_three_sided='No', transfinite_four_sided=False,
                      transfinite_submapped=False)
 items.replace_shell_gmsh('%(shell)s', transfinite_submapped=True, transfinite_min_angle_deg=55.0)
+items.add_face_meshing('%(face_free)s', pmx.create.selection_by_ids('geometry', 'geometry_surfaces', 'surfaces',
+                                                                    {box.id: [1]}), triangle_pattern='Left')
+items.replace_face_meshing('%(face_free)s', mesh_type='Free')
+items.add_face_meshing('%(face_pattern)s', pmx.create.selection_by_ids('geometry', 'geometry_surfaces', 'surfaces',
+                                                                       {box.id: [2, 3]}), triangle_pattern='Right')
 steps = pmx.model.steps
 steps.add_heat_transfer('%(heat_transfer)s')
 steps.add_uncoupled_temp_disp('%(uncoupled)s', deltmx=5.0)
@@ -76,7 +83,8 @@ steps.add_coupled_temp_disp('%(coupled)s', deltmx=2.5)
 steps.replace_coupled_temp_disp('%(coupled)s', deltmx=float('inf'))
 """ % {"tetrahedral": TETRAHEDRAL, "transfinite": TRANSFINITE, "transfinite_off": TRANSFINITE_OFF,
        "sweep": SWEEP, "parameters": PARAMETERS, "heat_transfer": HEAT_TRANSFER, "uncoupled": UNCOUPLED,
-       "coupled": COUPLED, "shell": SHELL, "shell_model": os.path.join(MODELS, SHELL_MODEL)}
+       "coupled": COUPLED, "shell": SHELL, "face_free": FACE_FREE, "face_pattern": FACE_PATTERN,
+       "shell_model": os.path.join(MODELS, SHELL_MODEL)}
 CHECKED = [(TETRAHEDRAL, ["algorithm_recombine", "recombine_min_quality", "transfinite_four_sided",
                           "transfinite_min_angle_deg", "optimize_high_order"]),
            (TRANSFINITE, ["recombine", "transfinite_min_angle_deg"]),
@@ -85,6 +93,8 @@ CHECKED = [(TETRAHEDRAL, ["algorithm_recombine", "recombine_min_quality", "trans
                     "transfinite_four_sided", "transfinite_submapped", "transfinite_min_angle_deg"]),
            (SHELL, ["transfinite_three_sided", "transfinite_four_sided", "transfinite_submapped",
                     "transfinite_min_angle_deg"]),
+           (FACE_FREE, ["mesh_type"]),
+           (FACE_PATTERN, ["mesh_type", "triangle_pattern"]),
            (PARAMETERS, ["relative_size", "factor_max", "factor_min", "max_size", "min_size"])]
 STEPS = {HEAT_TRANSFER: "inf", UNCOUPLED: "5.0", COUPLED: "inf"}
 
@@ -246,6 +256,8 @@ def main():
           "the sweep item did not take transfinite_submapped=False: " + str(recorded[SWEEP]))
     check("transfinite_submapped=False" in source and "transfinite_submapped=True" in source,
           "the journal does not write the submapped faces of the shell item:" + os.linesep + source)
+    check(recorded[FACE_FREE]["mesh_type"] == "Free" and recorded[FACE_PATTERN]["triangle_pattern"] == "Right",
+          "the face meshing items did not take their values: " + str(recorded[FACE_FREE]) + str(recorded[FACE_PATTERN]))
     for name, deltmx in STEPS.items():
         check(recorded[name] == deltmx, name + " recorded deltmx " + recorded[name] + ", expected " + deltmx)
     for name in [name for name, _ in CHECKED] + list(STEPS):

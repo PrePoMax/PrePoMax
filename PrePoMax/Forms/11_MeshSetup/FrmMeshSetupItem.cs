@@ -232,6 +232,7 @@ namespace PrePoMax.Forms
                 object itemTag = lvTypes.SelectedItems[0].Tag;
                 if (itemTag is ViewMeshingParameters vmp) _viewMeshSetupItem = vmp;
                 else if (itemTag is ViewLocalMeshSize vlms) _viewMeshSetupItem = vlms;
+                else if (itemTag is ViewFaceMeshing vfm) _viewMeshSetupItem = vfm;
                 else if (itemTag is ViewShellMmg vsmmg) _viewMeshSetupItem = vsmmg;
                 else if (itemTag is ViewShellGmsh vsg) _viewMeshSetupItem = vsg;
                 else if (itemTag is ViewShellQuadWild vsqw) _viewMeshSetupItem = vsqw;
@@ -539,6 +540,7 @@ namespace PrePoMax.Forms
                 // A number of elements is applied to every edge of a picked surface or part, so the picker
                 // takes any geometry for both kinds of local size
                 else if (MeshSetupItem is LocalMeshSize) _controller.SetSelectItemToGeometry();
+                else if (MeshSetupItem is FaceMeshing) _controller.SetSelectItemToGeometrySurface();
                 else if (MeshSetupItem is ShellMmg) _controller.SetSelectItemToPart();
                 else if (MeshSetupItem is ShellGmsh) _controller.SetSelectItemToPart();
                 else if (MeshSetupItem is ShellQuadWild) _controller.SetSelectItemToPart();
@@ -561,7 +563,7 @@ namespace PrePoMax.Forms
         {
             if (MeshSetupItem != null)
             {
-                if (MeshSetupItem is MeshingParameters || MeshSetupItem is LocalMeshSize ||
+                if (MeshSetupItem is MeshingParameters || MeshSetupItem is LocalMeshSize || MeshSetupItem is FaceMeshing ||
                     MeshSetupItem is ShellMmg || MeshSetupItem is ShellGmsh || MeshSetupItem is ShellQuadWild ||
                     MeshSetupItem is ThickenShellMesh || MeshSetupItem is NetgenMesh ||
                     MeshSetupItem is TetrahedralGmsh ||
