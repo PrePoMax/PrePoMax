@@ -92,6 +92,9 @@ namespace PrePoMax
         private bool _isFirstRunInFolder;
         private bool _startupCompleted;
         private bool _formsCreated;
+        private Queue<Action> _dialogCreations;
+        private System.Windows.Forms.Timer _dialogCreationTimer;
+        private DialogCreationFilter _dialogCreationFilter;
         private bool _pythonScriptTookState;
         private bool _pythonPanelStateApplied;
         private bool _xyPlotPanelStateApplied;
@@ -526,8 +529,8 @@ namespace PrePoMax
                 _formLocation = new Point(100, 100);
                 _allForms = new List<Form>();
                 //
-                // The dialogs an open can show are created here and the others after a model given on the command line
-                // is shown, which is drawn some 0.8 s sooner for it
+                // The dialogs an open can show are created here and the others once the start has shown its window and
+                // the model it opens, see CreateDialogsWhenIdle; a regeneration creates them at once
                 _frmNewModel = new FrmNewModel(_controller);
                 AddFormToAllForms(_frmNewModel);
                 //
@@ -535,7 +538,7 @@ namespace PrePoMax
                 _frmAnimation.Form_ControlsEnable = SetMenuAndToolStripVisibilityByAnimation;
                 AddFormToAllForms(_frmAnimation);
                 //
-                if (!IsStartupPmxOpen()) CreateForms();
+                if (_cmdOptions.RegenerationFileName != null) EnsureDialogsCreated();
                 // Deformation toolstrip
                 InitializeDeformationComboBoxes();
                 InitializeComplexComboBoxes();
@@ -598,221 +601,391 @@ namespace PrePoMax
         {
             if (!_hideWindow && !ForegroundWindowTools.IsAnotherApplicationInForeground()) this.Activate();
         }
-        private bool IsStartupPmxOpen()
+        // The dialogs, in the order they are created; each creates one
+        private Action[] GetDialogCreations()
         {
-            return _cmdOptions.RegenerationFileName == null && _cmdOptions.FileName != null &&
-                   Path.GetExtension(_cmdOptions.FileName).ToLower() == ".pmx" && File.Exists(_cmdOptions.FileName);
+            return new Action[]
+            {
+                () =>
+                {
+                    _frmSelectEntity = new FrmSelectEntity(_controller);
+                    AddFormToAllForms(_frmSelectEntity);
+                },
+                () =>
+                {
+                    _frmSelectItemSet = new FrmSelectItemSet(_controller);
+                    AddFormToAllForms(_frmSelectItemSet);
+                },
+                () =>
+                {
+                    _frmUserView = new FrmUserVew(_controller);
+                    AddFormToAllForms(_frmUserView);
+                },
+                () =>
+                {
+                    _frmSectionView = new FrmSectionView(_controller);
+                    AddFormToAllForms(_frmSectionView);
+                },
+                () =>
+                {
+                    _frmExplodedView = new FrmExplodedView(_controller);
+                    _frmExplodedView.Clear3D = Clear3DSelection;
+                    AddFormToAllForms(_frmExplodedView);
+                },
+                () =>
+                {
+                    _frmFollowerView = new FrmFollowerView(_controller);
+                    AddFormToAllForms(_frmFollowerView);
+                },
+                () =>
+                {
+                    _frmExportFileWithProperties = new FrmExportFileWithProperties(_controller);
+                    _frmExportFileWithProperties.ExportUsingFileProperties = ExportUsingFileProperties;
+                    AddFormToAllForms(_frmExportFileWithProperties);
+                },
+                () =>
+                {
+                    _frmEditCommands = new FrmEditCommands(_controller);
+                    AddFormToAllForms(_frmEditCommands);
+                },
+                () =>
+                {
+                    _frmRegenerate = new FrmRegenerate();
+                    AddFormToAllForms(_frmRegenerate);
+                },
+                () =>
+                {
+                    _frmAnalyzeGeometry = new FrmAnalyzeGeometry(_controller);
+                    AddFormToAllForms(_frmAnalyzeGeometry);
+                },
+                () =>
+                {
+                    _frmMeshSetupItem = new FrmMeshSetupItem(_controller);
+                    _frmMeshSetupItem.PreviewEdgeMeshAsync = PreviewEdgeMeshAsync;
+                    AddFormToAllForms(_frmMeshSetupItem);
+                },
+                () =>
+                {
+                    _frmSplitSolid = new FrmSplitSolid(_controller);
+                    AddFormToAllForms(_frmSplitSolid);
+                },
+                () =>
+                {
+                    _frmSplitShell = new FrmSplitShell(_controller);
+                    AddFormToAllForms(_frmSplitShell);
+                },
+                () =>
+                {
+                    _frmOffsetFace = new FrmOffsetFace(_controller);
+                    AddFormToAllForms(_frmOffsetFace);
+                },
+                () =>
+                {
+                    _frmMoveShellFaces = new FrmMoveShellFaces(_controller);
+                    AddFormToAllForms(_frmMoveShellFaces);
+                },
+                () =>
+                {
+                    _frmSurfaceOperation = new FrmSurfaceOperation(_controller);
+                    AddFormToAllForms(_frmSurfaceOperation);
+                },
+                () =>
+                {
+                    _frmRepairGeometry = new FrmRepairGeometry(_controller);
+                    AddFormToAllForms(_frmRepairGeometry);
+                },
+                () =>
+                {
+                    _frmSplitPeriodicFaces = new FrmSplitPeriodicFaces(_controller);
+                    AddFormToAllForms(_frmSplitPeriodicFaces);
+                },
+                () =>
+                {
+                    _frmModelProperties = new FrmModelProperties(_controller);
+                    AddFormToAllForms(_frmModelProperties);
+                },
+                () =>
+                {
+                    _frmBoundaryLayer = new FrmBoundaryLayer(_controller);
+                    AddFormToAllForms(_frmBoundaryLayer);
+                },
+                () =>
+                {
+                    _frmRemeshingParameters = new FrmRemeshingParameters(_controller);
+                    AddFormToAllForms(_frmRemeshingParameters);
+                },
+                () =>
+                {
+                    _frmThickenShellMesh = new FrmThickenShellMesh(_controller);
+                    AddFormToAllForms(_frmThickenShellMesh);
+                },
+                () =>
+                {
+                    _frmChangeElementOrder = new FrmChangeElementOrder(_controller);
+                    AddFormToAllForms(_frmChangeElementOrder);
+                },
+                () =>
+                {
+                    _frmSplitPartMeshUsingSurface = new FrmSplitPartMeshUsingSurface(_controller);
+                    _frmSplitPartMeshUsingSurface.SplitPartMeshUsingSurface += SplitPartMeshUsingSurface;
+                    AddFormToAllForms(_frmSplitPartMeshUsingSurface);
+                },
+                () =>
+                {
+                    _frmMergeCoincidentNodes = new FrmMergeCoincidentNodes(_controller);
+                    AddFormToAllForms(_frmMergeCoincidentNodes);
+                },
+                () =>
+                {
+                    _frmElementQuality = new FrmElementQuality(_controller);
+                    AddFormToAllForms(_frmElementQuality);
+                },
+                () =>
+                {
+                    _frmPartProperties = new FrmPartProperties(_controller);
+                    AddFormToAllForms(_frmPartProperties);
+                },
+                () =>
+                {
+                    _frmTranslate = new FrmTranslate(_controller);
+                    _frmTranslate.TranslateGeometryPartsAsync = TranslateGeometryPartsAsync;
+                    AddFormToAllForms(_frmTranslate);
+                },
+                () =>
+                {
+                    _frmRotate = new FrmRotate(_controller);
+                    _frmRotate.RotateGeometryPartsAsync = RotateGeometryPartsAsync;
+                    AddFormToAllForms(_frmRotate);
+                },
+                () =>
+                {
+                    _frmMirror = new FrmMirror(_controller);
+                    _frmMirror.MirrorGeometryPartsAsync = MirrorGeometryPartsAsync;
+                    AddFormToAllForms(_frmMirror);
+                },
+                () =>
+                {
+                    _frmScale = new FrmScale(_controller);
+                    _frmScale.ScaleGeometryPartsAsync = ScaleGeometryPartsAsync;
+                    AddFormToAllForms(_frmScale);
+                },
+                () =>
+                {
+                    _frmNodeSet = new FrmNodeSet(_controller);
+                    AddFormToAllForms(_frmNodeSet);
+                },
+                () =>
+                {
+                    _frmElementSet = new FrmElementSet(_controller);
+                    AddFormToAllForms(_frmElementSet);
+                },
+                () =>
+                {
+                    _frmSurface = new FrmSurface(_controller);
+                    AddFormToAllForms(_frmSurface);
+                },
+                () =>
+                {
+                    _frmReferencePoint = new FrmReferencePoint(_controller);
+                    AddFormToAllForms(_frmReferencePoint);
+                },
+                () =>
+                {
+                    _frmCoordinateSystem = new FrmCoordinateSystem(_controller);
+                    AddFormToAllForms(_frmCoordinateSystem);
+                },
+                () =>
+                {
+                    _frmMaterial = new FrmMaterial(_controller);
+                    AddFormToAllForms(_frmMaterial);
+                },
+                () =>
+                {
+                    _frmSection = new FrmSection(_controller);
+                    AddFormToAllForms(_frmSection);
+                },
+                () =>
+                {
+                    _frmMaterialOrientation = new FrmMaterialOrientation(_controller);
+                    AddFormToAllForms(_frmMaterialOrientation);
+                },
+                () =>
+                {
+                    _frmConstraint = new FrmConstraint(_controller);
+                    AddFormToAllForms(_frmConstraint);
+                },
+                () =>
+                {
+                    _frmSurfaceInteraction = new FrmSurfaceInteraction(_controller);
+                    AddFormToAllForms(_frmSurfaceInteraction);
+                },
+                () =>
+                {
+                    _frmContactPair = new FrmContactPair(_controller);
+                    AddFormToAllForms(_frmContactPair);
+                },
+                () =>
+                {
+                    _frmSearchContactPairs = new FrmSearchContactPairs(_controller);
+                    AddFormToAllForms(_frmSearchContactPairs);
+                },
+                () =>
+                {
+                    _frmInitialCondition = new FrmInitialCondition(_controller);
+                    AddFormToAllForms(_frmInitialCondition);
+                },
+                () =>
+                {
+                    _frmDistribution = new FrmDistribution(_controller);
+                    AddFormToAllForms(_frmDistribution);
+                },
+                () =>
+                {
+                    _frmAmplitude = new FrmAmplitude(_controller);
+                    AddFormToAllForms(_frmAmplitude);
+                },
+                () =>
+                {
+                    _frmStep = new FrmStep(_controller);
+                    AddFormToAllForms(_frmStep);
+                },
+                () =>
+                {
+                    _frmStepControls = new FrmStepControls(_controller);
+                    AddFormToAllForms(_frmStepControls);
+                },
+                () =>
+                {
+                    _frmHistoryOutput = new FrmHistoryOutput(_controller);
+                    AddFormToAllForms(_frmHistoryOutput);
+                },
+                () =>
+                {
+                    _frmFieldOutput = new FrmFieldOutput(_controller);
+                    AddFormToAllForms(_frmFieldOutput);
+                },
+                () =>
+                {
+                    _frmBoundaryCondition = new FrmBC(_controller);
+                    AddFormToAllForms(_frmBoundaryCondition);
+                },
+                () =>
+                {
+                    _frmLoad = new FrmLoad(_controller);
+                    AddFormToAllForms(_frmLoad);
+                },
+                () =>
+                {
+                    _frmDefinedField = new FrmDefinedField(_controller);
+                    AddFormToAllForms(_frmDefinedField);
+                },
+                () =>
+                {
+                    _frmAnalysis = new FrmAnalysis(_controller);
+                    AddFormToAllForms(_frmAnalysis);
+                },
+                () =>
+                {
+                    _frmMonitor = new FrmMonitor(_controller);
+                    _frmMonitor.KillJob += KillAnalysis;
+                    _frmMonitor.Results += ResultsAnalysis;
+                    AddFormToAllForms(_frmMonitor);
+                },
+                () =>
+                {
+                    _frmSettings = new FrmSettings();
+                    _frmSettings.UpdateSettings += UpdateSettings;
+                    _frmSettings.AutomationAccessTokenChanged += SetAutomationAccessToken;
+                    AddFormToAllForms(_frmSettings);
+                },
+                () =>
+                {
+                    _frmQuery = new FrmQuery();
+                    _frmQuery.Form_WriteDataToOutput = WriteDataToOutput;
+                    _frmQuery.Form_RemoveAnnotations = tsbRemoveAnnotations_Click;
+                    AddFormToAllForms(_frmQuery);
+                },
+                () =>
+                {
+                    _frmFind = new FrmFind();
+                    _frmFind.Form_RemoveAnnotations = tsbRemoveAnnotations_Click;
+                    AddFormToAllForms(_frmFind);
+                },
+                () =>
+                {
+                    _frmCaptureViewport = new FrmCaptureViewport();
+                    _frmCaptureViewport.Form_GetDefaultProperties = GetDefaultCaptureViewportProperties;
+                    _frmCaptureViewport.Form_Capture = CaptureViewport;
+                    AddFormToAllForms(_frmCaptureViewport);
+                },
+                () =>
+                {
+                    _frmResultFieldOutput = new FrmResultFieldOutput(_controller);
+                    AddFormToAllForms(_frmResultFieldOutput);
+                },
+                () =>
+                {
+                    _frmResultHistoryOutput = new FrmResultHistoryOutput(_controller);
+                    AddFormToAllForms(_frmResultHistoryOutput);
+                },
+                () =>
+                {
+                    _frmViewResultHistoryOutput = new FrmViewResultHistoryOutput(_controller);
+                    AddFormToAllForms(_frmViewResultHistoryOutput);
+                },
+                () =>
+                {
+                    _frmTransformation = new FrmTransformation(_controller);
+                    AddFormToAllForms(_frmTransformation);
+                }
+            };
         }
-        private void CreateForms()
+        // The dialogs are created a few at a time while the user interface is idle after the start, so the window is
+        // responsive at once; the first input to it, a script and the automation server create the rest before they run
+        private void CreateDialogsWhenIdle()
+        {
+            if (_formsCreated || _dialogCreationTimer != null) return;
+            if (_dialogCreations == null) _dialogCreations = new Queue<Action>(GetDialogCreations());
+            //
+            _dialogCreationFilter = new DialogCreationFilter(EnsureDialogsCreated);
+            Application.AddMessageFilter(_dialogCreationFilter);
+            _dialogCreationTimer = new System.Windows.Forms.Timer();
+            _dialogCreationTimer.Interval = 1;
+            _dialogCreationTimer.Tick += DialogCreationTimer_Tick;
+            _dialogCreationTimer.Start();
+        }
+        // A timer message is dispatched only when no other message waits, so the user input always comes first
+        private void DialogCreationTimer_Tick(object sender, EventArgs e)
+        {
+            if (_formsCreated || IsDisposed) return;
+            //
+            Stopwatch watch = Stopwatch.StartNew();
+            while (_dialogCreations.Count > 0 && watch.ElapsedMilliseconds < 15) _dialogCreations.Dequeue()();
+            if (_dialogCreations.Count == 0) EnsureDialogsCreated();
+        }
+        private void EnsureDialogsCreated()
         {
             if (_formsCreated) return;
-            _formsCreated = true;
             //
-            _frmSelectEntity = new FrmSelectEntity(_controller);
-            AddFormToAllForms(_frmSelectEntity);
-            //
-            _frmSelectItemSet = new FrmSelectItemSet(_controller);
-            AddFormToAllForms(_frmSelectItemSet);
-            //
-            _frmUserView = new FrmUserVew(_controller);
-            AddFormToAllForms(_frmUserView);
-            //
-            _frmSectionView = new FrmSectionView(_controller);
-            AddFormToAllForms(_frmSectionView);
-            //
-            _frmExplodedView = new FrmExplodedView(_controller);
-            _frmExplodedView.Clear3D = Clear3DSelection;
-            AddFormToAllForms(_frmExplodedView);
-            //
-            _frmFollowerView = new FrmFollowerView(_controller);
-            AddFormToAllForms(_frmFollowerView);
-            //
-            _frmExportFileWithProperties = new FrmExportFileWithProperties(_controller);
-            _frmExportFileWithProperties.ExportUsingFileProperties = ExportUsingFileProperties;
-            AddFormToAllForms(_frmExportFileWithProperties);
-            //
-            _frmEditCommands = new FrmEditCommands(_controller);
-            AddFormToAllForms(_frmEditCommands);
-            //
-            _frmRegenerate = new FrmRegenerate();
-            AddFormToAllForms(_frmRegenerate);
-            //
-            _frmAnalyzeGeometry = new FrmAnalyzeGeometry(_controller);
-            AddFormToAllForms(_frmAnalyzeGeometry);
-            //
-            _frmMeshSetupItem = new FrmMeshSetupItem(_controller);
-            _frmMeshSetupItem.PreviewEdgeMeshAsync = PreviewEdgeMeshAsync;
-            AddFormToAllForms(_frmMeshSetupItem);
-            //
-            _frmSplitSolid = new FrmSplitSolid(_controller);
-            AddFormToAllForms(_frmSplitSolid);
-            //
-            _frmSplitShell = new FrmSplitShell(_controller);
-            AddFormToAllForms(_frmSplitShell);
-            //
-            _frmOffsetFace = new FrmOffsetFace(_controller);
-            AddFormToAllForms(_frmOffsetFace);
-            //
-            _frmMoveShellFaces = new FrmMoveShellFaces(_controller);
-            AddFormToAllForms(_frmMoveShellFaces);
-            //
-            _frmSurfaceOperation = new FrmSurfaceOperation(_controller);
-            AddFormToAllForms(_frmSurfaceOperation);
-            //
-            _frmRepairGeometry = new FrmRepairGeometry(_controller);
-            AddFormToAllForms(_frmRepairGeometry);
-            //
-            _frmSplitPeriodicFaces = new FrmSplitPeriodicFaces(_controller);
-            AddFormToAllForms(_frmSplitPeriodicFaces);
-            //
-            _frmModelProperties = new FrmModelProperties(_controller);
-            AddFormToAllForms(_frmModelProperties);
-            //
-            _frmBoundaryLayer = new FrmBoundaryLayer(_controller);
-            AddFormToAllForms(_frmBoundaryLayer);
-            //
-            _frmRemeshingParameters = new FrmRemeshingParameters(_controller);
-            AddFormToAllForms(_frmRemeshingParameters);
-            //
-            _frmThickenShellMesh = new FrmThickenShellMesh(_controller);
-            AddFormToAllForms(_frmThickenShellMesh);
-            //
-            _frmChangeElementOrder = new FrmChangeElementOrder(_controller);
-            AddFormToAllForms(_frmChangeElementOrder);
-            //
-            _frmSplitPartMeshUsingSurface = new FrmSplitPartMeshUsingSurface(_controller);
-            _frmSplitPartMeshUsingSurface.SplitPartMeshUsingSurface += SplitPartMeshUsingSurface;
-            AddFormToAllForms(_frmSplitPartMeshUsingSurface);
-            //
-            _frmMergeCoincidentNodes = new FrmMergeCoincidentNodes(_controller);
-            AddFormToAllForms(_frmMergeCoincidentNodes);
-            //
-            _frmElementQuality = new FrmElementQuality(_controller);
-            AddFormToAllForms(_frmElementQuality);
-            //
-            _frmPartProperties = new FrmPartProperties(_controller);
-            AddFormToAllForms(_frmPartProperties);
-            //
-            _frmTranslate = new FrmTranslate(_controller);
-            _frmTranslate.TranslateGeometryPartsAsync = TranslateGeometryPartsAsync;
-            AddFormToAllForms(_frmTranslate);
-            //
-            _frmRotate = new FrmRotate(_controller);
-            _frmRotate.RotateGeometryPartsAsync = RotateGeometryPartsAsync;
-            AddFormToAllForms(_frmRotate);
-            //
-            _frmMirror = new FrmMirror(_controller);
-            _frmMirror.MirrorGeometryPartsAsync = MirrorGeometryPartsAsync;
-            AddFormToAllForms(_frmMirror);
-            //
-            _frmScale = new FrmScale(_controller);
-            _frmScale.ScaleGeometryPartsAsync = ScaleGeometryPartsAsync;
-            AddFormToAllForms(_frmScale);
-            //
-            _frmNodeSet = new FrmNodeSet(_controller);
-            AddFormToAllForms(_frmNodeSet);
-            //
-            _frmElementSet = new FrmElementSet(_controller);
-            AddFormToAllForms(_frmElementSet);
-            //
-            _frmSurface = new FrmSurface(_controller);
-            AddFormToAllForms(_frmSurface);
-            //
-            _frmReferencePoint = new FrmReferencePoint(_controller);
-            AddFormToAllForms(_frmReferencePoint);
-            //
-            _frmCoordinateSystem = new FrmCoordinateSystem(_controller);
-            AddFormToAllForms(_frmCoordinateSystem);
-            //
-            _frmMaterial = new FrmMaterial(_controller);
-            AddFormToAllForms(_frmMaterial);
-            //
-            _frmSection = new FrmSection(_controller);
-            AddFormToAllForms(_frmSection);
-            //
-            _frmMaterialOrientation = new FrmMaterialOrientation(_controller);
-            AddFormToAllForms(_frmMaterialOrientation);
-            //
-            _frmConstraint = new FrmConstraint(_controller);
-            AddFormToAllForms(_frmConstraint);
-            //
-            _frmSurfaceInteraction = new FrmSurfaceInteraction(_controller);
-            AddFormToAllForms(_frmSurfaceInteraction);
-            //
-            _frmContactPair = new FrmContactPair(_controller);
-            AddFormToAllForms(_frmContactPair);
-            //
-            _frmSearchContactPairs = new FrmSearchContactPairs(_controller);
-            AddFormToAllForms(_frmSearchContactPairs);
-            //
-            _frmInitialCondition = new FrmInitialCondition(_controller);
-            AddFormToAllForms(_frmInitialCondition);
-            //
-            _frmDistribution = new FrmDistribution(_controller);
-            AddFormToAllForms(_frmDistribution);
-            //
-            _frmAmplitude = new FrmAmplitude(_controller);
-            AddFormToAllForms(_frmAmplitude);
-            //
-            _frmStep = new FrmStep(_controller);
-            AddFormToAllForms(_frmStep);
-            //
-            _frmStepControls = new FrmStepControls(_controller);
-            AddFormToAllForms(_frmStepControls);
-            //
-            _frmHistoryOutput = new FrmHistoryOutput(_controller);
-            AddFormToAllForms(_frmHistoryOutput);
-            //
-            _frmFieldOutput = new FrmFieldOutput(_controller);
-            AddFormToAllForms(_frmFieldOutput);
-            //
-            _frmBoundaryCondition = new FrmBC(_controller);
-            AddFormToAllForms(_frmBoundaryCondition);
-            //
-            _frmLoad = new FrmLoad(_controller);
-            AddFormToAllForms(_frmLoad);
-            //
-            _frmDefinedField = new FrmDefinedField(_controller);
-            AddFormToAllForms(_frmDefinedField);
-            //
-            _frmAnalysis = new FrmAnalysis(_controller);
-            AddFormToAllForms(_frmAnalysis);
-            //
-            _frmMonitor = new FrmMonitor(_controller);
-            _frmMonitor.KillJob += KillAnalysis;
-            _frmMonitor.Results += ResultsAnalysis;
-            AddFormToAllForms(_frmMonitor);
-            //
-            _frmSettings = new FrmSettings();
-            _frmSettings.UpdateSettings += UpdateSettings;
-            _frmSettings.AutomationAccessTokenChanged += SetAutomationAccessToken;
-            AddFormToAllForms(_frmSettings);
-            //
-            _frmQuery = new FrmQuery();
-            _frmQuery.Form_WriteDataToOutput = WriteDataToOutput;
-            _frmQuery.Form_RemoveAnnotations = tsbRemoveAnnotations_Click;
-            AddFormToAllForms(_frmQuery);
-            //
-            _frmFind = new FrmFind();
-            _frmFind.Form_RemoveAnnotations = tsbRemoveAnnotations_Click;
-            AddFormToAllForms(_frmFind);
-            //
-            _frmCaptureViewport = new FrmCaptureViewport();
-            _frmCaptureViewport.Form_GetDefaultProperties = GetDefaultCaptureViewportProperties;
-            _frmCaptureViewport.Form_Capture = CaptureViewport;
-            AddFormToAllForms(_frmCaptureViewport);
-            //
-            _frmResultFieldOutput = new FrmResultFieldOutput(_controller);
-            AddFormToAllForms(_frmResultFieldOutput);
-            //
-            _frmResultHistoryOutput = new FrmResultHistoryOutput(_controller);
-            AddFormToAllForms(_frmResultHistoryOutput);
-            //
-            _frmViewResultHistoryOutput = new FrmViewResultHistoryOutput(_controller);
-            AddFormToAllForms(_frmViewResultHistoryOutput);
-            //
-            _frmTransformation = new FrmTransformation(_controller);
-            AddFormToAllForms(_frmTransformation);
+            InvokeIfRequired(() =>
+            {
+                if (_formsCreated) return;
+                if (_dialogCreations == null) _dialogCreations = new Queue<Action>(GetDialogCreations());
+                while (_dialogCreations.Count > 0) _dialogCreations.Dequeue()();
+                _formsCreated = true;
+                //
+                if (_dialogCreationTimer != null)
+                {
+                    _dialogCreationTimer.Stop();
+                    _dialogCreationTimer.Dispose();
+                }
+                // Removed after the message it may be filtering is dispatched
+                if (_dialogCreationFilter != null)
+                {
+                    DialogCreationFilter filter = _dialogCreationFilter;
+                    BeginInvoke((Action)(() => Application.RemoveMessageFilter(filter)));
+                }
+            });
         }
         internal void CloseSplash()
         {
@@ -987,13 +1160,10 @@ namespace PrePoMax
                         else if (!scriptMode && !_hideWindow && _controller.Settings.General.OpenLastFile)
                             fileName = _controller.OpenedFileName;
                     }
-                    // Only the model given on the command line is opened before the dialogs are created, and its read
-                    // started at start is let go as soon as another file is opened instead
-                    if (fileName == null || fileName != _cmdOptions.FileName || !IsStartupPmxOpen())
-                    {
-                        Controller.DiscardStartedPmxFileRead();
-                        CreateForms();
-                    }
+                    // The read started at start for the file on the command line is let go as soon as another file is opened
+                    // instead, and only a model is opened before the dialogs are created
+                    if (fileName != _cmdOptions.FileName) Controller.DiscardStartedPmxFileRead();
+                    if (fileName != null && Path.GetExtension(fileName).ToLower() != ".pmx") EnsureDialogsCreated();
                     //
                     if (File.Exists(fileName))
                     {
@@ -1031,7 +1201,7 @@ namespace PrePoMax
                     if (!_formsCreated)
                     {
                         Refresh();
-                        CreateForms();
+                        CreateDialogsWhenIdle();
                     }
                     // The automation server is started before this, so that a script can be its
                     // own client; from here on there is a model for a caller to read
@@ -1066,7 +1236,7 @@ namespace PrePoMax
             }
             finally
             {
-                CreateForms();
+                CreateDialogsWhenIdle();
                 _startupCompleted = true;
                 Controller.DiscardStartedPmxFileRead();
                 // must be here - otherwise the main form is hidden when started from debugger
@@ -1081,6 +1251,7 @@ namespace PrePoMax
         }
         private async Task RunBatchScriptAsync()
         {
+            EnsureDialogsCreated();
             WriteDataToOutput("Starting script: " + _cmdOptions.ScriptFileName);
             // Without a file to open the script starts from File - New, as the user would, so the history holds the
             // script after the new model and the model the script builds counts as initialized
@@ -8593,7 +8764,7 @@ namespace PrePoMax
         }
         private void StartAutomationServer()
         {
-            CreateForms();
+            EnsureDialogsCreated();
             if (_automationServer == null)
             {
                 _automationServer = new Rpc.RpcServer(this, _controller);
