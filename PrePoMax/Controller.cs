@@ -2474,14 +2474,30 @@ namespace PrePoMax
                 PmxChunk chunk;
                 if (!container.TryGetChunk(_pmxDocumentChunkName, out chunk))
                     throw new PmxStorageException("The file holds no model.");
+                // The mesh chunk is decompressed and parsed while the document is deserialized, since neither needs the
+                // other until the parsed mesh is given to the model
+                PmxChunk meshChunk;
+                Task<FeMeshBinaryData[]> meshDataTask = null;
+                if (container.TryGetChunk(_pmxMeshChunkName, out meshChunk) && version >= 2_004_004)
+                {
+                    meshDataTask = Task.Run(() =>
+                    {
+                        using (BinaryReader br = new BinaryReader(new MemoryStream(meshChunk.GetRawBytes())))
+                            return FeModel.ReadBinaryData(br, version);
+                    });
+                }
                 byte[] bytes = chunk.GetRawBytes();
                 PmxDocument document = (PmxDocument)new PmxObjectSerializer().DeserializeFromBytes(bytes, 0, bytes.Length);
                 model = document.Model;
                 allResults = document.AllResults;
                 //
-                if (container.TryGetChunk(_pmxMeshChunkName, out chunk))
+                if (meshDataTask != null)
                 {
-                    using (BinaryReader br = new BinaryReader(new MemoryStream(chunk.GetRawBytes())))
+                    FeModel.ApplyBinaryData(model, meshDataTask.GetAwaiter().GetResult());
+                }
+                else if (meshChunk != null)
+                {
+                    using (BinaryReader br = new BinaryReader(new MemoryStream(meshChunk.GetRawBytes())))
                         FeModel.ReadFromBinaryReader(model, br, version);
                 }
                 // Results

@@ -390,11 +390,75 @@ namespace CaeMesh
         }
         public static void ReadFromBinaryReader(FeMesh mesh, BinaryReader br, int version)
         {
-            // Nodes
-            if (mesh.Nodes == null) mesh.Nodes = new Dictionary<int, FeNode>();
-            else mesh.Nodes.Clear();
+            if (version >= 2_004_004 || version == -1)
+            {
+                ApplyBinaryData(mesh, ReadBinaryData(br, version));
+                return;
+            }
             //
+            SetNodesAndElements(mesh, ReadNodes(br), ReadElements(br));
+            // Parts
+            if (version >= 1_003_001)
+            {
+                VisualizationData visualization;
+                br.ReadInt32();     // number of parts
+                foreach (var entry in mesh._parts)
+                {
+                    VisualizationData.ReadFromBinaryStream(out visualization, br, version);
+                    entry.Value.Visualization = visualization;
+                }
+            }
+            //
+            mesh._nodeIdElementIds = null;
+        }
+        // Reads what WriteToBinaryWriter wrote without the mesh it belongs to, so that it can be read while the rest of
+        // the model is still being read; the parts are named in the data from v2.4.4 on
+        public static FeMeshBinaryData ReadBinaryData(BinaryReader br, int version)
+        {
+            if (!(version >= 2_004_004 || version == -1)) throw new NotSupportedException();
+            //
+            FeMeshBinaryData data = new FeMeshBinaryData();
+            data.Nodes = ReadNodes(br);
+            data.Elements = ReadElements(br);
+            //
+            string partName;
+            VisualizationData visualization;
+            int numOfParts = br.ReadInt32();
+            for (int i = 0; i < numOfParts; i++)
+            {
+                partName = br.ReadString();
+                VisualizationData.ReadFromBinaryStream(out visualization, br, version);
+                data.PartVisualizations.Add(new KeyValuePair<string, VisualizationData>(partName, visualization));
+            }
+            return data;
+        }
+        public static void ApplyBinaryData(FeMesh mesh, FeMeshBinaryData data)
+        {
+            SetNodesAndElements(mesh, data.Nodes, data.Elements);
+            foreach (var entry in data.PartVisualizations) mesh._parts[entry.Key].Visualization = entry.Value;
+            // The map of the elements at each node is made by its first reader, so a read model is shown sooner
+            mesh._nodeIdElementIds = null;
+        }
+        private static void SetNodesAndElements(FeMesh mesh, Dictionary<int, FeNode> nodes,
+                                                Dictionary<int, FeElement> elements)
+        {
+            if (mesh.Nodes == null || mesh.Nodes.Count == 0) mesh.Nodes = nodes;
+            else
+            {
+                mesh.Nodes.Clear();
+                foreach (var entry in nodes) mesh.Nodes.Add(entry.Key, entry.Value);
+            }
+            if (mesh.Elements == null || mesh.Elements.Count == 0) mesh.Elements = elements;
+            else
+            {
+                mesh.Elements.Clear();
+                foreach (var entry in elements) mesh.Elements.Add(entry.Key, entry.Value);
+            }
+        }
+        private static Dictionary<int, FeNode> ReadNodes(BinaryReader br)
+        {
             int numOfNodes = br.ReadInt32();
+            Dictionary<int, FeNode> nodes = new Dictionary<int, FeNode>(Math.Max(numOfNodes, 0));
             int id;
             double x, y, z;
             for (int i = 0; i < numOfNodes; i++)
@@ -403,22 +467,25 @@ namespace CaeMesh
                 x = br.ReadDouble();
                 y = br.ReadDouble();
                 z = br.ReadDouble();
-                mesh.Nodes.Add(id, new FeNode(id, x, y, z));
+                nodes.Add(id, new FeNode(id, x, y, z));
             }
-            // Elements
-            if (mesh.Elements == null) mesh.Elements = new Dictionary<int, FeElement>();
-            else mesh.Elements.Clear();
-            //
+            return nodes;
+        }
+        private static Dictionary<int, FeElement> ReadElements(BinaryReader br)
+        {
+            int id;
             int partId;
+            int numOfNodes;
             int[] nodeIds;
             vtkCellType cellType;
             int numOfElements = br.ReadInt32();
+            Dictionary<int, FeElement> elements = new Dictionary<int, FeElement>(Math.Max(numOfElements, 0));
             for (int i = 0; i < numOfElements; i++)
             {
                 partId = br.ReadInt32();
                 id = br.ReadInt32();
                 cellType = (vtkCellType)br.ReadInt32();
-
+                //
                 numOfNodes = br.ReadInt32();
                 nodeIds = new int[numOfNodes];
                 for (int j = 0; j < numOfNodes; j++)
@@ -429,80 +496,53 @@ namespace CaeMesh
                 switch (cellType)
                 {
                     case vtkCellType.VTK_LINE:
-                        mesh.Elements.Add(id, new LinearBeamElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new LinearBeamElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_QUADRATIC_EDGE:
-                        mesh.Elements.Add(id, new ParabolicBeamElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new ParabolicBeamElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_TRIANGLE:
-                        mesh.Elements.Add(id, new LinearTriangleElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new LinearTriangleElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_QUAD:
-                        mesh.Elements.Add(id, new LinearQuadrilateralElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new LinearQuadrilateralElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_QUADRATIC_TRIANGLE:
-                        mesh.Elements.Add(id, new ParabolicTriangleElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new ParabolicTriangleElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_QUADRATIC_QUAD:
-                        mesh.Elements.Add(id, new ParabolicQuadrilateralElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new ParabolicQuadrilateralElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_TETRA:
-                        mesh.Elements.Add(id, new LinearTetraElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new LinearTetraElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_PYRAMID:
-                        mesh.Elements.Add(id, new LinearPyramidElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new LinearPyramidElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_WEDGE:
-                        mesh.Elements.Add(id, new LinearWedgeElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new LinearWedgeElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_HEXAHEDRON:
-                        mesh.Elements.Add(id, new LinearHexaElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new LinearHexaElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_QUADRATIC_TETRA:
-                        mesh.Elements.Add(id, new ParabolicTetraElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new ParabolicTetraElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_QUADRATIC_PYRAMID:
-                        mesh.Elements.Add(id, new ParabolicPyramidElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new ParabolicPyramidElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_QUADRATIC_WEDGE:
-                        mesh.Elements.Add(id, new ParabolicWedgeElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new ParabolicWedgeElement(id, nodeIds) { PartId = partId });
                         break;
                     case vtkCellType.VTK_QUADRATIC_HEXAHEDRON:
-                        mesh.Elements.Add(id, new ParabolicHexaElement(id, nodeIds) { PartId = partId });
+                        elements.Add(id, new ParabolicHexaElement(id, nodeIds) { PartId = partId });
                         break;
                     default:
                         if (Debugger.IsAttached) Debugger.Break();
                         break;
                 }
             }
-            // Parts
-            string partName;
-            if (version >= 1_003_001 || version == -1)
-            {
-                VisualizationData visualization;
-                int numOfParts = br.ReadInt32();
-                //
-                if (version >= 2_004_004 || version == -1)
-                {
-                    for (int i = 0; i < numOfParts; i++)
-                    {
-                        partName = br.ReadString();
-                        VisualizationData.ReadFromBinaryStream(out visualization, br, version);
-                        mesh._parts[partName].Visualization = visualization;
-                    }
-                }
-                else
-                {
-                    foreach (var entry in mesh._parts)
-                    {
-                        VisualizationData.ReadFromBinaryStream(out visualization, br, version);
-                        entry.Value.Visualization = visualization;
-                    }
-                }
-            }
-            //
-            // The map of the elements at each node is made by its first reader, so a read model is shown sooner
-            mesh._nodeIdElementIds = null;
+            return elements;
         }
 
 

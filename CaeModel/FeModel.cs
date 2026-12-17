@@ -331,6 +331,19 @@ namespace CaeModel
                 FeMesh.ReadFromBinaryReader(model.Mesh, br, version);
             }
         }
+        // The geometry and the mesh data, either of them null when the file holds none
+        public static FeMeshBinaryData[] ReadBinaryData(BinaryReader br, int version)
+        {
+            FeMeshBinaryData[] data = new FeMeshBinaryData[2];
+            if (br.ReadInt32() == 1) data[0] = FeMesh.ReadBinaryData(br, version);
+            if (br.ReadInt32() == 1) data[1] = FeMesh.ReadBinaryData(br, version);
+            return data;
+        }
+        public static void ApplyBinaryData(FeModel model, FeMeshBinaryData[] data)
+        {
+            if (data[0] != null) FeMesh.ApplyBinaryData(model.Geometry, data[0]);
+            if (data[1] != null) FeMesh.ApplyBinaryData(model.Mesh, data[1]);
+        }
         // Check                                                                                    
         public string[] CheckValidity(List<Tuple<NamedClass, string>> items)
         {
