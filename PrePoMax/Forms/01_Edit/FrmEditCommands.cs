@@ -63,6 +63,10 @@ namespace PrePoMax.Forms
         public FrmEditCommands(Controller controller)
         {
             InitializeComponent();
+#if NET
+            // The empty part of a grid is ControlDark on .NET 9 and later, AppWorkspace on .NET Framework
+            dgvCommands.BackgroundColor = System.Drawing.SystemColors.AppWorkspace;
+#endif
             //
             dgvCommands.EnableDragAndDropRows();
             _controller = controller;

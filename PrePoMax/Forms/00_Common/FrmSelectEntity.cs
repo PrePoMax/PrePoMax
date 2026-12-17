@@ -90,6 +90,10 @@ namespace PrePoMax.Forms
         public FrmSelectEntity(Controller controller)
         {
             InitializeComponent();
+#if NET
+            // The empty part of a grid is ControlDark on .NET 9 and later, AppWorkspace on .NET Framework
+            dgvNames.BackgroundColor = System.Drawing.SystemColors.AppWorkspace;
+#endif
             //
             _controller = controller;
             //

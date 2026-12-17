@@ -47,6 +47,10 @@ namespace UserControls
         public FrmGetDampingRatios(List<DampingRatioAndRange> dampingRatiosAndRange)
         {
             InitializeComponent();
+#if NET
+            // The empty part of a grid is ControlDark on .NET 9 and later, AppWorkspace on .NET Framework
+            dgvData.BackgroundColor = System.Drawing.SystemColors.AppWorkspace;
+#endif
             //
             _valueChanged = false;
             if (dampingRatiosAndRange != null) _dampingRatiosAndRange = dampingRatiosAndRange;

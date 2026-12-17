@@ -72,6 +72,10 @@ namespace UserControls
         public DataGridViewCopyPaste()
         {
             InitializeComponent();
+#if NET
+            // The empty part of a grid is ControlDark on .NET 9 and later, AppWorkspace on .NET Framework
+            this.BackgroundColor = System.Drawing.SystemColors.AppWorkspace;
+#endif
             //
             this.KeyDown += DataGridViewCopyPaste_KeyDown;
             //
