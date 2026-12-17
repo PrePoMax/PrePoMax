@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net48;net10.0-windows</TargetFrameworks>
+    <TargetFrameworks>net10.0-windows</TargetFrameworks>
     <ProjectGuid>{5A398A3E-3F33-4FE4-B383-F4494938B452}</ProjectGuid>
     <OutputType>Library</OutputType>
     <Deterministic>true</Deterministic>

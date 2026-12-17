@@ -1,14 +1,13 @@
 <Project>
   <!-- Shared by every SDK style project of PrePoMax.sln. A project file holds only what is its own. -->
-  <!-- The projects target net48 and net10.0-windows. This file is read before the project body, so a project that sets
+  <!-- The projects target net10.0-windows; PrePoMaxCmd alone stays net48. This file is read before the project body, so a project that sets
        TargetFramework itself (one target, net48) sees it empty here; the inner builds of TargetFrameworks see it set. -->
   <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(TargetFramework)' != 'net10.0-windows'">
     <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
     <DisableImplicitFrameworkDefines>true</DisableImplicitFrameworkDefines>
   </PropertyGroup>
-  <!-- .NET 10: its own output folder, the implicit framework references and the NET defines; no analyzers, as on net48 -->
+  <!-- .NET 10: the implicit framework references and the NET defines; no analyzers, as on net48 -->
   <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(TargetFramework)' == 'net10.0-windows'">
-    <OutputFolderSuffix>-net10</OutputFolderSuffix>
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <!-- SYSLIB0050/0051: the ISerializable constructors that LegacyImport reads old files through. WFO1000: the designer
          serializes public control properties as it does on net48 -->
