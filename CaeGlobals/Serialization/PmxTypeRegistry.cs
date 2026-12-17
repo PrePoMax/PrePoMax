@@ -26,7 +26,8 @@ namespace CaeGlobals
         private static readonly HashSet<Assembly> _scannedAssemblies = new HashSet<Assembly>();
         private static readonly Dictionary<string, Type> _frameworkTypeByName = CreateFrameworkTypes();
         private static bool _initialized = false;
-        private static bool _referencedAssembliesLoaded = false;
+        private static volatile bool _referencedAssembliesLoaded = false;
+        private static readonly object _referencedAssembliesLock = new object();
 
 
         // Methods                                                                                                                  
@@ -95,28 +96,35 @@ namespace CaeGlobals
         private static void LoadReferencedAssemblies()
         {
             if (_referencedAssembliesLoaded) return;
-            _referencedAssembliesLoaded = true;
-            //
-            Assembly entry = Assembly.GetEntryAssembly();
-            if (entry == null) return;
-            //
-            Queue<Assembly> queue = new Queue<Assembly>();
-            HashSet<string> visited = new HashSet<string>();
-            queue.Enqueue(entry);
-            while (queue.Count > 0)
+            // Set only once every assembly is loaded, since a reader on another thread that sees it asks for a type of
+            // them; a lock of its own, as loading an assembly scans it under _lock
+            lock (_referencedAssembliesLock)
             {
-                Assembly assembly = queue.Dequeue();
-                foreach (var reference in assembly.GetReferencedAssemblies())
+                if (_referencedAssembliesLoaded) return;
+                //
+                Assembly entry = Assembly.GetEntryAssembly();
+                if (entry != null)
                 {
-                    if (!visited.Add(reference.FullName)) continue;
-                    try
+                    Queue<Assembly> queue = new Queue<Assembly>();
+                    HashSet<string> visited = new HashSet<string>();
+                    queue.Enqueue(entry);
+                    while (queue.Count > 0)
                     {
-                        queue.Enqueue(Assembly.Load(reference));
-                    }
-                    catch
-                    {
+                        Assembly assembly = queue.Dequeue();
+                        foreach (var reference in assembly.GetReferencedAssemblies())
+                        {
+                            if (!visited.Add(reference.FullName)) continue;
+                            try
+                            {
+                                queue.Enqueue(Assembly.Load(reference));
+                            }
+                            catch
+                            {
+                            }
+                        }
                     }
                 }
+                _referencedAssembliesLoaded = true;
             }
         }
         public static bool TryGetId(Type type, out int id)
