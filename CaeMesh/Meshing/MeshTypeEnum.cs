@@ -8,12 +8,14 @@
 // Contributors:
 
 using System;
+using CaeGlobals;
 
 namespace CaeMesh
 {
     /// <summary>
     /// The way a geometry part can be meshed, from the most structured mesh it supports to the least.
     /// </summary>
+    [PmxType(2171)]
     public enum MeshTypeEnum
     {
         Unknown,

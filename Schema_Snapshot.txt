@@ -1034,6 +1034,7 @@ F 2137.6 System.String _cadFileData
 F 2137.7 #2154[] _shellSubParts
 F 2137.8 System.Guid _shellLinkedGroupId
 F 2137.9 System.String[] _meshPartNamesToReplace
+F 2137.10 #2171 _meshType
 T 2138 class CaeMesh.MeshPart
 F 2138.0 #2032 _linearBeamType
 F 2138.1 #2033 _parabolicBeamType
@@ -1228,6 +1229,14 @@ E 2170.0 member None
 E 2170.1 member Holes
 E 2170.2 member All
 E 2170.3 member Irregular
+T 2171 enum CaeMesh.MeshTypeEnum
+E 2171.0 member Unknown
+E 2171.1 member Transfinite
+E 2171.2 member Sweep
+E 2171.3 member Revolve
+E 2171.4 member Tetrahedral
+E 2171.5 member Free
+E 2171.6 member Other
 T 3000 enum CaeModel.AmplitudeTimeSpanEnum
 E 3000.0 member StepTime
 E 3000.1 member TotalTime
@@ -1429,6 +1438,7 @@ F 3035.16 #1011<System.Int32[],#3061> _calculixUserKeywords
 F 3035.17 System.Collections.Generic.List`1<#3059> _calculixKeywordOverrides
 F 3035.18 #3190 _properties
 F 3035.19 #1034 _unitSystem
+F 3035.20 System.String _meshTypesStamp
 T 3036 enum FileInOut.Input.ElementsToImport
 E 3036.1 member Beam
 E 3036.2 member Shell

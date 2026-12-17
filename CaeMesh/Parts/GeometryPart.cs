@@ -33,10 +33,12 @@ namespace CaeMesh
         private Guid _shellLinkedGroupId;
         [PmxKey(9)] [System.Runtime.Serialization.OptionalField]
         private string[] _meshPartNamesToReplace;
+        // Derived from the geometry, and saved with the stamp of the model it was recognized for, so that an opened
+        // model does not recognize it again; a file without it recognizes it when it is first needed
+        [PmxKey(10)] [System.Runtime.Serialization.OptionalField]
+        private MeshTypeEnum _meshType;
         //
         // Derived from the geometry and recomputed from it, so they are not saved
-        [NonSerialized]
-        private MeshTypeEnum _meshType;
         [NonSerialized]
         private SweepDetectionData _sweepDetection;
         [NonSerialized]
