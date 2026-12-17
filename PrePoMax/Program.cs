@@ -178,11 +178,14 @@ namespace PrePoMax
                 Application.SetDefaultFont(System.Drawing.SystemFonts.DefaultFont);
                 Application.AddMessageFilter(new UserControls.NoBeepMessageFilter());
                 //
-                CheckGraphics(cmdOptions);
+                // The graphics are checked while the main form is built, which takes about as long; the check is waited
+                // for before the form is run, which creates the 3D view
+                Task graphicsCheck = Task.Run(() => vtkControl.Native.VtkNativeLibrary.EnsureOpenGL());
                 //
                 using (FrmMain mainForm = new FrmMain(cmdOptions))
                 {
                     _mainForm = mainForm;
+                    CheckGraphics(graphicsCheck, mainForm, cmdOptions);
                     //
                     if (cmdOptions.ShowGui == "No")   // must be here
                     {
@@ -213,14 +216,15 @@ namespace PrePoMax
             }
         }
         // A graphics driver without OpenGL 3.2 crashes VTK when the main form embeds the 3D view
-        private static void CheckGraphics(CommandLineOptions cmdOptions)
+        private static void CheckGraphics(Task graphicsCheck, FrmMain mainForm, CommandLineOptions cmdOptions)
         {
             try
             {
-                vtkControl.Native.VtkNativeLibrary.EnsureOpenGL();
+                graphicsCheck.GetAwaiter().GetResult();
             }
             catch (vtkControl.Native.VtkNativeException ex)
             {
+                mainForm.CloseSplash();
                 if (cmdOptions.ShowGui != "No")
                     MessageBox.Show(ex.Message, "PrePoMax", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 throw;

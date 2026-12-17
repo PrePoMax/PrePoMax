@@ -814,7 +814,7 @@ namespace PrePoMax
             _frmTransformation = new FrmTransformation(_controller);
             AddFormToAllForms(_frmTransformation);
         }
-        private void CloseSplash()
+        internal void CloseSplash()
         {
             if (_splash == null) return;
             // Closing the active splash would otherwise leave the choice of the next active window to Windows
