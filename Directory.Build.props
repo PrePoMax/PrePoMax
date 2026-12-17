@@ -36,4 +36,13 @@
       <Analyzer Remove="@(Analyzer)" Condition="'%(Analyzer.NuGetPackageId)' == 'MessagePackAnalyzer'" />
     </ItemGroup>
   </Target>
+  <!-- The documentation and symbol files beside a package assembly are copied with it, as the packages.config build did -->
+  <Target Name="CopyRelatedFilesOfPackageAssemblies" AfterTargets="ResolveLockFileCopyLocalFiles"
+          Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(CopyLocalLockFileAssemblies)' != 'false'">
+    <ItemGroup>
+      <_PackageAssemblyRelatedFile Include="@(RuntimeCopyLocalItems->'%(RootDir)%(Directory)%(Filename).xml')" />
+      <_PackageAssemblyRelatedFile Include="@(RuntimeCopyLocalItems->'%(RootDir)%(Directory)%(Filename).pdb')" />
+      <ReferenceCopyLocalPaths Include="@(_PackageAssemblyRelatedFile)" Condition="Exists('%(Identity)')" />
+    </ItemGroup>
+  </Target>
 </Project>
