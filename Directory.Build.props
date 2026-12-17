@@ -27,7 +27,6 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(Configuration)' == 'Release'">
     <DefineConstants></DefineConstants>
-    <DebugSymbols>true</DebugSymbols>
     <DebugType>pdbonly</DebugType>
     <Optimize>true</Optimize>
   </PropertyGroup>
