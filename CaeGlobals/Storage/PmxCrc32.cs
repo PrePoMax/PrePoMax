@@ -1,4 +1,4 @@
-// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
+﻿// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
 //
 // Licensed under the terms defined in the LICENSE file located in the root directory of this source code.
 //
@@ -8,6 +8,7 @@
 // Contributors:
 
 using System;
+using System.Threading.Tasks;
 
 namespace CaeGlobals
 {
@@ -17,6 +18,7 @@ namespace CaeGlobals
     {
         // Variables                                                                                                                
         private static readonly uint[] _tables = CreateTables();
+        private const int ParallelPartLength = 4 << 20;
 
 
         // Methods                                                                                                                  
@@ -43,7 +45,25 @@ namespace CaeGlobals
         {
             return Compute(bytes, 0, bytes.Length);
         }
+        // A large block is split between threads and the CRCs of its parts are combined as zlib's crc32_combine does
         public static uint Compute(byte[] bytes, int offset, int count)
+        {
+            int numOfParts = Math.Min(Environment.ProcessorCount, count / ParallelPartLength);
+            if (numOfParts < 2) return ComputeSequentially(bytes, offset, count);
+            //
+            int partLength = count / numOfParts;
+            uint[] crcs = new uint[numOfParts];
+            Parallel.For(0, numOfParts, i =>
+            {
+                int length = i == numOfParts - 1 ? count - i * partLength : partLength;
+                crcs[i] = ComputeSequentially(bytes, offset + i * partLength, length);
+            });
+            uint crc = crcs[0];
+            for (int i = 1; i < numOfParts; i++)
+                crc = Combine(crc, crcs[i], i == numOfParts - 1 ? count - i * partLength : partLength);
+            return crc;
+        }
+        private static uint ComputeSequentially(byte[] bytes, int offset, int count)
         {
             uint[] t = _tables;
             uint crc = 0xFFFFFFFFu;
@@ -60,6 +80,49 @@ namespace CaeGlobals
             }
             for (; i < end; i++) crc = t[(crc ^ bytes[i]) & 0xFF] ^ (crc >> 8);
             return ~crc;
+        }
+        // The CRC of two blocks one after the other from the CRCs of the blocks and the length of the second one
+        private static uint Combine(uint crc1, uint crc2, long length2)
+        {
+            if (length2 <= 0) return crc1;
+            //
+            uint[] even = new uint[32];
+            uint[] odd = new uint[32];
+            odd[0] = 0xEDB88320u;
+            uint row = 1;
+            for (int n = 1; n < 32; n++)
+            {
+                odd[n] = row;
+                row <<= 1;
+            }
+            MatrixSquare(even, odd);
+            MatrixSquare(odd, even);
+            do
+            {
+                MatrixSquare(even, odd);
+                if ((length2 & 1) != 0) crc1 = MatrixTimes(even, crc1);
+                length2 >>= 1;
+                if (length2 == 0) break;
+                //
+                MatrixSquare(odd, even);
+                if ((length2 & 1) != 0) crc1 = MatrixTimes(odd, crc1);
+                length2 >>= 1;
+            }
+            while (length2 != 0);
+            return crc1 ^ crc2;
+        }
+        private static uint MatrixTimes(uint[] matrix, uint vector)
+        {
+            uint sum = 0;
+            for (int i = 0; vector != 0; i++, vector >>= 1)
+            {
+                if ((vector & 1) != 0) sum ^= matrix[i];
+            }
+            return sum;
+        }
+        private static void MatrixSquare(uint[] square, uint[] matrix)
+        {
+            for (int n = 0; n < 32; n++) square[n] = MatrixTimes(matrix, matrix[n]);
         }
     }
 }
