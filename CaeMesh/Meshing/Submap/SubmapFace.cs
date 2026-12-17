@@ -928,7 +928,7 @@ namespace CaeMesh
         /// The rows that leave room in the lattice for every hole and a bound of cells on each side of it: for every
         /// pair of parallel sides of the outer loop that lie on opposite sides of a hole and whose extents along them
         /// overlap that of the hole, the path along the outer loop from the first side to the second, which is how far
-        /// apart they lie in the lattice, less the width of the hole, the sum of its logical edges running across,
+        /// apart they lie in the lattice, less the width of the hole, the largest signed span across its loop,
         /// must be at least twice the bound; with two holes between them that follow each other across, less both
         /// widths, at least three times. A side is a run of logical edges in one direction; where the sides and the
         /// holes lie is read off loopVertexPoints, the 2D coordinates of the vertices of every loop in any frame of the
@@ -1006,12 +1006,14 @@ namespace CaeMesh
             }
             // Every hole by its extents and its first edge
             int numOfHoles = loops.Length - 1;
+            var spans = new List<(int Start, int End)>[numOfHoles, 2];
             double[][] holeMin = new double[numOfHoles][];
             double[][] holeMax = new double[numOfHoles][];
             for (int h = 0; h < numOfHoles; h++)
             {
                 holeMin[h] = new double[] { double.MaxValue, double.MaxValue };
                 holeMax[h] = new double[] { double.MinValue, double.MinValue };
+                for (int c = 0; c < 2; c++) spans[h, c] = _holes[h].GetWidthPaths(c, points[h + 1]);
                 foreach (var point in points[h + 1])
                 {
                     for (int c = 0; c < 2; c++)
@@ -1056,10 +1058,33 @@ namespace CaeMesh
                     }
                     foreach (var h in between)
                     {
-                        SubmapSeparation row = GetRoomRow(towardsEdgeIds, backEdgeIds, new int[] { h }, towards,
-                                                          denominator, 2 * bound, edgeIds[sideStarts[a]],
-                                                          edgeIds[sideStarts[b]], rectangularHole);
-                        rows.Add(row);
+                        int firstRow = rows.Count;
+                        foreach (var path in spans[h, towards])
+                            rows.Add(GetRoomRow(towardsEdgeIds, backEdgeIds, new int[] { h }, towards, denominator,
+                                                2 * bound, edgeIds[sideStarts[a]], edgeIds[sideStarts[b]], rectangularHole,
+                                                path, default));
+                        // Only the widest physical path gets a reverse bound for thin walls. Applying it
+                        // to the shorter paths as well would force the notches to close.
+                        SubmapSeparation row = rows[firstRow];
+                        double firstGap = holeMin[h][towards] - across[a];
+                        double secondGap = across[b] - holeMax[h][towards];
+                        // Size a stepped wall only where one side spans the opening and the opposite
+                        // shoulder faces most of it. A narrow tab cannot set the pitch for the whole grid.
+                        bool coversA = alongMin[a] <= holeMin[h][axis] + tolerance && alongMax[a] >= holeMax[h][axis] - tolerance;
+                        bool coversB = alongMin[b] <= holeMin[h][axis] + tolerance && alongMax[b] >= holeMax[h][axis] - tolerance;
+                        double overlap = Math.Min(commonMax, holeMax[h][axis]) - Math.Max(commonMin, holeMin[h][axis]);
+                        if (coversA != coversB && overlap > 0.5 * (holeMax[h][axis] - holeMin[h][axis]) &&
+                            elementSize > 0 && Math.Abs(firstGap - secondGap) <= tolerance && _holes[h].HasReentrantCorner())
+                        {
+                            double width = holeMax[h][towards] - holeMin[h][towards];
+                            // Round the two walls and the opening separately. Rounding just the total can
+                            // leave equal walls one row short. Pins and closure take precedence.
+                            int count = 2 * (int)Math.Ceiling((firstGap - tolerance) / elementSize) +
+                                        (int)Math.Ceiling((width - tolerance) / elementSize);
+                            row.PreferredOuterSpan = new SubmapSeparation(_faceId, towardsEdgeIds.ToArray(),
+                                                                          backEdgeIds.ToArray(), count * denominator,
+                                                                          row.FirstSideEdgeId, row.SecondSideEdgeId);
+                        }
                         // Walls on both sides thinner than an element are a cell each
                         if (elementSize > 0 && holeMin[h][1 - axis] - across[a] < elementSize &&
                             across[b] - holeMax[h][1 - axis] < elementSize)
@@ -1082,8 +1107,13 @@ namespace CaeMesh
                             double overlapMin = Math.Max(commonMin, Math.Max(holeMin[h1][axis], holeMin[h2][axis]));
                             double overlapMax = Math.Min(commonMax, Math.Min(holeMax[h1][axis], holeMax[h2][axis]));
                             if (overlapMax - overlapMin <= tolerance) continue;
-                            rows.Add(GetRoomRow(towardsEdgeIds, backEdgeIds, new int[] { h1, h2 }, towards, denominator,
-                                                3 * bound, edgeIds[sideStarts[a]], edgeIds[sideStarts[b]], rectangularHole));
+                            foreach (var first in spans[h1, towards])
+                            {
+                                foreach (var second in spans[h2, towards])
+                                    rows.Add(GetRoomRow(towardsEdgeIds, backEdgeIds, new int[] { h1, h2 }, towards,
+                                                        denominator, 3 * bound, edgeIds[sideStarts[a]],
+                                                        edgeIds[sideStarts[b]], rectangularHole, first, second));
+                            }
                         }
                     }
                 }
@@ -1165,15 +1195,70 @@ namespace CaeMesh
         {
             return Math.Sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
         }
+        internal bool HasOverlappingArms()
+        {
+            return !_isRound && (GetWidthPaths(0, null).Count > 1 || GetWidthPaths(1, null).Count > 1);
+        }
+        private bool HasReentrantCorner()
+        {
+            if (_isRound) return false;
+            int[] directions = LogicalEdgeDirections;
+            int turns = 0;
+            for (int i = 0; i < directions.Length; i++)
+            {
+                if (directions[i] != directions[(i + 1) % directions.Length]) turns++;
+            }
+            return turns > 4;
+        }
         /// <summary>
-        /// A row of GetRoomRows: the path between the two sides of the outer loop less the widths of the holes, the
-        /// logical edges of each that run in the direction towards, or all edges of a round hole at a quarter of the
-        /// denominator.
+        /// Along one lattice axis, extrema occur where the projected walk reverses. Constrain every minimum
+        /// to every maximum so the largest span governs even when pins change which arm reaches furthest.
+        /// A monotone outline has just one path. A round hole uses its circumference instead.
         /// </summary>
+        private List<(int Start, int End)> GetWidthPaths(int axis, double[][] points)
+        {
+            List<(int Start, int End)> paths = new List<(int Start, int End)>();
+            if (!_isRound)
+            {
+                int[] directions = LogicalEdgeDirections;
+                List<int> starts = new List<int>();
+                List<int> ends = new List<int>();
+                int previous = Array.FindLast(directions, direction => direction % 2 == axis);
+                for (int i = 0; i < directions.Length; i++)
+                {
+                    if (directions[i] % 2 != axis) continue;
+                    if (directions[i] != previous)
+                    {
+                        if (directions[i] == axis) starts.Add(i);
+                        else ends.Add(i);
+                    }
+                    previous = directions[i];
+                }
+                // A single rise already gives the exact span in the original edge order.
+                // Two comb-shaped holes would otherwise generate a fourth power of the tooth count
+                // in paired constraints. Keep the conservative sum for highly interrupted projections.
+                if (starts.Count <= 1 || starts.Count > 8)
+                {
+                    paths.Add((0, directions.Length));
+                    return paths;
+                }
+                foreach (int start in starts)
+                {
+                    foreach (int end in ends) paths.Add((start, end));
+                }
+                if (points != null)
+                    paths.Sort((a, b) => (points[b.End][axis] - points[b.Start][axis]).CompareTo(
+                                             points[a.End][axis] - points[a.Start][axis]));
+            }
+            if (paths.Count == 0) paths.Add((0, 0));
+            return paths;
+        }
         private SubmapSeparation GetRoomRow(List<int> towardsEdgeIds, List<int> backEdgeIds, int[] holes, int towards,
                                             int denominator, int bound, int firstSideEdgeId, int secondSideEdgeId,
-                                            Func<int[], bool> rectangularHole)
+                                            Func<int[], bool> rectangularHole, (int Start, int End) first,
+                                            (int Start, int End) second)
         {
+            List<int> moreEdgeIds = new List<int>(towardsEdgeIds);
             List<int> lessEdgeIds = new List<int>(backEdgeIds);
             int[] holeEdgeIds = new int[holes.Length];
             for (int i = 0; i < holes.Length; i++)
@@ -1194,13 +1279,17 @@ namespace CaeMesh
                 int[] directions = hole.LogicalEdgeDirections;
                 int[] edgeIds = hole.LogicalEdgeIds;
                 int[] multiplicities = hole.GetLogicalMultiplicities(denominator);
-                for (int k = 0; k < edgeIds.Length; k++)
+                var path = i == 0 ? first : second;
+                bool conservative = path.End == edgeIds.Length;
+                for (int k = path.Start; k != path.End; k = conservative ? k + 1 : (k + 1) % edgeIds.Length)
                 {
-                    if (directions[k] != towards) continue;
-                    for (int m = 0; m < multiplicities[k]; m++) lessEdgeIds.Add(edgeIds[k]);
+                    if (conservative && directions[k] != towards) continue;
+                    if (directions[k] % 2 != towards) continue;
+                    List<int> side = directions[k] == towards ? lessEdgeIds : moreEdgeIds;
+                    for (int m = 0; m < multiplicities[k]; m++) side.Add(edgeIds[k]);
                 }
             }
-            return new SubmapSeparation(_faceId, towardsEdgeIds.ToArray(), lessEdgeIds.ToArray(), bound, firstSideEdgeId,
+            return new SubmapSeparation(_faceId, moreEdgeIds.ToArray(), lessEdgeIds.ToArray(), bound, firstSideEdgeId,
                                         secondSideEdgeId, holeEdgeIds);
         }
         /// <summary>

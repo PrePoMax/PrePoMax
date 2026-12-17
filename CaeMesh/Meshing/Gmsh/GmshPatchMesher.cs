@@ -324,20 +324,34 @@ namespace CaeMesh
             IntervalSolution solution = SolveCounts(face, layout, numOfEdges, getCount, layout.MirrorRows.Count > 0);
             if (layout.MirrorRows.Count > 0 && (!solution.HasCounts || solution.ViolatedRows.Count > 0))
                 solution = SolveCounts(face, layout, numOfEdges, getCount, false);
+            if (chart == null && face.Annuli.Contains(true) && (!solution.HasCounts || solution.ViolatedRows.Count > 0))
+                solution = SolveCounts(face, layout, numOfEdges, getCount, false, true);
             if (!solution.HasCounts || solution.ViolatedRows.Count > 0)
             {
                 reason = "no numbers of elements of its cuts fit the numbers of its edges (" + solution.StatusName + ")";
                 return null;
             }
-            return Lay(face, chart, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, points,
-                       numOfBoundaryNodes, size, out reason);
+            LaidMesh mesh = Lay(face, chart, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, points,
+                                numOfBoundaryNodes, size, out reason);
+            // A rounded mean gap can put too many rows in the narrow side of an eccentric annulus. Compare
+            // the assembled patches on the same cut nodes, with both neighbouring radial counts.
+            if (chart != null || mesh == null || !face.Annuli.Contains(true) ||
+                mesh.NumOfFolded == 0 && mesh.MinScaledJacobian >= RaisedScaledJacobian) return mesh;
+            foreach (int delta in new int[] { -1, 1 })
+            {
+                LaidMesh trial = Lay(face, chart, layout, solution.EdgeIdNumOfElements, edgeNodes, getCount, points,
+                                     numOfBoundaryNodes, size, out _, delta);
+                if (trial == null || trial.NumOfRepeatedEdges != 0 || trial.NumOfFolded != 0) continue;
+                if (mesh.NumOfFolded > 0 || trial.MinScaledJacobian > mesh.MinScaledJacobian) mesh = trial;
+            }
+            return mesh;
         }
         /// <summary>
         /// The numbers of elements of the parts of the edges and of the cuts, the edges held; mirrored, with the
         /// mirror rows of the layout as well.
         /// </summary>
         private static IntervalSolution SolveCounts(PatchFace face, PatchCountLayout layout, int numOfEdges,
-                                                    Func<int, int> getCount, bool mirrored)
+                                                    Func<int, int> getCount, bool mirrored, bool allowTransition = false)
         {
             IntervalProblem problem = new IntervalProblem(id => id > 0 ? getCount(id - 1) : layout.Targets[id]);
             for (int e = 0; e < numOfEdges; e++) problem.FixEdge(e + 1, getCount(e));
@@ -350,7 +364,10 @@ namespace CaeMesh
             for (int c = 0; c < layout.CutIds.Length; c++)
                 problem.SetMinimum(layout.CutIds[c], face.GetCutMinimum(c, elementsPerTurn));
             for (int r = 0; r < layout.Rows.Count; r++)
+            {
+                if (allowTransition && layout.IsAnnulus(layout.Rows[r][0])) continue;
                 problem.AddEqualSums("Row " + r, IntervalRowTierEnum.Hard, layout.Rows[r][0], layout.Rows[r][1]);
+            }
             for (int r = 0; mirrored && r < layout.MirrorRows.Count; r++)
                 problem.AddEqualSums("Mirror row " + r, IntervalRowTierEnum.Hard, layout.MirrorRows[r][0],
                                      layout.MirrorRows[r][1]);
@@ -365,7 +382,7 @@ namespace CaeMesh
         private static LaidMesh Lay(PatchFace face, PatchChart chart, PatchCountLayout layout,
                                     Dictionary<int, int> counts,
                                     int[][] edgeNodes, Func<int, int> getCount, List<double[]> boundaryPoints,
-                                    int numOfBoundaryNodes, double size, out string reason)
+                                    int numOfBoundaryNodes, double size, out string reason, int rowChange = 0)
         {
             reason = null;
             int numOfEdges = edgeNodes.Length;
@@ -439,7 +456,7 @@ namespace CaeMesh
                     else if (kind == PatchPiece.ForwardCut) pieceNodes[i] = cutNodes[id];
                     else pieceNodes[i] = cutNodes[id].Reverse().ToArray();
                 }
-                bool laid = face.Annuli[p] ? LayAnnulus(face, p, pieceNodes, points, size, elements, out reason) :
+                bool laid = face.Annuli[p] ? LayAnnulus(face, p, pieceNodes, points, size, rowChange, elements, out reason) :
                                              LayLattice(face, p, pieceNodes, layout.SideIds[p], layout.SideDirections[p],
                                                         counts, points, elements, out reason);
                 if (!laid) return null;
@@ -707,7 +724,7 @@ namespace CaeMesh
         /// adds its inner nodes and its quads.
         /// </summary>
         private static bool LayAnnulus(PatchFace face, int p, int[][] pieceNodes, List<double[]> points, double size,
-                                       List<int[]> elements, out string reason)
+                                       int rowChange, List<int[]> elements, out string reason)
         {
             reason = null;
             List<int> outer = new List<int>();
@@ -719,6 +736,8 @@ namespace CaeMesh
             }
             hole.Reverse();
             int count = outer.Count;
+            if (!face.IsCharted && GmshRingTransition.CanTransition(count, hole.Count))
+                return LayTransition(outer, hole, points, size, elements, out reason);
             if (hole.Count != count || count < 3)
             {
                 reason = "the cycles of an annulus carry different numbers of elements";
@@ -735,7 +754,7 @@ namespace CaeMesh
                 holeLength += GetDistance(holePoints[i], holePoints[(i + 1) % count]);
             }
             double area = Math.Abs(GetSignedArea(outerPoints)) - Math.Abs(GetSignedArea(holePoints));
-            int numOfRows = Math.Max(1, (int)Math.Round(area / (0.5 * (outerLength + holeLength)) / size));
+            int numOfRows = Math.Max(1, (int)Math.Round(area / (0.5 * (outerLength + holeLength)) / size) + rowChange);
             int[][] rows = new int[numOfRows + 1][];
             rows[0] = Enumerable.Range(0, count).Select(i => hole[(i + shift) % count]).ToArray();
             rows[numOfRows] = outer.ToArray();
@@ -775,6 +794,104 @@ namespace CaeMesh
                 }
             }
             return true;
+        }
+        // Keep both boundary counts. Each triple on the finer cycle closes into one quad between two interior
+        // rows, leaving the neighbouring lattice and the bore intact. Try both phases of the transition pattern
+        // and keep the one with the best worst corner. The joined mesh is checked again after smoothing.
+        internal static bool LayTransition(List<int> outer, List<int> hole, List<double[]> points, double size,
+                                           List<int[]> elements, out string reason)
+        {
+            reason = null;
+            bool fineOutside = outer.Count > hole.Count;
+            List<int> fine = fineOutside ? outer : hole;
+            List<int> coarse = fineOutside ? hole : outer;
+            int n = fine.Count;
+            int m = coarse.Count;
+            int[] starts = GmshRingTransition.GetGroupStarts(n, m);
+            bool[] middle = GmshRingTransition.GetTripleCentres(starts);
+            int shift = 0;
+            double best = double.MaxValue;
+            for (int k = 0; k < n; k++)
+            {
+                double sum = 0;
+                for (int j = 0; j < m && sum < best; j++)
+                {
+                    int centre = (starts[j] + starts[j + 1] - 1) / 2;
+                    double gap = GetDistance(points[fine[(centre + k) % n]], points[coarse[j]]);
+                    sum += gap * gap;
+                }
+                if (sum >= best) continue;
+                best = sum;
+                shift = k;
+            }
+            double width = Math.Sqrt(best / m);
+            if (!(width >= 2 * size))
+            {
+                reason = "its annulus has no room for an interior count transition";
+                return false;
+            }
+            int layers = Math.Max(1, (int)Math.Round((width / size - 1) / 2));
+            double quality = 0;
+            List<double[]> chosen = null;
+            List<int[]> chosenCells = null;
+            for (int phase = 0; phase < 2; phase++)
+            {
+                int[] a = Enumerable.Range(0, n).Select(i => fine[(i + shift + phase) % n]).ToArray();
+                int[] b = Enumerable.Range(0, m).Select(j => coarse[(j + phase) % m]).ToArray();
+                List<double[]> trial = new List<double[]>(points);
+                List<int[]> cells = new List<int[]>();
+                int[] previousFine = a;
+                int[] previousCoarse = b;
+                for (int row = 1; row <= layers; row++)
+                {
+                    int[] nextFine = new int[n];
+                    int[] nextCoarse = new int[m];
+                    for (int i = 0; i < n; i++)
+                    {
+                        double share = row == layers ? (layers - 1 + (middle[i] ? 0.12 : 1.35)) / (2 * layers + 1) :
+                                                       (double)row / (2 * layers + 1);
+                        nextFine[i] = trial.Count;
+                        trial.Add(TowardsCycle(points, a[i], b, (double)i * m / n, share));
+                    }
+                    for (int j = 0; j < m; j++)
+                    {
+                        double share = (row == layers ? row - 0.46 : row) / (2 * layers + 1);
+                        nextCoarse[j] = trial.Count;
+                        trial.Add(TowardsCycle(points, b[j], a, (double)j * n / m, share));
+                    }
+                    GmshRingTransition.JoinRows(previousFine, nextFine, cells);
+                    GmshRingTransition.JoinRows(nextCoarse, previousCoarse, cells);
+                    previousFine = nextFine;
+                    previousCoarse = nextCoarse;
+                }
+                cells.AddRange(GmshRingTransition.JoinTransition(previousFine, previousCoarse, starts));
+                if (!fineOutside)
+                    foreach (int[] cell in cells) Array.Reverse(cell);
+                double score = QuadSmoothing.GetMinScaledJacobian(trial.ToArray(), cells.ToArray(), 1);
+                if (!(score > quality)) continue;
+                quality = score;
+                chosen = trial;
+                chosenCells = cells;
+            }
+            if (chosen == null)
+            {
+                reason = "the interior count transition of its annulus folds";
+                return false;
+            }
+            points.AddRange(chosen.Skip(points.Count));
+            elements.AddRange(chosenCells);
+            return true;
+        }
+        private static double[] TowardsCycle(List<double[]> points, int node, int[] cycle, double index, double share)
+        {
+            int k = (int)index;
+            double[] a = points[cycle[k]];
+            double[] b = points[cycle[(k + 1) % cycle.Length]];
+            double[] p = points[node];
+            double[] result = new double[2];
+            for (int d = 0; d < 2; d++)
+                result[d] = p[d] + share * (a[d] + (index - k) * (b[d] - a[d]) - p[d]);
+            return result;
         }
         /// <summary>
         /// The edges two quads run along the same way: none when the quads beside every edge run along it in opposite

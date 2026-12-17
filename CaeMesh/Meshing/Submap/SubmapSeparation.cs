@@ -30,6 +30,7 @@ namespace CaeMesh
         public int[] HoleEdgeIds;
         public bool IsCornerRow;
         public bool IsThinWallRow;
+        internal SubmapSeparation PreferredOuterSpan;
 
 
         // Constructors                                                                                                             

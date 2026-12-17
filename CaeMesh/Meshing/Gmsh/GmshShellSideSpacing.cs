@@ -285,6 +285,15 @@ namespace CaeMesh
             HashSet<GmshShellSpacingEdge> known = new HashSet<GmshShellSpacingEdge>();
             foreach (GmshShellSpacingPatch patch in chain) patch.MarkSplitEdges(known);
             foreach (GmshShellSpacingPatch patch in chain) patch.CopyKnownSpacing(known);
+            // Matching through a rounded corner can crowd the straight edge at the tangent point.
+            // Limit this to an independent frame. With several windows a change in pitch can move
+            // their relative lattice positions and force extra irregular nodes between them.
+            SubmapFace frame = chain.Count == 1 ? chain[0].Submap : null;
+            if (!exact && frame != null && HasRoundHole(frame) && frame.Holes.Count(loop => !loop.IsRound) == 1 &&
+                frame.AllTurnEdgeIds.Length > 0)
+            {
+                foreach (GmshShellSpacingEdge edge in chainEdges) edge.LimitCompression();
+            }
             // The nodes are first matched through the round holes, which gives the lattice of every face; a round
             // hole is then placed in that lattice, as the mesher will place it, and the lines that end on it are
             // aimed at it
@@ -296,6 +305,12 @@ namespace CaeMesh
             foreach (GmshShellSpacingPatch patch in chain) placed |= patch.PlaceRoundHoles(edges);
             foreach (GmshShellSpacingEdge edge in chainEdges) edge.RestoreNodes();
             if (placed) RelaxAndEven(chain, chainEdges);
+            // Around a reentrant window several rows can terminate on one shoulder. Ease the
+            // resulting long intervals only on independent faces without exact line matches.
+            if (!exact && frame != null && frame.HasHoles && frame.Holes.Any(hole => hole.HasOverlappingArms()))
+            {
+                foreach (GmshShellSpacingEdge edge in chainEdges) edge.EaseStretch();
+            }
             if (exact && GetMaximumLean(chain) > StraightLeanDegrees)
             {
                 foreach (GmshShellSpacingEdge edge in chainEdges) edge.ResetNodes();

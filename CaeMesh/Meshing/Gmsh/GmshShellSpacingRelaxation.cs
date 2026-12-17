@@ -573,7 +573,7 @@ namespace CaeMesh
                 if (!_edgeHasRequests[e]) continue;
                 int start = _edgeStarts[e];
                 int last = _edgeStarts[e + 1] - start - 1;
-                double minimumInterval = GmshShellSpacingEdge.MinimumIntervalFactor / last;
+                double minimumInterval = _edges[e].MinimumInterval;
                 for (int a = 0, b; a < last; a = b)
                 {
                     b = GetSegmentEnd(e, a, last);
@@ -643,7 +643,7 @@ namespace CaeMesh
                     if (!_edgeHasRequests[e]) continue;
                     int start = _edgeStarts[e];
                     int last = _edgeStarts[e + 1] - start - 1;
-                    double minimumInterval = GmshShellSpacingEdge.MinimumIntervalFactor / last;
+                    double minimumInterval = _edges[e].MinimumInterval;
                     for (int gap = start; gap < start + last; gap++)
                     {
                         if (_gapHeld[gap]) continue;
@@ -684,9 +684,8 @@ namespace CaeMesh
                 for (int i = 0; i < q; i++)
                 {
                     int gap = gaps[i];
-                    int last = _edges[_nodeEdges[gap]].NumOfNodes - 1;
                     forces[i] = (_fractions[gap + 1] + _freeMoves[gap + 1]) - (_fractions[gap] + _freeMoves[gap]) -
-                                GmshShellSpacingEdge.MinimumIntervalFactor / last;
+                                _edges[_nodeEdges[gap]].MinimumInterval;
                 }
                 Solve(_clusterFactors[c], q, forces);
                 for (int i = 0; i < q; i++)
@@ -858,7 +857,7 @@ namespace CaeMesh
                     Array.Copy(_evenedFractions, start, _fractions, start, last + 1);
                     continue;
                 }
-                double minimumInterval = GmshShellSpacingEdge.MinimumIntervalFactor / last;
+                double minimumInterval = _edges[e].MinimumInterval;
                 // The interval of a node is looked for from that of the node before it while the fractions grow
                 int interval = 0;
                 for (int k = 0; k <= last; k++)

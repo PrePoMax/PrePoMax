@@ -24,7 +24,7 @@ namespace CaeMesh
     internal class GmshShellSpacingEdge
     {
         // Variables                                                                                                    
-        internal const double MinimumIntervalFactor = 1.0 / 3;
+        private const double MinimumIntervalFactor = 1.0 / 3;
         //
         private readonly SweepSideNodes _nodes;
         private readonly double[] _fractions;
@@ -33,7 +33,7 @@ namespace CaeMesh
         private readonly double[] _levels;
         private readonly int[] _blockSizes;
         private readonly double[] _indices;
-        private readonly double _minimumInterval;
+        private double _minimumInterval;
         private bool _hasRequests;
         private bool _movable;
         private bool[] _held;
@@ -48,6 +48,7 @@ namespace CaeMesh
         public int NumOfNodes { get { return _fractions.Length; } }
         public bool HasProposedNodes { get { return _proposedPoints != null; } }
         public bool IsMovable { get { return _movable; } }
+        public double MinimumInterval { get { return _minimumInterval; } }
 
 
         // Constructors                                                                                                 
@@ -81,6 +82,14 @@ namespace CaeMesh
         public void SetFraction(int node, double fraction)
         {
             _fractions[node] = fraction;
+        }
+        public void LimitCompression()
+        {
+            if (!_movable || _held != null) return;
+            double shortest = 1;
+            for (int k = 1; k < _fractions.Length; k++)
+                shortest = Math.Min(shortest, _nodes.GetFraction(k) - _nodes.GetFraction(k - 1));
+            _minimumInterval = Math.Max(_minimumInterval, 0.6 * shortest);
         }
         public void SetMovable(bool movable)
         {
@@ -190,6 +199,27 @@ namespace CaeMesh
                     blocks = AddLevel(blocks, k, start + (index - interval) * (_nodes.GetFraction(interval + 1) - start));
                 }
                 SetLevels(blocks, a, b);
+            }
+        }
+        public void EaseStretch()
+        {
+            if (!_movable) return;
+            for (int step = 0; step < 4; step++)
+            {
+                double previous = 0;
+                bool stretched = false;
+                for (int k = 1; k < _fractions.Length; k++)
+                {
+                    double index = GetIndex(_fractions[k]);
+                    if (index - previous > 1.8)
+                    {
+                        stretched = true;
+                        break;
+                    }
+                    previous = index;
+                }
+                if (!stretched) break;
+                Even();
             }
         }
         /// <summary>

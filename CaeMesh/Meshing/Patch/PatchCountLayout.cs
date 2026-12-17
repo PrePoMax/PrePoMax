@@ -35,6 +35,7 @@ namespace CaeMesh
         private readonly List<int>[] _sideDirections;
         private readonly Dictionary<int, int> _targets;
         private readonly List<int[][]> _rows;
+        private readonly HashSet<int[]> _annulusSides = new HashSet<int[]>();
         private readonly List<int[][]> _mirrorRows;
         private readonly int _lastVirtualId;
         private const double ShareTolerance = 1E-9;
@@ -59,6 +60,7 @@ namespace CaeMesh
         /// The rows: each two lists of variables whose sums are equal.
         /// </summary>
         public List<int[][]> Rows { get { return _rows; } }
+        internal bool IsAnnulus(int[] side) { return _annulusSides.Contains(side); }
         /// <summary>
         /// The rows of a mirrored face: each a variable and its image, whose counts are equal on a mirrored mesh.
         /// </summary>
@@ -145,6 +147,7 @@ namespace CaeMesh
                                             .Select(i => _pieceIds[p][i]).ToArray();
                     int[] hole = Enumerable.Range(0, m).Where(i => face.PieceCycles[p][i] == 1)
                                            .Select(i => _pieceIds[p][i]).ToArray();
+                    _annulusSides.Add(outer);
                     _rows.Add(new int[][] { outer, hole });
                     continue;
                 }

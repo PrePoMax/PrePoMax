@@ -167,7 +167,7 @@ namespace CaeMesh
                                        coarseRow[(j + 1) % coarseRow.Length], coarseRow[j] };
             }
         }
-        private static void JoinRows(int[] a, int[] b, List<int[]> cells)
+        internal static void JoinRows(int[] a, int[] b, List<int[]> cells)
         {
             for (int i = 0; i < a.Length; i++)
             {

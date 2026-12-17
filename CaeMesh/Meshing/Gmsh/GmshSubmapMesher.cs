@@ -52,8 +52,8 @@ namespace CaeMesh
     /// The first valid grid is kept. If single omissions fail, the bare grid is tried. With three or more proposed
     /// rings and a valid bare grid, rings are added back in loop order whenever the resulting grid passes.
     /// On a rectangular plate, a small rotated square can use a four-sided ring aligned with the plate. On a planar
-    /// single-loop face, a poorly shaped quad at a convex fillet can take an inset patch tied to its original edges.
-    /// A smoothed grid of a plane face whose worst corner stays below RaisedCornerQuality has its worst corners raised
+    /// face, a poorly shaped quad at a convex fillet on any outline can take an inset patch tied to its original edges.
+    /// A smoothed grid of a plane face whose worst corner stays below the quality threshold has its worst corners raised
     /// by moving its inner nodes.
     /// </summary>
     public static class GmshSubmapMesher
@@ -476,13 +476,40 @@ namespace CaeMesh
             }
             int numOfFoldedQuads = grid.NumberOfFoldedQuads;
             double minScaledJacobian = grid.MinScaledJacobian;
+            // Clearance alone cannot predict the compression after the lattice has been smoothed.
+            // Retry once, omitting only the middle contours of crowded round holes. Keep the same
+            // outer contour, counts and offsets so the surrounding patches still meet.
+            // A window can force rows across a neighbouring bore. Plates with only circular bores
+            // retain the ring counts chosen by the clearance and mirror constraints.
+            bool competing = !curved && loopUv.Length > 2 && face.Loops.Skip(1).Any(loop => !loop.IsRound) &&
+                             ringSplits.Any(s => s > 0);
+            double[] reduced = competing ? (double[])ringSplits.Clone() : null;
             AddRings(surfaceId, grid, loopXyz, loopUv, gridXyz, gridUv, fixedRings, ringSplits, out int[][] quads,
                      out double[][] innerUv, out double[][] innerXyz, out int[] middleNodes, ref numOfFoldedQuads,
-                     ref minScaledJacobian);
+                     ref minScaledJacobian, reduced);
+            if (reduced != null && !ringSplits.SequenceEqual(reduced))
+            {
+                int folds = grid.NumberOfFoldedQuads;
+                double quality = grid.MinScaledJacobian;
+                AddRings(surfaceId, grid, loopXyz, loopUv, gridXyz, gridUv, fixedRings, reduced, out int[][] trial,
+                         out double[][] trialUv, out double[][] trialXyz, out int[] trialMiddles, ref folds, ref quality);
+                if (folds == 0 && quality >= Math.Min(minScaledJacobian, TargetCornerQuality))
+                {
+                    quads = trial;
+                    innerUv = trialUv;
+                    innerXyz = trialXyz;
+                    middleNodes = trialMiddles;
+                    numOfFoldedQuads = folds;
+                    minScaledJacobian = quality;
+                }
+            }
+            // A perforated plate cannot use the lens mapping of a rounded end. Try an inset patch on its
+            // convex arcs even when the nearly flat corner just clears the acceptance threshold.
+            double cornerLimit = face.HasHoles ? RaisedCornerQuality : SubmapFaceDetector.MinScaledJacobian;
             bool refined = !curved && numOfFoldedQuads == 0 &&
-                           minScaledJacobian < SubmapFaceDetector.MinScaledJacobian &&
+                           minScaledJacobian < cornerLimit &&
                            RefineFilletCorners(face, grid, loopUv, loopXyz, ref quads, ref innerUv, ref innerXyz,
-                                               middleNodes, ref minScaledJacobian);
+                                               middleNodes, cornerLimit, ref minScaledJacobian);
             // The grid of a curved surface, with its rings, is smoothed and judged on the surface itself; a pole of the
             // surface at a corner has no normal there
             if (curved)
@@ -524,7 +551,7 @@ namespace CaeMesh
             return (grid, quads, innerUv, innerXyz, minScaledJacobian, middleNodes, refined);
         }
         /// <summary>
-        /// Raises the worst corners of the kept grid of a plane face that ends below RaisedCornerQuality by moving its
+        /// Raises the worst corners of the kept grid of a plane face that ends below its quality threshold by moving its
         /// inner nodes in the parameter plane towards TargetCornerQuality, its boundary held, and keeps the moved grid
         /// only when its worst corner rose and nothing folds. It runs after the grid is chosen and accepted, so that no
         /// choice between grids or fallback to another mesher sees the raised corners. The middle nodes of two rings
@@ -549,13 +576,16 @@ namespace CaeMesh
             double orientation = QuadSmoothing.GetMinScaledJacobian(points, quads, 1) >=
                                  QuadSmoothing.GetMinScaledJacobian(points, quads, -1) ? 1 : -1;
             double before = QuadSmoothing.GetMinScaledJacobian(points, quads, orientation);
-            if (!(before < RaisedCornerQuality) || QuadSmoothing.CountFoldedElements(points, quads, orientation) > 0)
+            // Strips between holes have less room to relax. Keep smoothing up to the target on those faces.
+            bool multipleHoles = loopUv.Length > 2;
+            double threshold = multipleHoles ? TargetCornerQuality : RaisedCornerQuality;
+            if (!(before < threshold) || QuadSmoothing.CountFoldedElements(points, quads, orientation) > 0)
                 return;
             HashSet<int> heldNodes = new HashSet<int>(middleNodes ?? new int[0]);
             int[] innerNodes = Enumerable.Range(numOfBoundaryNodes, innerUv.Length).Where(n => !heldNodes.Contains(n))
                                          .ToArray();
-            double after = QuadSmoothing.SmoothRegion(points, quads, innerNodes, orientation, NumOfRaiseSweeps,
-                                                      TargetCornerQuality);
+            int sweeps = multipleHoles ? 3 * NumOfRaiseSweeps : NumOfRaiseSweeps;
+            double after = QuadSmoothing.SmoothRegion(points, quads, innerNodes, orientation, sweeps, TargetCornerQuality);
             if (!(after > before) || QuadSmoothing.CountFoldedElements(points, quads, orientation) > 0) return;
             double[][] movedUv = Enumerable.Range(numOfBoundaryNodes, innerUv.Length).Select(n => points[n]).ToArray();
             double[][] movedXyz = new double[movedUv.Length][];
@@ -575,15 +605,26 @@ namespace CaeMesh
         // loop of a face with holes, as the end of an eye around its slot
         private static bool RefineFilletCorners(SubmapFace face, SubmapGrid grid, double[][][][] loopUv,
                                                 double[][][][] loopXyz, ref int[][] quads, ref double[][] innerUv,
-                                                ref double[][] innerXyz, int[] middleNodes, ref double quality)
+                                                ref double[][] innerXyz, int[] middleNodes, double cornerLimit, ref double quality)
         {
             HashSet<int> corners = new HashSet<int>();
             int side = 0;
-            for (int k = 0; k < face.EdgeIds.Length; k++)
+            SubmapFace[] loops = face.Loops;
+            for (int l = 0; l < loops.Length; l++)
             {
-                int turn = face.GetEdgeTurn(k);
-                for (int j = 1; j <= turn; j++) corners.Add(grid.GetBoundaryNodeId(side + j, 0));
-                side += 1 + Math.Abs(turn);
+                // A window can have convex turns too, e.g. the shoulders of a T slot. A round bore has
+                // four logical sides independent of how many CAD edges describe its rim.
+                if (!loops[l].IsRound)
+                {
+                    int edge = side;
+                    for (int k = 0; k < loops[l].EdgeIds.Length; k++)
+                    {
+                        int turn = loops[l].GetEdgeTurn(k);
+                        for (int j = 1; j <= turn; j++) corners.Add(grid.GetBoundaryNodeId(edge + j, 0));
+                        edge += 1 + Math.Abs(turn);
+                    }
+                }
+                side += loopUv[l].Length;
             }
             if (corners.Count == 0) return false;
             int numOfBoundaryNodes = grid.NumberOfBoundaryNodes;
@@ -600,7 +641,8 @@ namespace CaeMesh
                 for (int c = 0; c < 4; c++)
                 {
                     if (corners.Contains(quads[q][c]) && QuadSmoothing.GetElementScaledJacobian(points, quads[q], c,
-                        orientation) < SubmapFaceDetector.MinScaledJacobian) poorCorners.Add(new int[] { q, c });
+                        orientation) < cornerLimit)
+                        poorCorners.Add(new int[] { q, c });
                 }
             }
             if (poorCorners.Count == 0) return false;
@@ -619,7 +661,7 @@ namespace CaeMesh
                 minimum = SmoothRefinedRegion(candidate, candidatePoints, seedNodes, numOfBoundaryNodes, heldNodes,
                                               orientation, out seedNodes);
             }
-            if (!(minimum >= SubmapFaceDetector.MinScaledJacobian)) return false;
+            if (!(minimum >= SubmapFaceDetector.MinScaledJacobian) || minimum <= quality) return false;
             double[][] newUv = new double[candidatePoints.Length - numOfBoundaryNodes][];
             double[][] newXyz = new double[newUv.Length][];
             Array.Copy(innerUv, newUv, innerUv.Length);
@@ -1240,7 +1282,7 @@ namespace CaeMesh
                                      double[][][][] gridXyz, double[][][][] gridUv, bool[] fixedRings,
                                      double[] ringSplits, out int[][] quads,
                                      out double[][] innerUv, out double[][] innerXyz, out int[] middleNodes,
-                                     ref int numOfFoldedQuads, ref double minScaledJacobian)
+                                     ref int numOfFoldedQuads, ref double minScaledJacobian, double[] reduced = null)
         {
             middleNodes = new int[0];
             quads = grid.Quads;
@@ -1416,6 +1458,37 @@ namespace CaeMesh
                                                cornerIndices, numOfFixedNodes, orientation);
             numOfFoldedQuads = QuadSmoothing.CountFoldedElements(points, quads, orientation);
             minScaledJacobian = QuadSmoothing.GetMinScaledJacobian(points, quads, orientation);
+            // Limit the retry to rings already thinned by the available room. Compare the outer
+            // chord with both radial edges so reversing the loop cannot change the decision.
+            if (reduced != null)
+            {
+                int start = 0;
+                for (int l = 0; l < loopUv.Length; l++)
+                {
+                    if (l > 0 && !fixedRings[l] && ringSplits[l] > 0 && !ReferenceEquals(loopUv[l], gridUv[l]))
+                    {
+                        double pitch = 0;
+                        double thickness = 0;
+                        double ratio = 0;
+                        for (int k = start; k < start + loopUv[l].Length; k++)
+                        {
+                            for (int i = 0; i < grid.EdgeCounts[k]; i++)
+                            {
+                                int n = grid.GetBoundaryNodeId(k, i);
+                                int m = grid.GetBoundaryNodeId(k, i + 1);
+                                pitch += GmshPoleChart.GetDistance(boundaryXyz[n], boundaryXyz[m]);
+                                thickness += GmshPoleChart.GetDistance(boundaryXyz[n], gridXyz[l][k - start][i]);
+                                double length = PatchPiece.GetDistance(points[ringNodeIds[n]], points[ringNodeIds[m]]);
+                                double height = PatchPiece.GetDistance(points[ringNodeIds[n]], points[middleNodeIds[n]]);
+                                double other = PatchPiece.GetDistance(points[ringNodeIds[m]], points[middleNodeIds[m]]);
+                                ratio = Math.Max(ratio, length / Math.Min(height, other));
+                            }
+                        }
+                        if (thickness * ringSplits[l] < 0.85 * pitch && ratio > 2.5) reduced[l] = 0;
+                    }
+                    start += loopUv[l].Length;
+                }
+            }
             double[] flatUv = new double[2 * innerUv.Length];
             for (int n = 0; n < innerUv.Length; n++)
             {

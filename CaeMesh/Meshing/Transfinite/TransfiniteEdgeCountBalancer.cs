@@ -218,6 +218,13 @@ namespace CaeMesh
                         problem.AddEvenSum("Edge " + edgeId, IntervalRowTierEnum.Hard, new int[] { edgeId }, multiple);
                 }
             }
+            foreach (var separation in separations)
+            {
+                SubmapSeparation span = separation.PreferredOuterSpan;
+                if (span == null) continue;
+                problem.AddAtLeastDifference("Centered opening " + span.FaceId, IntervalRowTierEnum.Preferred,
+                                             span.TowardsEdgeIds, span.BackEdgeIds, span.Bound, span.FaceId);
+            }
             if (evenSides != null)
             {
                 for (int i = 0; i < evenSides.Count; i++)

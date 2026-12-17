@@ -42,6 +42,8 @@ namespace CaeMesh
         // The submapped faces of a shell whose counts are balanced, meshed by SubmapMapping once gmsh has meshed the
         // surfaces
         private List<SubmapFace> _submapFaces = new List<SubmapFace>();
+        private readonly Dictionary<int, (int Outer, int Inner, int Start, int End)> _shellBends =
+            new Dictionary<int, (int, int, int, int)>();
         // The ring faces of a shell whose counts are balanced, meshed by RingMapping once gmsh has meshed the surfaces
         private List<RingFace> _ringFaces = new List<RingFace>();
         private List<PatchFace> _patchFaces = new List<PatchFace>();
@@ -1135,7 +1137,8 @@ namespace CaeMesh
             if (shellGmsh != null && shellGmsh.BoundaryLayer != GmshBoundaryLayerEnum.None &&
                 (recombine || shellGmsh.BoundaryLayer != GmshBoundaryLayerEnum.Irregular))
                 InsertBoundaryRows(shellGmsh.BoundaryLayer, structuredSurfaceIds, recombine, !fullQuad,
-                                   gmshSetupItem.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant);
+                                   gmshSetupItem.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant,
+                                   alignPatches: shellGmsh.TransfiniteSubmapped);
             MirrorSurfaceNodes(null);
         }
         /// <summary>
@@ -1147,7 +1150,7 @@ namespace CaeMesh
         /// </summary>
         private void InsertBoundaryRows(GmshBoundaryLayerEnum boundaryLayer, HashSet<int> structuredSurfaceIds,
                                         bool quads, bool triangles, bool quadDominant,
-                                        HashSet<int> onlySurfaceIds = null)
+                                        HashSet<int> onlySurfaceIds = null, bool alignPatches = false)
         {
             bool irregular = boundaryLayer == GmshBoundaryLayerEnum.Irregular;
             int numOfChanged = 0;
@@ -1208,6 +1211,23 @@ namespace CaeMesh
                 }
                 if (changed) numOfChanged++;
                 else numOfKept++;
+            }
+            if (_isOCC && quads && alignPatches)
+            {
+                foreach (var surface in surfaceDimTags)
+                {
+                    _shellBends.TryGetValue(surface.Item2, out var bend);
+                    GmshBoundaryRows.AlignPatches(surface.Item2, bend);
+                    if (quadDominant && _mirrorPlanes.Count == 0)
+                    {
+                        SubmapFace frame = _submapFaces.FirstOrDefault(f => f.FaceId == surface.Item2 && f.HasHoles);
+                        bool grade = frame != null && frame.Holes.Any(h => !h.IsRound && h.HasTurnEdges) &&
+                                     !frame.AllEdgeIds.Any(id => IsFixedEdgeCount(id) || _sizedEdgeIdNumElements.ContainsKey(id));
+                        if (frame != null || !structuredSurfaceIds.Contains(surface.Item2))
+                            GmshBoundaryRows.GradeFrame(surface.Item2, grade, bend.Outer == 0,
+                                                        id => !IsFixedEdgeCount(id) && !_sizedEdgeIdNumElements.ContainsKey(id));
+                    }
+                }
             }
             if (numOfChanged + numOfKept == 0) return;
             string changedText = numOfChanged + (numOfChanged == 1 ? " face changed" : " faces changed");
@@ -7924,8 +7944,17 @@ namespace CaeMesh
                 }
                 Dictionary<TransfiniteSidePair, SubmapFace> submapPairFaces = new Dictionary<TransfiniteSidePair, SubmapFace>();
                 List<TransfiniteSidePair> allPairs = new List<TransfiniteSidePair>(pairs);
+                _shellBends.Clear();
                 foreach (var face in submapped)
                 {
+                    // Give the two arcs a common target, leaving the balance equations in control.
+                    if (quadDominant && layPoleCornerFaces && face.HasHoles && face.HasTurnEdges && _mirrorPlanes.Count == 0 &&
+                        !face.AllEdgeIds.Any(id => pinnedEdgeIds.Contains(id) || heldCounts != null && heldCounts.ContainsKey(id)) &&
+                        GmshBoundaryRows.FindBend(face, faceLoopVertexPoints[face], targetCounts, out var bend))
+                    {
+                        targetCounts[bend.Inner] = edgeIdCount[bend.Inner] = targetCounts[bend.Outer];
+                        _shellBends[face.FaceId] = bend;
+                    }
                     foreach (var pair in face.GetAllSidePairs())
                     {
                         submapPairFaces.Add(pair, face);
@@ -8243,10 +8272,13 @@ namespace CaeMesh
                 PatchFace unbalancedPatchFace;
                 foreach (var pair in unbalanced)
                 {
-                    if (patchPairFaces.TryGetValue(pair, out unbalancedPatchFace) &&
-                        !droppedPatches.ContainsKey(unbalancedPatchFace))
-                        droppedPatches.Add(unbalancedPatchFace, "the numbers of elements set on its edges leave the " +
-                                                                "sides of its patches unequal");
+                    if (!patchPairFaces.TryGetValue(pair, out unbalancedPatchFace) ||
+                        droppedPatches.ContainsKey(unbalancedPatchFace)) continue;
+                    if (!unbalancedPatchFace.IsCharted && patchLayouts[unbalancedPatchFace].IsAnnulus(pair.SideA) &&
+                        GmshRingTransition.CanTransition(pair.SideA.Sum(id => edgeIdCount[id]),
+                                                         pair.SideB.Sum(id => edgeIdCount[id]))) continue;
+                    droppedPatches.Add(unbalancedPatchFace, "the numbers of elements set on its edges leave the " +
+                                                            "sides of its patches unequal");
                 }
                 foreach (var face in patchFaces.Where(face => face.IsCharted && !droppedPatches.ContainsKey(face)))
                 {

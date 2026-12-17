@@ -113,6 +113,9 @@ namespace CaeMesh
         /// The most cells the lattice of a face with holes is refined to when its holes find no place.
         /// </summary>
         private const long MaxNumOfTrialCells = 1000;
+        // A plate with several holes needs enough intervals to separate the windows and their surrounding
+        // bores. At most 512 outline intervals enclose at most 128 by 128 trial cells.
+        private const long MaxPerforatedTrialCells = 16384;
         /// <summary>
         /// The worst scaled Jacobian of the grid of a face whose turns are found by search (DetectByTurnSearch).
         /// </summary>
@@ -1529,14 +1532,18 @@ namespace CaeMesh
             int[][] directions = face.LoopLogicalEdgeDirections;
             bool[] roundLoops = Array.ConvertAll(loops, loop => loop.IsRound);
             //
-            int divisions = NumOfOutlineDivisions;
-            for (int refinement = 0; refinement <= NumOfOutlineRefinements; refinement++, divisions *= 2)
+            bool perforated = numOfLoops > 2 && roundLoops.Contains(true) && vis.FaceTypes != null &&
+                              face.FaceId < vis.FaceTypes.Length && vis.FaceTypes[face.FaceId] == GeomFaceType.Plane;
+            long budget = perforated ? MaxPerforatedTrialCells : MaxNumOfTrialCells;
+            int limit = NumOfOutlineDivisions << NumOfOutlineRefinements;
+            for (int divisions = NumOfOutlineDivisions; divisions <= limit;
+                 divisions += perforated ? NumOfOutlineDivisions : divisions)
             {
                 int[][] counts = GetProportionalCounts(directions, lengths, divisions);
                 if (counts == null) continue;
                 // A lattice finer than any mesh of the face places no hole that the mesh could, and its smoothing
                 // takes seconds
-                if (refinement > 0 && GetNumberOfLatticeCells(directions[0], counts[0]) > MaxNumOfTrialCells) break;
+                if (divisions > NumOfOutlineDivisions && GetNumberOfLatticeCells(directions[0], counts[0]) > budget) break;
                 double[][][][] edgeXyz = new double[numOfLoops][][][];
                 double[][][][] edgeUv = new double[numOfLoops][][][];
                 double[][][] nodePoints = new double[numOfLoops][][];
@@ -1587,7 +1594,13 @@ namespace CaeMesh
                 {
                     return -1;
                 }
-                if (grid.NumberOfFoldedQuads > 0) return -1;
+                if (grid.NumberOfFoldedQuads > 0)
+                {
+                    // A coarse lattice can fit all the loops but fold where a window nearly touches a bore.
+                    // Give the intervening strip more intervals within the same trial budget.
+                    if (perforated && divisions < limit / 2) continue;
+                    return -1;
+                }
                 if (convexMiddleEdges.Count == 0) return grid.MinScaledJacobian;
                 // The grid again in the plane, without the corners at the middles of the convex turn edges
                 int numOfBoundaryNodes = grid.NumberOfBoundaryNodes;

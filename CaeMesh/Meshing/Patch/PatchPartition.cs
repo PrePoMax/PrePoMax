@@ -400,12 +400,18 @@ namespace CaeMesh
                 string key = string.Join("|", move.Select(cut => cut.ToString()).OrderBy(text => text));
                 if (keys.Add(key)) moves.Add(move);
             };
+            // Reserve room for a complete narrow bridge before the individual spokes use up the move budget.
+            List<List<PatchCut>> necks = new List<List<PatchCut>>();
+            AddNecks(graph, region, necks.Add);
+            foreach (var neck in necks)
+                if (neck.Count == 2) add(neck);
             AddHoleSeparators(graph, region, add);
             AddHoleSpokes(graph, region, add);
             AddConcaveArcSpokes(graph, region, add);
             AddReflexCuts(graph, region, add);
             AddTangentNormals(graph, region, add);
-            AddNecks(graph, region, add);
+            foreach (var neck in necks)
+                if (neck.Count == 1) add(neck);
             return moves;
         }
         private void AddReflexCuts(PatchGraph graph, PatchRegion region, Action<List<PatchCut>> add)
@@ -665,6 +671,7 @@ namespace CaeMesh
             for (int k = 0; k < n; k++) alongs[k + 1] = alongs[k] + outer[k].Length;
             double perimeter = alongs[n];
             List<Tuple<double, PatchCut>> necks = new List<Tuple<double, PatchCut>>();
+            Dictionary<(int, int), PatchCut> chords = new Dictionary<(int, int), PatchCut>();
             for (int a = 0; a < n; a++)
             {
                 int nodeA = outer[a].StartNode;
@@ -687,8 +694,33 @@ namespace CaeMesh
                     double[] middle = new double[] { 0.5 * (start[0] + end[0]), 0.5 * (start[1] + end[1]) };
                     if (!PatchRegion.Contains(outer, middle) ||
                         region.Holes.Any(hole => PatchRegion.Contains(hole, middle))) continue;
-                    necks.Add(new Tuple<double, PatchCut>(chord / way,
-                                                         new PatchCut(new PatchPoint(nodeA), new PatchPoint(nodeB))));
+                    PatchCut cut = new PatchCut(new PatchPoint(nodeA), new PatchPoint(nodeB));
+                    necks.Add(new Tuple<double, PatchCut>(chord / way, cut));
+                    chords.Add((a, b), cut);
+                }
+            }
+            // Two long straight banks running in opposite directions, with a clear chord across each end,
+            // make a four-sided patch. Cutting both mouths at once keeps its rows independent of the lobes.
+            int bridges = 0;
+            for (int a = 0; a < n && bridges < MaxNumOfNecks; a++)
+            {
+                PatchPiece first = outer[a];
+                if (first.IsCut || Math.Abs(first.TurnDeg) > 1) continue;
+                for (int b = a + 2; b < n; b++)
+                {
+                    int end = (b + 1) % n;
+                    if (!chords.TryGetValue((Math.Min(a, end), Math.Max(a, end)), out PatchCut startCut) ||
+                        !chords.TryGetValue((a + 1, b), out PatchCut endCut)) continue;
+                    PatchPiece second = outer[b];
+                    if (second.IsCut || Math.Abs(second.TurnDeg) > 1) continue;
+                    double gap = Math.Max(PatchPiece.GetDistance(first.Start, second.End),
+                                          PatchPiece.GetDistance(first.End, second.Start));
+                    if (gap > MaxNeckRatio * Math.Min(first.Length, second.Length)) continue;
+                    double[] u = first.StartTangent;
+                    double[] v = second.StartTangent;
+                    if (u[0] * v[0] + u[1] * v[1] > -0.99) continue;
+                    add(new List<PatchCut> { startCut, endCut });
+                    if (++bridges == MaxNumOfNecks) break;
                 }
             }
             foreach (var neck in necks.OrderBy(neck => neck.Item1).Take(MaxNumOfNecks))
