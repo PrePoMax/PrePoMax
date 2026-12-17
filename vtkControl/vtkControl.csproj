@@ -1,12 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net48</TargetFramework>
+    <TargetFrameworks>net48;net10.0-windows</TargetFrameworks>
     <UseWindowsForms>true</UseWindowsForms>
     <ProjectGuid>{125EEFAC-7731-4640-B731-1A32372FA76D}</ProjectGuid>
     <OutputType>Library</OutputType>
     <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Data" />
@@ -82,7 +82,12 @@
     <Delete Files="$(VtkNativeSourceDir)\sdk\$(VtkNativeSdkName).zip" />
     <Touch Files="$(VtkNativeSdkDir)\sdk.complete" AlwaysCreate="true" />
   </Target>
-  <Target Name="BuildVtkNative" BeforeTargets="BeforeBuild" DependsOnTargets="DownloadVtkNativeSdk" Condition="'$(VtkNativeSkipBuild)' != 'true'">
+  <!-- Both target frameworks need the one native build: it runs in the project without a target framework, which MSBuild
+       builds once however many inner builds ask for it -->
+  <Target Name="BuildVtkNativeForAllTargetFrameworks" BeforeTargets="BeforeBuild" Condition="'$(VtkNativeSkipBuild)' != 'true'">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="BuildVtkNative" RemoveProperties="TargetFramework" />
+  </Target>
+  <Target Name="BuildVtkNative" DependsOnTargets="DownloadVtkNativeSdk" Condition="'$(VtkNativeSkipBuild)' != 'true'">
     <Error Condition="!Exists('$(VtkNativeCMake)')" Text="vtkNative cannot be built: CMake was not found at $(VtkNativeCMake). Install the 'C++ CMake tools for Windows' component of Visual Studio, or set VtkNativeCMake." />
     <Error Condition="!Exists('$(VtkNativeVtkDir)\vtk-config.cmake')" Text="vtkNative cannot be built: VTK 9.7 was not found at $(VtkNativeVtkDir)." />
     <ReadLinesFromFile Condition="Exists('$(VtkNativeConfigureStamp)')" File="$(VtkNativeConfigureStamp)">

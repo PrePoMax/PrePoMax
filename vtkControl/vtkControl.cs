@@ -20,7 +20,6 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Management;
-using System.Management.Instrumentation;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime;
