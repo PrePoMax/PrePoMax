@@ -2516,17 +2516,7 @@ namespace PrePoMax
                 PmxDocument document = (PmxDocument)new PmxObjectSerializer().DeserializeFromBytes(bytes, 0, bytes.Length);
                 model = document.Model;
                 allResults = document.AllResults;
-                //
-                if (meshDataTask != null)
-                {
-                    FeModel.ApplyBinaryData(model, meshDataTask.GetAwaiter().GetResult());
-                }
-                else if (meshChunk != null)
-                {
-                    using (BinaryReader br = new BinaryReader(new MemoryStream(meshChunk.GetRawBytes())))
-                        FeModel.ReadFromBinaryReader(model, br, version);
-                }
-                // Results
+                // Results, first, so that the shown one is read while the mesh is still being parsed
                 Task.WaitAll(resultChunkChecks);
                 List<string> damagedResultNames = new List<string>();
                 foreach (var resultName in allResults.GetResultNames())
@@ -2561,6 +2551,16 @@ namespace PrePoMax
                 // The shown result is read while the rest of the model is set up and drawn
                 string shownResultName = allResults.GetCurrentResultName();
                 if (shownResultName != null) allResults.LoadInBackground(shownResultName);
+                // Mesh
+                if (meshDataTask != null)
+                {
+                    FeModel.ApplyBinaryData(model, meshDataTask.GetAwaiter().GetResult());
+                }
+                else if (meshChunk != null)
+                {
+                    using (BinaryReader br = new BinaryReader(new MemoryStream(meshChunk.GetRawBytes())))
+                        FeModel.ReadFromBinaryReader(model, br, version);
+                }
                 //
                 model.UpdateMeshPartsElementTypes(true);
                 UpdateNCalcParameters(false);
