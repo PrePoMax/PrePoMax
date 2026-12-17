@@ -441,7 +441,12 @@ namespace CaeGlobals
         // Double
         public static string ToCalculiX16String(this double value, bool enforceSeparator = false)
         {
+#if NET
+            // .NET Framework writes 15 significant digits, .NET the shortest text that reads back the same value, up to 17
+            string result = value.ToString("G15").ToUpper();
+#else
             string result = value.ToString().ToUpper();
+#endif
             if (result.Length > 16) result = value.ToString("E8");
             else if (enforceSeparator && !result.Contains("."))
             {
