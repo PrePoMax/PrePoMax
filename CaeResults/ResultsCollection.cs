@@ -24,7 +24,7 @@ namespace CaeResults
     {
         // Variables                                                                                                                
         [PmxKey(0)] private FeResults _currentResult;
-        [PmxKey(1)] private OrderedDictionary<string, FeResults> _results;
+        [PmxKey(1)] private CaeGlobals.OrderedDictionary<string, FeResults> _results;
         [NonSerialized] private Dictionary<object, Func<FeResults, bool>> _pendingLoads;
 
 
@@ -36,7 +36,7 @@ namespace CaeResults
         //  Constructors                                                                                                            
         public ResultsCollection()
         {
-            _results = new OrderedDictionary<string, FeResults>("Results Collection", StringComparer.OrdinalIgnoreCase);
+            _results = new CaeGlobals.OrderedDictionary<string, FeResults>("Results Collection", StringComparer.OrdinalIgnoreCase);
             //
             Clear();
         }

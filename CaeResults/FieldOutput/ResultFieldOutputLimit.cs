@@ -37,7 +37,7 @@ namespace CaeResults
         [PmxKey(0)] private string _fieldName;
         [PmxKey(1)] private string _componentName;
         [PmxKey(2)] private LimitPlotBasedOnEnum _limitPlotBasedOn;
-        [PmxKey(3)] private OrderedDictionary<string, double> _itemNameLimit;
+        [PmxKey(3)] private CaeGlobals.OrderedDictionary<string, double> _itemNameLimit;
 
 
         // Properties                                                                                                               
@@ -48,7 +48,7 @@ namespace CaeResults
             get { return _limitPlotBasedOn; }
             set { _limitPlotBasedOn = value; }
         }
-        public OrderedDictionary<string, double> ItemNameLimit
+        public CaeGlobals.OrderedDictionary<string, double> ItemNameLimit
         {
             get { return _itemNameLimit; }
             set { _itemNameLimit = value; }
@@ -62,7 +62,7 @@ namespace CaeResults
             _fieldName = filedName;
             _componentName = componentName;
             _limitPlotBasedOn = LimitPlotBasedOnEnum.Parts;
-            _itemNameLimit = new OrderedDictionary<string, double>("ItemNameLimit");
+            _itemNameLimit = new CaeGlobals.OrderedDictionary<string, double>("ItemNameLimit");
         }
 
 
