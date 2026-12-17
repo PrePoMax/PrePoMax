@@ -57,8 +57,15 @@ namespace GmshCommon
                 public static void AffineTransform(double[] affineTransform, int[][] dimTags)
                 {
                     int ierr;
+                    int[] dimTagsNative = new int[dimTags == null ? 0 : 2 * dimTags.Length];
+                    for (int i = 0; i < dimTagsNative.Length / 2; i++)
+                    {
+                        dimTagsNative[2 * i] = dimTags[i][0];
+                        dimTagsNative[2 * i + 1] = dimTags[i][1];
+                    }
                     GmshNativeMethods.gmshModelMeshAffineTransform(affineTransform, (IntPtr)affineTransform.Length,
-                                                                   null, IntPtr.Zero, out ierr);
+                                                                   dimTagsNative, (IntPtr)dimTagsNative.Length,
+                                                                   out ierr);
                     GmshMarshal.Check(ierr);
                 }
                 public static void Clear()
@@ -253,8 +260,8 @@ namespace GmshCommon
                         GmshMarshal.Free(parametersNative);
                     }
                 }
-                public static void GetElement(IntPtr elementTag, int elementType, out IntPtr[] nodeTags, out int dim,
-                                              out int tag)
+                public static void GetElement(IntPtr elementTag, out int elementType, out IntPtr[] nodeTags,
+                                              out int dim, out int tag)
                 {
                     int ierr;
                     IntPtr nodeTagsNative;
@@ -308,7 +315,7 @@ namespace GmshCommon
                     IntPtr maxTagNative;
                     GmshNativeMethods.gmshModelMeshGetMaxNodeTag(out maxTagNative, out ierr);
                     GmshMarshal.Check(ierr);
-                    maxTag = new IntPtr((int)maxTagNative.ToInt64());
+                    maxTag = maxTagNative;
                 }
                 public static void GetMaxElementTag(out IntPtr maxTag)
                 {
@@ -316,7 +323,7 @@ namespace GmshCommon
                     IntPtr maxTagNative;
                     GmshNativeMethods.gmshModelMeshGetMaxElementTag(out maxTagNative, out ierr);
                     GmshMarshal.Check(ierr);
-                    maxTag = new IntPtr((int)maxTagNative.ToInt64());
+                    maxTag = maxTagNative;
                 }
                 public static void GetElementQualities(IntPtr[] elementTags, out double[] elementsQuality,
                                                        string qualityName)
@@ -373,18 +380,6 @@ namespace GmshCommon
                         GmshMarshal.Free(nodeTagsNative, nodeTagsCount);
                         GmshMarshal.Free(nodeTagsCounts);
                     }
-                    //
-                    for (int i = 0; i < nodeTags.Length; ++i)
-                    {
-                        for (int j = 0; j < nodeTags[i].Length; ++j)
-                        {
-                            if (nodeTags[i][j] == IntPtr.Zero)
-                                Console.WriteLine("Bad index found in node tags: 0 (i " + i + ", j " + j + ")");
-                        }
-                    }
-                    //
-                    if (elementTags.Length < 1) elementTags = new IntPtr[1][];
-                    if (nodeTags.Length < 1) nodeTags = new IntPtr[1][];
                 }
                 public static void RemoveDuplicateNodes(Tuple<int, int>[] tags)
                 {

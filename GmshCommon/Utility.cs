@@ -14,12 +14,13 @@ namespace GmshCommon
     public class Utility
     {
         // Methods                                                                                                                  
-        public static double[] GetCentroid(IntPtr elementTag, int elementType)
+        public static double[] GetCentroid(IntPtr elementTag)
         {
             IntPtr[] nodeTags;
+            int elementType;
             int dim;
             int tag;
-            Gmsh.Model.Mesh.GetElement(elementTag, elementType, out nodeTags, out dim, out tag);
+            Gmsh.Model.Mesh.GetElement(elementTag, out elementType, out nodeTags, out dim, out tag);
             //
             double x = 0;
             double y = 0;

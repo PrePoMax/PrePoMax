@@ -107,14 +107,10 @@ namespace GmshCommon
                 {
                     Remove(dimTags, false);
                 }
-                // The C++/CLI wrapper passed as many (0, 0) pairs as there are entities ahead of the entities, and so
-                // does this one
                 public static void Remove(Tuple<int, int>[] dimTags, bool recursive)
                 {
                     int ierr;
-                    int[] entities = GmshMarshal.ToNative(dimTags);
-                    int[] dimTagsNative = new int[2 * entities.Length];
-                    Array.Copy(entities, 0, dimTagsNative, entities.Length, entities.Length);
+                    int[] dimTagsNative = GmshMarshal.ToNative(dimTags);
                     GmshNativeMethods.gmshModelOccRemove(dimTagsNative, (IntPtr)dimTagsNative.Length, recursive ? 1 : 0,
                                                          out ierr);
                     GmshMarshal.Check(ierr);
