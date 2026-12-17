@@ -18,7 +18,7 @@ namespace CaeGlobals
     {
         // Variables                                                                                                                
         private static readonly uint[] _tables = CreateTables();
-        private const int ParallelPartLength = 4 << 20;
+        private const int _parallelPartLength = 4 << 20;
 
 
         // Methods                                                                                                                  
@@ -48,7 +48,7 @@ namespace CaeGlobals
         // A large block is split between threads and the CRCs of its parts are combined as zlib's crc32_combine does
         public static uint Compute(byte[] bytes, int offset, int count)
         {
-            int numOfParts = Math.Min(Environment.ProcessorCount, count / ParallelPartLength);
+            int numOfParts = Math.Min(Environment.ProcessorCount, count / _parallelPartLength);
             if (numOfParts < 2) return ComputeSequentially(bytes, offset, count);
             //
             int partLength = count / numOfParts;

@@ -2472,8 +2472,6 @@ namespace PrePoMax
             else if (compressionLevel == CompressionLevel.Fastest) return 1;
             else return 3;
         }
-        // A container file: the document, the mesh and one chunk per result, each checked by its CRC-32. A damaged
-        // result chunk drops that result only; the field data of a result is read when the result is first used.
         public static void StartPmxFileRead(string fileName)
         {
             if (fileName == null || Path.GetExtension(fileName).ToLower() != ".pmx" || !File.Exists(fileName)) return;
@@ -2504,6 +2502,8 @@ namespace PrePoMax
             }
             return null;
         }
+        // A container file: the document, the mesh and one chunk per result, each checked by its CRC-32. A damaged
+        // result chunk drops that result only; the field data of a result is read when the result is first used.
         private PmxDocument TryReadPmxContainer(string fileName, out FeModel model, out ResultsCollection allResults,
                                                 out string error)
         {

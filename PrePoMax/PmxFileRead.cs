@@ -22,7 +22,7 @@ namespace PrePoMax
     // the document is deserialized. A file named on the command line is read so while the main form is being created.
     public class PmxFileRead
     {
-        // Variables
+        // Variables                                                                                                                
         private readonly string _fileName;
         private readonly long _fileLength;
         private readonly DateTime _fileLastWriteTimeUtc;
@@ -34,7 +34,7 @@ namespace PrePoMax
         private readonly Task[] _resultChunkChecks;
 
 
-        // Properties
+        // Properties                                                                                                               
         public PmxContainer Container { get { return _container; } }
         public int Version { get { return _version; } }
         public byte[] DocumentBytes { get { return _documentBytes; } }
@@ -43,7 +43,7 @@ namespace PrePoMax
         public Task[] ResultChunkChecks { get { return _resultChunkChecks; } }
 
 
-        // Constructors
+        // Constructors                                                                                                             
         private PmxFileRead(string fileName, string documentChunkName, string meshChunkName, string resultChunkPrefix)
         {
             FileInfo fileInfo = new FileInfo(fileName);
@@ -76,7 +76,7 @@ namespace PrePoMax
             foreach (PmxChunk containerChunk in _container.Chunks)
             {
                 PmxChunk resultChunk = containerChunk;
-                if (resultChunk.Name.StartsWith(resultChunkPrefix))
+                if (resultChunk.Name.StartsWith(resultChunkPrefix, StringComparison.Ordinal))
                     resultChunkChecks.Add(Task.Run(() => resultChunk.IsIntact()));
             }
             _resultChunkChecks = resultChunkChecks.ToArray();
@@ -85,7 +85,7 @@ namespace PrePoMax
         }
 
 
-        // Static methods
+        // Static methods                                                                                                           
         public static PmxFileRead Read(string fileName, string documentChunkName, string meshChunkName,
                                        string resultChunkPrefix)
         {
@@ -93,7 +93,7 @@ namespace PrePoMax
         }
 
 
-        // Methods
+        // Methods                                                                                                                  
         // Whether this is the read of the file as it is now
         public bool IsReadOf(string fileName)
         {
