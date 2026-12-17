@@ -913,6 +913,7 @@ namespace PrePoMax
             if (_model != null) overriddenParameters = _model.Parameters.OverriddenParameters;
             _model = new FeModel("Model-1", null, true, overriddenParameters);
             _effectiveMeshTypes = null;
+            _defaultSweepMeshes = null;
             //
             SetNewModelProperties(_model.Properties.ModelSpace, _model.UnitSystem.UnitSystemType);   // update widgets
             //
