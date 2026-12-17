@@ -374,7 +374,7 @@ namespace PrePoMax
             if (TestWriteAccess() == false)
             {
                 CloseSplash();
-                MessageBoxes.ShowError("PrePoMax has no write access for the folder: " + Application.StartupPath +
+                MessageBoxes.ShowError("PrePoMax has no write access for the folder: " + Tools.GetStartupPath() +
                                        Environment.NewLine + Environment.NewLine +
                                        "To run PrePoMax, move the base PrePoMax folder to another, non-protected folder.");
                 Close();
@@ -852,7 +852,7 @@ namespace PrePoMax
             // settings with --settings reads and writes none of the folder's own, so it leaves the question to the
             // first run that does, rather than write the cleared token into the file it was given
             _isFirstRunInFolder = SettingsContainer.OverrideFileName == null &&
-                                  FirstRunChecker.IsFirstRun(Application.StartupPath);
+                                  FirstRunChecker.IsFirstRun(Tools.GetStartupPath());
             if (_isFirstRunInFolder) ClearAutomationAccessTokenOfAnUnpackedFolder();
             //
             try
@@ -1236,7 +1236,7 @@ namespace PrePoMax
         {
             try
             {
-                string fileName = Tools.GetNonExistentRandomFileName(Application.StartupPath, ".test");
+                string fileName = Tools.GetNonExistentRandomFileName(Tools.GetStartupPath(), ".test");
                 File.WriteAllText(fileName, "");
                 //
                 File.Delete(fileName);
@@ -8464,8 +8464,8 @@ namespace PrePoMax
         {
             try
             {
-                string converterPath = Application.StartupPath + Globals.BidirectionalMeshConverter;
-                string tempPath = Application.StartupPath + Globals.TempFolder;
+                string converterPath = Tools.GetStartupPath() + Globals.BidirectionalMeshConverter;
+                string tempPath = Tools.GetStartupPath() + Globals.TempFolder;
                 //
                 if (!File.Exists(converterPath))
                     throw new FileNotFoundException("The Bidirectional Mesh Converter was not found.", converterPath);

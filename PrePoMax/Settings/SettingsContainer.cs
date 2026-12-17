@@ -209,7 +209,7 @@ namespace PrePoMax
         private static string GetDefaultFileName()
         {
             if (_overrideFileName != null) return _overrideFileName;
-            else return Path.Combine(System.Windows.Forms.Application.StartupPath, Globals.SettingsFileName);
+            else return Path.Combine(Tools.GetStartupPath(), Globals.SettingsFileName);
         }
         public void SaveToFile(string fileName)
         {
@@ -229,7 +229,7 @@ namespace PrePoMax
                 Initialize();
                 //
                 string fileName = GetDefaultFileName();
-                string legacyFileName = Path.Combine(System.Windows.Forms.Application.StartupPath,
+                string legacyFileName = Path.Combine(Tools.GetStartupPath(),
                                                      Globals.LegacySettingsFileName);
                 // A settings file of an older version copied in after the first start is newer than the settings file
                 bool useLegacyFile = _overrideFileName == null && File.Exists(legacyFileName) &&

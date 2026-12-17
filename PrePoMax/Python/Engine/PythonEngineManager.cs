@@ -210,7 +210,7 @@ namespace PrePoMax.Python
         {
             if (_engineStarted) return;
             //
-            string pythonDll = Application.StartupPath + Globals.PythonDll;
+            string pythonDll = CaeGlobals.Tools.GetStartupPath() + Globals.PythonDll;
             string pythonDir = Path.GetDirectoryName(pythonDll);
             //
             if (!File.Exists(pythonDll))

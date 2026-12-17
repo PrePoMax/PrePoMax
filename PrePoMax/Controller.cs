@@ -1689,7 +1689,7 @@ namespace PrePoMax
                 return false;
             }
             // Get the base script file
-            string scriptFileName = Application.StartupPath + Globals.OdbToFrd;
+            string scriptFileName = Tools.GetStartupPath() + Globals.OdbToFrd;
             if (scriptFileName == null || !File.Exists(scriptFileName))
             {
                 MessageBoxes.ShowError("The file " + scriptFileName + " does not exist!");
@@ -3010,7 +3010,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string outFileName = Tools.GetNonExistentRandomFileName(workDirectory, ".brep");
             //
             string argumentSplit = "";
@@ -3402,7 +3402,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string inFileName = Tools.GetNonExistentRandomFileName(workDirectory);
             string[] inFileNames = new string[partNames.Length];
             for (int i = 0; i < partNames.Length; i++)
@@ -3553,7 +3553,7 @@ namespace PrePoMax
             string workDirectory = _settings.GetWorkDirectory();
             if (workDirectory == null || !Directory.Exists(workDirectory)) return brepFileName;
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string dividedBrepFileName = Tools.GetNonExistentRandomFileName(workDirectory, ".brep");
             //
             string argument = "BREP_SPLIT_CLOSED_FACES " +
@@ -3640,7 +3640,7 @@ namespace PrePoMax
             FeMesh[] visualizationMeshes = new FeMesh[brepFileNames.Length];
             Exception[] readExceptions = new Exception[brepFileNames.Length];
             string workDirectory = _settings.GetWorkDirectory();
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string[] visFileNames = new string[brepFileNames.Length];
             string[] arguments = new string[brepFileNames.Length];
             for (int i = 0; i < brepFileNames.Length; i++)
@@ -3690,7 +3690,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string visFileName = Path.Combine(workDirectory, Globals.VisFileName);
             //
             if (File.Exists(visFileName)) File.Delete(visFileName);
@@ -4017,7 +4017,7 @@ namespace PrePoMax
                 return;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string inFileName = Tools.GetNonExistentRandomFileName(workDirectory);
             string[] inFileNames = new string[partNames.Length];
             for (int i = 0; i < partNames.Length; i++)
@@ -4068,7 +4068,7 @@ namespace PrePoMax
                 return;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             //
             if (File.Exists(brepFileName)) File.Delete(brepFileName);
@@ -7673,7 +7673,7 @@ namespace PrePoMax
                 return false;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             //
             if (File.Exists(brepFileName)) File.Delete(brepFileName);
@@ -7708,7 +7708,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string originsFileName = GetSplitGeometryOriginsFileName(brepFileName);
             //
@@ -8223,7 +8223,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string inputBrepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string outputBrepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             //
@@ -8322,7 +8322,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string inputBrepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string outputBrepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string faceIdsArgument = "";
@@ -8658,7 +8658,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string inputBrepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string outputBrepFileName = inputBrepFileName;
             string faceIdsArgument = solidNumbers.Length.ToString();
@@ -8864,7 +8864,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string inputBrepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string outputBrepFileName = inputBrepFileName;
             //
@@ -10438,7 +10438,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string inputBrepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             // A preview writes the edges the split made in place of the result
             string outputFileName = preview ? GetSplitGeometryPreviewFileName(inputBrepFileName) :
@@ -11785,7 +11785,7 @@ namespace PrePoMax
                 return;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             if (File.Exists(brepFileName)) File.Delete(brepFileName);
             File.WriteAllText(brepFileName, compoundPart.CADFileData);
@@ -12671,7 +12671,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string inputBrepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string outputBrepFileName = inputBrepFileName;
             // One face group per solid, the faces numbered inside it
@@ -12716,7 +12716,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string inputBrepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string outputBrepFileName = inputBrepFileName;
             // One face group, numbered in the shape itself

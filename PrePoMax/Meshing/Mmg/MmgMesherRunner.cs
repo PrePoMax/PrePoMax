@@ -71,7 +71,7 @@ namespace PrePoMax
             if (String.IsNullOrWhiteSpace(workDirectory) || !Directory.Exists(workDirectory))
                 throw new CaeException("The QuadWild work directory does not exist.");
             //
-            string executable = Application.StartupPath + Globals.MmgsMesher;
+            string executable = Tools.GetStartupPath() + Globals.MmgsMesher;
             string mmgInFileName = Path.Combine(workDirectory, Globals.MmgMeshFileName);
             string mmgOutFileName = Path.Combine(workDirectory, Path.GetFileNameWithoutExtension(Globals.MmgMeshFileName) +
                                                  ".o" + Path.GetExtension(Globals.MmgMeshFileName));
@@ -286,7 +286,7 @@ namespace PrePoMax
         }
         public GeneratedMeshData CreateMeshFromStl(GeometryPart part, MeshSetupItem[] mesherSetupItems, string workDirectory)
         {
-            string executable = Application.StartupPath + Globals.MmgsMesher;
+            string executable = Tools.GetStartupPath() + Globals.MmgsMesher;
             string mmgInFileName = Path.Combine(workDirectory, Globals.MmgMeshFileName);
             string mmgOutFileName = Path.Combine(workDirectory, Path.GetFileNameWithoutExtension(Globals.MmgMeshFileName) +
                                                  ".o" + Path.GetExtension(Globals.MmgMeshFileName));
@@ -393,7 +393,7 @@ namespace PrePoMax
                 return false;
             }
             //
-            string executable = Application.StartupPath + Globals.MmgsMesher;
+            string executable = Tools.GetStartupPath() + Globals.MmgsMesher;
             string mmgInFileName = Path.Combine(workDirectory, Globals.MmgMeshFileName);
             string mmgOutFileName = Path.Combine(workDirectory, Path.GetFileNameWithoutExtension(Globals.MmgMeshFileName) +
                                                  ".o" + Path.GetExtension(Globals.MmgMeshFileName));
@@ -450,7 +450,7 @@ namespace PrePoMax
                 return false;
             }
             //
-            string executable = Application.StartupPath + Globals.Mmg3DMesher;
+            string executable = Tools.GetStartupPath() + Globals.Mmg3DMesher;
             string mmgInFileName = Path.Combine(workDirectory, Globals.MmgMeshFileName);
             string mmgOutFileName = Path.Combine(workDirectory, Path.GetFileNameWithoutExtension(Globals.MmgMeshFileName) +
                                                  ".o" + Path.GetExtension(Globals.MmgMeshFileName));

@@ -65,7 +65,7 @@ namespace PrePoMax
         }
         private static string GetQuadWildDirectory()
         {
-            return Path.GetDirectoryName(Application.StartupPath + Globals.QuadWildMesher);
+            return Path.GetDirectoryName(Tools.GetStartupPath() + Globals.QuadWildMesher);
         }
         public bool CanCreateMeshFromBrep(GeometryPart part)
         {
@@ -92,7 +92,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.GmshCaller;
+            string executable = Tools.GetStartupPath() + Globals.GmshCaller;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string gmshDataFileName = Path.Combine(workDirectory, Globals.GmshDataFileName);
             //
@@ -150,7 +150,7 @@ namespace PrePoMax
             }
             //
             previewSweepSourceMesh &= gmshSetupItems.Length == 1 && gmshSetupItems[0] is SweepMesh;
-            string executable = Application.StartupPath + Globals.GmshCaller;
+            string executable = Tools.GetStartupPath() + Globals.GmshCaller;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string inpFileName = Path.Combine(workDirectory, Globals.InpMeshFileName);
             string gmshDataFileName = Path.Combine(workDirectory, Globals.GmshDataFileName);
@@ -296,7 +296,7 @@ namespace PrePoMax
                 return false;
             }
             // A tetrahedral setup item makes the existing Gmsh preview path stop after its 1D edge mesh.
-            string executable = Application.StartupPath + Globals.GmshCaller;
+            string executable = Tools.GetStartupPath() + Globals.GmshCaller;
             string geometryFileName = Path.Combine(workDirectory,
                                                    part.IsCADPart ? Globals.BrepFileName : Globals.StlFileName);
             string inpFileName = Path.Combine(workDirectory, Globals.QuadWildGmshInpFileName);
@@ -367,7 +367,7 @@ namespace PrePoMax
             if (String.IsNullOrWhiteSpace(workDirectory) || !Directory.Exists(workDirectory))
                 throw new CaeException("The QuadWild work directory does not exist.");
             //
-            string executable = Application.StartupPath + Globals.GmshCaller;
+            string executable = Tools.GetStartupPath() + Globals.GmshCaller;
             string geometryFileName = Path.Combine(workDirectory,
                                                    part.IsCADPart ? Globals.BrepFileName : Globals.StlFileName);
             string inpFileName = Path.Combine(workDirectory, Globals.QuadWildGmshInpFileName);
@@ -482,7 +482,7 @@ namespace PrePoMax
         {
             _controller.Form.WriteDataToOutput("");
             //
-            string executable = Application.StartupPath + Globals.GmshCaller;
+            string executable = Tools.GetStartupPath() + Globals.GmshCaller;
             string stlFileName = Path.Combine(workDirectory, Globals.StlFileName);
             string inpFileName = Path.Combine(workDirectory, Globals.InpMeshFileName);
             string gmshDataFileName = Path.Combine(workDirectory, Globals.GmshDataFileName);
@@ -546,7 +546,7 @@ namespace PrePoMax
         {
             _controller.Form.WriteDataToOutput("");
             //
-            string executable = Application.StartupPath + Globals.GmshCaller;
+            string executable = Tools.GetStartupPath() + Globals.GmshCaller;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string inpFileName = Path.Combine(workDirectory, Globals.InpMeshFileName);
             string gmshDataFileName = Path.Combine(workDirectory, Globals.GmshDataFileName);
@@ -573,7 +573,7 @@ namespace PrePoMax
                     string meshParametersFileName = Path.Combine(workDirectory, Globals.MeshParametersFileName);
                     partMeshingParameters.WriteToFile(meshParametersFileName, part.BoundingBox.GetDiagonal(),
                                                       _controller.Settings.Meshing.ParallelMeshingThreads);
-                    gmshData.NetgenMesherFileName = Application.StartupPath + Globals.NetGenMesher;
+                    gmshData.NetgenMesherFileName = Tools.GetStartupPath() + Globals.NetGenMesher;
                     gmshData.NetgenMeshParametersFileName = meshParametersFileName;
                 }
                 _controller.Model.Geometry.GetPartTopologyForGmsh(part.Name, ref gmshData,
@@ -638,7 +638,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.GmshCaller;
+            string executable = Tools.GetStartupPath() + Globals.GmshCaller;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             //
             if (File.Exists(brepFileName)) File.Delete(brepFileName);

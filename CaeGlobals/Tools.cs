@@ -113,9 +113,19 @@ namespace CaeGlobals
             return value;
         }
         //
+        // The folder of the executable, as Application.StartupPath gives it on .NET Framework. On .NET it is the folder of the
+        // main assembly, which is lib, with a trailing separator
+        public static string GetStartupPath()
+        {
+#if NET
+            return Path.GetDirectoryName(Environment.ProcessPath);
+#else
+            return System.Windows.Forms.Application.StartupPath;
+#endif
+        }
         public static string GetLocalPath(string path)
         {
-            string startUpPath = System.Windows.Forms.Application.StartupPath;
+            string startUpPath = GetStartupPath();
             if (path.StartsWith(startUpPath))
             {
                 return "#" + path.Substring(startUpPath.Length);
@@ -139,7 +149,7 @@ namespace CaeGlobals
         {
             if (path != null && path.StartsWith("#"))
             {
-                string startUpPath = System.Windows.Forms.Application.StartupPath;
+                string startUpPath = GetStartupPath();
                 return Path.Combine(startUpPath, path.Substring(1).TrimStart('\\'));
             }
             return path;

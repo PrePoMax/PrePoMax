@@ -60,7 +60,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             _controller.SuppressExplodedView(new string[] { part.Name });
             try
@@ -158,7 +158,7 @@ namespace PrePoMax
         // The modelling kernel says why it refused in the output, so a refusal is answered as no file
         private string RunGeometryOperation(GeometryPart part, string argument, string outputFileName)
         {
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             JobStatus jobStatus = _controller.JobRunner.Run(part.Name, executable, argument,
                                                            Path.GetDirectoryName(outputFileName),
                                                            _controller.Form.WriteDataToOutput);
@@ -174,7 +174,7 @@ namespace PrePoMax
                 return null;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string transformFileName = Path.Combine(workDirectory, Globals.TransformFileName);
             string[] outputFileNames = new string[Math.Max(transform.NumberOfCopies, 1)];
@@ -225,7 +225,7 @@ namespace PrePoMax
                 return false;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string stlFileName = Path.Combine(workDirectory, Globals.StlFileName);
             string volFileName = Path.Combine(workDirectory, Globals.VolFileName);
             string meshParametersFileName = Path.Combine(workDirectory, Globals.MeshParametersFileName);
@@ -278,7 +278,7 @@ namespace PrePoMax
                 return false;
             }
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string volFileName = Path.Combine(workDirectory, Globals.VolFileName);
             string meshParametersFileName = Path.Combine(workDirectory, Globals.MeshParametersFileName);
@@ -391,7 +391,7 @@ namespace PrePoMax
             if (String.IsNullOrWhiteSpace(workDirectory) || !Directory.Exists(workDirectory))
                 throw new CaeException("The QuadWild work directory does not exist.");
             //
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string geometryFileName = Path.Combine(workDirectory,
                                                    part.IsCADPart ? Globals.BrepFileName : Globals.StlFileName);
             string volFileName = Path.Combine(workDirectory, Globals.VolFileName);
@@ -457,7 +457,7 @@ namespace PrePoMax
         }
         public GeneratedMeshData CreateMeshFromStl(GeometryPart part, MeshSetupItem[] mesherSetupItems, string workDirectory)
         {
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string stlFileName = Path.Combine(workDirectory, Globals.StlFileName);
             string volFileName = Path.Combine(workDirectory, Globals.VolFileName);
             string meshParametersFileName = Path.Combine(workDirectory, Globals.MeshParametersFileName);
@@ -518,7 +518,7 @@ namespace PrePoMax
         }
         public GeneratedMeshData CreateMeshFromBrep(GeometryPart part, MeshSetupItem[] mesherSetupItems, string workDirectory)
         {
-            string executable = Application.StartupPath + Globals.NetGenMesher;
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
             string volFileName = Path.Combine(workDirectory, Globals.VolFileName);
             string meshParametersFileName = Path.Combine(workDirectory, Globals.MeshParametersFileName);

@@ -208,7 +208,7 @@ namespace UserControls
         }
         private void btnHelp_Click(object sender, EventArgs e)
         {
-            string fileName = Path.Combine(Application.StartupPath, "Help", "Python", "Python_API_Overview.html");
+            string fileName = Path.Combine(CaeGlobals.Tools.GetStartupPath(), "Help", "Python", "Python_API_Overview.html");
             //
             Process.Start(new ProcessStartInfo(fileName)
             {

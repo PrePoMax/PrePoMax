@@ -161,8 +161,8 @@ namespace PrePoMax
             }
             // The preview returned above does not require an installed QuadWild runtime. A preview with the debug
             // visualization runs the preparation and shows the traced triangle patches.
-            string executable = Application.StartupPath + Globals.QuadWildMesher;
-            string patchExecutable = Application.StartupPath + Globals.QuadWildPatchMesher;
+            string executable = Tools.GetStartupPath() + Globals.QuadWildMesher;
+            string patchExecutable = Tools.GetStartupPath() + Globals.QuadWildPatchMesher;
             string runtimeDirectory = Path.GetDirectoryName(executable);
             QuadWildRuntime.ValidateRuntime(executable, patchExecutable, runtimeDirectory);
             // The triangulation mesher controls the input; QuadWild's remesher would move the model vertices and
