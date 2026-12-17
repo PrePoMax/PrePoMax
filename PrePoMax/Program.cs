@@ -167,6 +167,8 @@ namespace PrePoMax
                 //
                 // The storage plans are built while the main form is created, so that the first file read finds them
                 Task.Run(() => PmxClassPlan.CreateAll());
+                // So are the types of the units, which the first model the start creates would otherwise wait for
+                Task.Run(() => new UnitSystem(UnitSystemType.MM_TON_S_C));
                 // So is the file to open, unless it is regenerated
                 if (cmdOptions.RegenerationFileName == null) Controller.StartPmxFileRead(cmdOptions.FileName);
                 //
