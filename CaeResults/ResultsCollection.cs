@@ -181,22 +181,45 @@ namespace CaeResults
             {
                 bool loaded = pendingLoad.Value;
             }
-            finally
+            catch (Exception ex)
             {
-                // A failed read fails its first reader and leaves the result as far as it was read, as it always did
+                // A result that cannot be read is dropped as a damaged one is when the file is opened, so that no reader
+                // and no save ever gets the part of it that was read
+                string resultName = null;
                 lock (pendingLoads)
                 {
-                    Lazy<bool> current;
-                    if (pendingLoads.TryGetValue(result, out current) && current == pendingLoad)
-                    {
-                        pendingLoads.Remove(result);
-                        updateEquations = _equationUpdatesAfterLoad != null && _equationUpdatesAfterLoad.Remove(result);
-                    }
+                    pendingLoads.Remove(result);
+                    if (_equationUpdatesAfterLoad != null) _equationUpdatesAfterLoad.Remove(result);
+                    resultName = RemoveResult(result);
+                    if (resultName == null) resultName = result.FileName;
+                }
+                throw new CaeException("The file holds damaged results, which were not loaded: " + resultName, ex);
+            }
+            lock (pendingLoads)
+            {
+                Lazy<bool> current;
+                if (pendingLoads.TryGetValue(result, out current) && current == pendingLoad)
+                {
+                    pendingLoads.Remove(result);
+                    updateEquations = _equationUpdatesAfterLoad != null && _equationUpdatesAfterLoad.Remove(result);
                 }
             }
             // On the thread of the reader, as the parameters of the equations are not to be read from another one
             if (updateEquations) result.UpdateResultEquations();
             return result;
+        }
+        private string RemoveResult(FeResults result)
+        {
+            foreach (var entry in _results)
+            {
+                if (entry.Value != result) continue;
+                //
+                string name = entry.Key;
+                _results.Remove(name);
+                if (_currentResult == result) _currentResult = null;
+                return name;
+            }
+            return null;
         }
         // Reads the field data of a result on a thread pool thread, so that it is read while the model is drawn
         public void LoadInBackground(string name)
