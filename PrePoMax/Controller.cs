@@ -1131,6 +1131,22 @@ namespace PrePoMax
                     throw new CaeException("The file cannot be read. It is either corrupt or was created by a previous version.");
                 }
             }
+            // The shown result, read in the background, is taken before the model is set up; one that cannot be read
+            // makes the file unreadable, as it did when the results were read with the file
+            if (_allResults.Count > 0)
+            {
+                try
+                {
+                    FeResults shownResult = _allResults.CurrentResult;
+                }
+                catch (Exception ex)
+                {
+                    _model = null;
+                    _allResults = null;
+                    New();
+                    throw new CaeException("The file cannot be read. It is corrupt: " + ex.Message);
+                }
+            }
             // Compatibility
             ApplyCompatibility();
             // Commands
@@ -1150,22 +1166,6 @@ namespace PrePoMax
             if (_model != null && _model.Mesh != null && _model.Mesh.Parts.Count > 0)
                 _currentView = ViewGeometryModelResults.Model;
             else if (_allResults.Count > 0) _currentView = ViewGeometryModelResults.Results;
-            // The shown result, read in the background, is shown from here on; one that cannot be read makes the file
-            // unreadable, as it did when the results were read with the file
-            if (_allResults.Count > 0)
-            {
-                try
-                {
-                    FeResults shownResult = _allResults.CurrentResult;
-                }
-                catch (Exception ex)
-                {
-                    _model = null;
-                    _allResults = null;
-                    New();
-                    throw new CaeException("The file cannot be read. It is corrupt: " + ex.Message);
-                }
-            }
             // Set view
             _form.SetCurrentView(_currentView);
             // Regenerate tree
