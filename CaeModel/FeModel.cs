@@ -2836,7 +2836,7 @@ namespace CaeModel
         {
             FeMesh mesh = VisFileReader.Read(visFileName);
             //
-            if (mesh.Parts.Count == 1)
+            if (mesh != null && mesh.Parts.Count == 1)
             {
                 BasePart part = _geometry.Parts[partName];
                 BasePart updatedPart = mesh.Parts.First().Value;
