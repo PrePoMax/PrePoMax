@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net48</TargetFramework>
+    <TargetFrameworks>net48;net10.0-windows</TargetFrameworks>
     <ProjectGuid>{BBD81130-CB98-4B1A-AF72-1833BB292761}</ProjectGuid>
     <OutputType>Exe</OutputType>
     <LangVersion>7.3</LangVersion>
@@ -8,7 +8,11 @@
     <Deterministic>true</Deterministic>
     <Prefer32Bit>true</Prefer32Bit>
   </PropertyGroup>
-  <ItemGroup>
+  <!-- The assemblies it loads use Windows Forms, so the .NET 10 build runs on the Windows Desktop runtime -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
