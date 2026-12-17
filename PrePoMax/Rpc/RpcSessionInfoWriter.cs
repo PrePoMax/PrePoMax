@@ -97,19 +97,20 @@ namespace PrePoMax.Rpc
                 DirectorySecurity security = new DirectorySecurity();
                 security.SetAccessRuleProtection(true, false);
                 security.AddAccessRule(rule);
-                Directory.CreateDirectory(directory, security);
+                new DirectoryInfo(directory).Create(security);
                 return;
             }
             // A folder that already works is not worth refusing to start over: the tightening is
             // reported and skipped, while a folder that cannot be created at all is fatal above
             try
             {
-                DirectorySecurity existing = Directory.GetAccessControl(directory, AccessControlSections.Access);
+                DirectoryInfo directoryInfo = new DirectoryInfo(directory);
+                DirectorySecurity existing = directoryInfo.GetAccessControl(AccessControlSections.Access);
                 if (existing.AreAccessRulesProtected) return;
                 //
                 existing.SetAccessRuleProtection(true, false);
                 existing.AddAccessRule(rule);
-                Directory.SetAccessControl(directory, existing);
+                directoryInfo.SetAccessControl(existing);
             }
             catch (Exception exception)
             {

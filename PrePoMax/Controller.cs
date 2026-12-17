@@ -60,7 +60,7 @@ namespace PrePoMax
         //
         [NonSerialized] protected FrmMain _form;
         [NonSerialized] protected SettingsContainer _settings;
-        [NonSerialized] protected OrderedDictionary<string, AnalysisJob> _jobs;
+        [NonSerialized] protected CaeGlobals.OrderedDictionary<string, AnalysisJob> _jobs;
         // States
         [NonSerialized] protected bool _modelChanged;
         [NonSerialized] protected bool _savingFile;
@@ -197,7 +197,7 @@ namespace PrePoMax
         // automation server reads on every call. This is the live object, so a caller sees the
         // choice the user made last; only the server reads it
         public AutomationSettings AutomationSettings { get { return _settings.Automation; } }
-        public OrderedDictionary<string, AnalysisJob> Jobs { get { return _jobs; } }
+        public CaeGlobals.OrderedDictionary<string, AnalysisJob> Jobs { get { return _jobs; } }
         // States
         public bool ModelInitialized
         {
@@ -660,7 +660,7 @@ namespace PrePoMax
             _gmshRunner = new GmshMesherRunner(this);
             _quadWildRunner = new QuadWildMesherRunner(this, _netgenRunner, _mmgRunner, _gmshRunner);
             _mesherRegistry = new MesherRegistry(_netgenRunner, _mmgRunner, _gmshRunner, _quadWildRunner);
-            _jobs = new OrderedDictionary<string, AnalysisJob>("Analysis Jobs", StringComparer.OrdinalIgnoreCase);
+            _jobs = new CaeGlobals.OrderedDictionary<string, AnalysisJob>("Analysis Jobs", StringComparer.OrdinalIgnoreCase);
             // Edges visibilities
             _edgesVisibilities = new EdgesVisibilitiesCollection(this);
             // Section view
@@ -710,15 +710,15 @@ namespace PrePoMax
         //    //info.AddValue("_name", Name, typeof(string));
         //    //info.AddValue("_geometry", _geometry, typeof(FeMesh));
         //    //info.AddValue("_mesh", _mesh, typeof(FeMesh));
-        //    //info.AddValue("_materials", _materials, typeof(OrderedDictionary<string, Material>));
-        //    //info.AddValue("_sections", _sections, typeof(OrderedDictionary<string, Section>));
-        //    //info.AddValue("_constraints", _constraints, typeof(OrderedDictionary<string, Constraint>));
-        //    //info.AddValue("_surfaceInteractions", _surfaceInteractions, typeof(OrderedDictionary<string, SurfaceInteraction>));
-        //    //info.AddValue("_contactPairs", _contactPairs, typeof(OrderedDictionary<string, ContactPair>));
-        //    //info.AddValue("_amplitudes", _amplitudes, typeof(OrderedDictionary<string, Amplitude>));
-        //    //info.AddValue("_initialConditions", _initialConditions, typeof(OrderedDictionary<string, InitialCondition>));
+        //    //info.AddValue("_materials", _materials, typeof(CaeGlobals.OrderedDictionary<string, Material>));
+        //    //info.AddValue("_sections", _sections, typeof(CaeGlobals.OrderedDictionary<string, Section>));
+        //    //info.AddValue("_constraints", _constraints, typeof(CaeGlobals.OrderedDictionary<string, Constraint>));
+        //    //info.AddValue("_surfaceInteractions", _surfaceInteractions, typeof(CaeGlobals.OrderedDictionary<string, SurfaceInteraction>));
+        //    //info.AddValue("_contactPairs", _contactPairs, typeof(CaeGlobals.OrderedDictionary<string, ContactPair>));
+        //    //info.AddValue("_amplitudes", _amplitudes, typeof(CaeGlobals.OrderedDictionary<string, Amplitude>));
+        //    //info.AddValue("_initialConditions", _initialConditions, typeof(CaeGlobals.OrderedDictionary<string, InitialCondition>));
         //    //info.AddValue("_stepCollection", _stepCollection, typeof(StepCollection));
-        //    //info.AddValue("_calculixUserKeywords", _calculixUserKeywords, typeof(OrderedDictionary<int[], Calculix.CalculixUserKeyword>));
+        //    //info.AddValue("_calculixUserKeywords", _calculixUserKeywords, typeof(CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword>));
         //    //info.AddValue("_properties", _properties, typeof(ModelProperties));
         //    //info.AddValue("_unitSystem", _unitSystem, typeof(UnitSystem));
         //    //info.AddValue("_hashName", _hashName, typeof(string));
@@ -906,7 +906,7 @@ namespace PrePoMax
             // Rotation centers
             _viewNameRotationCenter.Clear();
             // New
-            OrderedDictionary<string, EquationParameter> overriddenParameters = null;
+            CaeGlobals.OrderedDictionary<string, EquationParameter> overriddenParameters = null;
             if (_model != null) overriddenParameters = _model.Parameters.OverriddenParameters;
             _model = new FeModel("Model-1", null, true, overriddenParameters);
             _effectiveMeshTypes = null;
@@ -2606,7 +2606,7 @@ namespace PrePoMax
             //
             Controller tmp = (Controller)items[0];
             return new PmxDocument(model, allResults, tmp._commands, tmp._annotations,
-                                   items[1] as OrderedDictionary<string, AnalysisJob>, items[2] as bool[][],
+                                   items[1] as CaeGlobals.OrderedDictionary<string, AnalysisJob>, items[2] as bool[][],
                                    items.Length > 3 ? items[3] as SidePanelsState : null);
         }
         private PmxDocument TryReadCompressedPmxBefore_2_0_6(FileStream fs, int version, out FeModel model,
@@ -4227,8 +4227,8 @@ namespace PrePoMax
                 newModel.Properties.ModelSpace = ModelSpaceEnum.ThreeD;
                 newModel.Mesh.AddPartsFromMesh(result.Mesh, partNames, null, null, false, false);
                 // Change result parts to mesh parts
-                OrderedDictionary<string, BasePart> meshParts =
-                    new OrderedDictionary<string, BasePart>("Base Parts", StringComparer.OrdinalIgnoreCase);
+                CaeGlobals.OrderedDictionary<string, BasePart> meshParts =
+                    new CaeGlobals.OrderedDictionary<string, BasePart>("Base Parts", StringComparer.OrdinalIgnoreCase);
                 MeshPart meshPart;
                 foreach (var entry in newModel.Mesh.Parts)
                 {
@@ -4458,14 +4458,14 @@ namespace PrePoMax
 
         #region Edit menu   ########################################################################################################
         // COMMANDS ********************************************************************************
-        public void SetCalculixUserKeywordsCommand(OrderedDictionary<int[],
+        public void SetCalculixUserKeywordsCommand(CaeGlobals.OrderedDictionary<int[],
                                                    FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords)
         {
             Commands.CSetCalculixUserKeywords comm = new Commands.CSetCalculixUserKeywords(userKeywords);
             _commands.AddAndExecute(comm);
         }
         public void SetCalculixKeywordEditorStateCommand(
-            OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
+            CaeGlobals.OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
             List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides)
         {
             Commands.CSetCalculixKeywordEditorState comm =
@@ -4542,7 +4542,7 @@ namespace PrePoMax
             }
             else return CalculixFileWriter.GetModelKeywords(_model, _settings.Solver.ConvertPyramidsTo, null, true);
         }
-        public OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> GetCalculixUserKeywords()
+        public CaeGlobals.OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> GetCalculixUserKeywords()
         {
             if (_model == null)
             {
@@ -4560,13 +4560,13 @@ namespace PrePoMax
             }
             else return _model.CalculixKeywordOverrides;
         }
-        public void SetCalculixUserKeywords(OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords)
+        public void SetCalculixUserKeywords(CaeGlobals.OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords)
         {
             _model.CalculixUserKeywords = userKeywords;
             _form.SetNumberOfModelUserKeywords(userKeywords.Count);
         }
         public void SetCalculixKeywordEditorState(
-            OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
+            CaeGlobals.OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
             List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides)
         {
             SetCalculixUserKeywords(userKeywords);
@@ -12940,7 +12940,7 @@ namespace PrePoMax
         }
         //******************************************************************************************
         public MeshingParameters GetPartMeshingParameters(string partName,
-                                                          OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
+                                                          CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
         {
             HashSet<int> selectedPartIds;
             string[] meshAblePartNames = GetMeshablePartNames(new string[] { partName });
@@ -13115,7 +13115,7 @@ namespace PrePoMax
         /// that they are shorter than the minimum element size. A single element is the coarsest an edge can have, so it is
         /// kept on an edge shorter than the minimum element size. Neither value is changed to fit, as both are the user's.
         /// </summary>
-        private void CheckLocalMeshSizes(string partName, OrderedDictionary<string, MeshSetupItem> meshSetupItems)
+        private void CheckLocalMeshSizes(string partName, CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems)
         {
             string[] meshablePartNames = GetMeshablePartNames(new string[] { partName });
             HashSet<int> meshablePartIds = new HashSet<int>(_model.Geometry.GetPartIdsFomPartNames(meshablePartNames));
@@ -13176,7 +13176,7 @@ namespace PrePoMax
         }
         //
         public void GetMeshItemSizes(string partName, ref GmshData gmshData,
-                                     OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
+                                     CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
         {
             HashSet<int> selectedPartIds;
             string[] meshAblePartNames = GetMeshablePartNames(new string[] { partName });
@@ -13325,7 +13325,7 @@ namespace PrePoMax
         {
             GeometryPart part = (GeometryPart)_model.Geometry.Parts[partName];
             //
-            OrderedDictionary<string, MeshSetupItem> meshSetupItemsDict = _model.Geometry.MeshSetupItems.DeepClone();
+            CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItemsDict = _model.Geometry.MeshSetupItems.DeepClone();
             // If the form to edit mesh setup item is open, overwrite the item
             if (meshSetupItem != null)
             {
@@ -13365,7 +13365,7 @@ namespace PrePoMax
             }
             return result;
         }
-        public bool PreviewEdgeMeshFromBrep(GeometryPart part, OrderedDictionary<string, MeshSetupItem> meshSetupItems,
+        public bool PreviewEdgeMeshFromBrep(GeometryPart part, CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems,
                                             bool previewSweepSourceMesh)
         {
             MeshSetupItem[] mesherSetupItems = GetActiveValidMesherSetupItems(part.Name, meshSetupItems);
@@ -14309,7 +14309,7 @@ namespace PrePoMax
                                   .CreateMeshFromBrep(part, mesherSetupItems, workDirectory);
         }
         internal void CreateLocalMeshSizeFile(GeometryPart part, string fileName,
-                                             OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
+                                             CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
         {
             int geometryPartId;
             int[] geometryIds;
@@ -14559,7 +14559,7 @@ namespace PrePoMax
             else return null;
         }
         private MeshSetupItem[] GetActiveValidMesherSetupItems(string partName,
-                                                               OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
+                                                               CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
         {
             MeshSetupItem[] mesherSetupItems = GetUserMesherSetupItems(partName, meshSetupItems);
             if (mesherSetupItems.Length > 0) return mesherSetupItems;
@@ -14570,7 +14570,7 @@ namespace PrePoMax
             return new MeshSetupItem[] { defaultMesherSetupItem };
         }
         private MeshSetupItem[] GetUserMesherSetupItems(string partName,
-                                                       OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
+                                                       CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
         {
             HashSet<int> selectedPartIds;
             string[] meshablePartNames = GetMeshablePartNames(new string[] { partName });
@@ -14756,7 +14756,7 @@ namespace PrePoMax
             return meshType;
         }
         private MeshSetupItem[] GetActiveValidMeshSetupItems<T>(string partName,
-                                                                  OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
+                                                                  CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
                                                                   where T : MeshSetupItem
         {
             HashSet<int> selectedPartIds;
@@ -14854,7 +14854,7 @@ namespace PrePoMax
             FeMesh geometry = _model?.Geometry;
             if (geometry == null) return null;
             //
-            OrderedDictionary<string, MeshSetupItem> meshSetupItems = geometry.MeshSetupItems;
+            CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems = geometry.MeshSetupItems;
             HashSet<string> relatedNames = new HashSet<string>();
             //
             foreach (NamedClass item in items)
@@ -18102,7 +18102,7 @@ namespace PrePoMax
         }
         public void SetMaterialsCommand(Material[] materials)
         {
-            OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords;
+            CaeGlobals.OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords;
             List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides;
             if (!CalculixFileWriter.GetKeywordsForReplacedMaterials(_model, materials, out userKeywords,
                                                                     out keywordOverrides))
@@ -18192,7 +18192,7 @@ namespace PrePoMax
         {
             // The keywords are addressed by index paths, so those of the materials that stay move with them. This is
             // computed here from the model, because the command stores only the names
-            OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords = null;
+            CaeGlobals.OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords = null;
             List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides = null;
             bool keywordsNotMoved = false;
             if (HasCalculixKeywordEdits())
@@ -18237,7 +18237,7 @@ namespace PrePoMax
             ShowOrDeferKeywordStateMessages(messages);
         }
         public void SetMaterials(Material[] materials,
-                                 OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
+                                 CaeGlobals.OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
                                  List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides)
         {
             // The command stores no keywords when they could not be generated
@@ -18257,7 +18257,7 @@ namespace PrePoMax
             ShowOrDeferKeywordStateMessages(messages);
         }
         private List<string> SetKeywordsOfReplacedMaterials(
-            OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
+            CaeGlobals.OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords,
             List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides)
         {
             List<string> messages = new List<string>();
@@ -18289,7 +18289,7 @@ namespace PrePoMax
         {
             if (!HasCalculixKeywordEdits()) return true;
             //
-            OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords;
+            CaeGlobals.OrderedDictionary<int[], FileInOut.Output.Calculix.CalculixUserKeyword> userKeywords;
             List<FileInOut.Output.Calculix.CalculixKeywordOverride> keywordOverrides;
             return CalculixFileWriter.GetKeywordsForReplacedMaterials(_model, _model.Materials.Values.ToArray(),
                                                                       out userKeywords, out keywordOverrides);
@@ -24423,7 +24423,7 @@ namespace PrePoMax
                  change.Action == OrderedDictionaryTreeLayoutAction.RenameGroup))
                 CheckPartGroupName(change.GroupId, change.GroupName);
             //
-            OrderedDictionary<string, object> preview = CreateOrderedDictionaryItemLayoutPreview(
+            CaeGlobals.OrderedDictionary<string, object> preview = CreateOrderedDictionaryItemLayoutPreview(
                 dictionary, oldLayout, "Ordered dictionary item layout preview");
             //
             string commandName;
@@ -24577,17 +24577,17 @@ namespace PrePoMax
         private static OrderedDictionaryItemLayout<string> CreateRenamedGroupLayout(
             IOrderedDictionaryItemLayout<string> dictionary, Guid groupId, string newName)
         {
-            OrderedDictionary<string, object> preview = CreateOrderedDictionaryItemLayoutPreview(
+            CaeGlobals.OrderedDictionary<string, object> preview = CreateOrderedDictionaryItemLayoutPreview(
                 dictionary, dictionary.GetItemLayoutSnapshot(), "Linked part group layout preview");
             preview.RenameGroup(groupId, newName);
             return preview.GetItemLayoutSnapshot();
         }
-        private static OrderedDictionary<string, object> CreateOrderedDictionaryItemLayoutPreview(
+        private static CaeGlobals.OrderedDictionary<string, object> CreateOrderedDictionaryItemLayoutPreview(
             IOrderedDictionaryItemLayout<string> dictionary, OrderedDictionaryItemLayout<string> layout,
             string name)
         {
-            OrderedDictionary<string, object> preview =
-                new OrderedDictionary<string, object>(name, dictionary.Comparer);
+            CaeGlobals.OrderedDictionary<string, object> preview =
+                new CaeGlobals.OrderedDictionary<string, object>(name, dictionary.Comparer);
             foreach (string key in dictionary.Keys) preview.Add(key, null);
             preview.SetItemLayout(layout);
             return preview;
@@ -33901,7 +33901,7 @@ namespace PrePoMax
         {
             int count = 0;
             FeElementSet elementSet;
-            OrderedDictionary<string, FeElementSet> elementSets = null;
+            CaeGlobals.OrderedDictionary<string, FeElementSet> elementSets = null;
             if (_currentView == ViewGeometryModelResults.Model)
                 elementSets = _model.Mesh.ElementSets;
             else if (_currentView == ViewGeometryModelResults.Results)

@@ -20,13 +20,13 @@ namespace PrePoMax.Commands
     class CSetCalculixKeywordEditorState : PreprocessCommand
     {
         // Variables
-        [PmxKey(0)] private OrderedDictionary<int[], Calculix.CalculixUserKeyword> _userKeywords;
+        [PmxKey(0)] private CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword> _userKeywords;
         [PmxKey(1)] private List<Calculix.CalculixKeywordOverride> _keywordOverrides;
 
 
         // Constructors
         public CSetCalculixKeywordEditorState(
-            OrderedDictionary<int[], Calculix.CalculixUserKeyword> userKeywords,
+            CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword> userKeywords,
             List<Calculix.CalculixKeywordOverride> keywordOverrides)
             : base("Set CalculiX keyword editor state")
         {

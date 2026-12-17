@@ -28,14 +28,14 @@ namespace PrePoMax.Commands
         // Variables
         [PmxKey(0)] private string[] _oldMaterialNames;
         [PmxKey(1)] private Material[] _materials;
-        [PmxKey(2)] private OrderedDictionary<int[], Calculix.CalculixUserKeyword> _userKeywords;
+        [PmxKey(2)] private CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword> _userKeywords;
         [PmxKey(3)] private List<Calculix.CalculixKeywordOverride> _keywordOverrides;
         [PmxKey(4)] private bool[] _retainedMaterials;
 
 
         // Constructor
-        public CSetMaterials(OrderedDictionary<string, Material> oldMaterials, Material[] materials,
-                             OrderedDictionary<int[], Calculix.CalculixUserKeyword> userKeywords,
+        public CSetMaterials(CaeGlobals.OrderedDictionary<string, Material> oldMaterials, Material[] materials,
+                             CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword> userKeywords,
                              List<Calculix.CalculixKeywordOverride> keywordOverrides)
             : base("Set materials")
         {

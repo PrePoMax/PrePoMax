@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net48</TargetFramework>
+    <TargetFrameworks>net48;net10.0-windows</TargetFrameworks>
     <UseWindowsForms>true</UseWindowsForms>
     <ProjectGuid>{1BA289A1-1DEE-4EE3-80C6-0150A1BEAFD4}</ProjectGuid>
     <OutputType>WinExe</OutputType>
@@ -9,7 +9,7 @@
     <Prefer32Bit>true</Prefer32Bit>
     <ApplicationIcon>main.ico</ApplicationIcon>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Design" />
@@ -25,7 +25,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CommandLineParser" Version="2.9.1" />
-    <PackageReference Include="FCTB" Version="2.16.24" />
+    <PackageReference Include="FCTB" Version="2.16.24" NoWarn="NU1701" />
     <PackageReference Include="pythonnet" Version="3.1.0" />
   </ItemGroup>
   <!-- Markdig is used only by Build\PythonApiHelp.targets; it is downloaded, not referenced, so its dependencies stay out -->
@@ -620,11 +620,33 @@
     </None>
   </ItemGroup>
   <Import Project="Build\PythonApiHelp.targets" />
+  <!-- .NET 10: PrePoMax.dll sits in lib with the assemblies it references, as PrePoMax.exe finds them in lib on net48,
+       where App.config probes lib. The apphost PrePoMax.exe in the output folder starts lib\PrePoMax.dll, so the host
+       takes lib as the application folder and finds every assembly there through PrePoMax.deps.json. -->
+  <Target Name="CreateAppHostOfLibFolder" AfterTargets="_CreateAppHost"
+          Condition="'$(TargetFramework)' == 'net10.0-windows' And '$(AppHostIntermediatePath)' != ''"
+          Inputs="@(IntermediateAssembly);$(AppHostSourcePath)" Outputs="$(IntermediateOutputPath)apphost.lib.stamp">
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(AppHostIntermediatePath)"
+                   AppBinaryName="lib\$(AssemblyName)$(TargetExt)"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                   WindowsGraphicalUserInterface="$(_UseWindowsGraphicalUserInterface)"
+                   Retries="$(CopyRetryCount)"
+                   RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)"
+                   DisableCetCompat="$(_DisableCetCompat)" />
+    <Touch Files="$(IntermediateOutputPath)apphost.lib.stamp" AlwaysCreate="true" />
+  </Target>
   <Target Name="MoveAssembliesToLibAndCheckSchema" AfterTargets="AfterBuild">
     <ItemGroup>
       <MoveToLibFolder Include="$(OutputPath)*.dll ; $(OutputPath)*.pdb ; $(OutputPath)*.xml" />
+      <MoveToLibFolder Include="$(OutputPath)$(AssemblyName).runtimeconfig.json ; $(OutputPath)$(AssemblyName).deps.json"
+                       Condition="'$(TargetFramework)' == 'net10.0-windows'" />
+      <MoveRuntimesToLibFolder Include="$(OutputPath)runtimes\**\*" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     </ItemGroup>
     <Move SourceFiles="@(MoveToLibFolder)" DestinationFolder="$(OutputPath)lib" OverwriteReadOnlyFiles="true" />
+    <Move SourceFiles="@(MoveRuntimesToLibFolder)" DestinationFiles="@(MoveRuntimesToLibFolder->'$(OutputPath)lib\runtimes\%(RecursiveDir)%(Filename)%(Extension)')"
+          OverwriteReadOnlyFiles="true" />
+    <RemoveDir Directories="$(OutputPath)runtimes" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     <!-- No stored type or field may change its meaning - see PmxTool\SchemaSnapshot.cs -->
     <Exec Command="&quot;$(TargetDir)lib\PmxTool.exe&quot; schema --check &quot;$(SolutionDir)Schema_Snapshot.txt&quot;" />
   </Target>
@@ -691,9 +713,13 @@ rem The agent skill travels with the application, so a client project copies it 
 IF NOT EXIST "$(TargetDir)Help\Python\" mkdir "$(TargetDir)Help\Python\"
 copy "$(SolutionDir)AgentSkill\prepomax\SKILL.md" "$(TargetDir)Help\Python\SKILL.md"
 
-IF EXIST "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)\GmshCaller.exe" copy "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)\GmshCaller.exe" "$(TargetDir)lib"
+IF EXIST "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\GmshCaller.exe" copy "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\GmshCaller.exe" "$(TargetDir)lib"
 rem GmshCaller reads its data with the storage serializer, whose dependencies need the binding redirects of its config
-IF EXIST "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)\GmshCaller.exe.config" copy "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)\GmshCaller.exe.config" "$(TargetDir)lib"
+IF EXIST "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\GmshCaller.exe.config" copy "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\GmshCaller.exe.config" "$(TargetDir)lib"
+rem On .NET 10 GmshCaller and PmxTool are an apphost and an assembly with its runtime configuration
+IF EXIST "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\GmshCaller.dll" copy "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\GmshCaller.dll" "$(TargetDir)lib"
+IF EXIST "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\GmshCaller.runtimeconfig.json" copy "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\GmshCaller.runtimeconfig.json" "$(TargetDir)lib"
+IF EXIST "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\GmshCaller.deps.json" copy "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\GmshCaller.deps.json" "$(TargetDir)lib"
 
 rem PrePoMaxCmd is the console subsystem launcher deployed as PrePoMax.com so that a command line run
 rem keeps the shell waiting and receives the exit code - see PrePoMaxCmd\Program.cs
@@ -701,8 +727,11 @@ copy "$(SolutionDir)PrePoMaxCmd\bin\x64\$(ConfigurationName)\PrePoMaxCmd.exe" "$
 IF EXIST "$(TargetDir)PrePoMax.com.config" del "$(TargetDir)PrePoMax.com.config"
 
 rem PmxTool sits next to the assemblies, where AfterBuild runs its check of Schema_Snapshot.txt
-copy "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)\PmxTool.exe" "$(TargetDir)lib\PmxTool.exe"
-copy "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)\PmxTool.exe.config" "$(TargetDir)lib\PmxTool.exe.config"
+copy "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\PmxTool.exe" "$(TargetDir)lib\PmxTool.exe"
+IF EXIST "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\PmxTool.exe.config" copy "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\PmxTool.exe.config" "$(TargetDir)lib\PmxTool.exe.config"
+IF EXIST "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\PmxTool.dll" copy "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\PmxTool.dll" "$(TargetDir)lib\PmxTool.dll"
+IF EXIST "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\PmxTool.runtimeconfig.json" copy "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\PmxTool.runtimeconfig.json" "$(TargetDir)lib\PmxTool.runtimeconfig.json"
+IF EXIST "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\PmxTool.deps.json" copy "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)$(OutputFolderSuffix)\PmxTool.deps.json" "$(TargetDir)lib\PmxTool.deps.json"
 </PrePoMaxPostBuildCommands>
     </PropertyGroup>
     <Exec Command="$(PrePoMaxPostBuildCommands)" WorkingDirectory="$(OutDir)" />

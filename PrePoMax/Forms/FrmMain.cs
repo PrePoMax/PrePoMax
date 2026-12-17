@@ -1317,7 +1317,7 @@ namespace PrePoMax
             if (_modelTree.EditModeActive) return;
             // Forward to tree - after the hook returns: Windows waits for a low level hook and removes it for good when it
             // takes too long, as hiding a large model and rendering it, or a question before a delete, can
-            BeginInvoke((MethodInvoker)(() => _modelTree.cltv_KeyDown(this, new KeyEventArgs(key))));
+            BeginInvoke((System.Windows.Forms.MethodInvoker)(() => _modelTree.cltv_KeyDown(this, new KeyEventArgs(key))));
             // Prevent that the coders lab tree calls _modelTree.cltv_KeyDown again
             _vtk.Focus();
         }
@@ -4492,8 +4492,8 @@ namespace PrePoMax
                 frmGetValue.MinValue = 25;
                 frmGetValue.MaxValue = 255;
                 SetFormLocation(frmGetValue);
-                OrderedDictionary<string, double> presetValues =
-                    new OrderedDictionary<string, double>("Preset Transparency values", StringComparer.OrdinalIgnoreCase);
+                CaeGlobals.OrderedDictionary<string, double> presetValues =
+                    new CaeGlobals.OrderedDictionary<string, double>("Preset Transparency values", StringComparer.OrdinalIgnoreCase);
                 presetValues.Add("Semi-transparent", 128);
                 presetValues.Add("Opaque", 255);
                 string desc = "Enter the transparency between 0 and 255.\n" + "(0 - transparent; 255 - opaque)";
@@ -5000,8 +5000,8 @@ namespace PrePoMax
             frmGetValue.MinValue = 0;
             frmGetValue.MaxValue = 90;
             SetFormLocation(frmGetValue);
-            OrderedDictionary<string, double> presetValues =
-                new OrderedDictionary<string, double>("Preset Transparency Values", StringComparer.OrdinalIgnoreCase);
+            CaeGlobals.OrderedDictionary<string, double> presetValues =
+                new CaeGlobals.OrderedDictionary<string, double>("Preset Transparency Values", StringComparer.OrdinalIgnoreCase);
             presetValues.Add("Default", CaeMesh.Globals.EdgeAngle);
             string desc = "Enter the face angle for model edges detection.";
             frmGetValue.PrepareForm("Find model edges: " + partNames.ToShortString(), "Angle", desc,
@@ -5854,8 +5854,8 @@ namespace PrePoMax
                 frmGetValue.MinValue = 25;
                 frmGetValue.MaxValue = 255;
                 SetFormLocation(frmGetValue);
-                OrderedDictionary<string, double> presetValues
-                    = new OrderedDictionary<string, double>("Preset Transparency Values", StringComparer.OrdinalIgnoreCase);
+                CaeGlobals.OrderedDictionary<string, double> presetValues
+                    = new CaeGlobals.OrderedDictionary<string, double>("Preset Transparency Values", StringComparer.OrdinalIgnoreCase);
                 presetValues.Add("Semi-transparent", 128);
                 presetValues.Add("Opaque", 255);
                 string desc = "Enter the transparency between 0 and 255.\n" + "(0 - transparent; 255 - opaque)";
@@ -8765,7 +8765,7 @@ namespace PrePoMax
         public void RequestAutomationExit()
         {
             if (!IsHandleCreated || IsDisposed) return;
-            BeginInvoke(new MethodInvoker(delegate () { Close(); }));
+            BeginInvoke(new System.Windows.Forms.MethodInvoker(delegate () { Close(); }));
         }
         // The Python scope an agent uses is the one the console uses, and pmx is put into it when the
         // Python panel is shown. An agent may never have shown it, so the server asks for it here
@@ -10120,7 +10120,7 @@ namespace PrePoMax
             if (!_isNonpositiveJacobianSetAwaited || IsDisposed || !IsHandleCreated) return;
             try
             {
-                BeginInvoke((MethodInvoker)AddAwaitedNonpositiveJacobianElementSets);
+                BeginInvoke((System.Windows.Forms.MethodInvoker)AddAwaitedNonpositiveJacobianElementSets);
             }
             catch (InvalidOperationException)
             {
@@ -10178,7 +10178,7 @@ namespace PrePoMax
                 //
                 if (this.InvokeRequired)
                 {
-                    this.Invoke((MethodInvoker)delegate () { GetDefaultJob(out analysisJob); });
+                    this.Invoke((System.Windows.Forms.MethodInvoker)delegate () { GetDefaultJob(out analysisJob); });
                 }
                 else
                 {
@@ -10466,8 +10466,8 @@ namespace PrePoMax
                 frmGetValue.MinValue = 25;
                 frmGetValue.MaxValue = 255;
                 SetFormLocation(frmGetValue);
-                OrderedDictionary<string, double> presetValues =
-                    new OrderedDictionary<string, double>("Preset Transparency Values", StringComparer.OrdinalIgnoreCase);
+                CaeGlobals.OrderedDictionary<string, double> presetValues =
+                    new CaeGlobals.OrderedDictionary<string, double>("Preset Transparency Values", StringComparer.OrdinalIgnoreCase);
                 presetValues.Add("Semi-transparent", 128);
                 presetValues.Add("Opaque", 255);
                 string desc = "Enter the transparency between 0 and 255.\n" + "(0 - transparent; 255 - opaque)";
@@ -12580,7 +12580,7 @@ namespace PrePoMax
             double[] up = null;
             double ps = 1;
             //
-            if (this.InvokeRequired) this.Invoke((MethodInvoker)delegate
+            if (this.InvokeRequired) this.Invoke((System.Windows.Forms.MethodInvoker)delegate
             {
                 _vtk.GetViewParameters(out pos, out foc, out up, out ps);
             });
@@ -13840,14 +13840,14 @@ namespace PrePoMax
 
         #region Invoke  ############################################################################################################
         // Invoke
-        private void InvokeMarshaled(MethodInvoker method)
+        private void InvokeMarshaled(System.Windows.Forms.MethodInvoker method)
         {
             // Control.Invoke rethrows with a plain throw, which replaces the stack trace of the exception with
             // the one of the marshalling call, so the frames that actually failed on the user interface thread
             // are captured here and restored by the rethrow
             ExceptionDispatchInfo capturedException = null;
             //
-            this.Invoke((MethodInvoker)delegate ()
+            this.Invoke((System.Windows.Forms.MethodInvoker)delegate ()
             {
                 try
                 {

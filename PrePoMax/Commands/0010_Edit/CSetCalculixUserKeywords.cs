@@ -27,11 +27,11 @@ namespace PrePoMax.Commands
     class CSetCalculixUserKeywords : PreprocessCommand
     {
         // Variables                                                                                                                
-        [PmxKey(0)] private OrderedDictionary<int[], Calculix.CalculixUserKeyword> _userKeywords;   //ISerializable
+        [PmxKey(0)] private CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword> _userKeywords;   //ISerializable
 
 
         // Constructor                                                                                                              
-        public CSetCalculixUserKeywords(OrderedDictionary<int[], Calculix.CalculixUserKeyword> userKeywords)
+        public CSetCalculixUserKeywords(CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword> userKeywords)
             : base("Set CalculiX user keywords")
         {
             _userKeywords = userKeywords.DeepClone();
@@ -48,9 +48,9 @@ namespace PrePoMax.Commands
                         {
                             // Compatibility for version v.0.5.1
                             cukd.OnDeserialization(null);
-                            _userKeywords = new OrderedDictionary<int[], Calculix.CalculixUserKeyword>("User CalculiX keywords", cukd);
+                            _userKeywords = new CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword>("User CalculiX keywords", cukd);
                         }
-                        else if (entry.Value is OrderedDictionary<int[], Calculix.CalculixUserKeyword> cukod)
+                        else if (entry.Value is CaeGlobals.OrderedDictionary<int[], Calculix.CalculixUserKeyword> cukod)
                             _userKeywords = cukod;
                         else if (entry.Value == null) _userKeywords = null;
                         else throw new NotSupportedException();
