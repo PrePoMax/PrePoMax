@@ -11,6 +11,9 @@
 #    take the size from each other through their structured grids; set Free they hold about as many nodes as by Netgen;
 #  - the rectangle and the box are set Free and Transfinite against the setting of gmsh, Netgen, QuadWild and the
 #    tetrahedral gmsh item, the L-shaped face Free against the submapping, and the face two boxes share on either one;
+#  - three boxes swept one on top of the other are set Free and Transfinite on the source, the faces between them and the
+#    end, which hold the same mesh whichever of them is selected, and so is a ring of four cells swept around its axis,
+#    where every face between two cells is a source and a target;
 #  - the four triangle patterns lay the diagonals they name;
 #  - the faces that cannot be meshed as asked are refused and the mesh there was is kept;
 #  - the item reads back and is replaced; Test_Journal_Mesh_Setup checks its journal.
@@ -19,6 +22,7 @@
 #
 #Expected process exit code 0.
 
+import math
 import os
 import shutil
 import tempfile
@@ -64,8 +68,27 @@ def boxes():
     OCC.Fragment(dimtags(3, [box(0, 0, 0, 10, 8, 6)]), dimtags(3, [box(0, 0, 6, 10, 8, 6)]), None, None, True, True)
 
 
+def stack():
+    OCC.Fragment(dimtags(3, [box(0, 0, 0, 10, 8, 6)]), dimtags(3, [box(0, 0, 6, 10, 8, 6), box(0, 0, 12, 10, 8, 6)]),
+                 None, None, True, True)
+
+
+def ring():
+    """Four quarters of a ring around z with a rectangular section of 10 x 8."""
+    section = face([(10, 0, 0), (20, 0, 0), (20, 0, 8), (10, 0, 8)])
+    quarters = []
+    for i in range(4):
+        turned = OCC.Revolve(dimtags(2, [section]), 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, math.pi / 2, None, Array[Int32]([]),
+                             Array[Double]([]), False)
+        quarters.append([t.Item2 for t in turned if t.Item1 == 3][0])
+        section = turned[0].Item2
+    OCC.Fragment(dimtags(3, quarters[:1]), dimtags(3, quarters[1:]), None, None, True, True)
+
+
 MODELS = {
     "block": block,
+    "stack": stack,
+    "ring": ring,
     "boxes": boxes,
     "box": lambda: box(0, 0, 0, 10, 8, 6),
     "rectangle": lambda: face([(0, 0, 0), (8, 0, 0), (8, 4, 0), (0, 4, 0)]),
@@ -249,7 +272,7 @@ def test_block(folder):
     check(is_grid(cube.name, TOP), "the transfinite source is no grid")
     items().replace_face_meshing("Faces", mesh_type="Free")
     generate_ok(compound, "the swept block with a free source")
-    # Walls and targets
+    # Walls and the target
     items().replace_face_meshing("Faces", selection=select_faces(cube, [(0, 7.5)]), mesh_type="Transfinite")
     generate_ok(compound, "the swept block with a transfinite side")
     items().replace_face_meshing("Faces", mesh_type="Free")
@@ -257,7 +280,7 @@ def test_block(folder):
     for mesh_type in ["Free", "Transfinite"]:
         for cell in cells:
             items().replace_face_meshing("Faces", selection=select_faces(cell, [(1, 1.0)]), mesh_type=mesh_type)
-            generate_refused(compound, ["target", "source"], "a %s target selected on %s" % (mesh_type, cell.name))
+            generate_ok(compound, "a %s target selected on %s" % (mesh_type, cell.name))
     # A face with six corners
     items().replace_face_meshing("Faces", selection=select_faces(big, [TOP]), mesh_type="Transfinite")
     generate_refused(compound, ["surface", big.name, "corner"], "a transfinite face with the cut of the cube")
@@ -387,6 +410,56 @@ def test_solids(folder):
     generate_refused(compound, ["Face_A", "Face_B"], "two items that ask for different meshes")
 
 
+def get_plane_nodes(part_name, plane):
+    axis, value = plane
+    return sorted(tuple(round(float(c[i]), 4) for i in range(3) if i != axis)
+                  for c in pmx.model.parts[part_name].get_node_coordinates() if abs(c[axis] - value) < 1e-6)
+
+
+def check_line(compound, faces, what):
+    """Every face of the line gives all of them the same mesh, free or a grid as asked."""
+    for mesh_type in ["Free", "Transfinite"]:
+        meshes = []
+        for cell, plane in faces:
+            items().add_face_meshing("Face", select_faces(cell, [plane]), mesh_type=mesh_type)
+            generate_ok(compound, "%s set %s on %s" % (what, mesh_type, cell.name))
+            for other, other_plane in faces:
+                check(is_grid(other.name, other_plane) == (mesh_type == "Transfinite"),
+                      "%s set %s on %s: the mesh of the face at %s is wrong" % (what, mesh_type, cell.name, other_plane))
+            meshes.append([get_plane_nodes(other.name, other_plane) for other, other_plane in faces])
+            items().remove(["Face"])
+        print("%s, %s: %s nodes" % (what, mesh_type, [len(nodes) for nodes in meshes[0]]))
+        check(all(mesh == meshes[0] for mesh in meshes), what + " depends on the face that is set " + mesh_type)
+
+
+def test_sweep_line(folder):
+    open_model(folder, "stack")
+    compound = get_compound()
+    cells = sorted(get_cells(compound), key=lambda cell: min(c[2] for c in cell.get_face_data().centroids))
+    items().add_meshing_parameters("Size", select_parts([compound]), relative_size=False, max_size=1.5, min_size=0.1,
+                                   second_order=False)
+    for element_type in ["source at the top", "source at the bottom"]:
+        source = (cells[2], (2, 18.0)) if element_type == "source at the top" else (cells[0], (2, 0.0))
+        items().add_sweep_mesh("Mesher", select_faces(source[0], [source[1]]), transfinite_four_sided=False)
+        check_line(compound, [(cells[0], (2, 0.0)), (cells[0], (2, 6.0)), (cells[1], (2, 6.0)), (cells[2], (2, 12.0)),
+                              (cells[2], (2, 18.0))], "the stack with its " + element_type)
+        # Two faces of the line that ask for different meshes, and for the same
+        items().add_face_meshing("Face_A", select_faces(cells[0], [(2, 0.0)]), mesh_type="Free")
+        items().add_face_meshing("Face_B", select_faces(cells[2], [(2, 18.0)]), mesh_type="Transfinite")
+        generate_refused(compound, ["Face_A", "Face_B", "same mesh"], "two ends that ask for different meshes")
+        items().replace_face_meshing("Face_B", mesh_type="Free")
+        generate_ok(compound, "two ends that ask for the same mesh")
+        items().remove(["Face_A", "Face_B", "Mesher"])
+    # The ring
+    open_model(folder, "ring")
+    compound = get_compound()
+    cells = get_cells(compound)
+    items().add_meshing_parameters("Size", select_parts([compound]), relative_size=False, max_size=2.0, min_size=0.1,
+                                   second_order=False)
+    items().add_sweep_mesh("Mesher", select_faces(cells[0], [(1, 0.0)]), transfinite_four_sided=False)
+    check_line(compound, [(cell, (axis, 0.0)) for cell in cells for axis in (0, 1)], "the ring")
+
+
 def test_item(folder):
     open_model(folder, "rectangle")
     shell = parts().first()
@@ -417,7 +490,7 @@ def test_item(folder):
 
 folder = tempfile.mkdtemp(prefix="pytest_face_control_")
 try:
-    for test in [test_item, test_rectangle, test_ell, test_solids, test_block]:
+    for test in [test_item, test_rectangle, test_ell, test_solids, test_block, test_sweep_line]:
         print("==== " + test.__name__)
         test(folder)
 finally:

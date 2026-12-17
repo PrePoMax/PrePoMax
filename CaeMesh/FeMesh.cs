@@ -5140,8 +5140,11 @@ namespace CaeMesh
                         gmshData.FaceVertexNodeIdsFaceId[vertexIds] = new List<GmshIdLocation>() { idLocation };
                 }
             }
-            FaceMeshingSettings faceMeshing = new FaceMeshingSettings(this, partNames.Select(name => _parts[name]).ToArray(),
-                                                                      meshSetupItems);
+            BasePart[] parts = partNames.Select(name => _parts[name]).ToArray();
+            SweepMesh sweepMesh = gmshData.GmshSetupItems?.OfType<SweepMesh>().FirstOrDefault();
+            FaceMeshingSettings faceMeshing = new FaceMeshingSettings(this, parts, meshSetupItems);
+            if (sweepMesh != null) faceMeshing.CarryAlongSweep(sweepMesh.BlockSourceSurfaceIds, sweepMesh.BlockSideSurfaceIds,
+                                                               sweepMesh.BlockTargetSurfaceIds, this, parts);
             if (!faceMeshing.IsEmpty)
             {
                 gmshData.FreeFaceIds = faceMeshing.FreeFaceIds;
@@ -5167,14 +5170,13 @@ namespace CaeMesh
                 gmshData.PatchFaces = GetPatchFacesForGmsh(partNames, gmshData);
             }
             // So are the sources of a sweep
-            SweepMesh sweepMesh = gmshData.GmshSetupItems?.OfType<SweepMesh>().FirstOrDefault();
             if (sweepMesh != null && sweepMesh.BlockSourceSurfaceIds != null)
             {
                 HashSet<int> sourceSurfaceIds = new HashSet<int>(sweepMesh.BlockSourceSurfaceIds.SelectMany(ids => ids));
                 HashSet<int> structuredFaceIds = GetSweepStructuredFaceIds(partNames, sourceSurfaceIds);
                 faceMeshing.LeaveToMesher((sweepMesh.BlockSideSurfaceIds ?? new int[0][])
                                           .Concat(sweepMesh.BlockTargetSurfaceIds ?? new int[0][]).SelectMany(ids => ids),
-                                          this, partNames.Select(name => _parts[name]).ToArray());
+                                          sourceSurfaceIds, this, parts);
                 gmshData.TransfiniteFaces = GetTransfiniteFacesForGmsh(partNames, sweepMesh, structuredFaceIds,
                                                                        faceMeshing);
                 if (sweepMesh.TransfiniteSubmapped)

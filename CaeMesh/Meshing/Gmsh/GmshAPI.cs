@@ -1807,8 +1807,7 @@ namespace CaeMesh
             CheckSweepFaceMeshing();
         }
         /// <summary>
-        /// Refuses what the face meshing items ask of the faces of the blocks that the sweep cannot give them: a wall is
-        /// always structured, and a target is the copy of its source.
+        /// Refuses a wall of the blocks that was set free: the layers of the sweep need its grid.
         /// </summary>
         private void CheckSweepFaceMeshing()
         {
@@ -1818,15 +1817,6 @@ namespace CaeMesh
                     throw new CaeException(FaceMeshingSettings.GetRefusal("Surface " + surfaceId, FaceMeshingTypeEnum.Free,
                                                                           "it is a side of " + block.GetDescription() +
                                                                           ", which needs the grid of its layers"));
-                foreach (var surfaceId in block.TargetSurfaceIds)
-                {
-                    if (!IsSetFree(surfaceId) && !IsSetTransfinite(surfaceId)) continue;
-                    throw new CaeException(FaceMeshingSettings.GetRefusal("Surface " + surfaceId,
-                        IsSetFree(surfaceId) ? FaceMeshingTypeEnum.Free : FaceMeshingTypeEnum.Transfinite,
-                        "it is the target of " + block.GetDescription() + " and takes the mesh of its source. Select " +
-                        string.Join(", ", block.SourceSurfaceIds.OrderBy(id => id).Select(id => "Surface " + id)) +
-                        " instead"));
-                }
             }
         }
         // Face meshing
@@ -1874,6 +1864,8 @@ namespace CaeMesh
             if (_gmshData.TransfiniteFaceIdPattern == null) return;
             //
             HashSet<int> structuredIds = new HashSet<int>(blocks.SelectMany(block => block.WallSurfaceIds));
+            // A target copies its source, which was set transfinite with it
+            structuredIds.UnionWith(blocks.Where(block => !block.ClosesRing).SelectMany(block => block.TargetSurfaceIds));
             structuredIds.UnionWith(_transfiniteSurfaceIds);
             structuredIds.UnionWith(_tetrahedralTransfiniteSurfaceIds);
             structuredIds.UnionWith(_sources.Structured.Keys);

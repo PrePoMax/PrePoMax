@@ -82,9 +82,7 @@ namespace CaeMesh
         private void Add(int faceId, FaceMeshing item, Dictionary<int, BasePart> partIdPart)
         {
             FaceMeshing other;
-            if (_faceIdItem.TryGetValue(faceId, out other) &&
-                (other.Type != item.Type || (item.Type == FaceMeshingTypeEnum.Transfinite &&
-                                             other.TrianglePattern != item.TrianglePattern)))
+            if (_faceIdItem.TryGetValue(faceId, out other) && !AskTheSame(other, item))
                 throw new CaeException("The mesh setup items " + other.Name + " and " + item.Name + " ask for different " +
                                        "meshes on " + GetFaceName(faceId, partIdPart) + ". Keep the surface in one of them.");
             _faceIdItem[faceId] = item;
@@ -95,10 +93,100 @@ namespace CaeMesh
                    partIdPart[FeMesh.GetPartIdFromGmshTopologyId(faceId)].Name;
         }
         /// <summary>
-        /// Leaves the faces whose mesh is not decided by the detection of structured faces - the sides and the targets of
-        /// a sweep - to the mesher, which accepts or refuses what is asked of them.
+        /// Carries the settings along the lines of faces the blocks of a sweep copy one mesh over. What is asked of a target
+        /// is asked of its sources, down to the ones that are meshed, and a target of free sources is free as well. A block
+        /// of several sources does not tell which of them a target copies, so there the target asks it of every source that
+        /// has no setting of its own.
         /// </summary>
-        public void LeaveToMesher(IEnumerable<int> faceIds, FeMesh geometry, BasePart[] parts)
+        public void CarryAlongSweep(int[][] sourceFaceIds, int[][] sideFaceIds, int[][] targetFaceIds, FeMesh geometry,
+                                    BasePart[] parts)
+        {
+            if (IsEmpty || sourceFaceIds == null || targetFaceIds == null) return;
+            //
+            Dictionary<int, BasePart> partIdPart = parts.ToDictionary(part => part.PartId, part => part);
+            Dictionary<int, int> sharedFaceIds = geometry.GetSharedSurfaceIds(parts);
+            Func<int, int> getFirstId = id => sharedFaceIds.TryGetValue(id, out int sharedId) ? Math.Min(id, sharedId) : id;
+            int[][] sources = sourceFaceIds.Select(ids => ids.Select(getFirstId).Distinct().ToArray()).ToArray();
+            int[][] targets = targetFaceIds.Select(ids => ids.Select(getFirstId).Distinct().ToArray()).ToArray();
+            HashSet<int> sides = new HashSet<int>((sideFaceIds ?? new int[0][]).SelectMany(ids => ids).Select(getFirstId));
+            HashSet<int> selectedIds = new HashSet<int>(_faceIdItem.Keys.Select(getFirstId));
+            Action<int, FaceMeshing> set = (faceId, item) =>
+            {
+                _faceIdItem[faceId] = item;
+                if (sharedFaceIds.TryGetValue(faceId, out int sharedId)) _faceIdItem[sharedId] = item;
+            };
+            // From the targets to their sources
+            Dictionary<int, int> faceIdSelectedId = selectedIds.ToDictionary(id => id, id => id);
+            Queue<int> faceIds = new Queue<int>(selectedIds.OrderBy(id => id));
+            while (faceIds.Count > 0)
+            {
+                int faceId = faceIds.Dequeue();
+                FaceMeshing item = _faceIdItem[faceId];
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    if (!targets[i].Contains(faceId) || sources[i].Contains(faceId)) continue;
+                    //
+                    bool carried = false;
+                    int otherId = -1;
+                    foreach (var sourceId in sources[i])
+                    {
+                        FaceMeshing other;
+                        if (_faceIdItem.TryGetValue(sourceId, out other))
+                        {
+                            if (AskTheSame(other, item)) carried = true;
+                            else if (sources[i].Length > 1 && selectedIds.Contains(sourceId)) otherId = sourceId;
+                            else ThrowSweepConflict(faceIdSelectedId[faceId], faceIdSelectedId[sourceId], partIdPart);
+                            continue;
+                        }
+                        if (item.Type == FaceMeshingTypeEnum.Free && sides.Contains(sourceId))
+                            throw new CaeException(GetRefusal(GetFaceName(faceIdSelectedId[faceId], partIdPart), item.Type,
+                                                              "the sweep copies its mesh from " +
+                                                              GetFaceName(sourceId, partIdPart) + ", which is a side of " +
+                                                              "another swept cell and needs the grid of its layers"));
+                        set(sourceId, item);
+                        faceIdSelectedId[sourceId] = faceIdSelectedId[faceId];
+                        faceIds.Enqueue(sourceId);
+                        carried = true;
+                    }
+                    if (!carried) ThrowSweepConflict(faceIdSelectedId[faceId], otherId, partIdPart);
+                }
+            }
+            // From the free sources to their targets
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    FaceMeshing item;
+                    if (!sources[i].All(id => _faceIdItem.TryGetValue(id, out item) &&
+                                              item.Type == FaceMeshingTypeEnum.Free)) continue;
+                    foreach (var targetId in targets[i].Where(id => !_faceIdItem.ContainsKey(id) && !sides.Contains(id)))
+                    {
+                        set(targetId, _faceIdItem[sources[i][0]]);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        private void ThrowSweepConflict(int faceId, int otherFaceId, Dictionary<int, BasePart> partIdPart)
+        {
+            throw new CaeException("The mesh setup items " + _faceIdItem[faceId].Name + " and " +
+                                   _faceIdItem[otherFaceId].Name + " ask for different meshes on " +
+                                   GetFaceName(faceId, partIdPart) + " and " + GetFaceName(otherFaceId, partIdPart) +
+                                   ", which the sweep gives the same mesh. Keep one of the surfaces or set both alike.");
+        }
+        private static bool AskTheSame(FaceMeshing item, FaceMeshing other)
+        {
+            return item.Type == other.Type && (item.Type == FaceMeshingTypeEnum.Free ||
+                                               item.TrianglePattern == other.TrianglePattern);
+        }
+        /// <summary>
+        /// Leaves the faces whose mesh is not decided by the detection of structured faces - the sides and the targets of
+        /// a sweep - to the mesher, which accepts or refuses what is asked of them. A target that is a source as well is
+        /// detected, since it may be the one a ring of cells starts from.
+        /// </summary>
+        public void LeaveToMesher(IEnumerable<int> faceIds, HashSet<int> sourceFaceIds, FeMesh geometry, BasePart[] parts)
         {
             if (IsEmpty) return;
             //
@@ -106,8 +194,11 @@ namespace CaeMesh
             foreach (var faceId in faceIds)
             {
                 int sharedFaceId;
+                bool isShared = sharedFaceIds.TryGetValue(faceId, out sharedFaceId);
+                if (sourceFaceIds.Contains(faceId) || (isShared && sourceFaceIds.Contains(sharedFaceId))) continue;
+                //
                 _undetectedFaceIds.Add(faceId);
-                if (sharedFaceIds.TryGetValue(faceId, out sharedFaceId)) _undetectedFaceIds.Add(sharedFaceId);
+                if (isShared) _undetectedFaceIds.Add(sharedFaceId);
             }
         }
         public bool IsLeftToMesher(int faceId, BasePart part)
