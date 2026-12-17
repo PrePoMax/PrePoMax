@@ -37,6 +37,7 @@
   <ItemGroup>
     <Compile Include="Gmsh.cs" />
     <Compile Include="Gmsh.Logger.cs" />
+    <Compile Include="Gmsh.Model.cs" />
     <Compile Include="Gmsh.Option.cs" />
     <Compile Include="GmshException.cs" />
     <Compile Include="GmshMarshal.cs" />
