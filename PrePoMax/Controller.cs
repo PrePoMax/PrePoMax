@@ -148,6 +148,7 @@ namespace PrePoMax
         [NonSerialized] private int _numOfAutomaticSplitFaces;
         [NonSerialized] private Dictionary<string, MeshTypeEnum[]> _effectiveMeshTypes;
         [NonSerialized] private bool _meshTypesDetectionDeferred;
+        [NonSerialized] private readonly object _meshTypesDetectionLock = new object();
         [NonSerialized] private Dictionary<string, KeyValuePair<string, SweepMesh>> _defaultSweepMeshes;
         [NonSerialized] private int _openedPmxVersion;
         [NonSerialized] private bool _defaultMeshTypesDisabled;
@@ -15090,28 +15091,33 @@ namespace PrePoMax
         /// </summary>
         private void DetectMeshTypes()
         {
-            _meshTypesDetectionDeferred = false;
-            if (_model == null || _model.AreMeshTypesDetected()) return;
-            _effectiveMeshTypes = null;
-            _defaultSweepMeshes = null;
-            //
-            try
+            Stopwatch watch = Stopwatch.StartNew();
+            // A recognition left for the first reader may be asked for by two threads at once - a drawing of the
+            // geometry and a meshing - and only one of them may write the mesh types of the parts. The time is written
+            // out after the lock, since the output waits for the user interface thread, which may be waiting here
+            lock (_meshTypesDetectionLock)
             {
-                Stopwatch watch = Stopwatch.StartNew();
-                _model.DetectMeshTypes();
-                watch.Stop();
+                _meshTypesDetectionDeferred = false;
+                if (_model == null || _model.AreMeshTypesDetected()) return;
+                _effectiveMeshTypes = null;
+                _defaultSweepMeshes = null;
                 //
-                if (watch.ElapsedMilliseconds > 1000)
+                try
                 {
-                    _form.WriteDataToOutput("Recognizing the mesh type of the geometry parts took " +
-                                            Math.Round(watch.Elapsed.TotalSeconds, 1) + " s.");
+                    _model.DetectMeshTypes();
+                }
+                catch (Exception ex)
+                {
+                    // The recognition only colors the parts and speeds up the sweep setup item, so a part it
+                    // cannot recognize must not stop the geometry from being drawn
+                    Debug.WriteLine(ex);
                 }
             }
-            catch (Exception ex)
+            watch.Stop();
+            if (watch.ElapsedMilliseconds > 1000)
             {
-                // The recognition only colors the parts and speeds up the sweep setup item, so a part it
-                // cannot recognize must not stop the geometry from being drawn
-                Debug.WriteLine(ex);
+                _form.WriteDataToOutput("Recognizing the mesh type of the geometry parts took " +
+                                        Math.Round(watch.Elapsed.TotalSeconds, 1) + " s.");
             }
         }
         /// <summary>
