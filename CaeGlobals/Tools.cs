@@ -123,18 +123,26 @@ namespace CaeGlobals
             return System.Windows.Forms.Application.StartupPath;
 #endif
         }
-        // Path.GetFullPath of .NET Framework refuses a path with a character Windows does not allow in it or with a colon
-        // after the volume, and the callers rely on it to validate a path; .NET leaves both to the file system
+        // The Path methods of .NET Framework refuse a path with a character Windows does not allow in it, and its
+        // GetFullPath also one with a colon after the volume; the callers rely on that to validate a path, while .NET
+        // leaves both to the file system. On net48 the Path method that follows does the check
+        public static void CheckPathCharacters(string path)
+        {
+#if NET
+            if (path == null) return;
+            foreach (char character in path)
+            {
+                if (character < 32 || character == '"' || character == '<' || character == '>' || character == '|')
+                    throw new ArgumentException("Illegal characters in path.");
+            }
+#endif
+        }
         public static string GetFullPath(string path)
         {
 #if NET
             if (path != null)
             {
-                foreach (char character in path)
-                {
-                    if (character < 32 || character == '"' || character == '<' || character == '>' || character == '|')
-                        throw new ArgumentException("Illegal characters in path.");
-                }
+                CheckPathCharacters(path);
                 int volumeEnd = path.StartsWith(@"\\?\") ? 6 : 2;
                 if (path.Length > volumeEnd && path.IndexOf(':', volumeEnd) >= 0)
                     throw new NotSupportedException("The given path's format is not supported.");

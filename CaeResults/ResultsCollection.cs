@@ -207,6 +207,7 @@ namespace CaeResults
             string foundName = null;
             try
             {
+                Tools.CheckPathCharacters(name);
                 fileName = Path.GetFileName(name);
                 foreach (var entry in _results)
                 {

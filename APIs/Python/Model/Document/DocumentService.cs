@@ -528,6 +528,7 @@ namespace APIs.Python.Model
                 string fullFileName;
                 try
                 {
+                    Tools.CheckPathCharacters(fileName);
                     fullFileName = Path.Combine(workDirectory == null ? "" : workDirectory, fileName);
                 }
                 catch (ArgumentException ex)

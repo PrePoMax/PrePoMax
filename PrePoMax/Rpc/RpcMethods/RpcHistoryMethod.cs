@@ -116,6 +116,7 @@ namespace PrePoMax.Rpc
             string extension;
             try
             {
+                Tools.CheckPathCharacters(journalFile);
                 extension = Path.GetExtension(journalFile);
             }
             catch (ArgumentException exception)

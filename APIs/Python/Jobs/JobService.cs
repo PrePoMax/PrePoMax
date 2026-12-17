@@ -248,9 +248,9 @@ namespace APIs.Python
             string workDirectory;
             try
             {
-                string inputFileName = Path.Combine(ownWorkDirectory ? job.WorkDirectory
-                                                                     : _jobGateway.GetWorkDirectory(),
-                                                    job.Name + ".inp");
+                string jobWorkDirectory = ownWorkDirectory ? job.WorkDirectory : _jobGateway.GetWorkDirectory();
+                Tools.CheckPathCharacters(jobWorkDirectory);
+                string inputFileName = Path.Combine(jobWorkDirectory, job.Name + ".inp");
                 workDirectory = Path.GetDirectoryName(inputFileName);
             }
             catch (Exception exception) when (IsPathException(exception))
