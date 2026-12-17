@@ -987,8 +987,13 @@ namespace PrePoMax
                         else if (!scriptMode && !_hideWindow && _controller.Settings.General.OpenLastFile)
                             fileName = _controller.OpenedFileName;
                     }
-                    // Only the model given on the command line is opened before the dialogs are created
-                    if (fileName == null || fileName != _cmdOptions.FileName || !IsStartupPmxOpen()) CreateForms();
+                    // Only the model given on the command line is opened before the dialogs are created, and its read
+                    // started at start is let go as soon as another file is opened instead
+                    if (fileName == null || fileName != _cmdOptions.FileName || !IsStartupPmxOpen())
+                    {
+                        Controller.DiscardStartedPmxFileRead();
+                        CreateForms();
+                    }
                     //
                     if (File.Exists(fileName))
                     {
