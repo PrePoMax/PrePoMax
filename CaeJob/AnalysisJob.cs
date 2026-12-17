@@ -19,7 +19,6 @@ using System.Management;
 using System.ComponentModel;
 using CaeGlobals;
 using System.Runtime.Serialization;
-using System.Security.RightsManagement;
 using System.Windows;
 using System.Windows.Forms;
 using System.Runtime.InteropServices;
