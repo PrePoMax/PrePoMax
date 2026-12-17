@@ -49,14 +49,13 @@ namespace GmshCommon
             _encoding.GetBytes(text, 0, text.Length, bytes, 0);
             return bytes;
         }
-        public static string ToManaged(IntPtr text)
+        public static unsafe string ToManaged(IntPtr text)
         {
             if (text == IntPtr.Zero) return string.Empty;
+            sbyte* bytes = (sbyte*)text;
             int length = 0;
-            while (Marshal.ReadByte(text, length) != 0) length++;
-            byte[] bytes = new byte[length];
-            Marshal.Copy(text, bytes, 0, length);
-            return _encoding.GetString(bytes);
+            while (bytes[length] != 0) length++;
+            return new string(bytes, 0, length, _encoding);
         }
         public static string[] ToStringArray(IntPtr texts, IntPtr count)
         {
