@@ -41,6 +41,7 @@
     <Compile Include="Gmsh.Model.Geo.cs" />
     <Compile Include="Gmsh.Model.Mesh.cs" />
     <Compile Include="Gmsh.Model.Mesh.Field.cs" />
+    <Compile Include="Gmsh.Model.OCC.cs" />
     <Compile Include="Gmsh.Option.cs" />
     <Compile Include="GmshException.cs" />
     <Compile Include="GmshMarshal.cs" />
