@@ -20,7 +20,6 @@ using System.Reflection;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Drawing;
-using System.Runtime.InteropServices.WindowsRuntime;
 using System.Data;
 
 namespace CaeGlobals
