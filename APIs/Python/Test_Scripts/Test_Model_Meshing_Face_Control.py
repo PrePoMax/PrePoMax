@@ -14,7 +14,8 @@
 #  - three boxes swept one on top of the other are set Free and Transfinite on the source, the faces between them and the
 #    end, which hold the same mesh whichever of them is selected, and so is a ring of four cells swept around its axis,
 #    where every face between two cells is a source and a target;
-#  - the four triangle patterns lay the diagonals they name;
+#  - the four triangle patterns lay the diagonals they name, the same by gmsh and by Netgen: on a rectangle started at
+#    each of its corners and turned over, a quarter of a cylinder, a polar triangle and all the faces of a box;
 #  - the faces that cannot be meshed as asked are refused and the mesh there was is kept;
 #  - the item reads back and is replaced; Test_Journal_Mesh_Setup checks its journal.
 #
@@ -85,8 +86,23 @@ def ring():
     OCC.Fragment(dimtags(3, quarters[:1]), dimtags(3, quarters[1:]), None, None, True, True)
 
 
+def quarter_cylinder():
+    ids = [OCC.AddPoint(*point) for point in [(6, 0, 0), (6, 0, 8)]]
+    OCC.Revolve(dimtags(1, [OCC.AddLine(*ids)]), 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, math.pi / 2, None, Array[Int32]([]),
+                Array[Double]([]), False)
+
+
+CORNERS = [(0, 0, 0), (8, 0, 0), (8, 4, 0), (0, 4, 0)]
+TRIANGLE = [(0, 0, 0), (8, 0, 0), (4, 7, 0)]
 MODELS = {
     "block": block,
+    "turned_1": lambda: face(CORNERS[1:] + CORNERS[:1]),
+    "turned_2": lambda: face(CORNERS[2:] + CORNERS[:2]),
+    "turned_3": lambda: face(CORNERS[3:] + CORNERS[:3]),
+    "reversed": lambda: face(CORNERS[::-1]),
+    "cylinder": quarter_cylinder,
+    "triangle": lambda: face(TRIANGLE),
+    "triangle_reversed": lambda: face(TRIANGLE[::-1]),
     "stack": stack,
     "ring": ring,
     "boxes": boxes,
@@ -331,9 +347,91 @@ def test_rectangle(folder):
     check(len(set(patterns["AlternateLeft"].values())) == 2, "the diagonals must alternate")
     items().remove(["Mesher"])
     items().add_netgen_mesh("Mesher", select_parts([shell]), quad_dominated=False)
-    generate_refused(shell, ["pattern", "Netgen"], "a triangle pattern by Netgen")
+    generate_ok(shell, "a triangle pattern by Netgen")
     items().replace_netgen_mesh("Mesher", quad_dominated=True)
     generate_ok(shell, "a triangle pattern on the quadrilaterals of Netgen")
+
+
+def get_surface_edges(part_name):
+    """The nodes and the edges of the triangles of a shell, or of the triangles that bound a solid."""
+    part = pmx.model.parts[part_name]
+    xyz = dict(zip([int(i) for i in part.get_node_ids()], [[float(x) for x in c] for c in part.get_node_coordinates()]))
+    count = {}
+    for ids in elements_of(part):
+        triangles = [ids] if len(ids) == 3 else [[ids[k] for k in range(4) if k != skip] for skip in range(4)]
+        for triangle in triangles:
+            key = tuple(sorted(triangle))
+            count[key] = count.get(key, 0) + 1
+    edges = set()
+    for key, number in count.items():
+        if number == 1: edges.update([key[:2], key[1:], (key[0], key[2])])
+    used = set(i for edge in edges for i in edge)
+    return dict((i, xyz[i]) for i in used), edges
+
+
+def check_same_diagonals(first, second, what):
+    nodes, edges = first
+    others, other_edges = second
+    check(len(nodes) == len(others), "%s: %d and %d nodes" % (what, len(nodes), len(others)))
+    other_id = {}
+    for i, a in nodes.items():
+        other_id[i] = min(others, key=lambda j: sum((a[k] - others[j][k]) ** 2 for k in range(3)))
+    check(len(set(other_id.values())) == len(nodes), what + ": the grids have other nodes")
+    mapped = set(tuple(sorted((other_id[a], other_id[b]))) for a, b in edges)
+    different = len(mapped - other_edges)
+    print("%s: %d edges, %d differ" % (what, len(edges), different))
+    return different
+
+
+def test_patterns(folder):
+    failed = []
+    for model in ["rectangle", "turned_1", "turned_2", "turned_3", "reversed", "cylinder", "triangle",
+                  "triangle_reversed", "box"]:
+        open_model(folder, model)
+        part = parts().first()
+        polar = "Polar" if model.startswith("triangle") else "No"
+        faces = [int(i) for i in part.get_face_data().ids]
+        edges = [int(i) for i in part.get_edge_data().ids]
+        items().add_meshing_parameters("Size", select_parts([part]), relative_size=False, max_size=20.0, min_size=0.1,
+                                       second_order=False)
+        items().add_face_meshing("Face", pmx.create.selection_by_ids('geometry', 'geometry', 'surfaces', {part.id: faces}))
+        for number in [4, 5]:
+            items().add_local_mesh_size("Edges", pmx.create.selection_by_ids('geometry', 'geometry', 'edges',
+                                                                            {part.id: edges}), number_of_elements=number)
+            meshes = {}
+            for mesher in ["gmsh", "Netgen"]:
+                if mesher == "Netgen":
+                    items().add_netgen_mesh("Mesher", select_parts([part]), quad_dominated=False,
+                                            transfinite_three_sided=polar, transfinite_four_sided=True)
+                elif model == "box":
+                    items().add_tetrahedral_gmsh("Mesher", select_parts([part]), transfinite_four_sided=True)
+                else:
+                    items().add_shell_gmsh("Mesher", select_parts([part]), algorithm_recombine="None",
+                                           transfinite_three_sided=polar, transfinite_submapped=False)
+                for pattern in ["AlternateLeft", "AlternateRight", "Left", "Right"]:
+                    items().replace_face_meshing("Face", triangle_pattern=pattern)
+                    generate_ok(part, "%s of %s by %s" % (pattern, model, mesher))
+                    meshes[mesher, pattern] = get_surface_edges(part.name)
+                items().remove(["Mesher"])
+            for pattern in ["AlternateLeft", "AlternateRight", "Left", "Right"]:
+                what = "%s, %d elements a side, %s" % (model, number, pattern)
+                if check_same_diagonals(meshes["gmsh", pattern], meshes["Netgen", pattern], what) > 0: failed.append(what)
+            check(check_same_diagonals(meshes["Netgen", "Left"], meshes["Netgen", "Right"], model + ", Left and Right") > 0,
+                  "Left and Right of Netgen are the same on " + model)
+            items().remove(["Edges"])
+    check(failed == [], "gmsh and Netgen lay other diagonals on " + "; ".join(failed))
+    # The three blocks of a mapped triangle take no pattern
+    open_model(folder, "triangle")
+    part = parts().first()
+    items().add_meshing_parameters("Size", select_parts([part]), relative_size=False, max_size=1.5, min_size=0.1,
+                                   second_order=False)
+    items().add_face_meshing("Face", select_faces(part, [(2, 0.0)]), triangle_pattern="Left")
+    items().add_netgen_mesh("Mesher", select_parts([part]), quad_dominated=False, transfinite_three_sided="Mapped")
+    generate_refused(part, [part.name, "blocks", "pattern"], "a pattern on a mapped triangle by Netgen")
+    items().remove(["Mesher"])
+    items().add_shell_gmsh("Mesher", select_parts([part]), algorithm_recombine="None", transfinite_three_sided="Mapped",
+                           transfinite_submapped=False)
+    generate_refused(part, [part.name, "blocks", "pattern"], "a pattern on a mapped triangle by gmsh")
 
 
 def test_ell(folder):
@@ -490,7 +588,7 @@ def test_item(folder):
 
 folder = tempfile.mkdtemp(prefix="pytest_face_control_")
 try:
-    for test in [test_item, test_rectangle, test_ell, test_solids, test_block, test_sweep_line]:
+    for test in [test_item, test_rectangle, test_patterns, test_ell, test_solids, test_block, test_sweep_line]:
         print("==== " + test.__name__)
         test(folder)
 finally:

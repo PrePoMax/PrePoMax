@@ -350,8 +350,6 @@ namespace PrePoMax
             FaceMeshingSettings faceMeshing =
                 new FaceMeshingSettings(_controller.Model.Geometry, parts,
                                         (meshSetupItems ?? _controller.Model.Geometry.MeshSetupItems).Values);
-            // Quadrilaterals have no diagonals
-            if (!meshingParameters.QuadDominated) faceMeshing.RefusePatterns(parts, "Netgen");
             bool transfinite = meshingParameters.IsTransfiniteThreeSided || meshingParameters.TransfiniteFourSided ||
                                faceMeshing.HasTransfiniteFaces;
             if (!transfinite && pinnedEdgeCounts.Count == 0) return null;
@@ -360,7 +358,7 @@ namespace PrePoMax
                                              meshingParameters.TransfiniteThreeSided,
                                              meshingParameters.TransfiniteFourSided,
                                              meshingParameters.TransfiniteAngleDeg, pinnedEdgeCounts, sizedEdgeCounts,
-                                             faceMeshing))
+                                             faceMeshing, meshingParameters.QuadDominated))
             {
                 if (faceMeshing.HasTransfiniteFaces)
                     throw new CaeException("The surfaces of the compound part " + part.Name + " cannot be matched to the " +

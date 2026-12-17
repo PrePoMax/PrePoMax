@@ -324,8 +324,8 @@ namespace APIs.Python.Model
         [PythonAPI("Adds a face meshing item, which says how the selected CAD surfaces are meshed whatever the mesher " +
                    "item of their part asks. mesh_type is 'Transfinite', a structured grid on a surface with 3 or 4 " +
                    "sides, or 'Free', no structured grid of any kind. triangle_pattern is 'AlternateLeft' (default), " +
-                   "'AlternateRight', 'Left' or 'Right', used only with 'Transfinite'; it changes triangles only, and " +
-                   "only gmsh lays the last three. A surface that cannot be meshed as asked is refused by generate, " +
+                   "'AlternateRight', 'Left' or 'Right', used only with 'Transfinite'; it changes triangles only, " +
+                   "by gmsh and by Netgen alike. A surface that cannot be meshed as asked is refused by generate, " +
                    "with the reason.",
                    Arguments = "name: str, selection: Selection, mesh_type: str = 'Transfinite', " +
                                "triangle_pattern: str = None", Returns = "MeshSetupItem",

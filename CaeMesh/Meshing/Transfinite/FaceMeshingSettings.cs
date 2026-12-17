@@ -217,22 +217,10 @@ namespace CaeMesh
             return _faceIdItem.TryGetValue(FeMesh.GmshTopologyId(faceId, part.PartId), out item) &&
                    item.Type == FaceMeshingTypeEnum.Transfinite;
         }
-        /// <summary>
-        /// Refuses a triangle pattern other than the default on the faces of a mesher that lays one pattern only.
-        /// </summary>
-        public void RefusePatterns(BasePart[] parts, string mesherName)
+        public TrianglePatternEnum GetTrianglePattern(int faceId, BasePart part)
         {
-            foreach (var entry in _faceIdItem)
-            {
-                if (entry.Value.Type != FaceMeshingTypeEnum.Transfinite ||
-                    entry.Value.TrianglePattern == TrianglePatternEnum.AlternateLeft) continue;
-                //
-                throw new CaeException(GetRefusal(GetFaceName(entry.Key, parts.ToDictionary(part => part.PartId,
-                                                                                           part => part)),
-                                                  FaceMeshingTypeEnum.Transfinite, mesherName + " lays only its own " +
-                                                  "triangle pattern. Set the pattern to Alternate left or mesh the part " +
-                                                  "by gmsh"));
-            }
+            return IsTransfinite(faceId, part) ? _faceIdItem[FeMesh.GmshTopologyId(faceId, part.PartId)].TrianglePattern :
+                                                 TrianglePatternEnum.AlternateLeft;
         }
         /// <summary>
         /// The message that refuses the meshing for a face that cannot be meshed as its face meshing item asks.

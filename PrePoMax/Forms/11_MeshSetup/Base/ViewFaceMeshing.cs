@@ -52,7 +52,7 @@ namespace PrePoMax.Forms
         [OrderedDisplayName(1, 10, "Triangle pattern")]
         [DescriptionAttribute("Select how the diagonals of the triangles run over the grid. Left and right depend on the " +
                               "order of the corners of the surface: use the other one to turn the diagonals. " +
-                              "Quadrilaterals are not changed. Only gmsh supports other patterns than Alternate left.")]
+                              "Quadrilaterals are not changed.")]
         [Id(2, 3)]
         public TrianglePatternEnum TrianglePattern
         {

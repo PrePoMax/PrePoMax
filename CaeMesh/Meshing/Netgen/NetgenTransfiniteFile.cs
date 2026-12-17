@@ -19,8 +19,9 @@ namespace CaeMesh
     /// The structured faces Netgen meshes, by the one definition all meshers follow, written for NetGenMesher: every
     /// face and edge by the number the modelling kernel gave it, which is the numbering Netgen meshes with, the sides of
     /// every face as chains of edges in loop order, the numbers of elements the user set on edges and the names its
-    /// messages use. A polar three-sided face names the side that starts at its collapsed corner. Netgen then detects
-    /// no structured faces of its own.
+    /// messages use. A polar three-sided face names the side that starts at its collapsed corner, and a face set
+    /// transfinite its triangle pattern, counted from its first or its collapsed corner as gmsh counts it. Netgen then
+    /// detects no structured faces of its own.
     /// </summary>
     public static class NetgenTransfiniteFile
     {
@@ -39,7 +40,7 @@ namespace CaeMesh
         public static bool Write(string fileName, FeMesh geometry, BasePart[] parts, TransfiniteThreeSidedEnum threeSided,
                                  bool fourSided, double transfiniteAngleDeg, Dictionary<int, int> pinnedEdgeCounts,
                                  Dictionary<int, int> sizedEdgeCounts = null,
-                                 FaceMeshingSettings faceMeshing = null)
+                                 FaceMeshingSettings faceMeshing = null, bool quads = false)
         {
             Dictionary<int, int> faceKernelIds;
             Dictionary<int, int> edgeKernelIds;
@@ -91,8 +92,20 @@ namespace CaeMesh
                                            TransfiniteFaceDetector.GetPolarCornerIndex(geometry, part, face) : -1;
                     int faceKernelId = faceKernelIds[FeMesh.GmshTopologyId(face.FaceId, part.PartId)];
                     faceNames[faceKernelId] = "surface " + (face.FaceId + 1) + " of " + part.Name;
+                    string pattern = "";
+                    if (!quads && faceMeshing != null && faceMeshing.IsTransfinite(face.FaceId, part))
+                    {
+                        TrianglePatternEnum trianglePattern = faceMeshing.GetTrianglePattern(face.FaceId, part);
+                        if (face.NumberOfSides == 4 || polarCornerIndex >= 0) pattern = " pattern " + trianglePattern;
+                        else if (trianglePattern != TrianglePatternEnum.AlternateLeft)
+                            throw new CaeException(FaceMeshingSettings.GetRefusal(faceNames[faceKernelId],
+                                                                                  FaceMeshingTypeEnum.Transfinite,
+                                                                                  "its grid is laid in blocks, which " +
+                                                                                  "take no triangle pattern. Set the " +
+                                                                                  "pattern to Alternate left"));
+                    }
                     faceLines.AppendLine("face " + faceKernelId + " " + face.NumberOfSides +
-                                         (polarCornerIndex >= 0 ? " polar " + polarCornerIndex : "") + " " +
+                                         (polarCornerIndex >= 0 ? " polar " + polarCornerIndex : "") + pattern + " " +
                                          faceNames[faceKernelId]);
                     int[][] sides = face.SideEdgeIds.Select(side => side.Select(edgeId =>
                                         edgeKernelIds[FeMesh.GmshTopologyId(edgeId, part.PartId)]).ToArray()).ToArray();
