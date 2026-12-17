@@ -44,8 +44,8 @@ At last change the active solution platform using the main menu: **Build** -> **
 Start the compilation and execution of the project by pressing the Start button...
 
 ## Build from the command line
-The projects are SDK style projects targeting .NET Framework 4.8 and .NET 10 (`net48;net10.0-windows`; the console
-launcher `PrePoMaxCmd` is .NET Framework 4.8 only), with their NuGet packages as `PackageReference`
+The projects are SDK style projects targeting .NET 10 (`net10.0-windows`; only the console launcher `PrePoMaxCmd`
+is .NET Framework 4.8), with their NuGet packages as `PackageReference`
 items. Visual Studio restores the packages by itself; on the command line `-restore` does it, once after a clone or a
 package change and harmlessly on every build. Use the MSBuild of Visual Studio, not `dotnet build`:
 
@@ -53,11 +53,9 @@ package change and harmlessly on every build. Use the MSBuild of Visual Studio, 
 "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe" PrePoMax.sln -restore -p:Configuration=Debug -p:Platform=x64 -m
 ```
 
-Use `-p:Configuration=Release` for a release build. One build makes both targets: the .NET Framework 4.8 output is
-`PrePoMax\bin\x64\<Configuration>`, the .NET 10 output `PrePoMax\bin\x64\<Configuration>-net10`. Both have the same
-layout: `PrePoMax.exe` and `PrePoMax.com` beside `Help`, `Meshers` and `lib`, every assembly in `lib`. In the .NET 10
-output `PrePoMax.exe` is a small host that starts `lib\PrePoMax.dll`; it needs the .NET 10 Windows Desktop runtime
-(x64) installed.
+Use `-p:Configuration=Release` for a release build. The output is `PrePoMax\bin\x64\<Configuration>`:
+`PrePoMax.exe` and `PrePoMax.com` beside `Help`, `Meshers` and `lib`, every assembly in `lib`. `PrePoMax.exe` is a
+small host that starts `lib\PrePoMax.dll`; it needs the .NET 10 Windows Desktop runtime (x64) installed.
 Settings that all projects share are in [Directory.Build.props](Directory.Build.props).
 
 Compiling PrePoMax produces a working meshing setup on its own. The Netgen, Mmg and Gmsh binaries
