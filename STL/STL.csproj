@@ -1,13 +1,13 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net48</TargetFramework>
+    <TargetFrameworks>net48;net10.0-windows</TargetFrameworks>
     <ProjectGuid>{F32F3151-1595-4211-A01E-2F7BEB34F88D}</ProjectGuid>
     <OutputType>Library</OutputType>
     <RootNamespace>QuantumConcepts.Formats.STL</RootNamespace>
     <AssemblyName>QuantumConcepts.Formats.StereoLithography</AssemblyName>
     <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
