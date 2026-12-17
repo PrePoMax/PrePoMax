@@ -88,6 +88,25 @@ namespace CaeGlobals
             plan = new PmxClassPlan(type);
             return _plans.GetOrAdd(type, plan);
         }
+        // The plans are built by reflection and by emitting the accessors of every field, which the first file read
+        // pays for every type it holds; a thread with nothing else to do builds them all beforehand
+        public static void CreateAll()
+        {
+            Type type;
+            foreach (var entry in PmxTypeRegistry.GetAllTypes())
+            {
+                type = entry.Value;
+                if (type.IsGenericTypeDefinition || type.IsEnum || type.IsInterface) continue;
+                try
+                {
+                    Get(type);
+                }
+                catch (PmxStorageException)
+                {
+                    // A type that cannot be stored is reported by the read that meets it
+                }
+            }
+        }
         public static PmxClassPlan TryGet(Type type)
         {
             PmxClassPlan plan;

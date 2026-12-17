@@ -165,6 +165,9 @@ namespace PrePoMax
                 StartTimeoutTimer(cmdOptions);
                 StartCancelListener();
                 //
+                // The storage plans are built while the main form is created, so that the first file read finds them
+                Task.Run(() => PmxClassPlan.CreateAll());
+                //
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 // The forms are laid out for what .NET Framework gives: no DPI awareness and the default font of the
