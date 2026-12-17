@@ -39,12 +39,15 @@
     <Compile Include="Gmsh.Logger.cs" />
     <Compile Include="Gmsh.Model.cs" />
     <Compile Include="Gmsh.Model.Geo.cs" />
+    <Compile Include="Gmsh.Model.Mesh.cs" />
+    <Compile Include="Gmsh.Model.Mesh.Field.cs" />
     <Compile Include="Gmsh.Option.cs" />
     <Compile Include="GmshException.cs" />
     <Compile Include="GmshMarshal.cs" />
     <Compile Include="GmshNativeLibrary.cs" />
     <Compile Include="GmshNativeMethods.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="SizeCallback.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Readme.txt" />
