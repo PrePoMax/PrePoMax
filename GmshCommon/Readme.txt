@@ -1,14 +1,18 @@
-﻿How to chanage the Gmsh version
+﻿GmshCommon
 
-1.) Download the latest Gmsh SDK and extract it
-2.) Copy the extracted folder to: ..\GmshCommon\GmshLib\deps
-3.) You can remove the folder deps\gmsh-#.#.#-Windows64-sdk\bin
-4.) In the \gmsh-#.#.#-Windows64-sdk\include folder swithch the files:
-    gmsh.h → gmsh.h_original
-    gmsh.h_cwrap → gmsh.h
-5.) In the GmshCommon project properties replace the Gmsh folder names in:
-    Configuration Properties → C/C++ → General → Additional Include Directories
-    Configuration Properties → Linker → General → Additional Include Directories
-6.) Copy the Gmsh-#.#.dll to the ..\PrePoMax\bin\x64\Debug\lib and ..\PrePoMax\bin\x64\Release\lib folders
+A C# wrapper of the Gmsh C API (include\gmshc.h of the Gmsh SDK), called through P/Invoke. GmshNativeMethods.cs
+declares the C functions the wrapper uses, in the order of gmshc.h; the classes Gmsh, Gmsh.Option, Gmsh.Model, ...
+keep the names, the overloads and the argument types of the C++/CLI wrapper they replace. An argument the C API
+needs and a method leaves out is passed with the default value the C++ API of the SDK gives it (include\gmsh.h).
 
+gmsh-4.13.dll is loaded by its full path from the folder of GmshCommon.dll (GmshNativeLibrary.cs). The build of
+PrePoMax copies it from ThirdParty into lib\, beside GmshCommon.dll and GmshCaller.exe. Strings go to Gmsh as UTF-8,
+which is what it expects for file names; the arrays Gmsh returns are copied and released with gmshFree.
 
+How to change the Gmsh version
+
+1.) Download the Gmsh SDK and extract it to ..\ThirdParty\gmsh-#.#.#-Windows64-sdk (the bin folder is not needed).
+2.) In GmshNativeMethods.cs change LibraryName to the name of the new DLL, gmsh-#.#.dll.
+3.) In the PostBuildEvent of ..\PrePoMax\PrePoMax.csproj change the line that copies the DLL into lib\.
+4.) Compare the declarations of GmshNativeMethods.cs with the new include\gmshc.h and the default values the
+    wrapper passes with the new include\gmsh.h.

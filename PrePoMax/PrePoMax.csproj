@@ -1519,7 +1519,7 @@ robocopy "$(SolutionDir)ThirdParty\netgen" "$(TargetDir)Meshers\Netgen" *.exe *.
 IF %ERRORLEVEL% GEQ 8 EXIT 1
 VER &gt; NUL
 
-rem Gmsh runtime dll is vendored in ThirdParty - the sdk it comes from is what GmshCommon links against
+rem Gmsh runtime dll is vendored in ThirdParty; GmshCommon.dll loads it from its own folder, lib
 copy "$(SolutionDir)ThirdParty\gmsh-4.13.0-Windows64-sdk\lib\gmsh-4.13.dll" "$(TargetDir)lib\gmsh-4.13.dll"
 
 rem VTK native pilot: vtkNative.dll and the VTK 9.7 DLLs it loads sit beside vtkControl.dll, which loads them by path

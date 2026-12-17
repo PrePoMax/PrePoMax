@@ -143,7 +143,8 @@ The PrePoMax is a solution which consists of 14 projects:
 *  CaeModel: classes for FE model. Model contains FE mesh + materials, sections, ...
 *  CaeResults: classes for FE results. Results contain FE mesh + field outputs, ...
 *  GmshCaller: a stand alone executable used for running the Gmsh routines
-*  GmshCommon: wrapper for the Gmsh mesher from https://github.com/tsvilans/gmsh_common 
+*  GmshCommon: C# wrapper of the C API of the Gmsh mesher, after the C++/CLI wrapper of
+   https://github.com/tsvilans/gmsh_common
 *  PrePoMax: classes for user interface
 *  PrePoMaxCmd: the console subsystem launcher deployed as PrePoMax.com, so that a command line run
    waits and receives the exit code
@@ -156,7 +157,7 @@ PrePoMax is compiled in an exe file all the other projects are compiled in dll f
 
 Alongside the projects, [ThirdParty/](ThirdParty/) holds the binaries that are not built here and
 are deployed by the build: `netgen/` (NetGenMesher and its OpenCASCADE runtime), `mmg/` (the Mmg
-executables) and `gmsh-4.13.0-Windows64-sdk/` (the Gmsh sdk that GmshCommon links against and whose
+executables) and `gmsh-4.13.0-Windows64-sdk/` (the Gmsh sdk whose C API GmshCommon calls and whose
 dll is shipped).
 
 The internal structure of the program is quite complex and there are almost no comments in the code (no time to write them) but I am using very descriptive names. Each class has its own file with .cs extension. You can browse the files in the Solution Explorer.
