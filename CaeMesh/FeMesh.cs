@@ -501,7 +501,8 @@ namespace CaeMesh
                 }
             }
             //
-            mesh.UpdateNodeIdElementIds();
+            // The map of the elements at each node is made by its first reader, so a read model is shown sooner
+            mesh._nodeIdElementIds = null;
         }
 
 
@@ -1030,15 +1031,22 @@ namespace CaeMesh
         public void UpdateNodeIdElementIds()
         {
             HashSet<int> elementIds;
-            _nodeIdElementIds = new Dictionary<int, HashSet<int>>();
+            Dictionary<int, HashSet<int>> nodeIdElementIds = new Dictionary<int, HashSet<int>>();
             foreach (var entry in _elements)
             {
                 foreach (var nodeId in entry.Value.NodeIds)
                 {
-                    if (_nodeIdElementIds.TryGetValue(nodeId, out elementIds)) elementIds.Add(entry.Value.Id);
-                    else _nodeIdElementIds.Add(nodeId, new HashSet<int>() { entry.Value.Id });
+                    if (nodeIdElementIds.TryGetValue(nodeId, out elementIds)) elementIds.Add(entry.Value.Id);
+                    else nodeIdElementIds.Add(nodeId, new HashSet<int>() { entry.Value.Id });
                 }
             }
+            // Published whole, since a reader on another thread may make the map at the same time
+            _nodeIdElementIds = nodeIdElementIds;
+        }
+        private Dictionary<int, HashSet<int>> GetNodeIdElementIds()
+        {
+            if (_nodeIdElementIds == null) UpdateNodeIdElementIds();
+            return _nodeIdElementIds;
         }
         public void FixShellPartOrientation(FeMesh geometryMesh, BasePart geometryPart)
         {
@@ -1063,7 +1071,7 @@ namespace CaeMesh
             }
             if (geometryParts.Count != shellParts.Count) return;
             //
-            if (geometryMesh._nodeIdElementIds == null) geometryMesh.UpdateNodeIdElementIds();
+            geometryMesh.GetNodeIdElementIds();
             //
             for (int i = 0; i < shellParts.Count; i++)
             {
@@ -1116,7 +1124,7 @@ namespace CaeMesh
         }
         private FeElement2D GetShellElementAtNode(int nodeId, int partId)
         {
-            if (_nodeIdElementIds.TryGetValue(nodeId, out HashSet<int> elementIds))
+            if (GetNodeIdElementIds().TryGetValue(nodeId, out HashSet<int> elementIds))
             {
                 foreach (int elementId in elementIds)
                 {
@@ -6345,6 +6353,7 @@ namespace CaeMesh
             }
             _visibilityCache = null;    // the part labels were renumbered in place
             // Renumber node-element map
+            if (_nodeIdElementIds == null) return;
             HashSet<int> newIds;
             foreach (var entry in _nodeIdElementIds)
             {
@@ -7605,17 +7614,12 @@ namespace CaeMesh
         {
             if (nodeIds == null) return null;
             //
-            if (_nodeIdElementIds == null)
-            {
-                //"FeMesh:GetElementIdsFromNodeIds: This should not happen!"
-                if (Debugger.IsAttached) Debugger.Break();
-                UpdateNodeIdElementIds();
-            }
+            Dictionary<int, HashSet<int>> nodeIdElementIds = GetNodeIdElementIds();
             //
             HashSet<int> nodeIdsHash = new HashSet<int>(nodeIds);
             // Get possibly selected element ids
             HashSet<int> elementIds = new HashSet<int>();
-            foreach (var nodeId in nodeIds) elementIds.UnionWith(_nodeIdElementIds[nodeId]);
+            foreach (var nodeId in nodeIds) elementIds.UnionWith(nodeIdElementIds[nodeId]);
             // Create a collection to iterate through
             Dictionary<int, FeElement> elementsToIterate;
             if (elementIds.Count < _elements.Count / 10)
@@ -10792,7 +10796,7 @@ namespace CaeMesh
             HashSet<int> newNodeIds = new HashSet<int>(oldIdNewId.Values);
             foreach (var nodeId in newNodeIds)
             {
-                foreach (var elementId in _nodeIdElementIds[nodeId])
+                foreach (var elementId in GetNodeIdElementIds()[nodeId])
                 {
                     partIds.Add(_elements[elementId].PartId);
                 }
