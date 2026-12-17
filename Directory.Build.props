@@ -10,7 +10,9 @@
   <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(TargetFramework)' == 'net10.0-windows'">
     <OutputFolderSuffix>-net10</OutputFolderSuffix>
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
-    <NoWarn>$(NoWarn);SYSLIB0050;SYSLIB0051</NoWarn>
+    <!-- SYSLIB0050/0051: the ISerializable constructors that LegacyImport reads old files through. WFO1000: the designer
+         serializes public control properties as it does on net48 -->
+    <NoWarn>$(NoWarn);SYSLIB0050;SYSLIB0051;WFO1000</NoWarn>
   </PropertyGroup>
   <!-- C# 7.3 is what net48 compiles; the .NET 10 target must not allow more while net48 is a target -->
   <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true'">
