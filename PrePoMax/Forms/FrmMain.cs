@@ -92,6 +92,7 @@ namespace PrePoMax
         private bool _isFirstRunInFolder;
         private bool _startupCompleted;
         private bool _formsCreated;
+        private bool _viewportTextEditorFontPending;
         private Queue<Action> _dialogCreations;
         private System.Windows.Forms.Timer _dialogCreationTimer;
         private DialogCreationFilter _dialogCreationFilter;
@@ -9540,6 +9541,7 @@ namespace PrePoMax
                                        Point? textOrigin)
         {
             if (viewportTextEditor.Visible && !CommitViewportEdit()) return;
+            if (_viewportTextEditorFontPending) SetViewportTextEditorFont();
             //
             if (textOrigin.HasValue)
             {
@@ -13173,10 +13175,17 @@ namespace PrePoMax
         public void SetTextFont(string familyName, int fontSize)
         {
             InvokeIfRequired(_vtk.SetTextFont, familyName, fontSize);
-            InvokeIfRequired(SetViewportTextEditorFont);
+            // The rich text editor takes 0.15 s to change its font the first time, so a font set while it is not shown is
+            // given to it when an edit shows it
+            _viewportTextEditorFontPending = true;
+            InvokeIfRequired(() =>
+            {
+                if (viewportTextEditor.Visible) SetViewportTextEditorFont();
+            });
         }
         private void SetViewportTextEditorFont()
         {
+            _viewportTextEditorFontPending = false;
             int fontSize = _vtk.GetTextFontSize();
             viewportTextEditor.SetTextFont(vtkControl.Native.VtkNativeViewFont.FamilyName, fontSize,
                                            vtkControl.Native.VtkNativeViewFont.GetLinePitch(fontSize));
