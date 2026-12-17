@@ -167,6 +167,11 @@ namespace PrePoMax
                 //
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+#if NET
+                // The forms are laid out for what .NET Framework gives: no DPI awareness and Microsoft Sans Serif 8.25 pt
+                Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
+                Application.SetDefaultFont(new System.Drawing.Font(new System.Drawing.FontFamily("Microsoft Sans Serif"), 8.25f));
+#endif
                 Application.AddMessageFilter(new UserControls.NoBeepMessageFilter());
                 //
                 CheckGraphics(cmdOptions);
