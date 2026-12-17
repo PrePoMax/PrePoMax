@@ -5,7 +5,6 @@
     <OutputType>Library</OutputType>
     <RootNamespace>ThreeMF</RootNamespace>
     <AssemblyName>ThreeMF</AssemblyName>
-    <LangVersion>7.3</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Deterministic>true</Deterministic>
   </PropertyGroup>
