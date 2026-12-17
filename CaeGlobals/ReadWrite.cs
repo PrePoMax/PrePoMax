@@ -37,8 +37,9 @@ namespace CaeGlobals
             if (numOfEntries <= -1) data = null;
             else
             {
+                CheckRemainingBytes(br, 4L * numOfEntries);
                 data = new int[numOfEntries];
-                if (!TryCopyFromMemoryStream(br, data, 4 * numOfEntries))
+                if (!TryCopyFromMemoryStream(br, data, 4L * numOfEntries))
                 {
                     for (int i = 0; i < data.Length; i++) data[i] = br.ReadInt32();
                 }
@@ -63,8 +64,9 @@ namespace CaeGlobals
             if (numOfEntries <= -1) data = null;
             else
             {
+                CheckRemainingBytes(br, 8L * numOfEntries);
                 data = new double[numOfEntries];
-                if (!TryCopyFromMemoryStream(br, data, 8 * numOfEntries))
+                if (!TryCopyFromMemoryStream(br, data, 8L * numOfEntries))
                 {
                     for (int i = 0; i < data.Length; i++) data[i] = br.ReadDouble();
                 }
@@ -89,6 +91,7 @@ namespace CaeGlobals
             if (numOfEntries <= -1) data = null;
             else
             {
+                CheckRemainingBytes(br, 4L * numOfEntries);
                 data = new int[numOfEntries][];
                 if (!TryCopyFromMemoryStream(br, data))
                 {
@@ -121,9 +124,16 @@ namespace CaeGlobals
             stream.Position = position - buffer.Offset;
             return true;
         }
+        // A count read from a damaged file fails as reading past its end would, before anything is allocated for it
+        public static void CheckRemainingBytes(BinaryReader br, long numOfBytes)
+        {
+            Stream stream = br.BaseStream;
+            if (numOfBytes < 0 || (stream.CanSeek && numOfBytes > stream.Length - stream.Position))
+                throw new EndOfStreamException();
+        }
         // An array read from memory is copied as a block of bytes rather than value by value, which the values written
         // in the byte order of the machine allow
-        public static bool TryCopyFromMemoryStream(BinaryReader br, Array data, int numOfBytes)
+        public static bool TryCopyFromMemoryStream(BinaryReader br, Array data, long numOfBytes)
         {
             MemoryStream stream = br.BaseStream as MemoryStream;
             ArraySegment<byte> buffer;
@@ -131,7 +141,7 @@ namespace CaeGlobals
             //
             long position = stream.Position;
             if (position + numOfBytes > buffer.Count) throw new EndOfStreamException();
-            Buffer.BlockCopy(buffer.Array, buffer.Offset + (int)position, data, 0, numOfBytes);
+            Buffer.BlockCopy(buffer.Array, buffer.Offset + (int)position, data, 0, (int)numOfBytes);
             stream.Position = position + numOfBytes;
             return true;
         }

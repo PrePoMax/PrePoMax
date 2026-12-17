@@ -458,6 +458,7 @@ namespace CaeMesh
         private static Dictionary<int, FeNode> ReadNodes(BinaryReader br)
         {
             int numOfNodes = br.ReadInt32();
+            ReadWrite.CheckRemainingBytes(br, 28L * Math.Max(numOfNodes, 0));
             Dictionary<int, FeNode> nodes = new Dictionary<int, FeNode>(Math.Max(numOfNodes, 0));
             int id;
             double x, y, z;
@@ -474,6 +475,7 @@ namespace CaeMesh
         private static Dictionary<int, FeElement> ReadElements(BinaryReader br)
         {
             int numOfElements = br.ReadInt32();
+            ReadWrite.CheckRemainingBytes(br, 16L * Math.Max(numOfElements, 0));
             Dictionary<int, FeElement> elements = new Dictionary<int, FeElement>(Math.Max(numOfElements, 0));
             MemoryStream stream = br.BaseStream as MemoryStream;
             ArraySegment<byte> buffer;
@@ -518,13 +520,15 @@ namespace CaeMesh
             int end = buffer.Offset + buffer.Count;
             int position = buffer.Offset + (int)stream.Position;
             int[] offsets = new int[numOfElements];
+            int numOfNodes;
             for (int i = 0; i < numOfElements; i++)
             {
                 if (position + 16 > end) throw new EndOfStreamException();
                 offsets[i] = position;
-                position += 16 + 4 * BitConverter.ToInt32(bytes, position + 12);
+                numOfNodes = BitConverter.ToInt32(bytes, position + 12);
+                if (numOfNodes < 0 || position + 16 + 4L * numOfNodes > end) throw new EndOfStreamException();
+                position += 16 + 4 * numOfNodes;
             }
-            if (position > end) throw new EndOfStreamException();
             //
             FeElement[] elements = new FeElement[numOfElements];
             Parallel.For(0, numOfElements, i =>

@@ -64,8 +64,9 @@ namespace CaeResults
             bool invariant = br.ReadBoolean();
             int numValues = br.ReadInt32();
             //
+            ReadWrite.CheckRemainingBytes(br, 4L * numValues);
             float[] values = new float[numValues];
-            if (!ReadWrite.TryCopyFromMemoryStream(br, values, 4 * numValues))
+            if (!ReadWrite.TryCopyFromMemoryStream(br, values, 4L * numValues))
             {
                 for (int i = 0; i < numValues; i++) values[i] = br.ReadSingle();
             }
