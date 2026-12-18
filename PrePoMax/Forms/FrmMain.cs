@@ -12731,7 +12731,16 @@ namespace PrePoMax
             {
                 _vtk.Clear();
                 _vtk.RemoveAllArrowWidgets();
-                _modelTree.Clear();
+                // Each removed node of a filled tree is otherwise drawn away
+                _modelTree.BeginUpdateBatch();
+                try
+                {
+                    _modelTree.Clear();
+                }
+                finally
+                {
+                    _modelTree.EndUpdateBatch();
+                }
                 _outputLines.Clear();
                 _outputLineIsMessage.Clear();
                 tbOutput.Text = "";
