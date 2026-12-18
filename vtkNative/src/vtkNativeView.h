@@ -80,6 +80,7 @@ namespace vtkn
         void SetBackground(bool gradient, const double* top, const double* bottom);
         void SetAntiAliasing(bool antiAliasing);
         void Render();
+        void SetRenderSuppressed(bool suppressed);
         std::string GetRenderInfo();
 
         void GetCamera(double* values10);
@@ -258,6 +259,7 @@ namespace vtkn
         void KeepZoomAndRotationPivot(const double pivot[3], const double pivotDisplay[2], double distance);
         void GetClosestUpView(double up[3]);
         bool ViewChangeDeferred = false;
+        bool RenderSuppressed = false;
 
         void AdjustCameraAfterAdd();
         // The render passes of the base layer (Geometry/vtkNativeAmbientOcclusion.cpp): the ambient occlusion and

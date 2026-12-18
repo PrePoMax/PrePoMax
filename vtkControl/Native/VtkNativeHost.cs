@@ -21,6 +21,7 @@ namespace vtkControl.Native
         // Variables
         private VtkNativeView _view;
         private bool _paintSuspended;
+        private bool _renderSuppressed;
 
 
         // Events
@@ -34,6 +35,17 @@ namespace vtkControl.Native
         // While the scene is rebuilt a paint would show it half built: a wait of the UI thread, such as the end of a
         // parallel loop, dispatches the paint messages. The owner invalidates the host when the scene is complete
         public bool PaintSuspended { get { return _paintSuspended; } set { _paintSuspended = value; } }
+        // The view does not render at all, see vtkn_view_set_render_suppressed; the owner invalidates the host when the
+        // suppression ends
+        public bool RenderSuppressed
+        {
+            get { return _renderSuppressed; }
+            set
+            {
+                _renderSuppressed = value;
+                if (_view != null) _view.SetRenderSuppressed(value);
+            }
+        }
 
 
         // Constructors
@@ -59,6 +71,7 @@ namespace vtkControl.Native
             //
             VtkNativeLibrary.EnsureOpenGL();
             _view = VtkNativeView.CreateEmbedded(Handle, Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height));
+            if (_renderSuppressed) _view.SetRenderSuppressed(true);
             ViewCreated?.Invoke(this, EventArgs.Empty);
         }
         protected override void OnHandleDestroyed(EventArgs e)

@@ -174,6 +174,18 @@ namespace vtkControl
                 }
             }
         }
+        // A view whose window is not shown yet renders nothing anyone sees, and its first render makes the next change
+        // of a window of the form wait until the graphics driver has set the view up
+        public bool RenderSuppressed
+        {
+            get { return _nativeHost.RenderSuppressed; }
+            set
+            {
+                if (value == _nativeHost.RenderSuppressed) return;
+                _nativeHost.RenderSuppressed = value;
+                if (!value) RenderScene();
+            }
+        }
         public bool UserPick { get { return _userPick; } set { _userPick = value; } }
         public bool ViewAnimationEnabled { get { return _viewAnimationEnabled; } set { _viewAnimationEnabled = value; } }
         public vtkEdgesVisibility EdgesVisibility

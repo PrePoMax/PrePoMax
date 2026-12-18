@@ -99,6 +99,8 @@ namespace vtkControl.Native
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_set_view_change_deferred(IntPtr view, int deferred);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_set_render_suppressed(IntPtr view, int suppressed);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_world_to_display(IntPtr view, double[] world3,
                                                                         [Out] double[] display2);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

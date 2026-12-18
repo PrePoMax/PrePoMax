@@ -409,6 +409,7 @@ namespace PrePoMax
                 // Vtk
                 _vtk = new vtkControl.vtkControl();
                 _vtk.ViewAnimationEnabled = _cmdOptions.ShowGui != "No";
+                _vtk.RenderSuppressed = true;   // until the form is shown
                 panelControl.Parent.Controls.Add(_vtk);
                 panelControl.SendToBack();
                 // Menu
@@ -1046,6 +1047,7 @@ namespace PrePoMax
             _vtk.Visible = true;
             _vtk.ResetScaleBarPosition();   // start after the vtk size is set
             _vtk.SetZoomFactor(1000);       // set starting zoom larger that the object
+            _vtk.RenderSuppressed = false;
             _controller.Redraw();
             // Move _vtk to the edge of the screen to hide the black background
             int left = _vtk.Left;

@@ -135,6 +135,9 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_set_background(vtkn_view view, int32_t 
 /* Multisampling, 8 samples or none, which smooths the edges of lines, faces and the round point dots */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_anti_aliasing(vtkn_view view, int32_t anti_aliasing);
 VTKN_API vtkn_status VTKN_CALL vtkn_view_render(vtkn_view view);
+/* While suppressed, the view does not render: the renders of a view whose window is not shown yet show nothing, and
+   after the first render the next change of a window of the form waits until the driver has set up the view */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_set_render_suppressed(vtkn_view view, int32_t suppressed);
 /* The OpenGL vendor, renderer and version the view's context reports, as text */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_get_render_info(vtkn_view view, char* buffer, int32_t capacity,
                                                           int32_t* required);
