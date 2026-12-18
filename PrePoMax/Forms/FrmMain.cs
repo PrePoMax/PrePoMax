@@ -540,6 +540,7 @@ namespace PrePoMax
                 AddFormToAllForms(_frmAnimation);
                 //
                 if (_cmdOptions.RegenerationFileName != null) EnsureDialogsCreated();
+                else InstallDialogCreationFilter();
                 // Deformation toolstrip
                 InitializeDeformationComboBoxes();
                 InitializeComplexComboBoxes();
@@ -946,14 +947,22 @@ namespace PrePoMax
         private void CreateDialogsWhenIdle()
         {
             if (_formsCreated || _dialogCreationTimer != null) return;
-            if (_dialogCreations == null) _dialogCreations = new Queue<Action>(GetDialogCreations());
+            InstallDialogCreationFilter();
             //
-            _dialogCreationFilter = new DialogCreationFilter(EnsureDialogsCreated);
-            Application.AddMessageFilter(_dialogCreationFilter);
             _dialogCreationTimer = new System.Windows.Forms.Timer();
             _dialogCreationTimer.Interval = 1;
             _dialogCreationTimer.Tick += DialogCreationTimer_Tick;
             _dialogCreationTimer.Start();
+        }
+        // Installed in FrmMain_Load, before any message can be dispatched, since the window pumps messages while the start
+        // opens its file - a menu shortcut then reaches its dialog through the filter
+        private void InstallDialogCreationFilter()
+        {
+            if (_formsCreated || _dialogCreationFilter != null) return;
+            if (_dialogCreations == null) _dialogCreations = new Queue<Action>(GetDialogCreations());
+            //
+            _dialogCreationFilter = new DialogCreationFilter(EnsureDialogsCreated);
+            Application.AddMessageFilter(_dialogCreationFilter);
         }
         // A timer message is dispatched only when no other message waits, so the user input always comes first
         private void DialogCreationTimer_Tick(object sender, EventArgs e)
