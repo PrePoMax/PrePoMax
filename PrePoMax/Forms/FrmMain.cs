@@ -532,11 +532,9 @@ namespace PrePoMax
                 _formLocation = new Point(100, 100);
                 _allForms = new List<Form>();
                 //
-                // The dialogs an open can show are created here and the others once the start has shown its window and
-                // the model it opens, see CreateDialogsWhenIdle; a regeneration creates them at once
-                _frmNewModel = new FrmNewModel(_controller);
-                AddFormToAllForms(_frmNewModel);
-                //
+                // The dialogs are created once the start has shown its window and the model it opens, see
+                // CreateDialogsWhenIdle, and the dialog of the model properties, which an open can show, when it is first
+                // needed; a regeneration creates them at once
                 _frmAnimation = new FrmAnimation();
                 _frmAnimation.Form_ControlsEnable = SetMenuAndToolStripVisibilityByAnimation;
                 AddFormToAllForms(_frmAnimation);
@@ -610,6 +608,7 @@ namespace PrePoMax
         {
             return new Action[]
             {
+                EnsureNewModelDialogCreated,
                 () =>
                 {
                     _frmSelectEntity = new FrmSelectEntity(_controller);
@@ -943,6 +942,13 @@ namespace PrePoMax
                     AddFormToAllForms(_frmTransformation);
                 }
             };
+        }
+        private void EnsureNewModelDialogCreated()
+        {
+            if (_frmNewModel != null) return;
+            //
+            _frmNewModel = new FrmNewModel(_controller);
+            AddFormToAllForms(_frmNewModel);
         }
         // The dialogs are created a few at a time while the user interface is idle after the start, so the window is
         // responsive at once; the first input to it, a script and the automation server create the rest before they run
@@ -9886,6 +9892,7 @@ namespace PrePoMax
             //
             InvokeIfRequired(() =>
             {
+                EnsureNewModelDialogCreated();
                 try
                 {                    
                     // Disable the form during regenerate - check that the state is ready
@@ -9954,6 +9961,7 @@ namespace PrePoMax
         {
             InvokeIfRequired(() =>
             {
+                EnsureNewModelDialogCreated();
                 try
                 {
                     // Disable unit system selection during regenerate - check that the state is ready
