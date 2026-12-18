@@ -26,6 +26,7 @@ namespace CaeGlobals
         private static readonly Dictionary<Type, int> _idByType = new Dictionary<Type, int>();
         private static readonly HashSet<Assembly> _scannedAssemblies = new HashSet<Assembly>();
         private static readonly ConcurrentQueue<Assembly> _assembliesToScan = new ConcurrentQueue<Assembly>();
+        private static string _duplicateIdError;
         private static readonly Dictionary<string, Type> _frameworkTypeByName = CreateFrameworkTypes();
         private static bool _initialized = false;
         private static volatile bool _referencedAssembliesLoaded = false;
@@ -74,34 +75,49 @@ namespace CaeGlobals
         }
         private static void Scan(Assembly assembly)
         {
-            if (assembly.IsDynamic || !_scannedAssemblies.Add(assembly)) return;
+            if (assembly.IsDynamic || _scannedAssemblies.Contains(assembly)) return;
             // Only an assembly that references this one can declare a stored type
-            if (!ReferencesThisAssembly(assembly)) return;
-            //
-            Type[] types;
-            try
+            if (ReferencesThisAssembly(assembly))
             {
-                types = assembly.GetTypes();
-            }
-            catch (ReflectionTypeLoadException ex)
-            {
-                types = ex.Types;
-            }
-            //
-            PmxTypeAttribute attribute;
-            Type existing;
-            foreach (var type in types)
-            {
-                if (type == null) continue;
-                attribute = type.GetCustomAttribute<PmxTypeAttribute>(false);
-                if (attribute == null) continue;
+                Type[] types;
+                try
+                {
+                    types = assembly.GetTypes();
+                }
+                catch (ReflectionTypeLoadException ex)
+                {
+                    types = ex.Types;
+                }
                 //
-                if (_typeById.TryGetValue(attribute.Id, out existing) && existing != type)
-                    throw new InvalidOperationException("The stored type number " + attribute.Id + " is given to both " +
-                                                        existing.FullName + " and " + type.FullName + ".");
-                _typeById[attribute.Id] = type;
-                _idByType[type] = attribute.Id;
+                PmxTypeAttribute attribute;
+                Type existing;
+                Dictionary<int, Type> typeById = new Dictionary<int, Type>();
+                foreach (var type in types)
+                {
+                    if (type == null) continue;
+                    attribute = type.GetCustomAttribute<PmxTypeAttribute>(false);
+                    if (attribute == null) continue;
+                    //
+                    if ((_typeById.TryGetValue(attribute.Id, out existing) || typeById.TryGetValue(attribute.Id, out existing)) &&
+                        existing != type)
+                    {
+                        // An assembly that repeats a number registers none of its types, and the lookups that list or
+                        // resolve the stored types report it
+                        if (_duplicateIdError == null)
+                            _duplicateIdError = "The stored type number " + attribute.Id + " is given to both " +
+                                                existing.FullName + " and " + type.FullName + ".";
+                        typeById.Clear();
+                        break;
+                    }
+                    typeById[attribute.Id] = type;
+                }
+                foreach (var entry in typeById)
+                {
+                    _typeById[entry.Key] = entry.Value;
+                    _idByType[entry.Value] = entry.Key;
+                }
             }
+            _scannedAssemblies.Add(assembly);
         }
         private static void LoadReferencedAssemblies()
         {
@@ -153,12 +169,14 @@ namespace CaeGlobals
             lock (_lock)
             {
                 ScanQueuedAssemblies();
+                if (_duplicateIdError != null) throw new InvalidOperationException(_duplicateIdError);
                 if (_typeById.TryGetValue(id, out type)) return type;
             }
             LoadReferencedAssemblies();
             lock (_lock)
             {
                 ScanQueuedAssemblies();
+                if (_duplicateIdError != null) throw new InvalidOperationException(_duplicateIdError);
                 if (_typeById.TryGetValue(id, out type)) return type;
             }
             throw new PmxStorageException("The file holds an item of the unknown stored type number " + id + ". It was " +
@@ -199,6 +217,7 @@ namespace CaeGlobals
             lock (_lock)
             {
                 ScanQueuedAssemblies();
+                if (_duplicateIdError != null) throw new InvalidOperationException(_duplicateIdError);
                 List<KeyValuePair<int, Type>> all = new List<KeyValuePair<int, Type>>(_typeById);
                 all.Sort((a, b) => a.Key.CompareTo(b.Key));
                 return all.ToArray();
