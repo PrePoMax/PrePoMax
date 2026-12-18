@@ -958,7 +958,8 @@ namespace PrePoMax
             AddFormToAllForms(_frmNewModel);
         }
         // The dialogs are created a few at a time while the user interface is idle after the start, so the window is
-        // responsive at once; the first input to it, a script and the automation server create the rest before they run
+        // responsive at once; the first input to it, a script, the automation server and every method that uses a dialog
+        // create the rest before they run
         private void CreateDialogsWhenIdle()
         {
             if (_formsCreated || _dialogCreationTimer != null) return;
@@ -2501,6 +2502,7 @@ namespace PrePoMax
         }
         private void tsmiExportTo3mf_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 ShowForm(_frmExportFileWithProperties, _frmExportFileWithProperties.Text, null);
@@ -3137,6 +3139,7 @@ namespace PrePoMax
         }
         private void tsmiEditHistory_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 CloseAllForms();
@@ -3178,6 +3181,7 @@ namespace PrePoMax
         }
         private bool TryGetRegenerateType(bool regenerateTypeUsed, out RegenerateTypeEnum regenerateType)
         {
+            EnsureDialogsCreated();
             regenerateType = RegenerateTypeEnum.All;
             //
             if (!regenerateTypeUsed) return true;
@@ -3693,6 +3697,7 @@ namespace PrePoMax
         // User views
         private void tsmiEditUserViews_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 _frmUserView.UserViewParameters = _controller.GetUserViewParameters();
@@ -3791,6 +3796,7 @@ namespace PrePoMax
         // Section view
         private void tsmiSectionView_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 SinglePointDataEditor.ParentForm = _frmSectionView;
@@ -3805,6 +3811,7 @@ namespace PrePoMax
         }
         private void TurnSectionViewOnOff()
         {
+            EnsureDialogsCreated();
             try
             {
                 if (!_frmSectionView.Visible) _controller.TurnSectionViewOnOff();
@@ -3821,6 +3828,7 @@ namespace PrePoMax
         // Exploded view
         private void tsmiExplodedView_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 ExplodedViewParameters parameters = _controller.GetCurrentExplodedViewParameters();
@@ -3851,6 +3859,7 @@ namespace PrePoMax
         }
         private void tsmiFollowerView_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 SinglePointDataEditor.ParentForm = _frmFollowerView;
@@ -4574,12 +4583,14 @@ namespace PrePoMax
         //                                                                                                                          
         private void EditGeometryPart(string partName)
         {
+            EnsureDialogsCreated();
             _frmPartProperties.View = ViewGeometryModelResults.Geometry;
             ShowForm(_frmPartProperties, "Edit Part", partName);
         }
         // Transform
         private void TranslateGeometryParts(string[] partNames)
         {
+            EnsureDialogsCreated();
             SinglePointDataEditor.ParentForm = _frmTranslate;
             SinglePointDataEditor.Controller = _controller;
             // Set all part names for translation
@@ -4595,6 +4606,7 @@ namespace PrePoMax
         }
         private void RotateGeometryParts(string[] partNames)
         {
+            EnsureDialogsCreated();
             SinglePointDataEditor.ParentForm = _frmRotate;
             SinglePointDataEditor.Controller = _controller;
             // Set all part names for rotation
@@ -4611,6 +4623,7 @@ namespace PrePoMax
         }
         private void MirrorGeometryParts(string[] partNames)
         {
+            EnsureDialogsCreated();
             SinglePointDataEditor.ParentForm = _frmMirror;
             SinglePointDataEditor.Controller = _controller;
             // Set all part names for mirror
@@ -4648,6 +4661,7 @@ namespace PrePoMax
         }
         private void ScaleGeometryParts(string[] partNames)
         {
+            EnsureDialogsCreated();
             SinglePointDataEditor.ParentForm = _frmScale;
             SinglePointDataEditor.Controller = _controller;
             // Set all part names for scaling
@@ -4944,6 +4958,7 @@ namespace PrePoMax
         // Analyze geometry
         private void AnalyzeGeometry(string[] partNames)
         {
+            EnsureDialogsCreated();
             if (!_frmAnalyzeGeometry.Visible)
             {
                 CloseAllForms();
@@ -5014,6 +5029,7 @@ namespace PrePoMax
         // Geometry feature
         private void CreateSplitSolid()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Geometry == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmSplitSolid);
@@ -5021,6 +5037,7 @@ namespace PrePoMax
         }
         private void CreateSplitShell()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Geometry == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmSplitShell);
@@ -5039,6 +5056,7 @@ namespace PrePoMax
         }
         private void tsmiMoveShellFacesToSubPart_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.Model.Geometry == null) return;
@@ -5053,6 +5071,7 @@ namespace PrePoMax
         }
         private void CreateOffsetFace()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Geometry == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmOffsetFace);
@@ -5060,6 +5079,7 @@ namespace PrePoMax
         }
         private void CreateSurfaceOperation(SurfaceOperationEnum operation)
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Geometry == null) return;
             //
             string text;
@@ -5122,6 +5142,7 @@ namespace PrePoMax
         }
         private void CreateRepairGeometry()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Geometry == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmRepairGeometry);
@@ -5140,6 +5161,7 @@ namespace PrePoMax
         }
         private void CreateSplitPeriodicFaces()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Geometry == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmSplitPeriodicFaces);
@@ -5332,6 +5354,7 @@ namespace PrePoMax
         // Mesh setup item
         private void CreateMeshSetupItem()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Geometry == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmMeshSetupItem);
@@ -5339,6 +5362,7 @@ namespace PrePoMax
         }
         private void EditMeshSetupItem(string meshSetupItemName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmMeshSetupItem);
             ShowForm(_frmMeshSetupItem, "Edit Mesh Setup Item", meshSetupItemName);
@@ -5357,6 +5381,7 @@ namespace PrePoMax
         }
         public MeshSetupItem EditMeshingParametersFromHistory(MeshSetupItem meshSetupItem)
         {
+            EnsureDialogsCreated();
             InvokeIfRequired(() =>
             {
                 ItemSetDataEditor.SetForms(_frmSelectItemSet, true, null);
@@ -5505,6 +5530,7 @@ namespace PrePoMax
         }
         private async void CreateUserDefinedMeshes(string[] partNames)
         {
+            EnsureDialogsCreated();
             await Task.Run(() =>
             {
                 InvokeIfRequired(() => { CreateMeshSetupItem(); });
@@ -5620,6 +5646,7 @@ namespace PrePoMax
         }
         private void tsmiSplitPartMeshUsingSurface_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 // Data editor
@@ -5654,6 +5681,7 @@ namespace PrePoMax
         //                                                                                                                          
         private void EditModel()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.UnitSystem.UnitSystemType != UnitSystemType.Undefined)
                 ShowForm(_frmModelProperties, "Edit Model", null);
 
@@ -5706,12 +5734,14 @@ namespace PrePoMax
         }
         private void CreateBoundaryLayer()
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmBoundaryLayer);
             ShowForm(_frmBoundaryLayer, "Create Boundary Layer", null);
         }
         private void RemeshElements()
         {
+            EnsureDialogsCreated();
             if (_controller.Model == null || _controller.Model.Mesh == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmRemeshingParameters);
@@ -5719,12 +5749,14 @@ namespace PrePoMax
         }
         private void ThickenShellMesh()
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmThickenShellMesh);
             ShowForm(_frmThickenShellMesh, "Thicken Shell Mesh", null);
         }
         private void ChangeElementOrder()
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmChangeElementOrder);
             ShowForm(_frmChangeElementOrder, "Change Element Order", null);
@@ -5811,6 +5843,7 @@ namespace PrePoMax
         //                                                                                                                          
         private void MergeCoincidentNodes()
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmMergeCoincidentNodes);
             ShowForm(_frmMergeCoincidentNodes, "Merge Coincident Nodes", null);
@@ -5845,6 +5878,7 @@ namespace PrePoMax
         }
         private void tsmiElementQuality_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 ShowForm(_frmElementQuality, "Element Quality", null);
@@ -6006,12 +6040,14 @@ namespace PrePoMax
         //                                                                                                                          
         private void EditModelPart(string partName)
         {
+            EnsureDialogsCreated();
             _frmPartProperties.View = ViewGeometryModelResults.Model; 
             ShowForm(_frmPartProperties, "Edit Part", partName);
         }
         // Transform
         private void TranslateModelParts(string[] partNames)
         {
+            EnsureDialogsCreated();
             SinglePointDataEditor.ParentForm = _frmTranslate;
             SinglePointDataEditor.Controller = _controller;
             // Set all part names for translation
@@ -6021,6 +6057,7 @@ namespace PrePoMax
         }
         private void RotateModelParts(string[] partNames)
         {
+            EnsureDialogsCreated();
             SinglePointDataEditor.ParentForm = _frmRotate;
             SinglePointDataEditor.Controller = _controller;
             // Set all part names for rotation
@@ -6030,6 +6067,7 @@ namespace PrePoMax
         }
         private void MirrorModelParts(string[] partNames)
         {
+            EnsureDialogsCreated();
             SinglePointDataEditor.ParentForm = _frmMirror;
             SinglePointDataEditor.Controller = _controller;
             // Set all part names for mirror
@@ -6039,6 +6077,7 @@ namespace PrePoMax
         }
         private void ScaleModelParts(string[] partNames)
         {
+            EnsureDialogsCreated();
             SinglePointDataEditor.ParentForm = _frmScale;
             SinglePointDataEditor.Controller = _controller;
             // Set all part names for scaling
@@ -6130,6 +6169,7 @@ namespace PrePoMax
         #region Node set menu  #####################################################################################################
         private void tsmiCreateNodeSet_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.Model.Mesh == null) return;
@@ -6178,6 +6218,7 @@ namespace PrePoMax
         //
         private void EditNodeSet(string nodeSetName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmNodeSet);
             ShowForm(_frmNodeSet, "Edit Node Set", nodeSetName);
@@ -6200,6 +6241,7 @@ namespace PrePoMax
         #region Element set menu  ##################################################################################################
         private void tsmiCreateElementSet_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.Model.Mesh == null) return;
@@ -6259,6 +6301,7 @@ namespace PrePoMax
         //
         private void EditElementSet(string elementSetName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmElementSet);
             ShowForm(_frmElementSet, "Edit Element Set", elementSetName);
@@ -6285,6 +6328,7 @@ namespace PrePoMax
         #region Surface menu  ######################################################################################################
         private void tsmiCreateSurface_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.Model.Mesh == null) return;
@@ -6333,6 +6377,7 @@ namespace PrePoMax
         //
         private void EditSurface(string surfaceName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmSurface);
             ShowForm(_frmSurface, "Edit Surface", surfaceName);
@@ -6355,6 +6400,7 @@ namespace PrePoMax
         #region Model Reference point  #############################################################################################
         private void tsmiCreateModelReferencePoint_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.Model.Mesh == null) return;
@@ -6441,6 +6487,7 @@ namespace PrePoMax
         //
         private void EditModelReferencePoint(string referencePointName)
         {
+            EnsureDialogsCreated();
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmReferencePoint);
             ShowForm(_frmReferencePoint, "Edit Reference Point", referencePointName);
         }
@@ -6477,6 +6524,7 @@ namespace PrePoMax
         #region Model Coordinate system  ###########################################################################################
         private void tsmiCreateModelCoordinateSystem_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmCoordinateSystem);
@@ -6562,6 +6610,7 @@ namespace PrePoMax
         //
         private void EditModelCoordinateSystem(string coordinateSystemName)
         {
+            EnsureDialogsCreated();
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmCoordinateSystem);
             ShowForm(_frmCoordinateSystem, "Edit Coordinate System", coordinateSystemName);
         }
@@ -6598,6 +6647,7 @@ namespace PrePoMax
         #region Material menu  #####################################################################################################
         internal void tsmiCreateMaterial_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.Model.Mesh == null) return;
@@ -6610,6 +6660,7 @@ namespace PrePoMax
         }
         internal void CreateSimpleMaterial(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             _frmMaterial.UseSimpleEditor = true;
             tsmiCreateMaterial_Click(sender, e);
         }
@@ -6665,6 +6716,7 @@ namespace PrePoMax
         //
         private void EditMaterial(string materialName)
         {
+            EnsureDialogsCreated();
             ShowForm(_frmMaterial, "Edit Material", materialName);
         }
         private void DuplicateMaterials(string[] materialNames)
@@ -6782,6 +6834,7 @@ namespace PrePoMax
         //
         private void CreateSection()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Mesh == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmSection);
@@ -6789,6 +6842,7 @@ namespace PrePoMax
         }
         private void EditSection(string sectionName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmSection);
             ShowForm(_frmSection, "Edit Section", sectionName);
@@ -6858,6 +6912,7 @@ namespace PrePoMax
         //
         private void CreateMaterialOrientation()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Mesh == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmMaterialOrientation);
@@ -6865,6 +6920,7 @@ namespace PrePoMax
         }
         private void EditMaterialOrientation(string materialOrientationName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmMaterialOrientation);
             ShowForm(_frmMaterialOrientation, "Edit Material Orientation", materialOrientationName);
@@ -6889,6 +6945,7 @@ namespace PrePoMax
         #region Constraint menu  ###################################################################################################
         private void tsmiCreateConstraint_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.Model.Mesh == null) return;
@@ -6985,6 +7042,7 @@ namespace PrePoMax
         //
         private void EditConstraint(string constraintName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmConstraint);
             //
@@ -7034,6 +7092,7 @@ namespace PrePoMax
         #region Surface interaction menu  ##########################################################################################
         private void tsmiCreateSurfaceInteraction_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.Model.Mesh == null) return;
@@ -7082,6 +7141,7 @@ namespace PrePoMax
         //
         private void EditSurfaceInteraction(string surfaceInteractionName)
         {
+            EnsureDialogsCreated();
             ShowForm(_frmSurfaceInteraction, "Edit surface interaction", surfaceInteractionName);
         }
         private void DuplicateSurfaceInteractions(string[] surfaceInteractionNames)
@@ -7104,6 +7164,7 @@ namespace PrePoMax
         #region Contact pair menu  #################################################################################################
         private void tsmiCreateContactPair_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.Model.Mesh == null) return;
@@ -7196,6 +7257,7 @@ namespace PrePoMax
         //
         private void EditContactPair(string contactPairName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmContactPair);
             ShowForm(_frmContactPair, "Edit Contact Pair", contactPairName);
@@ -7250,6 +7312,7 @@ namespace PrePoMax
         }
         private void SearchContactPairs()
         {
+            EnsureDialogsCreated();
             if (_controller.Model == null || _controller.Model.Mesh == null) return;
             //
             if (!_frmSearchContactPairs.Visible)
@@ -7314,11 +7377,13 @@ namespace PrePoMax
         //
         private void CreateDistribution()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Mesh == null) return;
             ShowForm(_frmDistribution, "Create Distribution", null);
         }
         private void EditDistribution(string amplitudeName)
         {
+            EnsureDialogsCreated();
             ShowForm(_frmDistribution, "Edit Distribution", amplitudeName);
         }
         private void DuplicateDistributions(string[] distributionNames)
@@ -7383,11 +7448,13 @@ namespace PrePoMax
         //
         private void CreateAmplitude()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Mesh == null) return;
             ShowForm(_frmAmplitude, "Create Amplitude", null);
         }
         private void EditAmplitude(string amplitudeName)
         {
+            EnsureDialogsCreated();
             ShowForm(_frmAmplitude, "Edit Amplitude", amplitudeName);
         }
         private void DuplicateAmplitudes(string[] amplitudeNames)
@@ -7486,6 +7553,7 @@ namespace PrePoMax
         //
         private void CreateInitialCondition()
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Mesh == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmInitialCondition);
@@ -7497,6 +7565,7 @@ namespace PrePoMax
         }
         private void EditInitialCondition(string initialConditionName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmInitialCondition);
             //
@@ -7561,6 +7630,7 @@ namespace PrePoMax
         #region Step menu  #########################################################################################################
         internal void tsmiCreateStep_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.Model.Mesh == null) return;
@@ -7623,10 +7693,12 @@ namespace PrePoMax
 
         private void EditStep(string stepName)
         {
+            EnsureDialogsCreated();
             ShowForm(_frmStep, "Edit Step", stepName);
         }
         private void EditStepControls(string stepName)
         {
+            EnsureDialogsCreated();
             ShowForm(_frmStepControls, "Edit Step Controls", stepName, null);
         }
         private void DuplicateSteps(string[] stepNames)
@@ -7722,6 +7794,7 @@ namespace PrePoMax
         //
         private void CreateHistoryOutput(string stepName)
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Mesh == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmHistoryOutput);
@@ -7729,6 +7802,7 @@ namespace PrePoMax
         }
         private void EditHistoryOutput(string stepName, string historyOutputName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmHistoryOutput);
             ShowForm(_frmHistoryOutput, "Edit History Output", stepName, historyOutputName);
@@ -7846,12 +7920,14 @@ namespace PrePoMax
         //
         private void CreateFieldOutput(string stepName)
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Mesh == null) return;
             //
             ShowForm(_frmFieldOutput, "Create Field Output", stepName, null);
         }
         private void EditFieldOutput(string stepName, string fieldOutputName)
         {
+            EnsureDialogsCreated();
             ShowForm(_frmFieldOutput, "Edit Field Output", stepName, fieldOutputName);
         }
         private void DuplicateFieldOutputs(string stepName, string[] fieldOutputNames)
@@ -7894,6 +7970,7 @@ namespace PrePoMax
         #region Boundary condition menu  ###########################################################################################
         internal void tsmiCreateBC_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 int selectedIndex = -1;
@@ -8024,6 +8101,7 @@ namespace PrePoMax
         //
         private void CreateBoundaryCondition(string stepName)
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Mesh == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmBoundaryCondition);
@@ -8031,6 +8109,7 @@ namespace PrePoMax
         }
         private void EditBoundaryCondition(string stepName, string boundaryConditionName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, true, _frmBoundaryCondition);
             ShowForm(_frmBoundaryCondition, "Edit Boundary Condition", stepName, boundaryConditionName);
@@ -8110,6 +8189,7 @@ namespace PrePoMax
         #region Load menu  #########################################################################################################
         internal void tsmiCreateLoad_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 int selectedIndex = -1;
@@ -8232,6 +8312,7 @@ namespace PrePoMax
         //
         private void CreateLoad(string stepName)
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Mesh == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmLoad);
@@ -8243,6 +8324,7 @@ namespace PrePoMax
         }
         private void EditLoad(string stepName, string loadName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmLoad);
             //
@@ -8447,6 +8529,7 @@ namespace PrePoMax
         //
         private void CreateDefinedField(string stepName)
         {
+            EnsureDialogsCreated();
             if (_controller.Model.Mesh == null) return;
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmDefinedField);
@@ -8454,6 +8537,7 @@ namespace PrePoMax
         }
         private void EditDefinedField(string stepName, string definedFieldName)
         {
+            EnsureDialogsCreated();
             // Data editor
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmDefinedField);
             ShowForm(_frmDefinedField, "Edit Defined Field", stepName, definedFieldName);
@@ -8532,6 +8616,7 @@ namespace PrePoMax
         #region Tools ##############################################################################################################
         private void tsmiSettings_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (!_frmSettings.Visible)
@@ -8613,6 +8698,7 @@ namespace PrePoMax
         }
         private void tsmiQuery_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (!_frmQuery.Visible)
@@ -8660,6 +8746,7 @@ namespace PrePoMax
         }
         private void tsmiFind_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 PythonPanel pythonPanel = _visibleSidePanel as PythonPanel;
@@ -8689,6 +8776,7 @@ namespace PrePoMax
         // copied to the clipboard
         private void tsmiCaptureViewport_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 CaptureViewport(_frmCaptureViewport.GetProperties());
@@ -8700,6 +8788,7 @@ namespace PrePoMax
         }
         private void tsmiCaptureViewportAs_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 ShowForm(_frmCaptureViewport, "Capture Viewport", null);
@@ -9202,16 +9291,19 @@ namespace PrePoMax
         //
         private void ShowColorBarSettings()
         {
+            EnsureDialogsCreated();
             _frmSettings.SetSettingsToShow(Globals.ColorSettingsName);
             tsmiSettings_Click(null, null);
         }
         private void ShowAnnotationSettings()
         {
+            EnsureDialogsCreated();
             _frmSettings.SetSettingsToShow(Globals.AnnotationSettingsName);
             tsmiSettings_Click(null, null);
         }
         private void ShowLegendSettings()
         {
+            EnsureDialogsCreated();
             _frmSettings.SetSettingsToShow(Globals.PostSettingsName);
             tsmiSettings_Click(null, null);
         }
@@ -9445,6 +9537,7 @@ namespace PrePoMax
         }
         private void tsmiCoorSysSettings_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             _frmSettings.SetSettingsToShow(Globals.WidgetSettingsName);
             tsmiSettings_Click(null, null);
         }
@@ -9507,6 +9600,7 @@ namespace PrePoMax
         }
         private void SetLegendColor(bool minimumColor)
         {
+            EnsureDialogsCreated();
             if (_frmQuery.Visible) return;
             //
             SettingsContainer settings = _controller.Settings;
@@ -9529,12 +9623,14 @@ namespace PrePoMax
         }
         private void ShowStatusBlockSettings()
         {
+            EnsureDialogsCreated();
             _frmSettings.SetSettingsToShow(Globals.WidgetSettingsName);
             tsmiSettings_Click(null, null);
         }
         // Viewport text editing
         private void StartEditArrowAnnotation(string name, Rectangle rectangle)
         {
+            EnsureDialogsCreated();
             if (AnnotationContainer.IsAnnotationNameReserved(name)) return;
             if (_frmQuery.Visible) return;
             //
@@ -9553,6 +9649,7 @@ namespace PrePoMax
         private void StartEditLegendValue(bool editMinimum, Rectangle rectangle, string valueText,
                                           double minimum, double maximum)
         {
+            EnsureDialogsCreated();
             if (_frmQuery.Visible) return;
             //
             ViewportEditModeEnum editMode = editMinimum
@@ -9571,6 +9668,7 @@ namespace PrePoMax
         }
         private void StartEditColorBarTitle(Rectangle rectangle, string title)
         {
+            EnsureDialogsCreated();
             if (_frmQuery.Visible) return;
             //
             Point textOrigin;
@@ -10017,6 +10115,7 @@ namespace PrePoMax
         #region Analysis menu  #####################################################################################################
         private void tsmiCreateAnalysis_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.Model.Mesh == null) return;
@@ -10118,6 +10217,7 @@ namespace PrePoMax
         //
         private void EditAnalysis(string jobName)
         {
+            EnsureDialogsCreated();
             ShowForm(_frmAnalysis, "Edit Analysis", jobName);
         }
         private void DuplicateAnalyses(string[] jobNames)
@@ -10158,6 +10258,7 @@ namespace PrePoMax
         }
         private void MonitorAnalysis(string jobName)
         {
+            EnsureDialogsCreated();
             try
             {
                 CloseAllForms();
@@ -10251,6 +10352,7 @@ namespace PrePoMax
         }
         private void CloseMonitorWindow()
         {
+            EnsureDialogsCreated();
             // This hides the monitor window
             if (_controller.CurrentResult != null && _controller.CurrentResult.Mesh != null)
                 _frmMonitor.DialogResult = DialogResult.OK;
@@ -10279,6 +10381,7 @@ namespace PrePoMax
         }
         public void UpdateAnalysisProgress(string jobName, JobStatus jobStatus)
         {
+            EnsureDialogsCreated();
             InvokeIfRequired(_frmMonitor.UpdateProgress);
             //
             if (jobStatus == JobStatus.Failed || jobStatus == JobStatus.FailedWithResults ||
@@ -10448,6 +10551,7 @@ namespace PrePoMax
         }
         private void GetDefaultJob(out AnalysisJob defaultJob)
         {
+            EnsureDialogsCreated();
             _frmAnalysis.PrepareForm(null, null);
             defaultJob = _frmAnalysis.Job;
         }
@@ -10468,6 +10572,7 @@ namespace PrePoMax
         #region Results  ###########################################################################################################
         public void ViewResultHistoryOutputData(HistoryResultData historyData)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (!_frmViewResultHistoryOutput.Visible)
@@ -10490,6 +10595,7 @@ namespace PrePoMax
         }
         private void tsmiTransformation_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 SinglePointDataEditor.ParentForm = _frmTransformation;
@@ -10660,6 +10766,7 @@ namespace PrePoMax
         //
         private void EditResultPart(string partName)
         {
+            EnsureDialogsCreated();
             _frmPartProperties.View = ViewGeometryModelResults.Results;
             ShowForm(_frmPartProperties, "Edit Part", partName);
         }
@@ -10754,6 +10861,7 @@ namespace PrePoMax
         #region Result Reference point  ############################################################################################
         private void tsmiCreateResultReferencePoint_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 if (_controller.AllResults.CurrentResult.Mesh == null) return;
@@ -10840,6 +10948,7 @@ namespace PrePoMax
         //
         private void EditResultReferencePoint(string referencePointName)
         {
+            EnsureDialogsCreated();
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmReferencePoint);
             ShowForm(_frmReferencePoint, "Edit Reference Point", referencePointName);
         }
@@ -10876,6 +10985,7 @@ namespace PrePoMax
         #region Result Coordinate system  ##########################################################################################
         private void tsmiCreateResultCoordinateSystem_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
                 ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmCoordinateSystem);
@@ -10961,6 +11071,7 @@ namespace PrePoMax
         //
         private void EditResultCoordinateSystem(string coordinateSystemName)
         {
+            EnsureDialogsCreated();
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmCoordinateSystem);
             ShowForm(_frmCoordinateSystem, "Edit Coordinate System", coordinateSystemName);
         }
@@ -11061,6 +11172,7 @@ namespace PrePoMax
         //
         private void CreateResultFieldOutput()
         {
+            EnsureDialogsCreated();
             if (_controller.CurrentResult == null || _controller.CurrentResult.Mesh == null) return;
             if (_controller.CurrentResult.GetAllFiledNameComponentNames().Count == 0) return;
             //
@@ -11068,6 +11180,7 @@ namespace PrePoMax
         }
         private void EditResultFieldOutput(string resultFieldOutputName)
         {
+            EnsureDialogsCreated();
             ShowForm(_frmResultFieldOutput, "Edit Field Output", resultFieldOutputName);
         }
         private void DuplicateResultFieldOutputs(string[] resultFieldOutputNames)
@@ -11130,6 +11243,7 @@ namespace PrePoMax
         }
         private void tsmiExportResultHistoryOutput_Click(object sender, EventArgs e)
         {
+            EnsureDialogsCreated();
             try
             {
 
@@ -11163,6 +11277,7 @@ namespace PrePoMax
         //
         private void CreateResultHistoryOutput()
         {
+            EnsureDialogsCreated();
             if (_controller.CurrentResult == null || _controller.CurrentResult.Mesh == null) return;
             if (_controller.CurrentResult.GetAllFiledNameComponentNames().Count == 0) return;
             // Data editor
@@ -11171,6 +11286,7 @@ namespace PrePoMax
         }
         private void EditResultHistoryOutput(string resultHistoryOutputName)
         {
+            EnsureDialogsCreated();
             ItemSetDataEditor.SetForms(_frmSelectItemSet, false, _frmResultHistoryOutput);
             ShowForm(_frmResultHistoryOutput, "Edit History Output", resultHistoryOutputName);
         }
@@ -11254,6 +11370,7 @@ namespace PrePoMax
         #region Selection methods  #################################################################################################
         private void SelectOneEntity(string title, NamedClass[] entities, Action<string> OperateOnEntity)
         {
+            EnsureDialogsCreated();
             if (entities == null || entities.Length == 0) return;
             // Only one entity exists
             if (entities.Length == 1)
@@ -11274,6 +11391,7 @@ namespace PrePoMax
         private void SelectOneEntityInStep(string title, NamedClass[] entities, string stepName,
                                            Action<string, string> OperateOnEntityInStep)
         {
+            EnsureDialogsCreated();
             if (entities == null || entities.Length == 0) return;
             // Only one entity exists
             if (entities.Length == 1)
@@ -11294,6 +11412,7 @@ namespace PrePoMax
         private void SelectMultipleEntities(string title, NamedClass[] entities, Action<string[]> OperateOnMultipleEntities,
                                             int minNumberOfEntities = 1, int maxNumberOfEntities = int.MaxValue)
         {
+            EnsureDialogsCreated();
             if (entities == null || entities.Length == 0 || entities.Length < minNumberOfEntities) return;
             // Only one entity exists
             if (entities.Length == 1)
@@ -11316,6 +11435,7 @@ namespace PrePoMax
         private void SelectMultipleEntitiesInStep(string title, NamedClass[] entities, string stepName,
                                                   Action<string, string[]> OperateOnMultipleEntitiesInStep)
         {
+            EnsureDialogsCreated();
             if (entities == null || entities.Length == 0) return;
             // Only one entity exists
             if (entities.Length == 1)
