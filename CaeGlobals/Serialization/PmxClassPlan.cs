@@ -97,6 +97,7 @@ namespace CaeGlobals
             {
                 type = entry.Value;
                 if (type.IsGenericTypeDefinition || type.IsEnum || type.IsInterface) continue;
+                if (HasBaseWithFieldsAndNoSchema(type)) continue;
                 try
                 {
                     Get(type);
@@ -106,6 +107,18 @@ namespace CaeGlobals
                     // A type that cannot be stored is reported by the read that meets it
                 }
             }
+        }
+        private static bool HasBaseWithFieldsAndNoSchema(Type type)
+        {
+            for (Type level = type; level != null && level != typeof(object) && level != typeof(ValueType); level = level.BaseType)
+            {
+                if (IsStoredType(level)) continue;
+                foreach (var field in level.GetFields(DeclaredInstanceFields))
+                {
+                    if (!field.IsNotSerialized && !typeof(Delegate).IsAssignableFrom(field.FieldType)) return true;
+                }
+            }
+            return false;
         }
         public static PmxClassPlan TryGet(Type type)
         {

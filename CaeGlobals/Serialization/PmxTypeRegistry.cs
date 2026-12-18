@@ -132,11 +132,15 @@ namespace CaeGlobals
                 if (entry != null)
                 {
                     Queue<Assembly> queue = new Queue<Assembly>();
+                    string entryFolder = Path.GetDirectoryName(entry.Location);
                     HashSet<string> visited = new HashSet<string>();
                     queue.Enqueue(entry);
                     while (queue.Count > 0)
                     {
                         Assembly assembly = queue.Dequeue();
+                        // An assembly of the runtime holds no stored type and may name assemblies that are not installed
+                        if (!string.Equals(Path.GetDirectoryName(assembly.Location), entryFolder,
+                                           StringComparison.OrdinalIgnoreCase)) continue;
                         foreach (var reference in assembly.GetReferencedAssemblies())
                         {
                             if (!visited.Add(reference.FullName)) continue;
