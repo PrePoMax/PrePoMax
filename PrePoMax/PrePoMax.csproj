@@ -9,6 +9,9 @@
     <!-- PmxTool, GmshCaller and PrePoMaxCmd are built before by the solution; they are not references, so their
          outputs are not copied beside PrePoMax.exe -->
     <AddSyntheticProjectReferencesForSolutionDependencies>false</AddSyntheticProjectReferencesForSolutionDependencies>
+    <!-- The server garbage collector, which adapts its heap count to the load, collects the allocations of opening a
+         file on several threads; it opens a model faster and keeps less memory than the workstation collector -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CommandLineParser" Version="2.9.1" />
