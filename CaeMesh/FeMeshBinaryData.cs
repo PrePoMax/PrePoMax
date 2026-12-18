@@ -28,7 +28,7 @@ namespace CaeMesh
         public List<KeyValuePair<string, VisualizationData>> PartVisualizations { get { return _partVisualizations; } }
 
 
-        // Constructors                                                                                                             
+        // Constructor                                                                                                              
         public FeMeshBinaryData()
         {
             _partVisualizations = new List<KeyValuePair<string, VisualizationData>>();

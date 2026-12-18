@@ -16,18 +16,18 @@ namespace PrePoMax
     public class DialogCreationFilter : IMessageFilter
     {
         // Variables                                                                                                                
-        private const int _wmKeyDown = 0x0100;
-        private const int _wmSysKeyDown = 0x0104;
-        private const int _wmLeftButtonDown = 0x0201;
-        private const int _wmRightButtonDown = 0x0204;
-        private const int _wmMiddleButtonDown = 0x0207;
-        private const int _wmXButtonDown = 0x020B;
-        private const int _wmNonClientLeftButtonDown = 0x00A1;
-        private const int _wmNonClientRightButtonDown = 0x00A4;
+        private const int WM_KEYDOWN = 0x0100;
+        private const int WM_SYSKEYDOWN = 0x0104;
+        private const int WM_LBUTTONDOWN = 0x0201;
+        private const int WM_RBUTTONDOWN = 0x0204;
+        private const int WM_MBUTTONDOWN = 0x0207;
+        private const int WM_XBUTTONDOWN = 0x020B;
+        private const int WM_NCLBUTTONDOWN = 0x00A1;
+        private const int WM_NCRBUTTONDOWN = 0x00A4;
         private readonly Action _beforeInput;
 
 
-        // Constructors                                                                                                             
+        // Constructor                                                                                                              
         public DialogCreationFilter(Action beforeInput)
         {
             _beforeInput = beforeInput;
@@ -38,9 +38,9 @@ namespace PrePoMax
         public bool PreFilterMessage(ref Message m)
         {
             int msg = m.Msg;
-            if (msg == _wmKeyDown || msg == _wmSysKeyDown || msg == _wmLeftButtonDown || msg == _wmRightButtonDown ||
-                msg == _wmMiddleButtonDown || msg == _wmXButtonDown || msg == _wmNonClientLeftButtonDown ||
-                msg == _wmNonClientRightButtonDown)
+            if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN ||
+                msg == WM_MBUTTONDOWN || msg == WM_XBUTTONDOWN || msg == WM_NCLBUTTONDOWN ||
+                msg == WM_NCRBUTTONDOWN)
                 _beforeInput();
             return false;
         }

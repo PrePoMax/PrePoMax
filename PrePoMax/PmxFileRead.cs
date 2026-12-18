@@ -43,7 +43,7 @@ namespace PrePoMax
         public Task[] ResultChunkChecks { get { return _resultChunkChecks; } }
 
 
-        // Constructors                                                                                                             
+        // Constructor                                                                                                              
         private PmxFileRead(string fileName, string documentChunkName, string meshChunkName, string resultChunkPrefix)
         {
             FileInfo fileInfo = new FileInfo(fileName);
