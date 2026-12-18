@@ -59,6 +59,7 @@ namespace PrePoMax
         private const string _pmxResultChunkPrefix = "results/";
         // A file named on the command line is read while the main form is created
         private static Task<PmxFileRead> _startedPmxFileRead;
+        private static Task _startedDocumentReadCompilation;
         //
         [NonSerialized] protected FrmMain _form;
         [NonSerialized] protected SettingsContainer _settings;
@@ -657,6 +658,8 @@ namespace PrePoMax
         // Constructors                                                                                                             
         public Controller(FrmMain form)
         {
+            // The model types keep a few values in static fields, which only one model may be read with at a time
+            WaitForStartedDocumentReadCompilation();
             // Form
             _form = form;
             _form.Controller = this;
@@ -2493,6 +2496,30 @@ namespace PrePoMax
                 if (!PmxContainer.IsContainer(fileName)) return null;
                 return PmxFileRead.Read(fileName, _pmxDocumentChunkName, _pmxMeshChunkName, _pmxResultChunkPrefix);
             });
+            // The first read of a document compiles the reading of every stored type it holds, so the document is read
+            // once beforehand into a model that is dropped, and the open reads it compiled
+            _startedDocumentReadCompilation = _startedPmxFileRead.ContinueWith(task =>
+            {
+                if (task.Status != TaskStatus.RanToCompletion || task.Result == null) return;
+                //
+                byte[] bytes = task.Result.DocumentBytes;
+                new PmxObjectSerializer().DeserializeFromBytes(bytes, 0, bytes.Length);
+            }, TaskScheduler.Default);
+        }
+        private static void WaitForStartedDocumentReadCompilation()
+        {
+            Task startedDocumentReadCompilation =
+                System.Threading.Interlocked.Exchange(ref _startedDocumentReadCompilation, null);
+            if (startedDocumentReadCompilation == null) return;
+            //
+            try
+            {
+                startedDocumentReadCompilation.Wait();
+            }
+            catch (Exception)
+            {
+                // The open reads the document again and reports what is wrong with it
+            }
         }
         public static void DiscardStartedPmxFileRead()
         {
