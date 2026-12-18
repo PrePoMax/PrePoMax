@@ -132,7 +132,12 @@ namespace PrePoMax
             try
             {
                 string sharedProfile = Path.Combine(folder, Globals.JitProfileFileName);
-                if (File.Exists(sharedProfile)) File.Copy(sharedProfile, Path.Combine(folder, profileFileName), true);
+                if (File.Exists(sharedProfile))
+                {
+                    string profile = Path.Combine(folder, profileFileName);
+                    File.Copy(sharedProfile, profile, true);
+                    File.SetAttributes(profile, File.GetAttributes(profile) & ~FileAttributes.ReadOnly);
+                }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -142,8 +147,8 @@ namespace PrePoMax
             ProfileOptimization.SetProfileRoot(folder);
             ProfileOptimization.StartProfile(profileFileName);
         }
-        // Called once the start is over; the write and the replacement run on another thread. The copies of sessions that
-        // ended before they wrote theirs are deleted
+        // Called once the start is over; the write and the replacement run on another thread. A read-only shared profile is
+        // not replaced, and the copies of sessions that ended before they wrote theirs are deleted one by one
         public static void StopJitProfile()
         {
             string profileFileName = _jitProfileFileName;
@@ -158,19 +163,39 @@ namespace PrePoMax
                 try
                 {
                     if (File.Exists(profile)) File.Move(profile, Path.Combine(folder, Globals.JitProfileFileName), true);
-                    foreach (string copy in Directory.GetFiles(folder, Globals.JitProfileFileName + ".*"))
-                    {
-                        int processId;
-                        if (int.TryParse(Path.GetExtension(copy).TrimStart('.'), out processId) && !IsProcessRunning(processId))
-                            File.Delete(copy);
-                    }
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    try { File.Delete(profile); }
-                    catch (Exception deleteEx) when (deleteEx is IOException || deleteEx is UnauthorizedAccessException) { }
+                    DeleteJitProfileCopy(profile);
+                }
+                //
+                string[] copies;
+                try
+                {
+                    copies = Directory.GetFiles(folder, Globals.JitProfileFileName + ".*");
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    return;
+                }
+                foreach (string copy in copies)
+                {
+                    int processId;
+                    if (int.TryParse(Path.GetExtension(copy).TrimStart('.'), out processId) && !IsProcessRunning(processId))
+                        DeleteJitProfileCopy(copy);
                 }
             });
+        }
+        // A copy made of a read-only profile by an earlier version is read-only as well
+        private static void DeleteJitProfileCopy(string fileName)
+        {
+            try
+            {
+                if (!File.Exists(fileName)) return;
+                File.SetAttributes(fileName, File.GetAttributes(fileName) & ~FileAttributes.ReadOnly);
+                File.Delete(fileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
         private static bool IsProcessRunning(int processId)
         {
