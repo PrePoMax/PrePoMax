@@ -114,11 +114,12 @@ namespace vtkControl
                         AddNativeActor(actors[i]);
                         continue;
                     }
-                    //
-                    builtParts[i] = IntPtr.Zero;
+                    // AddBuiltPart owns the part from its call on; a part RunNative does not add stays to be destroyed
+                    int index = i;
                     vtkMaxActor actor = actors[i];
                     RunNative("AddActor " + actor.Name, () =>
                     {
+                        builtParts[index] = IntPtr.Zero;
                         _nativeMirror.AddBuiltPart(actor.Name, actor.ParentName, builtPart);
                         FinishNativeActorAdd(actor);
                     });

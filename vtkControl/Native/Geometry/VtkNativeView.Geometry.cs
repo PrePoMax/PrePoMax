@@ -77,16 +77,25 @@ namespace vtkControl.Native
                 }
             }
         }
+        // The part is destroyed when the call fails before the view takes it over
         public void AddBuiltPart(string name, string parentName, IntPtr part)
         {
-            if (name == null)
+            IntPtr handle;
+            byte[] nameBytes;
+            byte[] parent;
+            try
+            {
+                if (name == null) throw new ArgumentNullException("name");
+                handle = Handle();
+                nameBytes = VtkNativeLibrary.ToUtf8(name);
+                parent = parentName == null ? null : VtkNativeLibrary.ToUtf8(parentName);
+            }
+            catch
             {
                 DestroyBuiltPart(part);
-                throw new ArgumentNullException("name");
+                throw;
             }
-            byte[] parent = parentName == null ? null : VtkNativeLibrary.ToUtf8(parentName);
-            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_built_part(Handle(), VtkNativeLibrary.ToUtf8(name), parent,
-                                                                              part));
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_built_part(handle, nameBytes, parent, part));
         }
         public static void DestroyBuiltPart(IntPtr part)
         {
