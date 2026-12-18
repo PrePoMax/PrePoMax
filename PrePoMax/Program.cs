@@ -17,6 +17,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
@@ -76,6 +77,7 @@ namespace PrePoMax
             // DPI
             //if (Environment.OSVersion.Version.Major >= 6) SetProcessDPIAware();
             AttachToParentConsole();
+            StartJitProfile();
             Console.WriteLine("");
             //
             SetCultureAndLanguage();
@@ -114,6 +116,13 @@ namespace PrePoMax
             //
             if (standardOutput != IntPtr.Zero) SetStdHandle(STD_OUTPUT_HANDLE, standardOutput);
             if (standardError != IntPtr.Zero) SetStdHandle(STD_ERROR_HANDLE, standardError);
+        }
+        // Multicore JIT: the methods the profile of the last start lists are compiled on another core before this start
+        // calls them, and the methods this start compiles are recorded; FrmMain.StopJitProfile writes them
+        private static void StartJitProfile()
+        {
+            ProfileOptimization.SetProfileRoot(Tools.GetStartupPath());
+            ProfileOptimization.StartProfile(Globals.JitProfileFileName);
         }
         private static void SetCultureAndLanguage()
         {

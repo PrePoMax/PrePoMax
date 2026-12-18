@@ -1000,6 +1000,7 @@ namespace PrePoMax
                 if (_dialogCreations == null) _dialogCreations = new Queue<Action>(GetDialogCreations());
                 while (_dialogCreations.Count > 0) CreateDialog(_dialogCreations.Dequeue());
                 _formsCreated = true;
+                StopJitProfile();
                 //
                 if (_dialogCreationTimer != null)
                 {
@@ -1013,6 +1014,13 @@ namespace PrePoMax
                     BeginInvoke((Action)(() => Application.RemoveMessageFilter(filter)));
                 }
             });
+        }
+        // The start ends once the dialogs are created. Only the session of the user writes the profile, since a session
+        // without a window and a batch run may run next to it, and the write is left to another thread
+        private void StopJitProfile()
+        {
+            if (_cmdOptions.GetIsBatchMode() || _cmdOptions.GetIsHiddenAutomationSession()) return;
+            Task.Run(() => System.Runtime.ProfileOptimization.StartProfile(null));
         }
         internal void CloseSplash()
         {

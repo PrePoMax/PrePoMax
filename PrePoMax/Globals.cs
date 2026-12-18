@@ -79,6 +79,8 @@ namespace PrePoMax
         public static string LegacySettingsFileName = "settings.bin";
         public static string MaterialLibraryFileName = "materials.lib";
         public static string HistoryFileName = "history.pmh";
+        // The methods the JIT compiled in the last start, which the next start compiles ahead on another core
+        public static string JitProfileFileName = "startup.jitprofile";
         // The captured viewport is named after the model; this stands in before one is saved
         public static string ViewportImageBaseName = "Viewport";
         // Settings
