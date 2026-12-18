@@ -57,6 +57,7 @@ namespace PrePoMax
         //
         private static FrmMain _mainForm;
         private static CommandLineOptions _cmdOptions;
+        private static string _jitProfileFileName;
         private static System.Threading.Timer _timeoutTimer;
         private static ConsoleCtrlHandler _consoleCtrlHandler;
         private static EventWaitHandle _cancelEvent;
@@ -77,7 +78,6 @@ namespace PrePoMax
             // DPI
             //if (Environment.OSVersion.Version.Major >= 6) SetProcessDPIAware();
             AttachToParentConsole();
-            StartJitProfile();
             Console.WriteLine("");
             //
             SetCultureAndLanguage();
@@ -118,11 +118,75 @@ namespace PrePoMax
             if (standardError != IntPtr.Zero) SetStdHandle(STD_ERROR_HANDLE, standardError);
         }
         // Multicore JIT: the methods the profile of the last start lists are compiled on another core before this start
-        // calls them, and the methods this start compiles are recorded; FrmMain.StopJitProfile writes them
-        private static void StartJitProfile()
+        // calls them, and the methods this start compiles are recorded; StopJitProfile writes them. A batch run and a
+        // session without a window, which may run next to the user's, use no profile, since the runtime reads the
+        // profile it records and may write it at any shutdown. A session records into a copy of its own, which
+        // replaces the shared profile at once when it is written, so that sessions starting together do not write the
+        // same file
+        private static void StartJitProfile(CommandLineOptions cmdOptions)
         {
-            ProfileOptimization.SetProfileRoot(Tools.GetStartupPath());
-            ProfileOptimization.StartProfile(Globals.JitProfileFileName);
+            if (cmdOptions.GetIsBatchMode() || cmdOptions.GetIsHiddenAutomationSession()) return;
+            //
+            string folder = Tools.GetStartupPath();
+            string profileFileName = Globals.JitProfileFileName + "." + Process.GetCurrentProcess().Id;
+            try
+            {
+                string sharedProfile = Path.Combine(folder, Globals.JitProfileFileName);
+                if (File.Exists(sharedProfile)) File.Copy(sharedProfile, Path.Combine(folder, profileFileName), true);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return;
+            }
+            _jitProfileFileName = profileFileName;
+            ProfileOptimization.SetProfileRoot(folder);
+            ProfileOptimization.StartProfile(profileFileName);
+        }
+        // Called once the start is over; the write and the replacement run on another thread. The copies of sessions that
+        // ended before they wrote theirs are deleted
+        public static void StopJitProfile()
+        {
+            string profileFileName = _jitProfileFileName;
+            if (profileFileName == null) return;
+            _jitProfileFileName = null;
+            //
+            Task.Run(() =>
+            {
+                ProfileOptimization.StartProfile(null);
+                string folder = Tools.GetStartupPath();
+                string profile = Path.Combine(folder, profileFileName);
+                try
+                {
+                    if (File.Exists(profile)) File.Move(profile, Path.Combine(folder, Globals.JitProfileFileName), true);
+                    foreach (string copy in Directory.GetFiles(folder, Globals.JitProfileFileName + ".*"))
+                    {
+                        int processId;
+                        if (int.TryParse(Path.GetExtension(copy).TrimStart('.'), out processId) && !IsProcessRunning(processId))
+                            File.Delete(copy);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    try { File.Delete(profile); }
+                    catch (Exception deleteEx) when (deleteEx is IOException || deleteEx is UnauthorizedAccessException) { }
+                }
+            });
+        }
+        private static bool IsProcessRunning(int processId)
+        {
+            try
+            {
+                using (Process process = Process.GetProcessById(processId)) return !process.HasExited;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+            // A process that cannot be asked is taken as running
+            catch (Exception ex) when (ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+            {
+                return true;
+            }
         }
         private static void SetCultureAndLanguage()
         {
@@ -152,6 +216,7 @@ namespace PrePoMax
             try
             {
                 _cmdOptions = cmdOptions;
+                StartJitProfile(cmdOptions);
                 // Show values
                 string values = CommandLineOptions.GetValuesAsString(cmdOptions);
                 if (values != null) Console.WriteLine(values);
