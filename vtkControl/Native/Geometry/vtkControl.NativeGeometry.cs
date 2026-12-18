@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading.Tasks;
 using CaeGlobals;
 using vtkControl.Native;
 
@@ -81,13 +82,78 @@ namespace vtkControl
                                        VtkNativeMeshData.FromPartExchangeData(data.Geometry),
                                        VtkNativeMeshData.FromPartExchangeData(data.ModelEdges),
                                        VtkNativeMeshData.FromPartExchangeData(actor.ModelEdgesToDraw));
-                _nativeActors.Add(actor);
-                if (actor.Layer == vtkRendererLayer.Base && actor.IsAPart) _nativeMirrorNames.Add(actor.Name);
-                SetNativeActorColors(actor);
-                double[] offset = actor.ExplodedOffset;
-                if (offset[0] != 0 || offset[1] != 0 || offset[2] != 0)
-                    _nativeMirror.SetExplodedViewOffsets(new string[] { actor.Name }, new double[][] { offset });
+                FinishNativeActorAdd(actor);
             });
+        }
+        // AddCells of many actors: the native actors of the parts, which take most of the time, are built on several
+        // threads at once and added in the order of the actors; the others are added as AddNativeActor adds them, as is
+        // a part whose build failed, so that its error is recorded the same way. The first part is built alone, so that
+        // VTK sets up what it shares between the threads before they start
+        private void AddNativeActors(vtkMaxActor[] actors)
+        {
+            if (!IsNativeGeometryOn()) return;
+            //
+            IntPtr[] builtParts = new IntPtr[actors.Length];
+            List<int> partIndices = new List<int>();
+            for (int i = 0; i < actors.Length; i++)
+            {
+                vtkMaxActorData data = actors[i].Data;
+                if (data != null && data.Geometry != null && data.IsAPart && IsNativeLayerDrawn(actors[i].Layer))
+                    partIndices.Add(i);
+            }
+            try
+            {
+                if (partIndices.Count > 0) builtParts[partIndices[0]] = TryBuildNativePart(actors[partIndices[0]]);
+                Parallel.For(1, partIndices.Count, i => builtParts[partIndices[i]] = TryBuildNativePart(actors[partIndices[i]]));
+                //
+                for (int i = 0; i < actors.Length; i++)
+                {
+                    IntPtr builtPart = builtParts[i];
+                    if (builtPart == IntPtr.Zero)
+                    {
+                        AddNativeActor(actors[i]);
+                        continue;
+                    }
+                    //
+                    builtParts[i] = IntPtr.Zero;
+                    vtkMaxActor actor = actors[i];
+                    RunNative("AddActor " + actor.Name, () =>
+                    {
+                        _nativeMirror.AddBuiltPart(actor.Name, actor.ParentName, builtPart);
+                        FinishNativeActorAdd(actor);
+                    });
+                }
+            }
+            finally
+            {
+                foreach (IntPtr builtPart in builtParts)
+                {
+                    if (builtPart != IntPtr.Zero) VtkNativeView.DestroyBuiltPart(builtPart);
+                }
+            }
+        }
+        private static IntPtr TryBuildNativePart(vtkMaxActor actor)
+        {
+            try
+            {
+                vtkMaxActorData data = actor.Data;
+                return VtkNativeView.BuildPart(actor.GetNativeStyle(), VtkNativeMeshData.FromPartExchangeData(data.Geometry),
+                                               VtkNativeMeshData.FromPartExchangeData(data.ModelEdges),
+                                               VtkNativeMeshData.FromPartExchangeData(actor.ModelEdgesToDraw));
+            }
+            catch
+            {
+                return IntPtr.Zero;
+            }
+        }
+        private void FinishNativeActorAdd(vtkMaxActor actor)
+        {
+            _nativeActors.Add(actor);
+            if (actor.Layer == vtkRendererLayer.Base && actor.IsAPart) _nativeMirrorNames.Add(actor.Name);
+            SetNativeActorColors(actor);
+            double[] offset = actor.ExplodedOffset;
+            if (offset[0] != 0 || offset[1] != 0 || offset[2] != 0)
+                _nativeMirror.SetExplodedViewOffsets(new string[] { actor.Name }, new double[][] { offset });
         }
         // The symbol methods: the native view builds the symbol from the points and normals of the data, and draws
         // its silhouette edges when this control draws them

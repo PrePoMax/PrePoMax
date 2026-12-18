@@ -47,6 +47,51 @@ namespace vtkControl.Native
                 }
             }
         }
+        // AddActor of a part in two steps: the part is built apart from any view, which several threads may do at
+        // once, and then added; the view owns an added part, and a part that is not added is destroyed
+        public static IntPtr BuildPart(VtkNativePartStyle style, VtkNativeMeshData geometry, VtkNativeMeshData modelEdges,
+                                       VtkNativeMeshData modelEdgesToDraw)
+        {
+            if (geometry == null) throw new ArgumentNullException("geometry");
+            //
+            using (VtkNativePinnedMesh pinnedGeometry = geometry.Pin())
+            using (VtkNativePinnedMesh pinnedModelEdges = modelEdges == null ? null : modelEdges.Pin())
+            using (VtkNativePinnedMesh pinnedModelEdgesToDraw = modelEdgesToDraw == null ? null : modelEdgesToDraw.Pin())
+            {
+                VtkNativeMesh geometryMesh = pinnedGeometry.Mesh;
+                IntPtr modelEdgesPointer = IntPtr.Zero;
+                IntPtr modelEdgesToDrawPointer = IntPtr.Zero;
+                try
+                {
+                    if (pinnedModelEdges != null) modelEdgesPointer = ToUnmanaged(pinnedModelEdges.Mesh);
+                    if (pinnedModelEdgesToDraw != null) modelEdgesToDrawPointer = ToUnmanaged(pinnedModelEdgesToDraw.Mesh);
+                    IntPtr part;
+                    VtkNativeLibrary.Check(VtkNativeMethods.vtkn_build_part(ref style, ref geometryMesh, modelEdgesPointer,
+                                                                            modelEdgesToDrawPointer, out part));
+                    return part;
+                }
+                finally
+                {
+                    if (modelEdgesPointer != IntPtr.Zero) Marshal.FreeHGlobal(modelEdgesPointer);
+                    if (modelEdgesToDrawPointer != IntPtr.Zero) Marshal.FreeHGlobal(modelEdgesToDrawPointer);
+                }
+            }
+        }
+        public void AddBuiltPart(string name, string parentName, IntPtr part)
+        {
+            if (name == null)
+            {
+                DestroyBuiltPart(part);
+                throw new ArgumentNullException("name");
+            }
+            byte[] parent = parentName == null ? null : VtkNativeLibrary.ToUtf8(parentName);
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_built_part(Handle(), VtkNativeLibrary.ToUtf8(name), parent,
+                                                                              part));
+        }
+        public static void DestroyBuiltPart(IntPtr part)
+        {
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_built_part_destroy(part));
+        }
         //
         public void AddSymbolActor(string name, VtkNativePartStyle style, double[] points, double[] normals,
                                    VtkNativeSymbolParameters parameters)

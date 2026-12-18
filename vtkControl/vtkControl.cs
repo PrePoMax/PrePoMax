@@ -1296,7 +1296,7 @@ namespace vtkControl
             for (int i = 0; i < data.Length; i++) actors[i] = new vtkMaxActor(data[i]);
             //
             foreach (var actor in actors) AddActorGeometry(actor, actor.Layer);
-            foreach (var actor in actors) AddNativeActor(actor);
+            AddNativeActors(actors);
             //
             AdjustCameraAfterAdd();
         }

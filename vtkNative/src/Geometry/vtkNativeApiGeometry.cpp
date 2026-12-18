@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -63,6 +64,41 @@ extern "C"
             Require(geometry != nullptr, "The argument 'geometry' must not be null.");
             View::FromHandleOfActors(view)->AddActor(ToName(name, "name"), parent_name != nullptr ? parent_name : "", *style,
                                              *geometry, model_edges, model_edges_to_draw);
+            return VTKN_OK;
+        });
+    }
+
+    vtkn_status VTKN_CALL vtkn_build_part(const vtkn_part_style* style, const vtkn_mesh* geometry,
+                                          const vtkn_mesh* model_edges, const vtkn_mesh* model_edges_to_draw,
+                                          vtkn_built_part* part)
+    {
+        return GuardVtk([&]() {
+            Require(part != nullptr, "The argument 'part' must not be null.");
+            *part = nullptr;
+            Require(style != nullptr, "The argument 'style' must not be null.");
+            Require(geometry != nullptr, "The argument 'geometry' must not be null.");
+            Require(style->is_a_part != 0, "Only a part is built apart from the view.");
+            *part = reinterpret_cast<vtkn_built_part>(new PartActor(*style, *geometry, model_edges, model_edges_to_draw));
+            return VTKN_OK;
+        });
+    }
+
+    vtkn_status VTKN_CALL vtkn_view_add_built_part(vtkn_view view, const char* name, const char* parent_name,
+                                                   vtkn_built_part part)
+    {
+        std::unique_ptr<PartActor> actor(reinterpret_cast<PartActor*>(part));
+        return GuardVtk([&]() {
+            Require(actor != nullptr, "The argument 'part' must not be null.");
+            actor->SetParentName(parent_name != nullptr ? parent_name : "");
+            View::FromHandleOfActors(view)->AddActor(ToName(name, "name"), std::move(actor));
+            return VTKN_OK;
+        });
+    }
+
+    vtkn_status VTKN_CALL vtkn_built_part_destroy(vtkn_built_part part)
+    {
+        return Guard([&]() {
+            delete reinterpret_cast<PartActor*>(part);
             return VTKN_OK;
         });
     }

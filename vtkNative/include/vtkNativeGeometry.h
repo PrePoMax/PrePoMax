@@ -217,6 +217,17 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_add_part_actor(vtkn_view view, const ch
 VTKN_API vtkn_status VTKN_CALL vtkn_view_add_actor(vtkn_view view, const char* name, const char* parent_name,
                                                     const vtkn_part_style* style, const vtkn_mesh* geometry,
                                                     const vtkn_mesh* model_edges, const vtkn_mesh* model_edges_to_draw);
+/* vtkn_view_add_actor of a part (style.is_a_part) in two steps, for many parts: vtkn_build_part builds the actor of a
+   part apart from any view, so that the parts can be built on several threads at once, and vtkn_view_add_built_part
+   adds it to the view as vtkn_view_add_actor does and owns it from then on, also when it fails.
+   vtkn_built_part_destroy frees a built part that is not added */
+typedef struct vtkn_built_part_s* vtkn_built_part;
+VTKN_API vtkn_status VTKN_CALL vtkn_build_part(const vtkn_part_style* style, const vtkn_mesh* geometry,
+                                                const vtkn_mesh* model_edges, const vtkn_mesh* model_edges_to_draw,
+                                                vtkn_built_part* part);
+VTKN_API vtkn_status VTKN_CALL vtkn_view_add_built_part(vtkn_view view, const char* name, const char* parent_name,
+                                                         vtkn_built_part part);
+VTKN_API vtkn_status VTKN_CALL vtkn_built_part_destroy(vtkn_built_part part);
 /* The visibility of an existing actor of a layer, as setting vtkMaxActor.VtkMaxActorVisible */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_actor_visible(vtkn_view view, const char* name, int32_t layer,
                                                             int32_t visible);
