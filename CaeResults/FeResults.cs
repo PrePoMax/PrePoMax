@@ -432,48 +432,46 @@ namespace CaeResults
                         }
                     }
                 });
-                // Read the fields state
-                exists = Tools.ReadIntFromFileStream(fileStream);
-                if (exists != 1) meshTask.GetAwaiter().GetResult();
-                else
+                // Read the fields state. What follows the mesh task waits for it in any case, so that the mesh is not written
+                // after the result is handed out; the error of the mesh comes first, as the mesh was read first
+                FieldData[] fieldDatas = null;
+                Field[] fields = null;
+                Exception fieldsException = null;
+                try
                 {
-                    numItems = Tools.ReadIntFromFileStream(fileStream);
-                    results._fields = new CaeGlobals.OrderedDictionary<FieldData, Field>("Fields");
-                    results._fieldDataHashField = new CaeGlobals.OrderedDictionary<string, Field>("HashFieldPairs");
-                    ArraySegment<byte>[] fieldBlocks = new ArraySegment<byte>[numItems];
-                    Exception fieldsException = null;
-                    try
+                    exists = Tools.ReadIntFromFileStream(fileStream);
+                    if (exists == 1)
                     {
+                        numItems = Tools.ReadIntFromFileStream(fileStream);
+                        ArraySegment<byte>[] fieldBlocks = new ArraySegment<byte>[numItems];
                         for (int i = 0; i < numItems; i++)
                         {
                             numOfBytes = Tools.ReadIntFromFileStream(fileStream);
                             fieldBlocks[i] = ReadBlock(fileStream, numOfBytes);
                         }
+                        //
+                        fieldDatas = new FieldData[numItems];
+                        fields = new Field[numItems];
+                        Parallel.For(0, numItems, i => ReadField(fieldBlocks, i, blocksCompressed, version, fieldDatas,
+                                                                 fields));
                     }
-                    catch (Exception ex)
-                    {
-                        fieldsException = ex;
-                    }
-                    //
-                    FieldData[] fieldDatas = new FieldData[numItems];
-                    Field[] fields = new Field[numItems];
-                    if (fieldsException == null)
-                    {
-                        try
-                        {
-                            Parallel.For(0, numItems, i => ReadField(fieldBlocks, i, blocksCompressed, version, fieldDatas, fields));
-                        }
-                        catch (AggregateException ex)
-                        {
-                            fieldsException = ex.InnerExceptions.Count == 1 ? ex.InnerException : ex;
-                        }
-                    }
-                    // The mesh is waited for in any case, so that it is not written after the result is handed out, and
-                    // its error comes first, as the mesh was read first
-                    meshTask.GetAwaiter().GetResult();
-                    if (fieldsException != null) ExceptionDispatchInfo.Capture(fieldsException).Throw();
-                    //
-                    for (int i = 0; i < numItems; i++)
+                }
+                catch (AggregateException ex)
+                {
+                    fieldsException = ex.InnerExceptions.Count == 1 ? ex.InnerException : ex;
+                }
+                catch (Exception ex)
+                {
+                    fieldsException = ex;
+                }
+                meshTask.GetAwaiter().GetResult();
+                if (fieldsException != null) ExceptionDispatchInfo.Capture(fieldsException).Throw();
+                //
+                if (exists == 1)
+                {
+                    results._fields = new CaeGlobals.OrderedDictionary<FieldData, Field>("Fields");
+                    results._fieldDataHashField = new CaeGlobals.OrderedDictionary<string, Field>("HashFieldPairs");
+                    for (int i = 0; i < fields.Length; i++)
                     {
                         if (fields[i] != null) results.AddField(fieldDatas[i], fields[i]);
                     }
