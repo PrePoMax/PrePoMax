@@ -704,6 +704,9 @@ namespace PrePoMax
             //
             string workDirectory = _settings.GetWorkDirectory();
             Task.Run(() => MeshBatchDirectory.DeleteStaleDirectories(workDirectory));
+            // The first deep copy compiles the writing half of the storage, which the first open would wait for
+            SettingsContainer settingsToCopy = new SettingsContainer();
+            Task.Run(() => settingsToCopy.DeepClone());
         }
 
         //public Controller(SerializationInfo info, StreamingContext context)
@@ -22020,7 +22023,7 @@ namespace PrePoMax
                     if (entry.Value.FEMSolver == FEMSolverEnum.Calculix)
                     {
                         if (!entry.Value.WorkDirectoryOverridden)
-                            entry.Value.WorkDirectory = Settings.GetWorkDirectory();
+                            entry.Value.WorkDirectory = _settings.GetWorkDirectory();
                         if (!entry.Value.ExecutableOverridden)
                             entry.Value.Executable = ss.CalculixExe;
                         if (!entry.Value.NumCPUsOverridden)
@@ -22031,7 +22034,7 @@ namespace PrePoMax
                     else if (entry.Value.FEMSolver == FEMSolverEnum.Abaqus)
                     {
                         if (!entry.Value.WorkDirectoryOverridden)
-                            entry.Value.WorkDirectory = Settings.GetWorkDirectory();
+                            entry.Value.WorkDirectory = _settings.GetWorkDirectory();
                         if (!entry.Value.ExecutableOverridden)
                             entry.Value.Executable = ss.AbaqusExe;
                         if (!entry.Value.NumCPUsOverridden)
@@ -22040,7 +22043,7 @@ namespace PrePoMax
                     else if (entry.Value.FEMSolver == FEMSolverEnum.FEMaster)
                     {
                         if (!entry.Value.WorkDirectoryOverridden)
-                            entry.Value.WorkDirectory = Settings.GetWorkDirectory();
+                            entry.Value.WorkDirectory = _settings.GetWorkDirectory();
                         if (!entry.Value.ExecutableOverridden)
                             entry.Value.Executable = ss.FEMasterExe;
                         if (!entry.Value.NumCPUsOverridden)
