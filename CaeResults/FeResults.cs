@@ -511,8 +511,16 @@ namespace CaeResults
                 memoryStream.Position = position + numOfBytes;
                 return new ArraySegment<byte>(buffer.Array, buffer.Offset + (int)position, numOfBytes);
             }
+            if (numOfBytes < 0 || (stream.CanSeek && numOfBytes > stream.Length - stream.Position))
+                throw new EndOfStreamException();
             byte[] block = new byte[numOfBytes];
-            stream.Read(block, 0, block.Length);
+            int numOfReadBytes = 0;
+            while (numOfReadBytes < numOfBytes)
+            {
+                int count = stream.Read(block, numOfReadBytes, numOfBytes - numOfReadBytes);
+                if (count == 0) throw new EndOfStreamException();
+                numOfReadBytes += count;
+            }
             return new ArraySegment<byte>(block);
         }
         private static void ReadField(ArraySegment<byte>[] fieldBlocks, int i, bool blocksCompressed, int version,
