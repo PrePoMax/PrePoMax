@@ -10022,6 +10022,9 @@ namespace PrePoMax
                             if (_frmNewModel.PrepareForm("", "New Model"))
                             {
                                 _frmNewModel.SetCancelPossible(cancelPossible);
+                                // New makes the main form top most, and a dialog that another application kept from
+                                // being activated stays beneath it, where it cannot be seen or reached
+                                _frmNewModel.TopMost = TopMost;
                                 dialogResult = _frmNewModel.ShowDialog(this);
                             }
                         }
@@ -10092,6 +10095,7 @@ namespace PrePoMax
                                 //
                                 if (_frmNewModel.PrepareForm("", "Results"))
                                 {
+                                    _frmNewModel.TopMost = TopMost;
                                     if (_frmNewModel.ShowDialog(this) == DialogResult.OK)
                                     {
                                         _controller.SetResultsUnitSystem(_frmNewModel.UnitSystem.UnitSystemType);
