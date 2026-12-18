@@ -13524,7 +13524,6 @@ namespace PrePoMax
                     }
                     lastStepId = entry.Key;
                 }
-                // Added at once, as one change of the combo box
                 tscbStepAndIncrement.Items.AddRange(stepIncrements.ToArray());
                 tscbStepAndIncrement.SelectedIndexChanged += tscbStepAndIncrement_SelectionChanged;  // reattach event
                 // Reselect previous step and increment
