@@ -27,6 +27,7 @@ namespace CaeResults
         [PmxKey(1)] private CaeGlobals.OrderedDictionary<string, FeResults> _results;
         [NonSerialized] private Dictionary<object, Lazy<bool>> _pendingLoads;
         [NonSerialized] private HashSet<object> _equationUpdatesAfterLoad;
+        [NonSerialized] private HashSet<object> _failedResults;
 
 
         // Properties                                                                                                               
@@ -174,6 +175,7 @@ namespace CaeResults
             Lazy<bool> pendingLoad;
             lock (pendingLoads)
             {
+                if (_failedResults != null && _failedResults.Contains(result)) throw CreateFailedReadException(result, null);
                 if (!pendingLoads.TryGetValue(result, out pendingLoad)) return result;
             }
             bool updateEquations = false;
@@ -183,17 +185,16 @@ namespace CaeResults
             }
             catch (Exception ex)
             {
-                // A result that cannot be read is dropped as a damaged one is when the file is opened, so that no reader
-                // and no save ever gets the part of it that was read
-                string resultName = null;
+                // A result that cannot be read is refused to every reader until the controller removes it, as a damaged
+                // result is removed when the file is opened, so that no reader and no save gets the part of it read
                 lock (pendingLoads)
                 {
                     pendingLoads.Remove(result);
                     if (_equationUpdatesAfterLoad != null) _equationUpdatesAfterLoad.Remove(result);
-                    resultName = RemoveResult(result);
-                    if (resultName == null) resultName = result.FileName;
+                    if (_failedResults == null) _failedResults = new HashSet<object>(PmxReferenceComparer.Instance);
+                    _failedResults.Add(result);
                 }
-                throw new CaeException("The file holds damaged results, which were not loaded: " + resultName, ex);
+                throw CreateFailedReadException(result, ex);
             }
             lock (pendingLoads)
             {
@@ -208,18 +209,51 @@ namespace CaeResults
             if (updateEquations) result.UpdateResultEquations();
             return result;
         }
-        private string RemoveResult(FeResults result)
+        private CaeException CreateFailedReadException(FeResults result, Exception inner)
         {
+            string resultName = result.FileName;
             foreach (var entry in _results)
             {
-                if (entry.Value != result) continue;
-                //
-                string name = entry.Key;
-                _results.Remove(name);
-                if (_currentResult == result) _currentResult = null;
-                return name;
+                if (entry.Value == result) resultName = entry.Key;
             }
-            return null;
+            return new CaeException("The file holds damaged results, which were not loaded: " + resultName, inner);
+        }
+        // Reads every result that is not read yet; one that cannot be read is left for RemoveFailedResults
+        public void TryLoadAll()
+        {
+            foreach (var entry in _results.ToArray())
+            {
+                try
+                {
+                    GetLoaded(entry.Value);
+                }
+                catch (CaeException)
+                {
+                    // Removed by RemoveFailedResults
+                }
+            }
+        }
+        // Removes the results whose read failed and returns their names
+        public string[] RemoveFailedResults()
+        {
+            List<string> names = new List<string>();
+            Dictionary<object, Lazy<bool>> pendingLoads = _pendingLoads;
+            if (pendingLoads == null) return names.ToArray();
+            //
+            lock (pendingLoads)
+            {
+                if (_failedResults == null) return names.ToArray();
+                foreach (var entry in _results.ToArray())
+                {
+                    if (!_failedResults.Contains(entry.Value)) continue;
+                    //
+                    names.Add(entry.Key);
+                    _results.Remove(entry.Key);
+                    if (_currentResult == entry.Value) _currentResult = null;
+                }
+                _failedResults.Clear();
+            }
+            return names.ToArray();
         }
         // Reads the field data of a result on a thread pool thread, so that it is read while the model is drawn
         public void LoadInBackground(string name)
@@ -255,6 +289,7 @@ namespace CaeResults
             _results.Clear();
             _pendingLoads = null;
             _equationUpdatesAfterLoad = null;
+            _failedResults = null;
         }
         public string[] GetResultNames()
         {

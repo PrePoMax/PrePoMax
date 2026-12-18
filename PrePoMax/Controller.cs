@@ -3926,7 +3926,9 @@ namespace PrePoMax
                 if (!_settings.General.SaveResultsInPmx) _allResults = new ResultsCollection();
                 try
                 {
-                    _allResults.LoadAll();
+                    // A result that cannot be read is removed rather than written as far as it was read
+                    _allResults.TryLoadAll();
+                    RemoveFailedResults();
                     PmxDocument document = new PmxDocument(_model, _allResults, _commands, _annotations, _jobs, states,
                                                            sidePanelsState);
                     // The document holds the model without its mesh data and the results without their field data
@@ -4957,8 +4959,10 @@ namespace PrePoMax
             string[] resultNames = _allResults.GetResultNames();
             for (int i = 0; i < resultNames.Length; i++)
             {
+                // Only a shown result can have an exploded view, so no other is read for it
+                if (!_explodedViews.IsResultExplodedViewActive(resultNames[i])) continue;
                 result = _allResults.GetResult(resultNames[i]);
-                if (result != null && result.Mesh != null && _explodedViews.IsResultExplodedViewActive(resultNames[i]))
+                if (result != null && result.Mesh != null)
                 {
                     result.Mesh.SuppressExplodedView(partNames);
                 }
@@ -23292,6 +23296,38 @@ namespace PrePoMax
         public void SetCurrentResults(string resultsName)
         {
             _form.SetCurrentResults(resultsName);
+        }
+        // A result is read when it is first used; one whose field data cannot be read is removed
+        public bool TryReadResult(string resultsName)
+        {
+            try
+            {
+                _allResults.GetResult(resultsName);
+                return true;
+            }
+            catch (CaeException)
+            {
+                RemoveFailedResults();
+                return false;
+            }
+        }
+        // Removes the results whose field data could not be read with the warning a damaged result gets when the file is
+        // opened, on the user interface thread, which shows the results
+        public void RemoveFailedResults()
+        {
+            _form.InvokeIfRequired(() =>
+            {
+                string[] resultNames = _allResults.RemoveFailedResults();
+                if (resultNames.Length == 0) return;
+                //
+                _form.WriteDataToOutput("Warning: The file holds damaged results, which were not loaded: " +
+                                        string.Join(", ", resultNames));
+                _form.UpdateResultNames();
+                if (_allResults.GetCurrentResultName() == null && _allResults.Count > 0)
+                    _form.SetCurrentResults(_allResults.GetResultNames()[0]);
+                else if (_allResults.Count == 0 && _currentView == ViewGeometryModelResults.Results)
+                    CurrentView = ViewGeometryModelResults.Model;
+            });
         }
         // A caller that cannot ask - a script or an automation call with nobody to answer - gives the answer to the
         // Ask setting, decided before it opened the results, so the question never fails a recorded open

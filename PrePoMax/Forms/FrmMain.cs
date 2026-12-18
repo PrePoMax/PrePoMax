@@ -12087,10 +12087,27 @@ namespace PrePoMax
                 }
             });
         }
+        // The names of the results after some were removed, without selecting a result through the list
+        public void UpdateResultNames()
+        {
+            InvokeIfRequired(() =>
+            {
+                tscbResultNames.SelectedIndexChanged -= tscbResultNames_SelectedIndexChanged;
+                SetResultNames();
+                tscbResultNames.SelectedIndexChanged += tscbResultNames_SelectedIndexChanged;
+            });
+        }
         public void SetCurrentResults(string resultsName)
         {
             InvokeIfRequired(() =>
             {
+                // A result removed since a command recorded its name is not there to be set, and a result whose field
+                // data cannot be read is removed instead, which leaves the shown result
+                if (!_controller.AllResults.ContainsResult(resultsName) || !_controller.TryReadResult(resultsName))
+                {
+                    UpdateResultNames();
+                    return;
+                }
                 ResizeResultNamesComboBox(); // must be here
                 //
                 string currentResultName = _controller.AllResults.GetCurrentResultName();
