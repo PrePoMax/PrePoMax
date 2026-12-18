@@ -8,6 +8,7 @@
 // Contributors:
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -24,6 +25,7 @@ namespace CaeGlobals
         private static readonly Dictionary<int, Type> _typeById = new Dictionary<int, Type>();
         private static readonly Dictionary<Type, int> _idByType = new Dictionary<Type, int>();
         private static readonly HashSet<Assembly> _scannedAssemblies = new HashSet<Assembly>();
+        private static readonly ConcurrentQueue<Assembly> _assembliesToScan = new ConcurrentQueue<Assembly>();
         private static readonly Dictionary<string, Type> _frameworkTypeByName = CreateFrameworkTypes();
         private static bool _initialized = false;
         private static volatile bool _referencedAssembliesLoaded = false;
@@ -54,13 +56,21 @@ namespace CaeGlobals
             {
                 if (_initialized) return;
                 AppDomain.CurrentDomain.AssemblyLoad += CurrentDomain_AssemblyLoad;
-                foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()) Scan(assembly);
+                foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()) _assembliesToScan.Enqueue(assembly);
                 _initialized = true;
             }
         }
+        // The runtime raises the event while it holds the load of the assembly, which a thread that reads the types of
+        // another assembly under _lock may wait for, so the event only queues the assembly and a reader scans it
         private static void CurrentDomain_AssemblyLoad(object sender, AssemblyLoadEventArgs args)
         {
-            lock (_lock) Scan(args.LoadedAssembly);
+            _assembliesToScan.Enqueue(args.LoadedAssembly);
+        }
+        // Called under _lock
+        private static void ScanQueuedAssemblies()
+        {
+            Assembly assembly;
+            while (_assembliesToScan.TryDequeue(out assembly)) Scan(assembly);
         }
         private static void Scan(Assembly assembly)
         {
@@ -97,7 +107,7 @@ namespace CaeGlobals
         {
             if (_referencedAssembliesLoaded) return;
             // Set only once every assembly is loaded, since a reader on another thread that sees it asks for a type of
-            // them; a lock of its own, as loading an assembly scans it under _lock
+            // them; a lock of its own, as a reader scans the loaded assemblies under _lock
             lock (_referencedAssembliesLock)
             {
                 if (_referencedAssembliesLoaded) return;
@@ -130,7 +140,11 @@ namespace CaeGlobals
         public static bool TryGetId(Type type, out int id)
         {
             Initialize();
-            lock (_lock) return _idByType.TryGetValue(type, out id);
+            lock (_lock)
+            {
+                ScanQueuedAssemblies();
+                return _idByType.TryGetValue(type, out id);
+            }
         }
         public static Type GetType(int id)
         {
@@ -138,11 +152,13 @@ namespace CaeGlobals
             Type type;
             lock (_lock)
             {
+                ScanQueuedAssemblies();
                 if (_typeById.TryGetValue(id, out type)) return type;
             }
             LoadReferencedAssemblies();
             lock (_lock)
             {
+                ScanQueuedAssemblies();
                 if (_typeById.TryGetValue(id, out type)) return type;
             }
             throw new PmxStorageException("The file holds an item of the unknown stored type number " + id + ". It was " +
@@ -160,6 +176,7 @@ namespace CaeGlobals
             Initialize();
             lock (_lock)
             {
+                ScanQueuedAssemblies();
                 if (_scannedAssemblies.Contains(type.Assembly) && ReferencesThisAssembly(type.Assembly)) return true;
             }
             type = null;
@@ -181,6 +198,7 @@ namespace CaeGlobals
             LoadReferencedAssemblies();
             lock (_lock)
             {
+                ScanQueuedAssemblies();
                 List<KeyValuePair<int, Type>> all = new List<KeyValuePair<int, Type>>(_typeById);
                 all.Sort((a, b) => a.Key.CompareTo(b.Key));
                 return all.ToArray();
