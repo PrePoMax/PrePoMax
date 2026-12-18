@@ -962,7 +962,7 @@ namespace PrePoMax
         // create the rest before they run
         private void CreateDialogsWhenIdle()
         {
-            if (_formsCreated || _dialogCreationTimer != null) return;
+            if (_formsCreated || _dialogCreationTimer != null || IsDisposed) return;
             InstallDialogCreationFilter();
             //
             _dialogCreationTimer = new System.Windows.Forms.Timer();
@@ -1006,11 +1006,11 @@ namespace PrePoMax
         }
         private void EnsureDialogsCreated()
         {
-            if (_formsCreated) return;
+            if (_formsCreated || IsDisposed) return;
             //
             InvokeIfRequired(() =>
             {
-                if (_formsCreated) return;
+                if (_formsCreated || IsDisposed) return;
                 if (_dialogCreations == null) _dialogCreations = new Queue<Action>(GetDialogCreations());
                 while (_dialogCreations.Count > 0) CreateDialog(_dialogCreations.Dequeue());
                 _formsCreated = true;
@@ -1053,6 +1053,8 @@ namespace PrePoMax
             // Set vtk control size
             UpdateVtkControlSize();
             Application.DoEvents(); // draws the menus
+            // A window closed meanwhile has no 3D view left
+            if (IsDisposed) return;
             //
             _vtk.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             // Set pass through control for the mouse wheel event
@@ -1067,6 +1069,7 @@ namespace PrePoMax
             int left = _vtk.Left;
             _vtk.Left = _vtk.Width + 4;
             Application.DoEvents(); // draws the vtk
+            if (IsDisposed) return;
             _vtk.Visible = false;
             _vtk.Left = left;
             // Close splash
@@ -1269,7 +1272,8 @@ namespace PrePoMax
                 {
                     throw new CaeException(ex.Message, ex);
                 }
-                else
+                // A window closed while the start opened its file has nobody to show the error to
+                else if (!IsDisposed)
                 {
                     ExceptionTools.Show(this, ex);
                     _controller.ModelChanged = false;   // hide messageBox

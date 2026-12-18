@@ -102,6 +102,9 @@ namespace CaeGlobals
         private static DialogResult ShowCrossThread(string text, string caption, MessageBoxButtons buttons,
                                                     MessageBoxIcon icon, MessageBoxModeEnum mode)
         {
+            // A closed main window has no box to own and no output to write to
+            if (ParentForm.IsDisposed) return DialogResult.None;
+            //
             using (new CenterWinDialog(ParentForm))
             {
                 if (mode == MessageBoxModeEnum.Interactive) return ShowNative(ParentForm, text, caption, buttons, icon);
