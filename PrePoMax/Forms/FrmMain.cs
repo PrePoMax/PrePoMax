@@ -13512,17 +13512,20 @@ namespace PrePoMax
                 tscbStepAndIncrement.SelectedIndexChanged -= tscbStepAndIncrement_SelectionChanged;  // detach event
                 tscbStepAndIncrement.Items.Clear();
                 Dictionary<int, int[]> allIds = _controller.CurrentResult.GetAllExistingIncrementIds();
+                List<string> stepIncrements = new List<string>();
                 int lastStepId = 1;
                 int lastIncrementId = 0;
                 foreach (var entry in allIds)
                 {
                     foreach (int incrementId in entry.Value)
                     {
-                        tscbStepAndIncrement.Items.Add(entry.Key.ToString() + ", " + incrementId);
+                        stepIncrements.Add(entry.Key.ToString() + ", " + incrementId);
                         lastIncrementId = incrementId;
                     }
                     lastStepId = entry.Key;
                 }
+                // Added at once, as one change of the combo box
+                tscbStepAndIncrement.Items.AddRange(stepIncrements.ToArray());
                 tscbStepAndIncrement.SelectedIndexChanged += tscbStepAndIncrement_SelectionChanged;  // reattach event
                 // Reselect previous step and increment
                 if (prevStepIncrementIds != null)
