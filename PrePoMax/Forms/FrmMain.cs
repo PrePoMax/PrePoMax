@@ -282,8 +282,16 @@ namespace PrePoMax
                 _splash = new FrmSplash { TopMostWhileApplicationIsInForeground = true };
                 Task.Run(() => _splash.ShowDialog());
             }
-            // Initialize               
-            InitializeComponent();
+            // Initialize - the drop downs of the menu are laid out once all their items are set
+            DeferredLayoutToolStripMenuItem.SuspendDropDownLayouts();
+            try
+            {
+                InitializeComponent();
+            }
+            finally
+            {
+                DeferredLayoutToolStripMenuItem.ResumeDropDownLayouts();
+            }
             ToolStripMenuItem duplicateResultFieldOutputMenuItem = new ToolStripMenuItem();
             duplicateResultFieldOutputMenuItem.Name = "tsmiDuplicateResultFieldOutput";
             duplicateResultFieldOutputMenuItem.Text = "Duplicate";
