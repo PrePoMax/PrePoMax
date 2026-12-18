@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- A Release build compiles the managed assemblies of lib ahead of time (ReadyToRun) with crossgen2, so that the start
+       and the first open do not wait for the JIT compiler; the runtime still compiles a method again when it is called
+       often. The images are made in obj\ from the IL each assembly is built or restored with, only when that IL changes,
+       and copied over the IL in lib after every build. crossgen2 is the pack of the runtime the SDK carries, downloaded by
+       a PackageDownload, and compiles against that runtime; without it the IL is left as it is. Debug stays IL, so that
+       the edit-build loop does not wait for it.
+       Left out: msvcm90, a mixed-mode C++/CLI assembly crossgen2 cannot compile, and System.Management, whose assembly in
+       lib is the stub for other systems - the runtime loads the one of lib\runtimes\win. -->
+  <PropertyGroup>
+    <PrePoMaxReadyToRun Condition="'$(PrePoMaxReadyToRun)' == '' and '$(Configuration)' == 'Release'">true</PrePoMaxReadyToRun>
+    <PrePoMaxReadyToRunTool>$(NuGetPackageRoot)microsoft.netcore.app.crossgen2.win-x64\$(BundledNETCoreAppPackageVersion)\tools\crossgen2.exe</PrePoMaxReadyToRunTool>
+    <PrePoMaxReadyToRunCoreFolder>$(NetCoreRoot)shared\Microsoft.NETCore.App\$(BundledNETCoreAppPackageVersion)</PrePoMaxReadyToRunCoreFolder>
+    <PrePoMaxReadyToRunDesktopFolder>$(NetCoreRoot)shared\Microsoft.WindowsDesktop.App\$(BundledNETCoreAppPackageVersion)</PrePoMaxReadyToRunDesktopFolder>
+    <PrePoMaxReadyToRunNames>$(AssemblyName);APIs;CaeGlobals;CaeJob;CaeMesh;CaeModel;CaeResults;GmshCommon;PrePoMax.LegacyImport;ThreeMF;UserControls;vtkControl;UnitsNet;FastColoredTextBox;ZedGraph;CommandLine;NCalc;Python.Runtime;MessagePack;MessagePack.Annotations;ZstdSharp;QuantumConcepts.Formats.StereoLithography;Microsoft.NET.StringTools</PrePoMaxReadyToRunNames>
+  </PropertyGroup>
+
+  <Target Name="SelectReadyToRunAssemblies" Condition="'$(PrePoMaxReadyToRun)' == 'true'">
+    <ItemGroup>
+      <_PrePoMaxReadyToRunCandidate Include="@(IntermediateAssembly->'%(FullPath)')" />
+      <_PrePoMaxReadyToRunCandidate Include="@(ReferenceCopyLocalPaths->'%(FullPath)')"
+                                    Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll' and '%(ReferenceCopyLocalPaths.DestinationSubDirectory)' == ''" />
+      <_PrePoMaxReadyToRunName Include="$(PrePoMaxReadyToRunNames)" />
+      <_PrePoMaxReadyToRunCandidateByName Include="@(_PrePoMaxReadyToRunCandidate->'%(Filename)')" Path="%(FullPath)" />
+      <_PrePoMaxReadyToRunLeftOut Include="@(_PrePoMaxReadyToRunCandidateByName)" Exclude="@(_PrePoMaxReadyToRunName)" />
+      <_PrePoMaxReadyToRunSelected Include="@(_PrePoMaxReadyToRunCandidateByName)" Exclude="@(_PrePoMaxReadyToRunLeftOut)" />
+      <PrePoMaxReadyToRunAssembly Include="@(_PrePoMaxReadyToRunSelected->'%(Path)')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <PrePoMaxReadyToRunFolder>$(ProjectDir)$(IntermediateOutputPath)r2r\</PrePoMaxReadyToRunFolder>
+      <_PrePoMaxReadyToRunAvailable Condition="Exists('$(PrePoMaxReadyToRunTool)') and Exists('$(PrePoMaxReadyToRunCoreFolder)') and Exists('$(PrePoMaxReadyToRunDesktopFolder)')">true</_PrePoMaxReadyToRunAvailable>
+    </PropertyGroup>
+    <Message Importance="normal" Text="ReadyToRun: @(PrePoMaxReadyToRunAssembly->'%(Filename)', ' ')" />
+    <Warning Condition="'$(_PrePoMaxReadyToRunAvailable)' != 'true'"
+             Text="The assemblies are not compiled ahead of time: crossgen2 or the runtime $(BundledNETCoreAppPackageVersion) it compiles against was not found." />
+  </Target>
+
+  <Target Name="CompileReadyToRunImages" AfterTargets="MoveAssembliesToLibAndCheckSchema"
+          DependsOnTargets="SelectReadyToRunAssemblies" Condition="'$(PrePoMaxReadyToRun)' == 'true'"
+          Inputs="@(PrePoMaxReadyToRunAssembly)" Outputs="@(PrePoMaxReadyToRunAssembly->'$(PrePoMaxReadyToRunFolder)%(Filename)%(Extension)')">
+    <MakeDir Directories="$(PrePoMaxReadyToRunFolder)" />
+    <Exec Condition="'$(_PrePoMaxReadyToRunAvailable)' == 'true'"
+          Command="&quot;$(PrePoMaxReadyToRunTool)&quot; &quot;%(PrePoMaxReadyToRunAssembly.Identity)&quot; -o &quot;$(PrePoMaxReadyToRunFolder)%(Filename)%(Extension)&quot; --targetos windows --targetarch x64 -O -r &quot;$(PrePoMaxReadyToRunCoreFolder)\*.dll&quot; -r &quot;$(PrePoMaxReadyToRunDesktopFolder)\*.dll&quot; -r &quot;$(TargetDir)lib\*.dll&quot;"
+          StandardOutputImportance="low" />
+  </Target>
+
+  <Target Name="CopyReadyToRunImagesToLib" AfterTargets="CompileReadyToRunImages"
+          DependsOnTargets="SelectReadyToRunAssemblies" Condition="'$(PrePoMaxReadyToRun)' == 'true'">
+    <ItemGroup>
+      <_PrePoMaxReadyToRunImage Include="@(PrePoMaxReadyToRunAssembly->'$(PrePoMaxReadyToRunFolder)%(Filename)%(Extension)')"
+                                Condition="Exists('$(PrePoMaxReadyToRunFolder)%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_PrePoMaxReadyToRunImage)" DestinationFolder="$(TargetDir)lib" Retries="$(CopyRetryCount)"
+          RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)" />
+  </Target>
+</Project>

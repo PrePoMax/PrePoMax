@@ -22,6 +22,10 @@
   <ItemGroup>
     <PackageDownload Include="Markdig" Version="[1.3.2]" />
   </ItemGroup>
+  <!-- crossgen2 is used only by Build\ReadyToRun.targets, which compiles the assemblies of a Release build ahead of time -->
+  <ItemGroup>
+    <PackageDownload Include="Microsoft.NETCore.App.Crossgen2.win-x64" Version="[$(BundledNETCoreAppPackageVersion)]" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\APIs\APIs.csproj" />
     <ProjectReference Include="..\CaeGlobals\CaeGlobals.csproj" />
@@ -610,6 +614,7 @@
     </None>
   </ItemGroup>
   <Import Project="Build\PythonApiHelp.targets" />
+  <Import Project="Build\ReadyToRun.targets" />
   <!-- PrePoMax.dll sits in lib with the assemblies it references. The apphost PrePoMax.exe in the output folder starts
        lib\PrePoMax.dll, so the host takes lib as the application folder and finds every assembly there through
        PrePoMax.deps.json. -->
