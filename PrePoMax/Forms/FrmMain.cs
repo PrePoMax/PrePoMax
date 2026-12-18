@@ -1528,7 +1528,12 @@ namespace PrePoMax
             if (_modelTree.EditModeActive) return;
             // Forward to tree - after the hook returns: Windows waits for a low level hook and removes it for good when it
             // takes too long, as hiding a large model and rendering it, or a question before a delete, can
-            BeginInvoke((System.Windows.Forms.MethodInvoker)(() => _modelTree.cltv_KeyDown(this, new KeyEventArgs(key))));
+            // The posted call runs before the key message itself reaches the dialog creation filter
+            BeginInvoke((System.Windows.Forms.MethodInvoker)(() =>
+            {
+                EnsureDialogsCreated();
+                _modelTree.cltv_KeyDown(this, new KeyEventArgs(key));
+            }));
             // Prevent that the coders lab tree calls _modelTree.cltv_KeyDown again
             _vtk.Focus();
         }
