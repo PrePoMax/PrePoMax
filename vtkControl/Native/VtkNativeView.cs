@@ -172,10 +172,6 @@ namespace vtkControl.Native
         {
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_view_change_deferred(Handle(), deferred ? 1 : 0));
         }
-        public void SetRenderSuppressed(bool suppressed)
-        {
-            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_render_suppressed(Handle(), suppressed ? 1 : 0));
-        }
         public double[] WorldToDisplay(double[] world)
         {
             CheckLength(world, 3, "world");

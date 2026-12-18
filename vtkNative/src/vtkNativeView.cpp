@@ -227,13 +227,7 @@ namespace vtkn
 
     void View::Render()
     {
-        if (RenderSuppressed) return;
         RenderWindow->Render();
-    }
-
-    void View::SetRenderSuppressed(bool suppressed)
-    {
-        RenderSuppressed = suppressed;
     }
 
     std::string View::GetRenderInfo()

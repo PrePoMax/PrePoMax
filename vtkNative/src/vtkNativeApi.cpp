@@ -242,14 +242,6 @@ extern "C"
         });
     }
 
-    vtkn_status VTKN_CALL vtkn_view_set_render_suppressed(vtkn_view view, int32_t suppressed)
-    {
-        return GuardVtk([&]() {
-            View::FromHandle(view)->SetRenderSuppressed(suppressed != 0);
-            return VTKN_OK;
-        });
-    }
-
     vtkn_status VTKN_CALL vtkn_view_get_render_info(vtkn_view view, char* buffer, int32_t capacity,
                                                     int32_t* required)
     {
