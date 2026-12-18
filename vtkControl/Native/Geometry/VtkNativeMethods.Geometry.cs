@@ -16,7 +16,7 @@ namespace vtkControl.Native
     internal static partial class VtkNativeMethods
     {
         // Variables
-        public const int GeometryApiVersion = 13;
+        public const int GeometryApiVersion = 14;
 
 
         // Methods
