@@ -178,10 +178,14 @@ namespace PrePoMax
                 {
                     return;
                 }
+                if (copies.Length == 0) return;
+                //
+                HashSet<int> runningProcessIds = GetRunningProcessIds();
                 foreach (string copy in copies)
                 {
                     int processId;
-                    if (int.TryParse(Path.GetExtension(copy).TrimStart('.'), out processId) && !IsProcessRunning(processId))
+                    if (int.TryParse(Path.GetExtension(copy).TrimStart('.'), out processId) &&
+                        !runningProcessIds.Contains(processId))
                         DeleteJitProfileCopy(copy);
                 }
             });
@@ -197,21 +201,16 @@ namespace PrePoMax
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
-        private static bool IsProcessRunning(int processId)
+        // Asking for a process that ended throws, which stops a debugger at every start; a listed process is taken as
+        // running, also one that cannot be asked
+        private static HashSet<int> GetRunningProcessIds()
         {
-            try
+            HashSet<int> processIds = new HashSet<int>();
+            foreach (Process process in Process.GetProcesses())
             {
-                using (Process process = Process.GetProcessById(processId)) return !process.HasExited;
+                using (process) processIds.Add(process.Id);
             }
-            catch (ArgumentException)
-            {
-                return false;
-            }
-            // A process that cannot be asked is taken as running
-            catch (Exception ex) when (ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
-            {
-                return true;
-            }
+            return processIds;
         }
         private static void SetCultureAndLanguage()
         {
