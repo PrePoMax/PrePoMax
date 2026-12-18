@@ -27787,7 +27787,16 @@ namespace PrePoMax
                                 AnnotateWithColorLegend();
                                 _annotations.DrawAnnotations();
                                 //
-                                DrawModelSymbols();
+                                // Each symbol added measures every actor for the camera, as in RedrawModelSymbols
+                                _form.SuspendCameraAdjustment();
+                                try
+                                {
+                                    DrawModelSymbols();
+                                }
+                                finally
+                                {
+                                    _form.ResumeCameraAdjustment();
+                                }
                                 //
                                 DrawItemIds();
                                 //
