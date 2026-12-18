@@ -24,7 +24,7 @@ public:
     void DisplayDebugText(const char* text) override;
 
     void SetCallback(vtkn_log_callback callback, void* userData);
-    // The errors VTK reported since the last call, cleared by reading them
+    // The errors VTK reported on the calling thread since its last call, cleared by reading them
     std::string TakeErrors();
 
     static vtkNativeOutputWindow* Install();
@@ -39,5 +39,4 @@ private:
     std::mutex Mutex;
     vtkn_log_callback Callback = nullptr;
     void* UserData = nullptr;
-    std::string Errors;
 };

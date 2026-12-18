@@ -7,6 +7,13 @@
 
 vtkStandardNewMacro(vtkNativeOutputWindow);
 
+namespace
+{
+    // VTK reports an error on the thread that made it, so each thread keeps its own: parts built on several threads at
+    // once (vtkn_build_part) each see only their own errors
+    thread_local std::string errors;
+}
+
 void vtkNativeOutputWindow::DisplayText(const char* text)
 {
     Forward(VTKN_LOG_TEXT, text);
@@ -14,11 +21,8 @@ void vtkNativeOutputWindow::DisplayText(const char* text)
 
 void vtkNativeOutputWindow::DisplayErrorText(const char* text)
 {
-    {
-        std::lock_guard<std::mutex> lock(Mutex);
-        if (!Errors.empty()) Errors += "\n";
-        Errors += text != nullptr ? text : "";
-    }
+    if (!errors.empty()) errors += "\n";
+    errors += text != nullptr ? text : "";
     Forward(VTKN_LOG_ERROR, text);
 }
 
@@ -46,10 +50,9 @@ void vtkNativeOutputWindow::SetCallback(vtkn_log_callback callback, void* userDa
 
 std::string vtkNativeOutputWindow::TakeErrors()
 {
-    std::lock_guard<std::mutex> lock(Mutex);
-    std::string errors;
-    errors.swap(Errors);
-    return errors;
+    std::string taken;
+    taken.swap(errors);
+    return taken;
 }
 
 vtkNativeOutputWindow* vtkNativeOutputWindow::Install()
