@@ -529,6 +529,12 @@ namespace CaeResults
                     fieldData = FieldData.ReadFromBinaryReader(br, version);
                     field = Field.ReadFromBinaryReader(br, version);
                 }
+                catch (EndOfStreamException)
+                {
+                    // A field whose data ends too early is damaged, and so is the result; the field a version cannot
+                    // read for another reason is left out, as it always was
+                    throw;
+                }
                 catch
                 {
                     fieldData = null;
