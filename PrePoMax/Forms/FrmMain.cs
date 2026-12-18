@@ -95,6 +95,7 @@ namespace PrePoMax
         private bool _viewportTextEditorFontPending;
         private Queue<Action> _dialogCreations;
         private System.Windows.Forms.Timer _dialogCreationTimer;
+        private bool _dialogCreationFailed;
         private DialogCreationFilter _dialogCreationFilter;
         private bool _pythonScriptTookState;
         private bool _pythonPanelStateApplied;
@@ -970,8 +971,23 @@ namespace PrePoMax
             if (_formsCreated || IsDisposed) return;
             //
             Stopwatch watch = Stopwatch.StartNew();
-            while (_dialogCreations.Count > 0 && watch.ElapsedMilliseconds < 15) _dialogCreations.Dequeue()();
+            while (_dialogCreations.Count > 0 && watch.ElapsedMilliseconds < 15) CreateDialog(_dialogCreations.Dequeue());
             if (_dialogCreations.Count == 0) EnsureDialogsCreated();
+        }
+        // A dialog that cannot be created stays unset, as when the dialogs were created in FrmMain_Load, and the others are
+        // still created; the first such error is written out
+        private void CreateDialog(Action dialogCreation)
+        {
+            try
+            {
+                dialogCreation();
+            }
+            catch (Exception ex)
+            {
+                if (_dialogCreationFailed) return;
+                _dialogCreationFailed = true;
+                WriteDataToOutput("A dialog could not be created: " + ex.Message);
+            }
         }
         private void EnsureDialogsCreated()
         {
@@ -981,7 +997,7 @@ namespace PrePoMax
             {
                 if (_formsCreated) return;
                 if (_dialogCreations == null) _dialogCreations = new Queue<Action>(GetDialogCreations());
-                while (_dialogCreations.Count > 0) _dialogCreations.Dequeue()();
+                while (_dialogCreations.Count > 0) CreateDialog(_dialogCreations.Dequeue());
                 _formsCreated = true;
                 //
                 if (_dialogCreationTimer != null)
