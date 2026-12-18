@@ -110,6 +110,9 @@ namespace PrePoMax
         [NonSerialized] protected bool _itemIdsSuppressed;
         [NonSerialized] protected string _drawSymbolName;
         [NonSerialized] protected List<string> _deferredSymbolFacePrefixesUnderHighlight;
+        [NonSerialized] private bool _modelDrawPreparationRequested;
+        [NonSerialized] private Task<PreparedModelDraw> _modelDrawPreparation;
+        [NonSerialized] private PreparedModelDraw _preparedModelDraw;
         // Selection
         [NonSerialized] protected vtkSelectBy _selectBy;
         [NonSerialized] protected GeometrySelectModeEnum _geometrySelectMode;
@@ -1158,6 +1161,12 @@ namespace PrePoMax
             {
                 _jobs = document.Jobs;
                 ResetUnfinishedJobStatuses();
+            }
+            // The first draw is prepared while the model is set up on the user interface thread
+            if (_modelDrawPreparationRequested)
+            {
+                _modelDrawPreparationRequested = false;
+                StartModelDrawPreparation();
             }
             // Settings
             ApplySettings(); // work folder and executable
@@ -27753,6 +27762,7 @@ namespace PrePoMax
                             // Must be inside to continue screen update
                             try
                             {
+                                _preparedModelDraw = TakeModelDrawPreparation(_model.Mesh);
                                 DrawAllModelParts();
                                 AnnotateWithColorLegend();
                                 _annotations.DrawAnnotations();
@@ -27764,6 +27774,10 @@ namespace PrePoMax
                                 ApplySectionView();
                             }
                             catch { }
+                            finally
+                            {
+                                _preparedModelDraw = null;
+                            }
                         }
                         UpdateTreeSelection();
                     }
@@ -27780,6 +27794,110 @@ namespace PrePoMax
             finally
             {
                 if (rendering) _form.RenderingOn = true;
+            }
+        }
+        // A model opened by the main form is set up on the user interface thread, while its parts and the surfaces of its
+        // symbols, which need nothing but the mesh, are prepared for the first draw
+        public void RequestModelDrawPreparation()
+        {
+            _modelDrawPreparationRequested = true;
+        }
+        private void StartModelDrawPreparation()
+        {
+            DiscardModelDrawPreparation();
+            //
+            FeMesh mesh = _model.Mesh;
+            if (mesh == null || mesh.Parts.Count == 0 || _annotateWithColor != AnnotateWithColorEnum.None) return;
+            //
+            KeyValuePair<string, BasePart>[] parts = mesh.Parts.ToArray();
+            string[] surfaceNames = GetSymbolSurfaceNames(mesh);
+            _modelDrawPreparation = Task.Run(() =>
+            {
+                PreparedModelDraw preparedModelDraw = new PreparedModelDraw(mesh);
+                Parallel.Invoke(() => Parallel.ForEach(parts, entry =>
+                {
+                    vtkMaxActorData data = GetModelPartActorData(mesh, entry.Value, vtkRendererLayer.Base);
+                    if (data != null)
+                    {
+                        ApplyLighting(data);
+                        preparedModelDraw.AddPartData(entry.Key, data);
+                    }
+                }),
+                () => Parallel.ForEach(surfaceNames, surfaceName =>
+                {
+                    vtkMaxActorData data = new vtkMaxActorData();
+                    mesh.GetSurfaceGeometry(surfaceName, out data.Geometry.Nodes.Coor, out data.Geometry.Cells.CellNodeIds,
+                                            out data.Geometry.Cells.Types, out data.Geometry.Cells.Ids, true);
+                    preparedModelDraw.AddVisibleSurfaceGeometry(surfaceName, data);
+                }));
+                return preparedModelDraw;
+            });
+        }
+        // The element surfaces that the contact pairs, the initial conditions and the step items are drawn on
+        private string[] GetSymbolSurfaceNames(FeMesh mesh)
+        {
+            List<IMultiRegion> regions = new List<IMultiRegion>();
+            foreach (var entry in _model.InitialConditions) regions.Add(entry.Value);
+            foreach (var step in _model.StepCollection.StepsList)
+            {
+                foreach (var entry in step.BoundaryConditions) regions.Add(entry.Value);
+                foreach (var entry in step.Loads) regions.Add(entry.Value);
+                foreach (var entry in step.DefinedFields) regions.Add(entry.Value);
+            }
+            HashSet<string> regionNames = new HashSet<string>();
+            foreach (var entry in _model.ContactPairs)
+            {
+                regionNames.Add(entry.Value.MasterRegionName);
+                regionNames.Add(entry.Value.SlaveRegionName);
+            }
+            foreach (var region in regions)
+            {
+                if (region.RegionType == RegionTypeEnum.SurfaceName) regionNames.Add(region.RegionName);
+            }
+            //
+            List<string> surfaceNames = new List<string>();
+            FeSurface surface;
+            foreach (var regionName in regionNames)
+            {
+                if (regionName != null && mesh.Surfaces.TryGetValue(regionName, out surface) && surface.Active &&
+                    surface.Visible && surface.Type == FeSurfaceType.Element && surface.ElementFaces != null &&
+                    surface.SurfaceFaceTypes != FeSurfaceFaceTypes.ShellEdgeFaces) surfaceNames.Add(regionName);
+            }
+            return surfaceNames.ToArray();
+        }
+        private PreparedModelDraw TakeModelDrawPreparation(FeMesh mesh)
+        {
+            Task<PreparedModelDraw> modelDrawPreparation =
+                System.Threading.Interlocked.Exchange(ref _modelDrawPreparation, null);
+            if (modelDrawPreparation == null) return null;
+            //
+            try
+            {
+                PreparedModelDraw preparedModelDraw = modelDrawPreparation.GetAwaiter().GetResult();
+                if (preparedModelDraw.Mesh == mesh && _annotateWithColor == AnnotateWithColorEnum.None)
+                    return preparedModelDraw;
+            }
+            catch (Exception)
+            {
+                // The draw computes what the preparation could not
+            }
+            return null;
+        }
+        // The preparation reads the mesh, so it ends before the model can change
+        public void DiscardModelDrawPreparation()
+        {
+            _modelDrawPreparationRequested = false;
+            Task<PreparedModelDraw> modelDrawPreparation =
+                System.Threading.Interlocked.Exchange(ref _modelDrawPreparation, null);
+            if (modelDrawPreparation == null) return;
+            //
+            try
+            {
+                modelDrawPreparation.Wait();
+            }
+            catch (Exception)
+            {
+                // Nothing of it is used
             }
         }
         public void DrawAllModelParts()
@@ -27811,13 +27929,13 @@ namespace PrePoMax
             Parallel.ForEach(parts, entry =>
             //foreach (var entry in parts)
             {
-                vtkMaxActorData data = GetModelPartActorData(_model.Mesh, entry.Value, layer, elementIdColorId,
-                                                             elementColorTable);
-                if (data != null)
+                vtkMaxActorData data;
+                if (_preparedModelDraw == null || !_preparedModelDraw.TryTakePartData(entry.Key, out data))
                 {
-                    ApplyLighting(data);
-                    allData.Add(data);
+                    data = GetModelPartActorData(_model.Mesh, entry.Value, layer, elementIdColorId, elementColorTable);
+                    if (data != null) ApplyLighting(data);
                 }
+                if (data != null) allData.Add(data);
                 //
                 if (!(entry.Value.Active && entry.Value.Visible)) hiddenActors.Add(entry.Key);
             }
@@ -32982,9 +33100,15 @@ namespace PrePoMax
                         //Create new data
                         else
                         {
-                            vtkMaxActorData data = new vtkMaxActorData();
-                            mesh.GetSurfaceGeometry(surfaceName, out data.Geometry.Nodes.Coor, out data.Geometry.Cells.CellNodeIds,
-                                                    out data.Geometry.Cells.Types, out data.Geometry.Cells.Ids, onlyVisible);
+                            vtkMaxActorData data;
+                            if (!onlyVisible || _preparedModelDraw == null || _preparedModelDraw.Mesh != mesh ||
+                                !_preparedModelDraw.TryTakeVisibleSurfaceGeometry(surfaceName, out data))
+                            {
+                                data = new vtkMaxActorData();
+                                mesh.GetSurfaceGeometry(surfaceName, out data.Geometry.Nodes.Coor,
+                                                        out data.Geometry.Cells.CellNodeIds, out data.Geometry.Cells.Types,
+                                                        out data.Geometry.Cells.Ids, onlyVisible);
+                            }
                             //
                             if (!countOnly)
                             {

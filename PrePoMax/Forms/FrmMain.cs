@@ -2676,6 +2676,7 @@ namespace PrePoMax
             {
                 if (rendering) RenderingOn = false;
                 //
+                if (Path.GetExtension(fileName).ToLower() == ".pmx") _controller.RequestModelDrawPreparation();
                 ActionOnFile(fileName, parameters);
                 //
                 UpdateResultMenus();
@@ -2698,6 +2699,7 @@ namespace PrePoMax
             }
             finally
             {
+                _controller.DiscardModelDrawPreparation();
                 if (rendering) RenderingOn = true;
             }
         }
