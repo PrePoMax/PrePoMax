@@ -6315,6 +6315,24 @@ namespace CaeMesh
             // Renumber selections; the map may hold only the merged nodes, so an id it does not hold is kept
             foreach (var entry in GetRenumberedSelectionIds(vtkSelectItem.Node, oldIdNewId, false, true))
                 entry.Key.ItemIds = entry.Value;
+            // Renumber the node ids reference points and coordinate systems are computed from
+            foreach (var entry in _referencePoints)
+            {
+                if (IsReferencePointCreatedFromSelection(entry.Value))
+                    entry.Value.CreationIds = GetRenumberedNodeIds(entry.Value.CreationIds, oldIdNewId);
+            }
+            CoordinateSystem coordinateSystem;
+            foreach (var entry in _coordinateSystems)
+            {
+                coordinateSystem = entry.Value;
+                if (IsCoordinateSystemPointCreatedFromSelection(coordinateSystem.CenterCreatedFrom))
+                    coordinateSystem.CenterCreationIds = GetRenumberedNodeIds(coordinateSystem.CenterCreationIds, oldIdNewId);
+                if (IsCoordinateSystemPointCreatedFromSelection(coordinateSystem.PointXCreatedFrom))
+                    coordinateSystem.PointXCreationIds = GetRenumberedNodeIds(coordinateSystem.PointXCreationIds, oldIdNewId);
+                if (IsCoordinateSystemPointCreatedFromSelection(coordinateSystem.PointXYCreatedFrom))
+                    coordinateSystem.PointXYCreationIds = GetRenumberedNodeIds(coordinateSystem.PointXYCreationIds,
+                                                                               oldIdNewId);
+            }
             // Renumber 3D part's nodes, visualization cells and edges
             BasePart part;
             foreach (var entry in _parts)
@@ -6392,6 +6410,21 @@ namespace CaeMesh
                 entry.Value.UnionWith(newIds);
             }
         }
+        private static int[] GetRenumberedNodeIds(int[] nodeIds, Dictionary<int, int> oldIdNewId)
+        {
+            if (nodeIds == null) return null;
+            //
+            int newId;
+            int[] renumberedIds = new int[nodeIds.Length];
+            for (int i = 0; i < nodeIds.Length; i++)
+                renumberedIds[i] = oldIdNewId.TryGetValue(nodeIds[i], out newId) ? newId : nodeIds[i];
+            return renumberedIds;
+        }
+        private static bool IsCoordinateSystemPointCreatedFromSelection(CsPointCreatedFromEnum createdFrom)
+        {
+            return createdFrom == CsPointCreatedFromEnum.OnPoint || createdFrom == CsPointCreatedFromEnum.BetweenTwoPoints ||
+                   createdFrom == CsPointCreatedFromEnum.CircleCenter;
+        }
         private static int[] GetRenumberedIds(int[] ids, Dictionary<int, int> oldIdNewId)
         {
             int[] renumberedIds = new int[ids.Length];
@@ -6417,6 +6450,12 @@ namespace CaeMesh
             foreach (var entry in _elementSets) selections.Add(entry.Value.CreationData);
             foreach (var entry in _surfaces) selections.Add(entry.Value.CreationData);
             foreach (var entry in _referencePoints) selections.Add(entry.Value.CreationData);
+            foreach (var entry in _coordinateSystems)
+            {
+                selections.Add(entry.Value.CenterCreationData);
+                selections.Add(entry.Value.PointXCreationData);
+                selections.Add(entry.Value.PointXYCreationData);
+            }
             //
             int id;
             int newId;
