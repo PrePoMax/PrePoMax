@@ -3180,9 +3180,29 @@ namespace PrePoMax
                 CadVisParameters visParameters = new CadVisParameters(_settings.Meshing.LinearDeflection,
                                                                       _settings.Meshing.LinearDeflectionRelative,
                                                                       _settings.Meshing.AngularDeflectionRad);
-                return new KernelCadPartSource(visParameters, _form.WriteDataToOutput, new FileCadPartSource(this));
+                return new KernelCadPartSource(this, visParameters, _form.WriteDataToOutput, new FileCadPartSource(this));
             }
             return new FileCadPartSource(this);
+        }
+        /// <summary>
+        /// Runs a command of the geometry kernel worker, NetGenMesher.exe, through the job runner, so its output, time
+        /// limit and cancel work as for the other jobs.
+        /// </summary>
+        internal JobStatus RunCadWorker(string jobName, string argument)
+        {
+            string workDirectory = _settings.GetWorkDirectory();
+            string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
+            return _jobRunner.Run(jobName, executable, argument, workDirectory, _form.WriteDataToOutput);
+        }
+        /// <summary>
+        /// A new file name in the work directory for a file of the geometry kernel worker, or null when there is no
+        /// work directory.
+        /// </summary>
+        internal string GetCadWorkerFileName(string extension)
+        {
+            string workDirectory = _settings.GetWorkDirectory();
+            if (workDirectory == null || !Directory.Exists(workDirectory)) return null;
+            return Tools.GetNonExistentRandomFileName(workDirectory, extension);
         }
         private string[] ImportCADAssemblyFromData(string assemblyFileName, string splitCommand)
         {
