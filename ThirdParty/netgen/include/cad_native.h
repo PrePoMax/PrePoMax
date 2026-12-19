@@ -56,7 +56,7 @@ extern "C" {
 #endif
 
 /* Raised whenever the C API changes incompatibly; the managed side refuses a library with another value */
-#define CADN_API_VERSION 1
+#define CADN_API_VERSION 2
 
 typedef enum cadn_status
 {
@@ -465,12 +465,17 @@ CADN_API cadn_status CADN_CALL cadn_vis_get_triangulation(cadn_vis vis, cadn_vis
    - The parts come in writing order: the top level parts as the split writes them, each compound followed at
      once by its sub parts (parent = the index of the compound).
 
-   Threads: the budget is the size of the default pool (cadn_init) when the call starts. STEP and IGES reading, the
-   planning (with the fuses of connected solids), the part texts, the colours and the compound steps run on the
-   calling thread. The visualizations run on budget worker threads with the meshing of each serial when there are
-   at least as many parts to visualize as the budget, else one after the other on the calling thread with the
-   meshing parallel on the pool; the pool is set back to its size afterwards. The bytes do not depend on it. Each
-   job reads its own text into its own shapes, so no topology is shared between threads.
+   Threads and memory: the budget is the size of the default pool (cadn_init) when the call starts. STEP and IGES
+   reading and the planning (with the fuses of connected solids) run first on the calling thread. Then the parts go
+   through a pipeline: the calling thread makes them one after the other in their final order (the text and the
+   colours of a part, and for a compound its division and its sub parts), budget worker threads visualize them
+   (and pack them, for a package), and the calling thread hands each finished part on in order (to the assembly or
+   into the package file) with its log. At most 4 x budget parts are in flight; the producer waits when the window
+   is full. Each part's meshing runs serial on its worker (the pool is set to 1 for the pipeline and back
+   afterwards). With a budget of 1, or fewer planned parts than the budget, everything runs on the calling thread
+   with the meshing parallel on the pool. The source shape is freed when the last part is made. The bytes do not
+   depend on the budget or the dispatch order. Each job reads its own text into its own shapes, so no topology is
+   shared between threads.
 
    Failures: the import fails as a whole (a status, no assembly) only when the file cannot be read or planned. A
    part whose text cannot be made has its status and error set and no vis; the others arrive. A visualization that
@@ -479,8 +484,9 @@ CADN_API cadn_status CADN_CALL cadn_vis_get_triangulation(cadn_vis vis, cadn_vis
    parts cannot be made keeps status CADN_OK with 0 sub parts and error set.
 
    Test hooks (environment, read at each call): CADNATIVE_TEST_FAIL_PART=<legacy name> makes the text of that part
-   fail, CADNATIVE_TEST_FAIL_VIS=<legacy name> its visualization, CADNATIVE_TEST_SHUFFLE=<seed> shuffles the order
-   the visualizations are dispatched in.
+   fail, CADNATIVE_TEST_FAIL_VIS=<legacy name> its visualization, CADNATIVE_TEST_SHUFFLE=<seed> makes the workers
+   take the visualizations in a random order; CADNATIVE_PACKAGE_COMPRESSION=0 or 1 writes packages uncompressed or
+   compressed (the reader handles both).
 
    Log: the text the commands print for these steps (the STEP and IGES colour lines, division warnings, the lines
    of the visualization, a face that could not be triangulated) goes to the log callback on the calling thread,
@@ -488,7 +494,8 @@ CADN_API cadn_status CADN_CALL cadn_vis_get_triangulation(cadn_vis vis, cadn_vis
    ("Successfully loaded ... File: <path>") are not repeated.
 
    Progress: called on the calling thread with CADN_STAGE_READ (0 of 1, 1 of 1), CADN_STAGE_PARTS (0 of the
-   planned parts when the plan is made, then all of them when their texts are written), CADN_STAGE_TRIANGULATE (visualizations done, of all to do). A non-zero
+   planned parts when the plan is made) and CADN_STAGE_TRIANGULATE (parts finished, of all parts when that is known
+   in advance - no compound among them - else of 0). A non-zero
    return cancels: the running visualizations finish, no new one starts, and the call returns CADN_ERROR_CANCELLED
    without an assembly.
    --------------------------------------------------------------------------------------------------------------- */
@@ -523,7 +530,8 @@ typedef struct cadn_part_info
     cadn_vis vis;                   /* owned by the assembly; null for a compound, a failed part or no visualization */
     const char* error;              /* UTF-8, null when there is no error */
 } cadn_part_info;
-/* Imports a STEP, IGES or BREP file. Strings and arrays of a part, and its vis, live until the assembly is released.
+/* Imports a STEP, IGES or BREP file into an assembly in memory. Strings and arrays of a part, and its vis, live until
+   the assembly is released or the part is unloaded.
    Reading a foreign file runs OpenCASCADE on data it has not seen; by gate B this call belongs in the worker
    process (NetGenMesher.exe CAD_IMPORT_PACKAGE), not in PrePoMax. */
 CADN_API cadn_status CADN_CALL cadn_assembly_import(const char* file_name, const cadn_import_options* options,
@@ -548,12 +556,55 @@ CADN_API cadn_status CADN_CALL cadn_assembly_import_part_file(const char* file_n
                                                               const cadn_import_options* options,
                                                               cadn_progress_callback progress, void* user_data,
                                                               cadn_assembly* assembly);
+/* The same three imports written straight into a package file, part after part as each is done, so the memory is
+   that of the source and a window of parts, not of the assembly; no assembly is made. The worker commands call
+   these. On failure or cancel the incomplete file is deleted. */
+CADN_API cadn_status CADN_CALL cadn_package_import(const char* file_name, const cadn_import_options* options,
+                                                   cadn_progress_callback progress, void* user_data,
+                                                   const char* package_file_name);
+CADN_API cadn_status CADN_CALL cadn_package_import_compound_file(const char* file_name,
+                                                                 const cadn_import_options* options,
+                                                                 cadn_progress_callback progress, void* user_data,
+                                                                 const char* package_file_name);
+CADN_API cadn_status CADN_CALL cadn_package_import_part_file(const char* file_name, int32_t read_companion,
+                                                             const cadn_import_options* options,
+                                                             cadn_progress_callback progress, void* user_data,
+                                                             const char* package_file_name);
 CADN_API cadn_status CADN_CALL cadn_assembly_get_part_count(cadn_assembly assembly, int32_t* count);
+/* The light data of a part without loading its heavy data: the strings live until the assembly is released */
+typedef struct cadn_part_summary
+{
+    int32_t kind;
+    int32_t number;
+    int32_t parent;
+    int32_t status;
+    const char* legacy_name;
+    const char* error;              /* null when there is no error */
+    int64_t brep_text_length;
+    int64_t companion_text_length;
+    int32_t has_vis;
+    int32_t loaded;                 /* 1 while the heavy data is in memory */
+} cadn_part_summary;
+CADN_API cadn_status CADN_CALL cadn_assembly_get_part_summary(cadn_assembly assembly, int32_t index,
+                                                              cadn_part_summary* summary);
+/* Heavy data (brep text, companion text, vis) of an assembly read from a package is loaded per part on demand: by
+   cadn_assembly_load_part, or by cadn_assembly_get_part, which loads the part when it is not loaded. Loading reads
+   the part's block, checks its checksum and every length and range, and makes its vis (a new vis handle each time
+   it is loaded). cadn_assembly_unload_part frees the heavy data and the vis handle; a pointer cadn_assembly_get_part
+   gave for the part is invalid afterwards. Different parts may be loaded, read and unloaded on different threads at
+   once; one part is used by one thread at a time. A part of an assembly made in memory is loaded from the start and
+   cannot be loaded again once unloaded (CADN_ERROR_NOT_FOUND). */
+CADN_API cadn_status CADN_CALL cadn_assembly_load_part(cadn_assembly assembly, int32_t index);
+CADN_API cadn_status CADN_CALL cadn_assembly_unload_part(cadn_assembly assembly, int32_t index);
 CADN_API cadn_status CADN_CALL cadn_assembly_get_part(cadn_assembly assembly, int32_t index, cadn_part_info* part);
-/* The worker's one binary answer: every part with its texts, error and vis data. Format "PMXCADPK", version 1,
-   little endian, described in cad_package_format.txt beside this header; a CRC-32 of the whole closes it.
-   read_package checks the magic, the version, the CRC and every count and range against the bytes before it
-   exposes anything, and fails with CADN_ERROR_FILE on a missing, truncated or corrupt file. */
+/* The worker's one binary answer: every part with its texts, error and vis (geometry text and triangulation; a vis
+   of a package has no metadata records, cadn_vis_get_metadata gives CADN_ERROR_NOT_FOUND for it). Format "PMXCADPK",
+   version 2, little endian, described in cad_package_format.txt beside this header: the part blocks in part order,
+   each with its own CRC-32 and zlib compressed, then an index of the light data of every part, then the header is
+   written over the start. read_package reads and checks the header and the index (magic, version, checksums,
+   lengths, the place of every block) without the blocks and fails with CADN_ERROR_FILE on a missing, truncated or
+   corrupt file; a block is checked when its part is loaded. The file must stay in place while the assembly lives.
+   write_package writes an assembly (in memory or read) in the same format. */
 CADN_API cadn_status CADN_CALL cadn_assembly_write_package(cadn_assembly assembly, const char* file_name);
 CADN_API cadn_status CADN_CALL cadn_assembly_read_package(const char* file_name, cadn_assembly* assembly);
 /* Releases the assembly with the vis of its parts */

@@ -1,50 +1,70 @@
-PMXCADPK - the package of an assembly import (cadn_assembly_write_package / cadn_assembly_read_package)
+PMXCADPK - the package of an import (cadn_package_import*, cadn_assembly_write_package / cadn_assembly_read_package)
 
-Version 1. Little endian. Written by the worker (NetGenMesher.exe CAD_IMPORT_PACKAGE, CAD_COMPOUND_PACKAGE,
-CAD_VIS_PACKAGE), read by PrePoMax through cadNative.dll. A reader refuses another version.
+Version 2. Little endian. Written by the worker (NetGenMesher.exe CAD_IMPORT_PACKAGE, CAD_COMPOUND_PACKAGE,
+CAD_VIS_PACKAGE) part after part as the parts are done, read by PrePoMax through cadNative.dll part by part. A
+reader refuses another version. Version 1 (one CRC over the whole file, every part read at once, the metadata as
+records) is gone.
 
 Notation: i32/u32/i64/u64 integers, u8 a byte, f64 an IEEE double.
   str32 = u32 byte count, then the bytes (UTF-8, no terminating zero)
   str64 = u64 byte count, then the bytes
   vec<T> = u64 element count, then the elements
+  CRC = CRC-32 of zlib (IEEE, reflected, polynomial 0xEDB88320)
 
 File
-  header (32 bytes)
-    8   magic "PMXCADPK"
-    u32 version = 1
-    u32 flags = 0
-    u64 payload length (the bytes between the header and the checksum)
-    u32 number of parts
-    u32 reserved = 0
-  payload: the parts, in the order of the assembly
-  u32 CRC-32 (IEEE, reflected, polynomial 0xEDB88320, as zlib's crc32) of every byte before it
+  header (64 bytes, written last, over the zeros the writer starts the file with)
+     0  8  magic "PMXCADPK"
+     8  u32 version = 2
+    12  u32 flags: bit 0 = the part blocks are zlib streams (compress2, level 1); no other bit is set
+    16  u64 offset of the index
+    24  u64 length of the index (the index runs to the end of the file)
+    32  u32 number of parts
+    36  u32 CRC of the index
+    40  u64 length of the file
+    48  12 bytes 0
+    60  u32 CRC of bytes 0 to 59
+  the blocks of the parts, in part order, one after the other from offset 64 to the index
+  the index: one entry per part, in part order
 
-Part
-  i32 kind (cadn_part_kind)      i32 number      i32 parent (-1, or the index of an earlier part)      i32 status
+Index entry
+  i32 kind (cadn_part_kind)   i32 number   i32 parent (-1, or the index of an earlier part)   i32 status
   str32 legacy name
+  str32 error (empty: none)
+  u64 block offset   u64 stored length   u64 raw length (the length after inflating; = stored when not compressed)
+  u32 CRC of the stored block
+  u64 brep text length   u64 companion text length   u8 has vis (0 or 1)
+
+Block (raw: as stored when not compressed, else what the zlib stream inflates to)
   str64 brep text
   str64 companion text
-  str32 error (empty: none)
-  u8 has vis (0 or 1), then the vis when 1
+  u8 has vis
+  when has vis:
+    str64 geometry text: the .vis file from "VIS file format: 2" up to and with the banner of the visualization
+          section, LF line ends (pmxcad::GetVisGeometryText); the metadata records are not stored, the C# side
+          reads the text
+    vec<f64> vertex coordinates (3 per vertex)
+    u32 number of face blocks, then per block: i32 face id, i32 triangulated (0/1), i64 first node, i32 number of
+        nodes, i64 first triangle, i32 number of triangles, i32 number of edges, i32 first polyline,
+        i32 number of polylines
+    vec<f64> node coordinates (3 per node)
+    vec<i32> triangle nodes (3 per triangle, 1-based in their block)
+    u32 number of polylines, then per polyline: i32 edge id, i64 first index, i32 number of indices
+    vec<i32> polyline nodes (1-based in their block)
+    i32 number of solids, shells outside solids, free faces, edge occurrences, fallback edges, faces without
+        triangulation
 
-Vis (pmxcad::VisData, field by field)
-  i32 format version, str32 coordinate system, str32 length unit
-  i32[5] number of solids, shells, faces, edges, vertices
-  u32 number of entities, then per entity: i32 kind (0..4, in non-decreasing order), i32 id,
-      u32 number of properties, then per property: str32 name, i32 value kind (0 text, 1 integers, 2 reals,
-      3 companion line), vec<f64> numbers, str64 text
-  vec<f64> vertex coordinates (3 per vertex)
-  u32 number of face blocks, then per block: i32 face id, i32 triangulated (0/1), i64 first node, i32 number of
-      nodes, i64 first triangle, i32 number of triangles, i32 number of edges, i32 first polyline,
-      i32 number of polylines
-  vec<f64> node coordinates (3 per node)
-  vec<i32> triangle nodes (3 per triangle, 1-based in their block)
-  u32 number of polylines, then per polyline: i32 edge id, i64 first index, i32 number of indices
-  vec<i32> polyline nodes (1-based in their block)
-  i32 number of solids, shells outside solids, free faces, edge occurrences, fallback edges, faces without
-      triangulation
+Determinism: the parts are written in part order whatever the number of threads and the order the threads finish
+them in, zlib is deterministic for the same bytes and level, and no time or path is written, so the same import
+gives the same file. A package written by cadn_package_import equals the one cadn_assembly_write_package writes for
+the same import made in memory.
 
-Checks of the reader, before anything is exposed: the magic, the version, the payload length against the file
-size, the checksum, every count and length against the bytes left, the entity counts against the entities, the
-kinds, the parents, every range of a block and a polyline inside its array, every node id of a triangle or a
-polyline inside its block, and no byte left after the last part. Any failure: CADN_ERROR_FILE, no assembly.
+Checks of the reader
+- When the package is opened (cadn_assembly_read_package), before anything is exposed: the magic, the version, the
+  header CRC, the flags, the file length, the place and the CRC of the index, every count and length of the index
+  against the bytes left, the kinds and parents, the blocks following each other from offset 64 to the index, the
+  raw lengths (at most 2^40, at least the texts, equal to the stored length when not compressed), and no byte left
+  after the last entry. The blocks are not read.
+- When a part is loaded: its block read again from the file, its CRC, the inflated length, the text lengths and
+  the vis flag against the index, every count and length of the block, every range of a face block and a
+  polyline inside its array, every node id of a triangle or a polyline inside its block, and no byte left over.
+Any failure: CADN_ERROR_FILE, no assembly (when opening) or the part stays unloaded (when loading).
