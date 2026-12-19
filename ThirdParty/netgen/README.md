@@ -34,6 +34,20 @@ triangulates one stored part again; `CAD_QUALIFY` reads stored brep texts with t
 limit before PrePoMax reads them in its own process. Reading foreign files, triangulation, healing and booleans run
 in the worker, never in the PrePoMax process.
 
+The geometry operations run in the worker too. `CAD_OPERATION <request> <result> <threads>` reads one request file
+and writes one result file. The request names the operation, the brep texts, the parameters and what PrePoMax does
+with the output: divide its closed faces again, import it as a part or a compound, count its bodies. The result holds
+the final texts, the imported parts with their visualizations, the side data, the previews, the history of the
+entities and the text the commands printed. `include\cad_native_operations.h` is the header of these functions and
+`include\cad_operation_format.txt` the format of both files; PrePoMax writes the request and reads the result through
+`cadNative.dll` (`CadKernel/CadOperationPackage.cs`). The exit code is 0 when a result was written, also for an
+operation that failed (its status is in the result), 1 for a request that cannot be read or run, 2 for wrong
+arguments and 4 after a fatal fault in the geometry kernel, which leaves no result.
+
+The 22 geometry commands of the exe (`BREP_TRANSFORM`, `BREP_SPLIT`, `BREP_DEFEATURE`, `BREP_COMPOUND`,
+`SAVE_BREP_AS_STEP` and the others) run the same operation code through `cadNative.dll`. So the exe needs
+`cadNative.dll` beside it for them; meshing, the import commands and the visualization do not.
+
 ## Refreshing after a NetGenMesher rebuild
 
 The NetGenMesher build already produces exactly this set in
@@ -43,9 +57,11 @@ The NetGenMesher build already produces exactly this set in
 
 Only `NetGenMesher.exe`, `nglib.dll` and `cadNative.dll` normally change between rebuilds; the OpenCASCADE and
 runtime dlls change when their corresponding dependencies are upgraded. Deploy the three as a matched set, and copy
-`cadNative\include\cad_native.h` and `cad_package_format.txt` of the same build into `include\`; a change of
-the header is a change of `CadKernel/CadNativeMethods.cs`, and a library with another `CADN_API_VERSION` is refused
-when it is loaded. The current pair supports
+`cadNative\include\cad_native.h`, `cad_native_operations.h`, `cad_package_format.txt` and
+`cad_operation_format.txt` of the same build into `include\`. A change of the headers is a change of
+`CadKernel/CadNativeMethods.cs`. A library with another `CADN_API_VERSION` is refused when it is loaded, and one
+whose `cadn_op_get_api_version` does not answer `CADN_OPERATIONS_API_VERSION` makes the operations run as separate
+processes again. The current pair supports
 `STL_SURFACE_MESH` for open STL shells and open-boundary `STL_EDGE_MESH`; optional refinement and
 edge-node files may be omitted. `BREP_DEFEATURE` removes selected 1-based face IDs from a CAD solid
 with OpenCASCADE 8.0.1 and checks that the result is still a valid solid. It and `BREP_DEFEATURE_COMPOUND`
