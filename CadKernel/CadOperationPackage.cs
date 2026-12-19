@@ -28,6 +28,7 @@ namespace CadKernel
         // Variables                                                                                                                
         private const string VersionFunctionName = "cadn_op_get_api_version";
         private const string InPlaceBrepFileName = "geometry.brep";
+        private const string ToolSourceBrepFileName = "splitSource";
         private static readonly Dictionary<CadOperationKindEnum, int> _operations =
             new Dictionary<CadOperationKindEnum, int>
             {
@@ -253,17 +254,30 @@ namespace CadKernel
             followUp.num_of_split_faces = numOfSplitFaces;
             followUp.divide_after = request.DivideAfter > 1 ? 1 : 0;
             followUp.import_form = GetNativeImportForm(request);
-            followUp.secondary_import_form = request.Kind == CadOperationKindEnum.RemoveFaces ||
-                                             request.Kind == CadOperationKindEnum.RemoveCompoundFaces ?
-                                             CadNativeMethods.CADN_IMPORT_PART : CadNativeMethods.CADN_IMPORT_NONE;
+            // The pieces and the files of opened solids are parts, as ImportBrepPartFile imports them
+            CadImportFormEnum secondaryForm = request.SecondaryImportForm;
+            if (secondaryForm == CadImportFormEnum.None && (request.Kind == CadOperationKindEnum.RemoveFaces ||
+                                                            request.Kind == CadOperationKindEnum.RemoveCompoundFaces))
+                secondaryForm = CadImportFormEnum.Part;
+            if (secondaryForm != CadImportFormEnum.None && secondaryForm != CadImportFormEnum.Part)
+                throw Refused(request, "the worker imports a piece as a part only, not as " + secondaryForm);
+            followUp.secondary_import_form = secondaryForm == CadImportFormEnum.Part ? CadNativeMethods.CADN_IMPORT_PART :
+                                                                                       CadNativeMethods.CADN_IMPORT_NONE;
             // The replace of a split part decides by the counts of the visualization, which the worker gives only when
             // asked
-            followUp.count_bodies = importForm == CadImportFormEnum.SurfaceReplace ||
+            followUp.count_bodies = request.CountBodies || importForm == CadImportFormEnum.SurfaceReplace ||
                                     importForm == CadImportFormEnum.BySolidCount ? 1 : 0;
             followUp.count_input_bodies = request.CountInputBodies ? 1 : 0;
-            followUp.no_history = 0;
+            // Nothing reads the history of an export or of a text imported alone, and it costs about as much as the
+            // operation on a large shape
+            followUp.no_history = IsWithoutHistory(request.Kind) ? 1 : 0;
             followUp.vis = CadShape.ToNative(request.VisParameters);
             return followUp;
+        }
+        private static bool IsWithoutHistory(CadOperationKindEnum kind)
+        {
+            return kind == CadOperationKindEnum.SaveAsStep || kind == CadOperationKindEnum.StepAssembly ||
+                   kind == CadOperationKindEnum.BrepAssembly || kind == CadOperationKindEnum.Import;
         }
         private static int GetNativeImportForm(CadOperationRequest request)
         {
@@ -274,6 +288,7 @@ namespace CadKernel
                 case CadImportFormEnum.Compound: return CadNativeMethods.CADN_IMPORT_COMPOUND;
                 case CadImportFormEnum.BySolidCount: return CadNativeMethods.CADN_IMPORT_AUTO;
                 case CadImportFormEnum.PartsOfAssembly: return CadNativeMethods.CADN_IMPORT_PARTS_OF_ASSEMBLY;
+                case CadImportFormEnum.KeptSolids: return CadNativeMethods.CADN_IMPORT_KEPT_SOLIDS;
                 // The worker has no form of its own for it: the counts and a part, or a compound for a compound input
                 case CadImportFormEnum.SurfaceReplace:
                     return request.InputIsCompound ? CadNativeMethods.CADN_IMPORT_COMPOUND :
@@ -290,6 +305,8 @@ namespace CadKernel
                 if (input.Role != CadOperationInputRoleEnum.ToolSource) numOfShapes++;
             }
             bool hasToolDefinition = request.GetParameter(CadOperationRequest.SplitToolDefinitionKey) != null;
+            int numOfToolSources = 0;
+            int numOfShapeInputs = 0;
             foreach (CadOperationInput input in request.Inputs)
             {
                 int role;
@@ -298,9 +315,22 @@ namespace CadKernel
                 else if (input.Role == CadOperationInputRoleEnum.ToolSource) role = CadNativeMethods.CADN_INPUT_TOOL_SOURCE;
                 else throw Refused(request, "the worker has no input role " + input.Role);
                 //
+                // The names the processes give the files today: geometry.brep for the one shape of an in-place command,
+                // splitSource<k>.brep for the k-th source of a split tool, as its "Source file" line names it. The
+                // members of a compound or an assembly are written to random names today; they are named
+                // geometry_000k.brep, since the worker refuses two inputs of one name with different texts
                 string name = input.Name;
-                if (name == null && role == CadNativeMethods.CADN_INPUT_SHAPE && numOfShapes == 1 && workDirectory != null)
-                    name = Path.Combine(workDirectory, InPlaceBrepFileName);
+                if (role == CadNativeMethods.CADN_INPUT_TOOL_SOURCE) numOfToolSources++;
+                else numOfShapeInputs++;
+                if (name == null && role == CadNativeMethods.CADN_INPUT_SHAPE)
+                {
+                    name = numOfShapes == 1 ? InPlaceBrepFileName :
+                                              Path.GetFileNameWithoutExtension(InPlaceBrepFileName) + "_" +
+                                              numOfShapeInputs.ToString("0000") + Path.GetExtension(InPlaceBrepFileName);
+                    if (workDirectory != null) name = Path.Combine(workDirectory, name);
+                }
+                if (name == null && role == CadNativeMethods.CADN_INPUT_TOOL_SOURCE && workDirectory != null)
+                    name = Path.Combine(workDirectory, ToolSourceBrepFileName + numOfToolSources + ".brep");
                 if (name == null && role == CadNativeMethods.CADN_INPUT_TOOL_SOURCE && hasToolDefinition)
                     throw Refused(request, "a source of the split tool has no name for the tool definition to find");
                 //

@@ -91,6 +91,8 @@ namespace PrePoMax
                 fallbackReason = "the request could not be written: " + ex.Message;
                 return null;
             }
+            // The worker writes a STEP target itself; the processes delete it first, so a failed write leaves no old file
+            DeleteTargetFile(request);
             //
             string argument = Command + " \"" + requestFileName.ToUTF8() + "\" \"" + resultFileName.ToUTF8() + "\" " +
                               Math.Max(1, Environment.ProcessorCount);
@@ -139,8 +141,18 @@ namespace PrePoMax
             if (request.Kind == CadOperationKindEnum.Transform && request.Transform != null)
                 return "The " + request.Transform.Type.ToString().ToLower() + " transform failed for part '" +
                        request.JobName + "'.";
-            return "The command " + CadOperationPackage.GetCommandName(request.Kind) + " ended with the status " +
-                   jobStatus + " for part '" + request.JobName + "'.";
+            string text = "The command " + CadOperationPackage.GetCommandName(request.Kind) + " ended with the status " +
+                          jobStatus;
+            // The commands on several parts name none
+            if (request.Kind == CadOperationKindEnum.Compound || request.Kind == CadOperationKindEnum.StepAssembly ||
+                request.Kind == CadOperationKindEnum.BrepAssembly) return text + ".";
+            return text + " for part '" + request.JobName + "'.";
+        }
+        private static void DeleteTargetFile(CadOperationRequest request)
+        {
+            if (request.Kind != CadOperationKindEnum.SaveAsStep && request.Kind != CadOperationKindEnum.StepAssembly) return;
+            CadOperationParameter target = request.GetParameter(CadOperationRequest.TargetFileKey);
+            if (target != null && !string.IsNullOrEmpty(target.Text) && File.Exists(target.Text)) File.Delete(target.Text);
         }
         // The text of the commands as they printed it, each piece with its own line ends, in one write
         private void WriteLog(CadOperationResult result)
