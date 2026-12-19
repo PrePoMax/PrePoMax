@@ -64,7 +64,7 @@ namespace CaeGlobals
                 {
                     if (value is double valueDouble)
                     {
-                        string valueString = valueDouble.ToString();
+                        string valueString = valueDouble.ToString("G15");
                         if ((int)_pressureUnit != MyUnit.NoUnit) valueString += " " + Pressure.GetAbbreviation(_pressureUnit);
                         return valueString;
                     }

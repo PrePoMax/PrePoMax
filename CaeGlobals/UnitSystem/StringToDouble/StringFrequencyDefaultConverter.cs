@@ -95,7 +95,7 @@ namespace CaeGlobals
                         if (double.IsNaN(valueDouble)) return _default;
                         else
                         {
-                            string valueString = valueDouble.ToString();
+                            string valueString = valueDouble.ToString("G15");
                             if ((int)_frequencyUnit != MyUnit.NoUnit) valueString += " " + Frequency.GetAbbreviation(_frequencyUnit);
                             return valueString;
                         }

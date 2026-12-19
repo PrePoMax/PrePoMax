@@ -95,7 +95,7 @@ namespace CaeGlobals
                         if (double.IsNaN(valueDouble)) return _default;
                         else
                         {
-                            string valueString = valueDouble.ToString();
+                            string valueString = valueDouble.ToString("G15");
                             if ((int)_forcePerLengthUnit != MyUnit.NoUnit)
                                 valueString += " " + ForcePerLength.GetAbbreviation(_forcePerLengthUnit);
                             return valueString;

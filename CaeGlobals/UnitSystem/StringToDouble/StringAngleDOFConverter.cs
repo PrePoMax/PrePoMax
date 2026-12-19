@@ -90,7 +90,7 @@ namespace CaeGlobals
                         {
                             if (double.IsPositiveInfinity(valueDouble)) valueDouble = 0;    // Compatibility for v1.4.0 - fixed
                             //
-                            string valueString = valueDouble.ToString();
+                            string valueString = valueDouble.ToString("G15");
                             if ((int)_angleUnit != MyUnit.NoUnit) valueString += " " + Angle.GetAbbreviation(_angleUnit);
                             return valueString;
                         }

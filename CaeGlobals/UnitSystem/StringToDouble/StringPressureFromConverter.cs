@@ -42,7 +42,7 @@ namespace CaeGlobals
             {
                 if (destinationType == typeof(string))
                 {
-                    if (value is double valueDouble) return value.ToString();
+                    if (value is double valueDouble) return valueDouble.ToString("G15");
                 }
                 return base.ConvertTo(context, culture, value, destinationType);
             }

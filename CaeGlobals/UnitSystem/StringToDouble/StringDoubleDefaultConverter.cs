@@ -69,7 +69,7 @@ namespace CaeGlobals
                 if (destinationType == typeof(string))
                 {
                     if (double.IsNaN((double)value)) return _default;
-                    else return value.ToString();
+                    else return ((double)value).ToString("G15");
                 }
                 return base.ConvertTo(context, culture, value, destinationType);
             }

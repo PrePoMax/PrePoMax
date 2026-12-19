@@ -188,7 +188,7 @@ namespace CaeGlobals
                         if (double.IsPositiveInfinity(valueDouble)) return _undefined;
                         else
                         {
-                            string valueString = valueDouble.ToString();
+                            string valueString = valueDouble.ToString("G15");
                             string unit = GetUnitAbbreviation(_forceUnit, _lengthUnit, _massUnit, _newtonGravityUnit);
                             if (unit.Length > 0) valueString += " " + unit;
                             return valueString;
