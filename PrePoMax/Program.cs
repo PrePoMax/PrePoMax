@@ -190,6 +190,16 @@ namespace PrePoMax
                 }
             });
         }
+        // A session that ends before its start is over, closed early or stopped by an error, has recorded too little to
+        // replace the shared profile; its copy is deleted rather than left for the next start
+        private static void DiscardJitProfile()
+        {
+            string profileFileName = _jitProfileFileName;
+            if (profileFileName == null) return;
+            _jitProfileFileName = null;
+            //
+            DeleteJitProfileCopy(Path.Combine(Tools.GetStartupPath(), profileFileName));
+        }
         // A copy made of a read-only profile by an earlier version is read-only as well
         private static void DeleteJitProfileCopy(string fileName)
         {
@@ -406,6 +416,7 @@ namespace PrePoMax
         }
         private static void ExitProcess(ExitCodeEnum exitCode)
         {
+            DiscardJitProfile();
             // A process remains running after the application exits, so it is terminated with an explicit exit code
             Environment.ExitCode = (int)exitCode;
             TerminateProcess(GetCurrentProcess(), (uint)exitCode);
