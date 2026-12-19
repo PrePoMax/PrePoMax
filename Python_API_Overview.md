@@ -228,7 +228,7 @@ The process exit code is part of the command line contract:
 | 3 | Script error - an unhandled Python exception. Output to `sys.stderr` alone is not one |
 | 4 | Timed out |
 | 5 | An interactive prompt was refused because `--onPrompt` is `Fail`, and the refusal is what ended the run - a script that caught it and failed later for another reason exits with 3 |
-| 6 | The `PrePoMax.com` launcher could not start the application |
+| 6 | Not used. It was the code of the `PrePoMax.com` launcher of earlier versions |
 | 7 | Cancelled with Ctrl+C |
 
 ## Agent integration

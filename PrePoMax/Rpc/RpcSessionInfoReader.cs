@@ -98,7 +98,8 @@ namespace PrePoMax.Rpc
                 using (Process current = Process.GetCurrentProcess())
                 {
                     if (process.HasExited) return false;
-                    return string.Equals(process.ProcessName, current.ProcessName, StringComparison.OrdinalIgnoreCase);
+                    return string.Equals(Program.GetSessionProcessName(process), Program.GetSessionProcessName(current),
+                                         StringComparison.OrdinalIgnoreCase);
                 }
             }
             catch (ArgumentException)

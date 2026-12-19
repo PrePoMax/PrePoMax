@@ -49,7 +49,7 @@ def run(exe, arguments, folder, log_name):
         try:
             code = process.wait(timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
-            # The launcher waits for PrePoMax.exe, which killing the launcher alone would leave running
+            # The processes PrePoMax started end with it
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
             process.wait()
             code = "timeout"

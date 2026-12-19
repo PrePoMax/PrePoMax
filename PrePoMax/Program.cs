@@ -52,7 +52,7 @@ namespace PrePoMax
         private delegate bool ConsoleCtrlHandler(int controlType);
         private const int CTRL_C_EVENT = 0;
         private const int CTRL_BREAK_EVENT = 1;
-        // PrePoMax.com names the same event - it cannot reference this assembly
+        // Another process cancels the run by setting the event named with this prefix and the id of this process
         public const string CancelEventNamePrefix = "PrePoMax.Cancel.";
         //
         private static FrmMain _mainForm;
@@ -66,6 +66,10 @@ namespace PrePoMax
         private static EventWaitHandle _cancelEvent;
         private static int _isFinishing;
         private static int _isCancelled;
+        private static int _numberOfConsoleCancels;
+        private static System.Threading.Timer _cancelGracePeriodTimer;
+        private const int CancelGracePeriodMilliseconds = 30000;
+        private const string ConsoleHostExtension = ".com";
         //
         //[DllImport("kernel32.dll")]
         //static extern bool FreeConsole();
@@ -107,10 +111,11 @@ namespace PrePoMax
         }
         private static void AttachToParentConsole()
         {
-            // Windows gives no console handles to a window subsystem process, so the console of the launcher
-            // deployed as PrePoMax.com is joined here. A redirected handle is inherited and must survive the
-            // attach, which replaces the standard handles. Nothing may use System.Console before this runs -
-            // the writers are created on first use and would bind to the handles that are replaced here.
+            // PrePoMax.com, the console host, has its standard handles and returns at the first check. Windows gives
+            // no console handles to PrePoMax.exe, a window subsystem process, so it joins the console it was started
+            // from. A redirected handle is inherited and must survive the attach, which replaces the standard
+            // handles. Nothing may use System.Console before this runs - the writers are created on first use and
+            // would bind to the handles that are replaced here.
             IntPtr standardOutput = GetStdHandle(STD_OUTPUT_HANDLE);
             IntPtr standardError = GetStdHandle(STD_ERROR_HANDLE);
             //
@@ -289,7 +294,7 @@ namespace PrePoMax
             int processId;
             string processIdText;
             List<string> endedSessionFileNames = new List<string>();
-            HashSet<int> sessionProcessIds = GetRunningProcessIds(Process.GetCurrentProcess().ProcessName);
+            HashSet<int> sessionProcessIds = GetRunningSessionProcessIds();
             foreach (string fileName in fileNames)
             {
                 if (!string.Equals(Path.GetExtension(fileName), extension, StringComparison.OrdinalIgnoreCase)) continue;
@@ -392,14 +397,28 @@ namespace PrePoMax
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
-        private static HashSet<int> GetRunningProcessIds(string processName)
+        private static HashSet<int> GetRunningSessionProcessIds()
         {
+            string sessionProcessName;
+            using (Process current = Process.GetCurrentProcess()) sessionProcessName = GetSessionProcessName(current);
+            //
             HashSet<int> processIds = new HashSet<int>();
-            foreach (Process process in Process.GetProcessesByName(processName))
+            foreach (string processName in new string[] { sessionProcessName, sessionProcessName + ConsoleHostExtension })
             {
-                using (process) processIds.Add(process.Id);
+                foreach (Process process in Process.GetProcessesByName(processName))
+                {
+                    using (process) processIds.Add(process.Id);
+                }
             }
             return processIds;
+        }
+        // A session started with PrePoMax.com has the process name PrePoMax.com, one started with PrePoMax.exe PrePoMax
+        public static string GetSessionProcessName(Process process)
+        {
+            string processName = process.ProcessName;
+            if (processName.EndsWith(ConsoleHostExtension, StringComparison.OrdinalIgnoreCase))
+                processName = processName.Substring(0, processName.Length - ConsoleHostExtension.Length);
+            return processName;
         }
         private static void SetCultureAndLanguage()
         {
@@ -696,10 +715,10 @@ namespace PrePoMax
             _timeoutTimer = null;
             if (timer != null) timer.Dispose();
         }
-        // Ctrl+C reaches this process when it is attached to the console of PrePoMax.com, and PrePoMax.com also
-        // signals the event named after this process, which reaches it in any case. Either ends the run the way the
-        // time limit does, so the journal and the report are written; the launcher kills the process after a grace
-        // period, or at once on a second Ctrl+C
+        // Ctrl+C reaches this process through its console, and another process cancels it by setting the event named
+        // after this process. Either ends the run the way the time limit does, so the journal and the report are
+        // written; the process is terminated when that has not ended after a grace period, or at once on a second
+        // Ctrl+C
         private static void StartCancelListener()
         {
             try
@@ -711,7 +730,7 @@ namespace PrePoMax
             }
             catch (Exception ex)
             {
-                Console.WriteLine("A cancel from PrePoMax.com will end the run without its report: " + ex.Message);
+                Console.WriteLine("A cancel through the cancel event is not possible: " + ex.Message);
             }
             _consoleCtrlHandler = OnConsoleCtrl;
             SetConsoleCtrlHandler(_consoleCtrlHandler, true);
@@ -720,6 +739,8 @@ namespace PrePoMax
         {
             if (controlType != CTRL_C_EVENT && controlType != CTRL_BREAK_EVENT) return false;
             //
+            if (Interlocked.Increment(ref _numberOfConsoleCancels) > 1) TerminateCancelled();
+            else Console.Error.WriteLine("Cancelling - press Ctrl+C again to stop PrePoMax at once.");
             ThreadPool.QueueUserWorkItem(delegate (object state) { Cancel(); });
             return true;
         }
@@ -729,8 +750,11 @@ namespace PrePoMax
         }
         private static void Cancel()
         {
-            // Ctrl+C reaches an attached process twice, through the console and through the event
             if (Interlocked.Exchange(ref _isCancelled, 1) == 1) return;
+            //
+            _cancelGracePeriodTimer = new System.Threading.Timer(delegate (object state) { TerminateCancelled(); }, null,
+                                                                 CancelGracePeriodMilliseconds,
+                                                                 System.Threading.Timeout.Infinite);
             // The end is claimed before the analyses are killed: a script that ends because its analysis was killed
             // would otherwise finish first, with the code of its own failure. A run already finishing keeps its code
             if (!TryClaimFinish()) return;
@@ -753,6 +777,10 @@ namespace PrePoMax
             }
             //
             FinishClaimed(ExitCodeEnum.Cancelled, new CaeException(message));
+        }
+        private static void TerminateCancelled()
+        {
+            TerminateProcess(GetCurrentProcess(), (uint)ExitCodeEnum.Cancelled);
         }
         private static void OnTimeoutElapsed(object state)
         {

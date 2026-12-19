@@ -6,7 +6,7 @@
     <OutputType>WinExe</OutputType>
     <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
     <ApplicationIcon>main.ico</ApplicationIcon>
-    <!-- PmxTool, GmshCaller and PrePoMaxCmd are built before by the solution; they are not references, so their
+    <!-- PmxTool and GmshCaller are built before by the solution; they are not references, so their
          outputs are not copied beside PrePoMax.exe -->
     <AddSyntheticProjectReferencesForSolutionDependencies>false</AddSyntheticProjectReferencesForSolutionDependencies>
   </PropertyGroup>
@@ -629,6 +629,30 @@
                    DisableCetCompat="$(_DisableCetCompat)" />
     <Touch Files="$(IntermediateOutputPath)apphost.lib.stamp" AlwaysCreate="true" />
   </Target>
+  <!-- PrePoMax.com is the same host made for the console subsystem: a command line run keeps the shell waiting, writes to
+       its console and returns the exit code. PATHEXT resolves .com before .exe, so a bare prepomax starts it. -->
+  <Target Name="CreateConsoleAppHost" AfterTargets="CreateAppHostOfLibFolder"
+          Condition="'$(AppHostIntermediatePath)' != ''"
+          Inputs="@(IntermediateAssembly);$(AppHostSourcePath)" Outputs="$(IntermediateOutputPath)$(AssemblyName).com">
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(IntermediateOutputPath)$(AssemblyName).com"
+                   AppBinaryName="lib\$(AssemblyName)$(TargetExt)"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                   WindowsGraphicalUserInterface="false"
+                   Retries="$(CopyRetryCount)"
+                   RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)"
+                   DisableCetCompat="$(_DisableCetCompat)" />
+    <ItemGroup>
+      <FileWrites Include="$(IntermediateOutputPath)$(AssemblyName).com" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CopyConsoleAppHost" AfterTargets="CopyFilesToOutputDirectory" Condition="Exists('$(IntermediateOutputPath)$(AssemblyName).com')">
+    <Copy SourceFiles="$(IntermediateOutputPath)$(AssemblyName).com" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
+          Retries="$(CopyRetryCount)" RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)" />
+    <ItemGroup>
+      <FileWrites Include="$(OutDir)$(AssemblyName).com" />
+    </ItemGroup>
+  </Target>
   <Target Name="MoveAssembliesToLibAndCheckSchema" AfterTargets="AfterBuild">
     <ItemGroup>
       <MoveToLibFolder Include="$(OutputPath)*.dll ; $(OutputPath)*.pdb ; $(OutputPath)*.xml" />
@@ -710,11 +734,6 @@ rem GmshCaller and PmxTool are an apphost and an assembly with its runtime confi
 copy "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)\GmshCaller.dll" "$(TargetDir)lib"
 copy "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)\GmshCaller.runtimeconfig.json" "$(TargetDir)lib"
 copy "$(SolutionDir)GmshCaller\bin\x64\$(ConfigurationName)\GmshCaller.deps.json" "$(TargetDir)lib"
-
-rem PrePoMaxCmd is the console subsystem launcher deployed as PrePoMax.com so that a command line run
-rem keeps the shell waiting and receives the exit code - see PrePoMaxCmd\Program.cs
-copy "$(SolutionDir)PrePoMaxCmd\bin\x64\$(ConfigurationName)\PrePoMaxCmd.exe" "$(TargetDir)PrePoMax.com"
-IF EXIST "$(TargetDir)PrePoMax.com.config" del "$(TargetDir)PrePoMax.com.config"
 
 rem PmxTool sits next to the assemblies, where AfterBuild runs its check of Schema_Snapshot.txt
 copy "$(SolutionDir)PmxTool\bin\x64\$(ConfigurationName)\PmxTool.exe" "$(TargetDir)lib\PmxTool.exe"

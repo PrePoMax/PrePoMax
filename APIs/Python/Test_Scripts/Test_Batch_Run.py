@@ -20,8 +20,8 @@
 #Expected process exit code 4 and a run.json with "exitStatus": "TimedOut".
 #Expected report error contains "exceeded the time limit of 30 s"
 #
-#Pass the argument 'cancel' to check the cancel contract. The script signals the cancel event the
-#launcher signals on Ctrl+C, so the run ends the way a Ctrl+C ends it:
+#Pass the argument 'cancel' to check the cancel contract. The script signals the cancel event of its
+#process, so the run ends the way a Ctrl+C ends it:
 #
 #  PrePoMax.com --script Test_Batch_Run.py --scriptArgs cancel -g No -x Yes -w <work directory> --report run.json
 #
@@ -70,7 +70,7 @@ def check_script_folder_imports():
 
 
 def kill_process_tree(process):
-    # PrePoMax.com starts PrePoMax.exe, so killing the launcher alone would leave the application running
+    # The solver and mesher processes the application started end with it
     subprocess.call(["taskkill", "/T", "/F", "/PID", str(process.pid)],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
 
@@ -112,7 +112,7 @@ def sleep_past_the_time_limit():
 
 
 def cancel_this_run():
-    # PrePoMax.com signals this event on Ctrl+C, and the application ends the run as cancelled
+    # The application ends the run as cancelled when this event is set, as it does on Ctrl+C
     import System
     from System.Threading import EventWaitHandle
     process_id = System.Diagnostics.Process.GetCurrentProcess().Id

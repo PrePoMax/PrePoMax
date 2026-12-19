@@ -44,8 +44,7 @@ At last change the active solution platform using the main menu: **Build** -> **
 Start the compilation and execution of the project by pressing the Start button...
 
 ## Build from the command line
-The projects are SDK style projects targeting .NET 10 (`net10.0-windows`; only the console launcher `PrePoMaxCmd`
-is .NET Framework 4.8), with their NuGet packages as `PackageReference`
+The projects are SDK style projects targeting .NET 10 (`net10.0-windows`), with their NuGet packages as `PackageReference`
 items. Visual Studio restores the packages by itself; on the command line `-restore` does it, once after a clone or a
 package change and harmlessly on every build. Use the MSBuild of Visual Studio, not `dotnet build`:
 
@@ -54,8 +53,9 @@ package change and harmlessly on every build. Use the MSBuild of Visual Studio, 
 ```
 
 Use `-p:Configuration=Release` for a release build. The output is `PrePoMax\bin\x64\<Configuration>`:
-`PrePoMax.exe` and `PrePoMax.com` beside `Help`, `Meshers` and `lib`, every assembly in `lib`. `PrePoMax.exe` is a
-small host that starts `lib\PrePoMax.dll`; it needs the .NET 10 Windows Desktop runtime (x64) installed.
+`PrePoMax.exe` and `PrePoMax.com` beside `Help`, `Meshers` and `lib`, every assembly in `lib`. `PrePoMax.exe` and
+`PrePoMax.com` are small hosts that start `lib\PrePoMax.dll`, the first as a window application and the second as a
+console application for command line runs, which keeps the shell waiting and returns the exit code; they need the .NET 10 Windows Desktop runtime (x64) installed.
 Settings that all projects share are in [Directory.Build.props](Directory.Build.props).
 
 Compiling PrePoMax produces a working meshing setup on its own. The Netgen, Mmg and Gmsh binaries
@@ -163,8 +163,6 @@ The PrePoMax is a solution which consists of 14 projects:
 *  GmshCommon: C# wrapper of the C API of the Gmsh mesher, after the C++/CLI wrapper of
    https://github.com/tsvilans/gmsh_common
 *  PrePoMax: classes for user interface
-*  PrePoMaxCmd: the console subsystem launcher deployed as PrePoMax.com, so that a command line run
-   waits and receives the exit code
 *  STL: classes for stl geometry import
 *  ThreeMF: classes for 3MF geometry export
 *  UserControls: classes for more complex user controls, as model tree view...

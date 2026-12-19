@@ -1,14 +1,6 @@
 <Project>
   <!-- Shared by every SDK style project of PrePoMax.sln. A project file holds only what is its own. -->
-  <!-- The projects target net10.0-windows. PrePoMaxCmd, the PrePoMax.com launcher, alone targets net48: it takes no implicit
-       framework references and none of what follows for .NET 10. -->
-  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(MSBuildProjectName)' == 'PrePoMaxCmd'">
-    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
-    <DisableImplicitFrameworkDefines>true</DisableImplicitFrameworkDefines>
-    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
-    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(MSBuildProjectName)' != 'PrePoMaxCmd'">
+  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true'">
     <EnableNETAnalyzers>false</EnableNETAnalyzers>
     <!-- SYSLIB0050/0051: the ISerializable constructors that LegacyImport reads old files through. WFO1000: the designer
          serializes public control properties -->
@@ -16,7 +8,7 @@
   </PropertyGroup>
   <!-- .NET compares and sorts strings with ICU, which ignores characters NLS weighs - the zero width spaces that order the
        categories of the property grid among them. The executables use NLS -->
-  <ItemGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(MSBuildProjectName)' != 'PrePoMaxCmd'">
+  <ItemGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true'">
     <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />
   </ItemGroup>
   <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true'">
