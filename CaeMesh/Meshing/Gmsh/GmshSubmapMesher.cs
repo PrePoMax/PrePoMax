@@ -118,8 +118,15 @@ namespace CaeMesh
         {
             return Mesh(face, quads, out reason, false);
         }
-        internal static bool Mesh(SubmapFace face, bool quads, out string reason, bool keepOrthogonal)
+        internal static bool Mesh(SubmapFace face, bool quads, out string reason, bool keepOrthogonal,
+                                  bool partition = false, bool adaptRows = false)
         {
+            return Mesh(face, quads, out reason, keepOrthogonal, partition, adaptRows, out _);
+        }
+        internal static bool Mesh(SubmapFace face, bool quads, out string reason, bool keepOrthogonal, bool partition,
+                                  bool adaptRows, out (IntPtr Start, IntPtr End, int NumOfIntervals)[] interfaces)
+        {
+            interfaces = Array.Empty<(IntPtr, IntPtr, int)>();
             SubmapGrid grid;
             List<IntPtr>[][] loopTags;
             double[][][][] loopXyz;
@@ -128,11 +135,14 @@ namespace CaeMesh
             double[][] innerUv;
             double[][] innerXyz;
             if (!Map(face, keepOrthogonal, out grid, out loopTags, out loopXyz, out loopUv, out gridQuads, out innerUv,
-                     out innerXyz, out int[] middleNodes, out _, out reason)) return false;
+                     out innerXyz, out int[] middleNodes, out _, out reason, quads && partition)) return false;
+            int[][] mappedQuads = gridQuads;
             double[][] mappedUv = innerUv;
             double[][] mappedXyz = innerXyz;
             if (!grid.HasStraightLines && GmshQuadSurface.IsPlane(face.FaceId))
                 RaiseWorstCorners(face.FaceId, grid, loopUv, gridQuads, middleNodes, ref innerUv, ref innerXyz);
+            if (grid.Interfaces != null && grid.Interfaces.Length > 0)
+                MapPatches(face.FaceId, grid, loopUv, ref gridQuads, middleNodes, adaptRows, ref innerUv, ref innerXyz);
             // The tags of the boundary nodes of all loops in loop order, and the parameters of the outer loop, which
             // tell the way the grid turns
             IntPtr[] boundaryNodeTags = new IntPtr[grid.NumberOfBoundaryNodes];
@@ -159,8 +169,9 @@ namespace CaeMesh
                 if (ReferenceEquals(innerUv, mappedUv)) return false;
                 innerUv = mappedUv;
                 innerXyz = mappedXyz;
+                grid.Interfaces = null;
                 followedTags = boundaryNodeTags;
-                followedQuads = gridQuads;
+                followedQuads = mappedQuads;
                 if (!GmshInternalEdgeGrid.TryFollow(face.FaceId, ref followedTags, ref followedQuads, ref innerUv,
                                                     ref innerXyz, out reason)) return false;
             }
@@ -168,6 +179,14 @@ namespace CaeMesh
             gridQuads = followedQuads;
             GmshThreeBlockMesher.ReplaceSurfaceMesh(face.FaceId, boundaryNodeTags, outerUv, gridQuads, innerUv,
                                                     innerXyz, quads);
+            if (grid.Interfaces != null && !GmshInternalEdgeGrid.HasCurves(face.FaceId))
+            {
+                // CAD rim tags survive the remaining smoothing, which may replace the inner tags.
+                int count = grid.NumberOfBoundaryNodes;
+                interfaces = grid.Interfaces.Where(path => path.Length > 2 && path[0] < count && path[path.Length - 1] < count)
+                                 .Select(path => (boundaryNodeTags[path[0]], boundaryNodeTags[path[path.Length - 1]], path.Length - 1))
+                                 .ToArray();
+            }
             return true;
         }
         /// <summary>
@@ -342,7 +361,7 @@ namespace CaeMesh
                                 out List<IntPtr>[][] loopTags, out double[][][][] loopXyz,
                                 out double[][][][] loopUv, out int[][] quads, out double[][] innerUv,
                                 out double[][] innerXyz, out int[] middleNodes, out bool refinedCorners,
-                                out string reason)
+                                out string reason, bool partition = false)
         {
             middleNodes = null;
             refinedCorners = false;
@@ -397,12 +416,12 @@ namespace CaeMesh
                     gridUv[l] = ringUv[l];
                 }
                 var candidate = MapGrid(face, loopDirections, holeOffsets, tags, xyz, uv, gridXyz, gridUv, rings,
-                                        ringSplits, curved, keepOrthogonal, keepStraight, out string trialReason);
+                                        ringSplits, curved, keepOrthogonal, keepStraight, partition, out string trialReason);
                 if (keepStraight && rings.Contains(true) && (candidate.Grid == null ||
                     (candidate.Grid.HasStraightLines && candidate.Quality < SubmapMapping.MinStraightGridQuality)))
                 {
                     var smoothed = MapGrid(face, loopDirections, holeOffsets, tags, xyz, uv, gridXyz, gridUv, rings,
-                                           ringSplits, curved, false, false, out trialReason);
+                                           ringSplits, curved, false, false, partition, out trialReason);
                     if (smoothed.Grid != null && (candidate.Grid == null || smoothed.Quality > candidate.Quality))
                         candidate = smoothed;
                 }
@@ -453,7 +472,7 @@ namespace CaeMesh
             MapGrid(SubmapFace face, int[][] loopDirections, int[][] holeOffsets, List<IntPtr>[][] loopTags,
                     double[][][][] loopXyz, double[][][][] loopUv, double[][][][] gridXyz, double[][][][] gridUv,
                     bool[] ringLoops, double[] ringSplits, bool curved, bool keepOrthogonal, bool keepStraight,
-                    out string reason)
+                    bool partition, out string reason)
         {
             reason = null;
             int surfaceId = face.FaceId;
@@ -467,7 +486,7 @@ namespace CaeMesh
                 {
                     Gmsh.Model.GetValue(2, surfaceId, uv, out double[] coor);
                     return coor;
-                }, keepOrthogonal, keepStraight, freeLoops);
+                }, keepOrthogonal, keepStraight, freeLoops, partition: partition && !curved);
             }
             catch (CaeException ex)
             {
@@ -550,15 +569,31 @@ namespace CaeMesh
             }
             return (grid, quads, innerUv, innerXyz, minScaledJacobian, middleNodes, refined);
         }
-        /// <summary>
-        /// Raises the worst corners of the kept grid of a plane face that ends below its quality threshold by moving its
-        /// inner nodes in the parameter plane towards TargetCornerQuality, its boundary held, and keeps the moved grid
-        /// only when its worst corner rose and nothing folds. It runs after the grid is chosen and accepted, so that no
-        /// choice between grids or fallback to another mesher sees the raised corners. The middle nodes of two rings
-        /// stay where they are: a corner measure moves them onto the nodes of the loop, as a short edge costs no angle.
-        /// </summary>
-        private static void RaiseWorstCorners(int surfaceId, SubmapGrid grid, double[][][][] loopUv, int[][] quads,
-                                              int[] middleNodes, ref double[][] innerUv, ref double[][] innerXyz)
+        private static void MapPatches(int surfaceId, SubmapGrid grid, double[][][][] loopUv, ref int[][] quads,
+                                       int[] middleNodes, bool adaptRows, ref double[][] innerUv, ref double[][] innerXyz)
+        {
+            int boundaryCount = grid.NumberOfBoundaryNodes;
+            double[][] points = GetGridPoints(grid, loopUv, innerUv);
+            if (points == null)
+            {
+                grid.Interfaces = null;
+                return;
+            }
+            grid.Interfaces = SubmapPatchMapping.Map(points, quads, boundaryCount, grid.Interfaces, middleNodes);
+            if (grid.Interfaces.Length == 0) return;
+            if (adaptRows)
+            {
+                bool changed = SubmapPatchRows.Improve(ref points, ref quads, boundaryCount, grid.Interfaces, middleNodes);
+                changed |= SubmapPatchRings.Improve(ref points, ref quads, boundaryCount, grid.Interfaces, middleNodes);
+                if (changed) SubmapPatchRows.Compact(ref points, quads, boundaryCount, grid.Interfaces);
+            }
+            innerUv = points.Skip(boundaryCount).ToArray();
+            Gmsh.Model.GetValue(2, surfaceId, innerUv.SelectMany(p => p).ToArray(), out double[] xyz);
+            innerXyz = new double[innerUv.Length][];
+            for (int i = 0; i < innerUv.Length; i++)
+                innerXyz[i] = new double[] { xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2] };
+        }
+        private static double[][] GetGridPoints(SubmapGrid grid, double[][][][] loopUv, double[][] innerUv)
         {
             int numOfBoundaryNodes = grid.NumberOfBoundaryNodes;
             double[][] points = new double[numOfBoundaryNodes + innerUv.Length][];
@@ -571,8 +606,23 @@ namespace CaeMesh
                         points[grid.GetBoundaryNodeId(edge, i)] = (double[])loopUv[l][k][i].Clone();
                 }
             }
-            if (points.Take(numOfBoundaryNodes).Any(point => point == null)) return;
+            if (points.Take(numOfBoundaryNodes).Any(point => point == null)) return null;
             for (int n = 0; n < innerUv.Length; n++) points[numOfBoundaryNodes + n] = (double[])innerUv[n].Clone();
+            return points;
+        }
+        /// <summary>
+        /// Raises the worst corners of the kept grid of a plane face that ends below its quality threshold by moving its
+        /// inner nodes in the parameter plane towards TargetCornerQuality, its boundary held, and keeps the moved grid
+        /// only when its worst corner rose and nothing folds. It runs after the grid is chosen and accepted, so that no
+        /// choice between grids or fallback to another mesher sees the raised corners. The middle nodes of two rings
+        /// stay where they are: a corner measure moves them onto the nodes of the loop, as a short edge costs no angle.
+        /// </summary>
+        private static void RaiseWorstCorners(int surfaceId, SubmapGrid grid, double[][][][] loopUv, int[][] quads,
+                                              int[] middleNodes, ref double[][] innerUv, ref double[][] innerXyz)
+        {
+            int numOfBoundaryNodes = grid.NumberOfBoundaryNodes;
+            double[][] points = GetGridPoints(grid, loopUv, innerUv);
+            if (points == null) return;
             double orientation = QuadSmoothing.GetMinScaledJacobian(points, quads, 1) >=
                                  QuadSmoothing.GetMinScaledJacobian(points, quads, -1) ? 1 : -1;
             double before = QuadSmoothing.GetMinScaledJacobian(points, quads, orientation);

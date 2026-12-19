@@ -875,7 +875,7 @@ namespace CaeMesh
         /// the one by the angles of its vertices when they add up, otherwise those by the turns of its vertices and of
         /// its edges. Empty when a vertex is no end, side or corner, or no assignment adds up within the limits.
         /// </summary>
-        private static List<int[][]> GetLoopAssignments(double[] anglesDeg, double[] edgeTurnsDeg, int target,
+        internal static List<int[][]> GetLoopAssignments(double[] anglesDeg, double[] edgeTurnsDeg, int target,
                                                         double transfiniteAngleDeg)
         {
             List<int[][]> assignments = new List<int[][]>();
@@ -920,7 +920,7 @@ namespace CaeMesh
         /// they are spread. hasUnequalEdges tells a circle whose edges differ in length by more than
         /// MaxRoundLengthDeviation, as one a vertex of a neighbouring solid splits off its quarters.
         /// </summary>
-        private static bool IsRoundLoop(double[] anglesDeg, List<double[]>[] polylines, double[][] frame,
+        internal static bool IsRoundLoop(double[] anglesDeg, List<double[]>[] polylines, double[][] frame,
                                         double transfiniteAngleDeg, out bool hasUnequalEdges)
         {
             hasUnequalEdges = false;
@@ -1134,7 +1134,7 @@ namespace CaeMesh
         /// The angle of the logical frame of a loop in the plane: the length-weighted circular mean, over its logical
         /// edges, of the angle of the chord of an edge less 90° times its direction. NaN when the chords have no length.
         /// </summary>
-        private static double GetFrameAngle(List<double[]>[] polylines, int[] directions, int[] edgeTurns, double[][] frame)
+        internal static double GetFrameAngle(List<double[]>[] polylines, int[] directions, int[] edgeTurns, double[][] frame)
         {
             double sumSin = 0;
             double sumCos = 0;

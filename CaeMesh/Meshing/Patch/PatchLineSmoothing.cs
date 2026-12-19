@@ -20,12 +20,16 @@ namespace CaeMesh
     {
         // Static methods                                                                                                           
         internal static bool Improve(double[][] points, int[][] cells, int fixedCount, List<int>[] incident, double orientation,
-                                     bool singleLoop)
+                                     bool singleLoop, bool alignSweep = false, bool refineCorner = false)
         {
             double floor = QuadSmoothing.GetMinScaledJacobian(points, cells, orientation);
             // Leave well-shaped mapped grids with matched side spacing alone.
-            if (!(floor > 0) || fixedCount == points.Length || floor > 0.8) return false;
-            if (!GetBends(points.Length, cells, fixedCount, incident, singleLoop, out var bends)) return false;
+            if (!(floor > 0) || fixedCount == points.Length || floor > 0.8 && !refineCorner) return false;
+            // Include regular nodes just outside the movable band so a kink cannot migrate onto the fixed row.
+            if (!GetBends(points.Length, cells, refineCorner ? 0 : fixedCount, incident, singleLoop, out var bends)) return false;
+            // A well-shaped corner can still leave a sharp bend just outside its tangent column.
+            if (floor > 0.8 && !bends.Exists(b => LineLimits(points, b).Cosine < Math.Cos(24 * Math.PI / 180)))
+                return Smooth(points, cells, fixedCount, incident, orientation, false, bends, floor, true, true);
             if (singleLoop && !bends.Exists(bend =>
             {
                 double a = PatchPiece.GetDistance(points[bend.A], points[bend.B]);
@@ -37,7 +41,7 @@ namespace CaeMesh
             // Put more weight on the wall normals once the rows have settled. Keep the achieved
             // minimum angle quality and bound local changes in row direction and pitch independently.
             floor = QuadSmoothing.GetMinScaledJacobian(points, cells, orientation);
-            Smooth(points, cells, fixedCount, incident, orientation, singleLoop, bends, floor, true);
+            Smooth(points, cells, fixedCount, incident, orientation, singleLoop, bends, floor, true, alignSweep);
             return true;
         }
         internal static bool GetBends(int nodeCount, int[][] cells, int fixedCount, List<int>[] incident, bool singleLoop,
@@ -70,7 +74,7 @@ namespace CaeMesh
             return true;
         }
         private static bool Smooth(double[][] points, int[][] cells, int fixedCount, List<int>[] incident, double orientation,
-                                   bool singleLoop, List<(int A, int B, int C)> bends, double floor, bool refine)
+                                   bool singleLoop, List<(int A, int B, int C)> bends, double floor, bool refine, bool alignSweep = false)
         {
             double[][] trial = QuadSmoothing.CopyPoints(points);
             double[] lowest = new double[cells.Length];
@@ -100,7 +104,8 @@ namespace CaeMesh
                     for (int k = 0; k < 4; k++)
                     {
                         int n = cell[k];
-                        double weight = n < fixedCount && incident[n].Count == 2 ? (singleLoop ? 2 : refine ? 10 : 6) : 0.45;
+                        double normalWeight = singleLoop ? 2 : !refine ? 6 : alignSweep ? 36 : 10;
+                        double weight = n < fixedCount && incident[n].Count == 2 ? normalWeight : 0.45;
                         Correct(points, cell[(k + 1) % 4], n, cell[(k + 3) % 4], false, weight, refine,
                                 dx, dy, scale);
                     }

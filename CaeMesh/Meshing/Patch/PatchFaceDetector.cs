@@ -73,7 +73,7 @@ namespace CaeMesh
         /// The angle on the face at every vertex of the loop, which runs with the face on its left: vertex k between
         /// the edges k - 1 and k, measured between their tangents.
         /// </summary>
-        private static double[] GetLoopAnglesDeg(double[][][] loop)
+        internal static double[] GetLoopAnglesDeg(double[][][] loop)
         {
             int n = loop.Length;
             double[] anglesDeg = new double[n];
@@ -229,6 +229,14 @@ namespace CaeMesh
                                                    Dictionary<int, int[]> edgeIdVertexIds, out int[][] loopsEdgeIds,
                                                    out int[][] loopsVertexIds, out double[][] frame, out bool mirrored)
         {
+            return GetPlaneLoops(mesh, vis, faceId, edgeIdVertexIds, out loopsEdgeIds, out loopsVertexIds, out frame,
+                                 out mirrored, PatchPartition.MaxNumOfLoopEdges);
+        }
+        internal static double[][][][] GetPlaneLoops(FeMesh mesh, VisualizationData vis, int faceId,
+                                                     Dictionary<int, int[]> edgeIdVertexIds, out int[][] loopsEdgeIds,
+                                                     out int[][] loopsVertexIds, out double[][] frame, out bool mirrored,
+                                                     int maxEdges)
+        {
             loopsEdgeIds = null;
             loopsVertexIds = null;
             frame = null;
@@ -238,7 +246,7 @@ namespace CaeMesh
             if (!SubmapFaceDetector.GetBoundaryLoops(vis, TransfiniteFaceDetector.GetBoundaryEdgeIds(vis, faceId),
                                                      edgeIdVertexIds, out edgeIdLoops, out vertexIdLoops)) return null;
             int numOfLoops = edgeIdLoops.Count;
-            if (numOfLoops == 0 || edgeIdLoops.Sum(loop => loop.Length) > PatchPartition.MaxNumOfLoopEdges) return null;
+            if (numOfLoops == 0 || edgeIdLoops.Sum(loop => loop.Length) > maxEdges) return null;
             List<double[]>[][] polylines = new List<double[]>[numOfLoops][];
             for (int l = 0; l < numOfLoops; l++)
             {
@@ -299,7 +307,7 @@ namespace CaeMesh
             }
             return loops;
         }
-        private static double GetSignedArea(double[][][] loop)
+        internal static double GetSignedArea(double[][][] loop)
         {
             double area = 0;
             foreach (var polyline in loop)

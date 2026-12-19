@@ -1,4 +1,4 @@
-﻿// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
+// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
 //
 // Licensed under the terms defined in the LICENSE file located in the root directory of this source code.
 //
@@ -1669,7 +1669,8 @@ namespace CaeMesh
         /// Aligns the regular rows after the last changes of connectivity, including on faces where only part
         /// of the mesh is structured. A cut along an embedded curve must never be written back as a new seam.
         /// </summary>
-        internal static void AlignPatches(int surfaceId, (int Outer, int Inner, int Start, int End) bend)
+        internal static void AlignPatches(int surfaceId, (int Outer, int Inner, int Start, int End) bend,
+                                          GmshPatchRegions regions)
         {
             if (!GmshQuadSurface.IsPlane(surfaceId)) return;
             Gmsh.Model.GetAdjacencies(2, surfaceId, out _, out int[] edges);
@@ -1703,6 +1704,9 @@ namespace CaeMesh
                 if (windows || face.Loops.Count == 1 && edges.Length >= 8)
                     changed |= PatchLineSmoothing.Improve(face.Uv, face.Elements, face.NumOfFixedNodes, face.NodeElements,
                                                           orientation, !windows);
+                if (regions != null)
+                    changed |= regions.AlignEnds(face.NodeTags, face.Uv, face.Elements, face.NodeElements,
+                                                 face.NumOfFixedNodes, orientation);
                 if (!changed) return;
             }
             double[] parameters = face.Uv.Skip(face.NumOfFixedNodes).SelectMany(p => p).ToArray();
@@ -1712,6 +1716,162 @@ namespace CaeMesh
                 Array.Copy(coordinates, 3 * (i - face.NumOfFixedNodes), face.Xyz[i], 0, 3);
             if (bend.Outer != 0 && SweepBend(face, bend, orientation)) return;
             Write(face, face.Elements, face.Xyz, face.Uv, true);
+        }
+        internal static void FinishPatches(int surfaceId, (IntPtr Start, IntPtr End, int NumOfIntervals)[] interfaces,
+                                            Func<int, bool> canRedistribute, bool fitCuts = false)
+        {
+            if (!GmshQuadSurface.IsPlane(surfaceId) ||
+                !TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace face, out _) ||
+                face.SeamTags.Count != 0 || face.Elements.Any(cell => cell.Length != 4) ||
+                face.NodeElements.Any(list => list == null) || face.NodeTags.Distinct().Count() != face.NodeTags.Count) return;
+            Dictionary<IntPtr, int> rim = new Dictionary<IntPtr, int>();
+            for (int n = 0; n < face.NumOfFixedNodes; n++) rim.Add(face.NodeTags[n], n);
+            List<int[]> paths = new List<int[]>();
+            void RecoverPaths(bool rebuiltMesh = false)
+            {
+                if (rebuiltMesh)
+                {
+                    face.NodeElements = Enumerable.Range(0, face.Uv.Length).Select(i => new List<int>()).ToArray();
+                    for (int q = 0; q < face.Elements.Length; q++)
+                        foreach (int i in face.Elements[q]) face.NodeElements[i].Add(q);
+                }
+                paths.Clear();
+                foreach (var cut in interfaces ?? Array.Empty<(IntPtr Start, IntPtr End, int NumOfIntervals)>())
+                {
+                    if (!rim.TryGetValue(cut.Start, out int start) || !rim.TryGetValue(cut.End, out int end)) continue;
+                    int[] path = SubmapRectangles.RecoverInterface(face.Elements, face.NodeElements, face.NumOfFixedNodes,
+                                                                  start, end, cut.NumOfIntervals);
+                    if (path != null) paths.Add(path);
+                }
+            }
+            RecoverPaths();
+            // The late grading pass may leave interrupted columns at the ends of a shoulder.
+            // Rebuild these before fitting rectangles, since the replacement changes inner node ids.
+            bool rebuilt = false;
+            if (interfaces != null && face.Loops.Count > 1 && face.NodeLoop.Count == face.NumOfFixedNodes)
+            {
+                double orientation = QuadSmoothing.GetElementScaledJacobian(face.Uv, face.Elements[0], 0, 1) > 0 ? 1 : -1;
+                rebuilt = PatchSweepTopology.Rebuild(ref face.Uv, ref face.Elements, face.NumOfFixedNodes, face.Loops,
+                                                     face.NodeElements, orientation, out _, true, true, paths);
+                if (rebuilt)
+                {
+                    RecoverPaths(true);
+                    PatchLineSmoothing.Improve(face.Uv, face.Elements, face.NumOfFixedNodes, face.NodeElements,
+                                               orientation, false, true);
+                }
+            }
+            double[][] original = (double[][])face.Uv.Clone();
+            bool fitted = SubmapRectangles.Improve(face.Uv, face.Elements, face.NumOfFixedNodes, paths.ToArray(), fitCuts);
+            // The curve mesh owns these nodes, including the ends of virtual cuts. CAD vertices are
+            // classified on points and are deliberately excluded from the interior of each run.
+            Dictionary<int, int> curves = new Dictionary<int, int>();
+            Gmsh.Model.GetAdjacencies(2, surfaceId, out _, out int[] edges);
+            foreach (int id in edges)
+            {
+                if (Gmsh.Model.GetType(1, id) != "Line" || !canRedistribute(id)) continue;
+                Gmsh.Model.Mesh.GetNodes(out IntPtr[] tags, out _, 1, id, false, false);
+                foreach (IntPtr tag in tags)
+                    if (rim.TryGetValue(tag, out int node)) curves[node] = id;
+            }
+            if (curves.Count > 0 && face.NodeLoop.Count == face.NumOfFixedNodes)
+                fitted |= SubmapRectangles.Redistribute(face.Uv, face.Elements, face.NumOfFixedNodes, face.NodeElements,
+                                                        face.Loops, curves, paths);
+            Action updateArcs = null;
+            if (interfaces != null && face.Loops.Count > 1 && face.NodeLoop.Count == face.NumOfFixedNodes)
+            {
+                updateArcs = SweepShoulders(face, edges, paths, canRedistribute, out var arcNodes);
+                if (updateArcs != null)
+                {
+                    rebuilt = true;
+                    RecoverPaths(true);
+                }
+                if (arcNodes.Count > 0 && curves.Count > 0)
+                    fitted |= SubmapRectangles.Redistribute(face.Uv, face.Elements, face.NumOfFixedNodes, face.NodeElements,
+                                                            face.Loops, curves, paths, arcNodes);
+            }
+            if (!rebuilt && !fitted) return;
+            WritePatches(surfaceId, face, original, curves, rebuilt, updateArcs);
+        }
+        private static void WritePatches(int surfaceId, RowFace face, double[][] original, Dictionary<int, int> curves,
+                                         bool rebuilt, Action updateArcs)
+        {
+            int existing = rebuilt ? face.NumOfFixedNodes : face.Uv.Length;
+            int[] moves = Enumerable.Range(0, existing).Where(n => !ReferenceEquals(original[n], face.Uv[n]) &&
+                                                               (n >= face.NumOfFixedNodes || curves.ContainsKey(n))).ToArray();
+            if (moves.Length > 0)
+            {
+                Gmsh.Model.GetValue(2, surfaceId, moves.SelectMany(n => face.Uv[n]).ToArray(), out double[] coordinates);
+                if (coordinates.Length != 3 * moves.Length) return;
+                for (int i = 0; i < moves.Length; i++)
+                {
+                    int n = moves[i];
+                    Array.Copy(coordinates, 3 * i, face.Xyz[n], 0, 3);
+                    double[] parameters = face.Uv[n];
+                    if (n < face.NumOfFixedNodes)
+                        Gmsh.Model.GetParametrization(1, curves[n], face.Xyz[n], out parameters);
+                    Gmsh.Model.Mesh.SetNode(face.NodeTags[n], face.Xyz[n], parameters);
+                }
+            }
+            if (rebuilt)
+            {
+                double[][] uv = face.Uv.Skip(face.NumOfFixedNodes).ToArray();
+                Gmsh.Model.GetValue(2, surfaceId, uv.SelectMany(p => p).ToArray(), out double[] values);
+                if (values.Length != 3 * uv.Length) return;
+                double[][] xyz = new double[uv.Length][];
+                for (int i = 0; i < xyz.Length; i++)
+                    xyz[i] = new double[] { values[3 * i], values[3 * i + 1], values[3 * i + 2] };
+                updateArcs?.Invoke();
+                GmshThreeBlockMesher.ReplaceSurfaceElements(surfaceId, face.NodeTags.Take(face.NumOfFixedNodes).ToArray(),
+                                                            face.Elements, uv, xyz, face.Reversed, true);
+            }
+        }
+        // Only free circular edges of this face may shed intervals. Keep the two CAD endpoints
+        // and resample in curve parameters so the sweep also works with an eccentric bore.
+        private static Action SweepShoulders(RowFace face, int[] edges, List<int[]> paths,
+                                             Func<int, bool> canRedistribute, out HashSet<int> arcNodes)
+        {
+            arcNodes = new HashSet<int>();
+            var arcs = new Dictionary<IntPtr, int>();
+            foreach (int id in edges)
+            {
+                if (Gmsh.Model.GetType(1, id) != "Circle" || !canRedistribute(id)) continue;
+                Gmsh.Model.Mesh.GetElements(out int[] types, out _, out _, 1, id);
+                if (types.Length != 1 || types[0] != 1) continue;
+                Gmsh.Model.Mesh.GetNodes(out IntPtr[] tags, out _, 1, id, false, false);
+                foreach (IntPtr tag in tags) arcs[tag] = id;
+            }
+            if (arcs.Count == 0) return null;
+            for (int n = 0; n < face.NumOfFixedNodes; n++)
+                if (arcs.ContainsKey(face.NodeTags[n])) arcNodes.Add(n);
+            double[][] Sample(int[] arc, int count)
+            {
+                if (!arcs.TryGetValue(face.NodeTags[arc[1]], out int id)) return null;
+                for (int j = 1; j < arc.Length - 1; j++)
+                    if (!arcs.TryGetValue(face.NodeTags[arc[j]], out int edge) || edge != id) return null;
+                return SampleCorner(face, id, arc, count);
+            }
+            var removed = new HashSet<int>();
+            double orientation = QuadSmoothing.GetElementScaledJacobian(face.Uv, face.Elements[0], 0, 1) > 0 ? 1 : -1;
+            if (!PatchSweepTopology.Rebuild(ref face.Uv, ref face.Elements, face.NumOfFixedNodes, face.Loops,
+                                            face.NodeElements, orientation, out _, true, true, paths, Sample, removed)) return null;
+            var affected = new HashSet<int>(removed.Select(i => arcs[face.NodeTags[i]]));
+            foreach (List<int> loop in face.Loops) loop.RemoveAll(removed.Contains);
+            return PrepareSweepEdges(face, arcs, affected, removed);
+        }
+        private static double[][] SampleCorner(RowFace face, int id, int[] arc, int count)
+        {
+            int first = arc[0], last = arc[arc.Length - 1];
+            if (!face.VertexTags.Contains(face.NodeTags[first]) || !face.VertexTags.Contains(face.NodeTags[last])) return null;
+            Gmsh.Model.GetParametrization(1, id, face.Xyz[first].Concat(face.Xyz[last]).ToArray(), out double[] ends);
+            if (ends.Length != 2 || ends[0] == ends[1]) return null;
+            double[] t = new double[count + 1];
+            for (int j = 0; j <= count; j++) t[j] = ends[0] + (ends[1] - ends[0]) * j / count;
+            Gmsh.Model.GetValue(1, id, t, out double[] xyz);
+            Gmsh.Model.GetParametrization(2, face.SurfaceId, xyz, out double[] uv);
+            if (uv.Length != 2 * t.Length) return null;
+            double[][] points = new double[t.Length][];
+            for (int j = 0; j <= count; j++) points[j] = new double[] { uv[2 * j], uv[2 * j + 1] };
+            return points;
         }
         internal static void GradeFrame(int surfaceId, bool grade, bool sweep, Func<int, bool> canCoarsen)
         {

@@ -308,7 +308,8 @@ namespace CaeMesh
         /// </summary>
         internal static SubmapGrid Map(int[][] loopDirections, double[][][][] loopUv, double[][][][] loopXyz,
                                        int[][] holeOffsets, Func<double[], double[]> evaluate, bool keepOrthogonal,
-                                       bool keepStraight, bool[] freeLoops, int maxNumOfSweeps = 0)
+                                       bool keepStraight, bool[] freeLoops, int maxNumOfSweeps = 0,
+                                       bool partition = false)
         {
             int numOfLoops = loopDirections == null ? 0 : loopDirections.Length;
             if (numOfLoops == 0 || loopUv == null || loopXyz == null || loopUv.Length != numOfLoops ||
@@ -436,16 +437,6 @@ namespace CaeMesh
             }
             int numOfNodes = logical.Count;
             int numOfInnerNodes = numOfNodes - numOfBoundaryNodes;
-            List<int[]> quads = new List<int[]>();
-            for (int j = 0; j < height; j++)
-            {
-                for (int i = 0; i < width; i++)
-                {
-                    if (!cellsInside[j * width + i]) continue;
-                    int p = j * rowLength + i;
-                    quads.Add(new int[] { nodeIds[p], nodeIds[p + 1], nodeIds[p + 1 + rowLength], nodeIds[p + rowLength] });
-                }
-            }
             // The frame in which the parameters are close to isometric, fitted over the whole outer loop as one side
             double[][] outerUv = new double[numOfOuterNodes + 1][];
             double[][] outerXyz = new double[numOfOuterNodes + 1][];
@@ -466,6 +457,20 @@ namespace CaeMesh
             double[][] points = new double[numOfNodes][];
             for (int b = 0; b < numOfBoundaryNodes; b++) points[b] = ThreeBlockMapping.ToFrame(w, boundaryUv[b]);
             //
+            // The boundary counts and the hole offsets define the topology of both sides of each cut.
+            // Plan before placing any interior node, even when the uncut map later supplies the initial guess.
+            int[][] interfaces = partition ? SubmapGeometryPartition.GetInterfaces(points, boundaryEdges, boundaryI,
+                boundaryJ, nextNodeIds, freeNodes, nodeIds, cellsInside, rowLength, height) : null;
+            List<int[]> quads = new List<int[]>();
+            for (int j = 0; j < height; j++)
+            {
+                for (int i = 0; i < width; i++)
+                {
+                    if (!cellsInside[j * width + i]) continue;
+                    int p = j * rowLength + i;
+                    quads.Add(new int[] { nodeIds[p], nodeIds[p + 1], nodeIds[p + 1 + rowLength], nodeIds[p + rowLength] });
+                }
+            }
             int[][] quadArray = quads.ToArray();
             double orientation = ThreeBlockMapping.GetSignedArea(points, numOfOuterNodes) < 0 ? -1 : 1;
             int numOfFoldedQuads = 0;
@@ -545,7 +550,7 @@ namespace CaeMesh
             return new SubmapGrid(edgeDirectionList.ToArray(), edgeCountList.ToArray(), loopNumOfEdges, logical.ToArray(),
                                   innerUv, innerXyz, quadArray, numOfFoldedQuads,
                                   QuadSmoothing.GetMinScaledJacobian(points, quadArray, orientation),
-                                  aligned || straight);
+                                  aligned || straight) { Interfaces = interfaces };
         }
         /// <summary>
         /// Places every inner node at the crossing of its two lattice lines when the two boundary nodes each of them ends

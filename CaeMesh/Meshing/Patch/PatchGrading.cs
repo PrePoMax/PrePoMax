@@ -70,6 +70,36 @@ namespace CaeMesh
             if (active.Count == 0) return false;
             //
             double[][] trial = QuadSmoothing.CopyPoints(points);
+            // An uneven split of a straight CAD edge can survive a full-face smoothing pass.
+            // Test a slide along the line before relaxing the surrounding patch.
+            if (before.Jump > 3)
+            {
+                foreach (var pair in pairs)
+                {
+                    if (Math.Max(areas[pair.A], areas[pair.B]) <= 3 * Math.Min(areas[pair.A], areas[pair.B])) continue;
+                    foreach (int i in cells[pair.A])
+                    {
+                        if (i >= fixedCount || tangent[i] == null || !active.Contains(i) || Array.IndexOf(cells[pair.B], i) < 0)
+                            continue;
+                        BalanceEdge(points, trial, cells, incident[i], i, fixedCount, tangent[i]);
+                    }
+                }
+                for (int q = 0; q < cells.Length; q++) areas[q] = Area(trial, cells[q]);
+                var slide = Measure(trial, cells, pairs, areas, pitch, null);
+                var originalLines = MeasureLines(points, bends);
+                var shiftedLines = MeasureLines(trial, bends);
+                if (shiftedLines.Sharp <= originalLines.Sharp && shiftedLines.Cosine >= originalLines.Cosine &&
+                    shiftedLines.Ratio <= originalLines.Ratio &&
+                    slide.Jump < before.Jump && slide.Thin <= before.Thin && slide.Score < before.Score &&
+                    QuadSmoothing.GetMinScaledJacobian(trial, cells, orientation) >= floor)
+                {
+                    foreach (int i in active)
+                        if (i < fixedCount) points[i] = trial[i];
+                    return true;
+                }
+                trial = QuadSmoothing.CopyPoints(points);
+                for (int q = 0; q < cells.Length; q++) areas[q] = Area(points, cells[q]);
+            }
             double[] dx = new double[points.Length], dy = new double[points.Length], scale = new double[points.Length];
             double[] pressure = new double[cells.Length];
             for (int pass = 0; pass < 280; pass++)
@@ -133,6 +163,31 @@ namespace CaeMesh
             foreach (int i in active) points[i] = trial[i];
             return true;
         }
+        private static void BalanceEdge(double[][] points, double[][] trial, int[][] cells, List<int> incident,
+                                        int i, int fixedCount, double[] tangent)
+        {
+            double[] p = points[i];
+            double low = 0, high = 0;
+            foreach (int q in incident)
+            {
+                int[] cell = cells[q];
+                int k = Array.IndexOf(cell, i);
+                foreach (int j in new[] { cell[(k + 1) % 4], cell[(k + 3) % 4] })
+                {
+                    if (j >= fixedCount) continue;
+                    double x = points[j][0] - p[0], y = points[j][1] - p[1];
+                    double along = x * tangent[0] + y * tangent[1];
+                    if (Math.Abs(x * tangent[1] - y * tangent[0]) > 1E-7 * Math.Abs(along)) continue;
+                    low = Math.Min(low, along);
+                    high = Math.Max(high, along);
+                }
+            }
+            if (low >= 0 || high <= 0) return;
+            // Move a quarter of the way to the midpoint, leaving the adjacent rows room to turn.
+            double shift = (high + low) / 8;
+            trial[i][0] = p[0] + shift * tangent[0];
+            trial[i][1] = p[1] + shift * tangent[1];
+        }
         private static (int Sharp, double Cosine, double Ratio) MeasureLines(double[][] points,
             List<(int A, int B, int C)> bends)
         {
@@ -152,6 +207,13 @@ namespace CaeMesh
         {
             double[] a = points[cell[0]], b = points[cell[1]], c = points[cell[2]], d = points[cell[3]];
             return Math.Abs((a[0] - c[0]) * (b[1] - d[1]) - (a[1] - c[1]) * (b[0] - d[0])) * 0.5;
+        }
+        internal static double RelativeDepth(double[][] points, int[] cell, double area, double pitch)
+        {
+            double longest = 0;
+            for (int k = 0; k < 4; k++)
+                longest = Math.Max(longest, PatchPiece.GetDistance(points[cell[k]], points[cell[(k + 1) % 4]]));
+            return area / longest / Math.Min(0.65 * pitch, longest / 1.8);
         }
         private static (double Jump, int Thin, double Score) Measure(double[][] points, int[][] cells,
             List<(int A, int B)> pairs, double[] areas, double pitch, HashSet<int> active)
@@ -176,14 +238,10 @@ namespace CaeMesh
             for (int q = 0; q < cells.Length; q++)
             {
                 int[] cell = cells[q];
-                double longest = 0;
-                for (int k = 0; k < 4; k++)
-                    longest = Math.Max(longest, PatchPiece.GetDistance(points[cell[k]], points[cell[(k + 1) % 4]]));
-                double limit = Math.Min(0.65 * pitch, longest / 1.8);
-                double depth = areas[q] / longest;
-                if (depth >= limit) continue;
+                double relative = RelativeDepth(points, cell, areas[q], pitch);
+                if (relative >= 1) continue;
                 thin++;
-                double excess = Math.Log(limit / depth);
+                double excess = -Math.Log(relative);
                 score += excess * excess;
                 active?.UnionWith(cell);
             }

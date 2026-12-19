@@ -71,6 +71,8 @@ namespace CaeMesh
         /// The four node ids of every quad, counter-clockwise in the logical coordinates.
         /// </summary>
         public int[][] Quads { get { return _quads; } }
+        // Ordered node ids on the planned cuts, reduced to the accepted cuts after mapping.
+        internal int[][] Interfaces { get; set; }
         /// <summary>
         /// The quads that turn against the boundary loop in the parameter space, or have a corner without area; the
         /// grid is valid when there are none.
