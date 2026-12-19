@@ -418,6 +418,11 @@ namespace PrePoMax.Commands
             int numOfAutomaticSplitFaces = _controller.NumOfAutomaticSplitFaces;
             if (command.SplitsPeriodicFacesAutomatically)
                 _controller.NumOfAutomaticSplitFaces = _controller.Settings.Meshing.NumOfSplitFaces;
+            // A command evaluates the values of the model or of the result it changes, whatever view is current
+            UnitSystemInForce unitSystemInForce = null;
+            if (command is PreprocessCommand || command is AnalysisCommand)
+                unitSystemInForce = _controller.PutModelUnitSystemInForce();
+            else if (command is PostprocessCommand) unitSystemInForce = _controller.PutCurrentResultUnitSystemInForce();
             try
             {
                 if (executeWithDialog && command is ICommandWithDialog cwd)
@@ -433,6 +438,7 @@ namespace PrePoMax.Commands
             }
             finally
             {
+                if (unitSystemInForce != null) unitSystemInForce.Dispose();
                 _controller.NumOfAutomaticSplitFaces = numOfAutomaticSplitFaces;
                 if (batchKeywordStateNotifications)
                     keywordStateMessages = _controller.EndKeywordStateNotificationBatch();

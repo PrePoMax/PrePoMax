@@ -316,9 +316,19 @@ namespace APIs.Python
             //
             return _meshService.ResolveResultWithMesh(_resultName);
         }
+        internal UnitSystemInForce PutResultUnitSystemInForce()
+        {
+            return ResolveResult().UnitSystem.PutInForce();
+        }
         internal float GetNodalValue(string name, int stepId, int incrementId, string fieldName, string componentName)
         {
             FeResults result = ResolveResult();
+            using (result.UnitSystem.PutInForce()) return GetNodalValue(result, name, stepId, incrementId, fieldName,
+                                                                        componentName);
+        }
+        private float GetNodalValue(FeResults result, string name, int stepId, int incrementId, string fieldName,
+                                    string componentName)
+        {
             FeReferencePoint point = ResolveReferencePoint(name);
             new ResultDataService(_resultResolver).ValidateComponent(_resultName, result, stepId, incrementId, fieldName,
                                                                      componentName);
@@ -369,10 +379,13 @@ namespace APIs.Python
             FeReferencePoint point = ResolveReferencePoint(name);
             new ResultDataService(_resultResolver).ValidateComponent(_resultName, result, stepId, incrementId,
                                                                      FOFieldNames.Disp, FOComponentNames.U1);
-            double[] coordinates = point.Coor();
-            double[] displacement = GetDisplacement(point, result, stepId, incrementId, FOFieldNames.Disp, out _);
-            for (int i = 0; i < 3; i++) coordinates[i] += displacement[i];
-            return coordinates;
+            using (result.UnitSystem.PutInForce())
+            {
+                double[] coordinates = point.Coor();
+                double[] displacement = GetDisplacement(point, result, stepId, incrementId, FOFieldNames.Disp, out _);
+                for (int i = 0; i < 3; i++) coordinates[i] += displacement[i];
+                return coordinates;
+            }
         }
         private double[] GetDisplacement(FeReferencePoint point, FeResults result, int stepId, int incrementId,
                                          string fieldName, out bool[] computed)
@@ -457,11 +470,12 @@ namespace APIs.Python
             if (color != null)
                 point.Color = PythonColorConverter.ToColor(color, "color");
         }
-        private static void ApplyCoordinates(FeReferencePoint point, object coordinates)
+        private void ApplyCoordinates(FeReferencePoint point, object coordinates)
         {
             EquationString[] values = PythonValueConverter.ToEquationArray(coordinates, "coordinates", 3);
             point.CreatedFrom = FeReferencePointCreatedFrom.Coordinates;
-            PythonModelArgumentCheck.SetEquations(new[] { point.X, point.Y, point.Z }, values, "coordinates");
+            using (PutResultUnitSystemInForce())
+                PythonModelArgumentCheck.SetEquations(new[] { point.X, point.Y, point.Z }, values, "coordinates");
         }
         private void ApplySelection(FeReferencePoint point, string createdFrom, SelectionAPI selection)
         {

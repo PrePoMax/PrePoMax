@@ -8,6 +8,7 @@
 // Contributors:
 
 using APIs.Python;
+using CaeGlobals;
 using CaeResults;
 using PrePoMax.Rpc;
 using Python.Runtime;
@@ -36,6 +37,7 @@ namespace PrePoMax.Python
         private static PyObject _capturedOutputClass;
         private static readonly object _executionLock = new object();
         private static readonly Dictionary<int, PythonExecution> _executions = new Dictionary<int, PythonExecution>();
+        private static Func<UnitSystem> _getModelUnitSystem;
         // What a run keeps of what it prints: the beginning, where the first error usually is, and the end, where
         // the last one is. Anything between them is counted and left out, so a print in a runaway loop can not
         // exhaust the memory of the application or bury an agent's answer
@@ -271,6 +273,8 @@ namespace PrePoMax.Python
                 if (_executions.ContainsKey(managedThreadId)) return null;
             }
             PythonExecution execution = new PythonExecution(managedThreadId, PythonEngine.GetPythonThreadID());
+            Func<UnitSystem> getModelUnitSystem = _getModelUnitSystem;
+            if (getModelUnitSystem != null) execution.UnitSystemInForce = new UnitSystemInForce(getModelUnitSystem);
             lock (_executionLock) _executions.Add(managedThreadId, execution);
             //
             RpcRunningCall call = RpcRunningCall.Current;
@@ -292,6 +296,7 @@ namespace PrePoMax.Python
             //
             RpcRunningCall call = RpcRunningCall.Current;
             if (call != null) call.DetachExecution(execution);
+            if (execution.UnitSystemInForce != null) execution.UnitSystemInForce.Dispose();
             //
             bool isInterruptDelivered;
             bool areAllEnded;
@@ -482,6 +487,8 @@ namespace PrePoMax.Python
                                              : null;
             PrePoMaxAPI pmx = new PrePoMaxAPI(results, commandGateway, selectionGateway, modelGateway,
                                               meshGateway, jobGateway, viewGateway);
+            if (controller != null)
+                _getModelUnitSystem = () => controller.Model != null ? controller.Model.UnitSystem : null;
             //
             using (PyObject pmxObject = pmx.ToPython())
             {

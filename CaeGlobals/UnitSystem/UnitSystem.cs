@@ -448,6 +448,11 @@ namespace CaeGlobals
         {
             _unitTypesInitialization = Task.Run(() => new UnitSystem(UnitSystemType.MM_TON_S_C, true));
         }
+        internal static void WaitForUnitTypesInitialization()
+        {
+            Task unitTypesInitialization = _unitTypesInitialization;
+            if (unitTypesInitialization != null && !unitTypesInitialization.IsCompleted) unitTypesInitialization.Wait();
+        }
 
 
         // Methods                                                                                                                  
@@ -626,12 +631,15 @@ namespace CaeGlobals
         }
         public void SetConverterUnits()
         {
-            Task unitTypesInitialization = _unitTypesInitialization;
-            if (unitTypesInitialization != null && !unitTypesInitialization.IsCompleted) unitTypesInitialization.Wait();
+            WaitForUnitTypesInitialization();
             //
-            WriteConverterUnits();
+            UnitSystemInForce.SetDefaultUnitSystem(this);
         }
-        private void WriteConverterUnits()
+        public UnitSystemInForce PutInForce()
+        {
+            return new UnitSystemInForce(() => this);
+        }
+        internal void WriteConverterUnits()
         {
             // Base units
             StringLengthConverter.SetUnit = LengthUnitAbbreviation;
@@ -755,12 +763,9 @@ namespace CaeGlobals
         public double Convert(double value, TypeConverter converter, UnitSystem toSystem)
         {
             // Use this method to allow for added units like: Energy: in.lb
-            SetConverterUnits();
-            string valueWithUnit = converter.ConvertToString(value);
-            toSystem.SetConverterUnits();
-            double result = (double)converter.ConvertFrom(valueWithUnit);
-            SetConverterUnits();
-            return result;
+            string valueWithUnit;
+            using (PutInForce()) valueWithUnit = converter.ConvertToString(value);
+            using (toSystem.PutInForce()) return (double)converter.ConvertFrom(valueWithUnit);
         }
         public override string ToString()
         {

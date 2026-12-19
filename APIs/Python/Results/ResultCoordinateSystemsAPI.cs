@@ -332,6 +332,10 @@ namespace APIs.Python
             //
             return _meshService.ResolveResultWithMesh(_resultName);
         }
+        internal UnitSystemInForce PutResultUnitSystemInForce()
+        {
+            return ResolveResult().UnitSystem.PutInForce();
+        }
         internal CoordinateSystem ResolveCoordinateSystem(string name)
         {
             if (name == null) throw new PythonAPIException("The result coordinate system name must not be None.");
@@ -483,31 +487,38 @@ namespace APIs.Python
         {
             return point == 1 ? "origin" : (point == 2 ? "point_on_x" : "point_in_xy");
         }
-        private static void ApplyCoordinates(CoordinateSystem system, object value, int point)
+        private void ApplyCoordinates(CoordinateSystem system, object value, int point)
         {
             string argumentName = GetCoordinatesArgumentName(point);
             EquationString[] equations = PythonValueConverter.ToEquationArray(value, argumentName, 3);
-            if (point == 1)
+            using (PutResultUnitSystemInForce())
             {
-                system.CenterCreatedFrom = CsPointCreatedFromEnum.Coordinates;
-                PythonModelArgumentCheck.SetEquations(new[] { system.X1, system.Y1, system.Z1 }, equations, argumentName);
-            }
-            else if (point == 2)
-            {
-                system.PointXCreatedFrom = CsPointCreatedFromEnum.Coordinates;
-                PythonModelArgumentCheck.SetEquations(new[] { system.X2, system.Y2, system.Z2 }, equations, argumentName);
-            }
-            else
-            {
-                system.PointXYCreatedFrom = CsPointCreatedFromEnum.Coordinates;
-                PythonModelArgumentCheck.SetEquations(new[] { system.X3, system.Y3, system.Z3 }, equations, argumentName);
+                if (point == 1)
+                {
+                    system.CenterCreatedFrom = CsPointCreatedFromEnum.Coordinates;
+                    PythonModelArgumentCheck.SetEquations(new[] { system.X1, system.Y1, system.Z1 }, equations,
+                                                          argumentName);
+                }
+                else if (point == 2)
+                {
+                    system.PointXCreatedFrom = CsPointCreatedFromEnum.Coordinates;
+                    PythonModelArgumentCheck.SetEquations(new[] { system.X2, system.Y2, system.Z2 }, equations,
+                                                          argumentName);
+                }
+                else
+                {
+                    system.PointXYCreatedFrom = CsPointCreatedFromEnum.Coordinates;
+                    PythonModelArgumentCheck.SetEquations(new[] { system.X3, system.Y3, system.Z3 }, equations,
+                                                          argumentName);
+                }
             }
         }
         // A point that comes from a selection is resolved on the result mesh before the axes are
         // checked, so a definition the application would reject never reaches the command history
         private void ValidateAxes(CoordinateSystem system)
         {
-            CoordinateSystemValidator.ValidateAxes(system, ResolveResult().Mesh);
+            FeResults result = ResolveResult();
+            using (result.UnitSystem.PutInForce()) CoordinateSystemValidator.ValidateAxes(system, result.Mesh);
         }
     }
 }

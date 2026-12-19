@@ -51,27 +51,36 @@ namespace APIs.Python
         public object get_origin()
         {
             CoordinateSystem coordinateSystem = Resolve();
-            return PythonListConverter.ToPythonList(new double[] { coordinateSystem.X1.Value,
-                                                                   coordinateSystem.Y1.Value,
-                                                                   coordinateSystem.Z1.Value });
+            using (_coordinateSystems.PutResultUnitSystemInForce())
+            {
+                return PythonListConverter.ToPythonList(new double[] { coordinateSystem.X1.Value,
+                                                                       coordinateSystem.Y1.Value,
+                                                                       coordinateSystem.Z1.Value });
+            }
         }
         [PythonAPI("Returns the point that defines the local X axis as [x, y, z], as computed on the result " +
                    "mesh.", Returns = "list[float]")]
         public object get_point_on_x()
         {
             CoordinateSystem coordinateSystem = Resolve();
-            return PythonListConverter.ToPythonList(new double[] { coordinateSystem.X2.Value,
-                                                                   coordinateSystem.Y2.Value,
-                                                                   coordinateSystem.Z2.Value });
+            using (_coordinateSystems.PutResultUnitSystemInForce())
+            {
+                return PythonListConverter.ToPythonList(new double[] { coordinateSystem.X2.Value,
+                                                                       coordinateSystem.Y2.Value,
+                                                                       coordinateSystem.Z2.Value });
+            }
         }
         [PythonAPI("Returns the point that defines the local XY plane as [x, y, z], as computed on the result " +
                    "mesh.", Returns = "list[float]")]
         public object get_point_in_xy()
         {
             CoordinateSystem coordinateSystem = Resolve();
-            return PythonListConverter.ToPythonList(new double[] { coordinateSystem.X3.Value,
-                                                                   coordinateSystem.Y3.Value,
-                                                                   coordinateSystem.Z3.Value });
+            using (_coordinateSystems.PutResultUnitSystemInForce())
+            {
+                return PythonListConverter.ToPythonList(new double[] { coordinateSystem.X3.Value,
+                                                                       coordinateSystem.Y3.Value,
+                                                                       coordinateSystem.Z3.Value });
+            }
         }
         [PythonAPI("Returns the coordinate expressions the result coordinate system was entered with, without " +
                    "evaluating them, under the arguments origin, point_on_x and point_in_xy, each as a list " +
@@ -82,7 +91,8 @@ namespace APIs.Python
                    Returns = "dict[str, list]")]
         public Dictionary<string, object> get_equations()
         {
-            return ModelItemValueReader.GetEquations(Resolve(), PointArguments);
+            using (_coordinateSystems.PutResultUnitSystemInForce())
+                return ModelItemValueReader.GetEquations(Resolve(), PointArguments);
         }
         [PythonAPI("Returns how each defining point was constructed, under origin_created_from, " +
                    "point_on_x_created_from and point_in_xy_created_from, the arguments of " +

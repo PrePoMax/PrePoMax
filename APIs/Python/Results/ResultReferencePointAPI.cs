@@ -53,8 +53,11 @@ namespace APIs.Python
         public object get_coordinates()
         {
             FeReferencePoint referencePoint = Resolve();
-            return PythonListConverter.ToPythonList(new double[] { referencePoint.X.Value, referencePoint.Y.Value,
-                                                                   referencePoint.Z.Value });
+            using (_referencePoints.PutResultUnitSystemInForce())
+            {
+                return PythonListConverter.ToPythonList(new double[] { referencePoint.X.Value, referencePoint.Y.Value,
+                                                                       referencePoint.Z.Value });
+            }
         }
         [PythonAPI("Returns one displacement component of the result reference point, as get_nodal_value of the " +
                    "result returns it for a node, computed from the displacements of the nodes the point is " +
@@ -93,7 +96,8 @@ namespace APIs.Python
                    Returns = "dict[str, list]")]
         public Dictionary<string, object> get_equations()
         {
-            return ModelItemValueReader.GetEquations(Resolve(), CoordinateArguments);
+            using (_referencePoints.PutResultUnitSystemInForce())
+                return ModelItemValueReader.GetEquations(Resolve(), CoordinateArguments);
         }
         [PythonAPI("Returns how the result reference point is built, under created_from, region_type and " +
                    "region_name. region_type and region_name are None unless created_from is CenterOfGravity or " +
@@ -113,9 +117,12 @@ namespace APIs.Python
         public override string ToString()
         {
             FeReferencePoint referencePoint = Resolve();
-            return "ReferencePoint(name=" + StringListAPI.ToDisplayString(referencePoint.Name) +
-                   ", coordinates=[" + referencePoint.X.Value + ", " + referencePoint.Y.Value + ", " +
-                   referencePoint.Z.Value + "])";
+            using (_referencePoints.PutResultUnitSystemInForce())
+            {
+                return "ReferencePoint(name=" + StringListAPI.ToDisplayString(referencePoint.Name) +
+                       ", coordinates=[" + referencePoint.X.Value + ", " + referencePoint.Y.Value + ", " +
+                       referencePoint.Z.Value + "])";
+            }
         }
         //
         private FeReferencePoint Resolve()

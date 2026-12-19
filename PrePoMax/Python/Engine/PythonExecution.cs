@@ -7,6 +7,8 @@
 // Author: Matej Borovinšek
 // Contributors:
 
+using CaeGlobals;
+
 namespace PrePoMax.Python
 {
     // One run of Python someone wrote - a console line, a script, an automation call - on the thread running it,
@@ -21,6 +23,7 @@ namespace PrePoMax.Python
         private bool _isDeliveryPending;
         private int _deliveredInterruptCount;
         private volatile bool _isEnded;
+        private UnitSystemInForce _unitSystemInForce;
 
 
         // Properties
@@ -43,6 +46,13 @@ namespace PrePoMax.Python
         {
             get { return _isEnded; }
             set { _isEnded = value; }
+        }
+        // The units of the model are in force while the run lasts, also when a result is shown; the results side of
+        // the API puts the units of its result in force itself
+        public UnitSystemInForce UnitSystemInForce
+        {
+            get { return _unitSystemInForce; }
+            set { _unitSystemInForce = value; }
         }
 
 

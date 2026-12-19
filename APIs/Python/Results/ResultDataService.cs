@@ -89,8 +89,9 @@ namespace APIs.Python
                 string[] zeroNames = result.GetFieldComponentNames(fieldName);
                 return zeroNames != null ? zeroNames : new string[0];
             }
-            FieldData fieldData = result.GetFieldData(fieldName, null, stepId, incrementId);
-            Field field = result.GetField(fieldData);
+            Field field;
+            using (result.UnitSystem.PutInForce())
+                field = result.GetField(result.GetFieldData(fieldName, null, stepId, incrementId));
             if (field == null)
                 throw new PythonAPIException("The field '" + fieldName + "' does not exist for step " + stepId +
                                              ", increment " + incrementId + ".");
@@ -111,11 +112,16 @@ namespace APIs.Python
                 throw new PythonAPIException("The result '" + resultName + "' does not contain a mesh.");
             if (!result.Mesh.Nodes.ContainsKey(nodeId))
                 throw new PythonAPIException("The node ID " + nodeId + " does not exist in result '" + resultName + "'.");
-            FieldData fieldData = result.GetFieldData(fieldName, componentName, stepId, incrementId, true);
+            FieldData fieldData;
+            float[] values;
+            using (result.UnitSystem.PutInForce())
+            {
+                fieldData = result.GetFieldData(fieldName, componentName, stepId, incrementId, true);
+                values = fieldData.Valid ? result.GetValues(fieldData, new int[] { nodeId }) : null;
+            }
             if (!fieldData.Valid)
                 throw new PythonAPIException("The field '" + fieldName + "' does not exist for step " + stepId +
                                              ", increment " + incrementId + ".");
-            float[] values = result.GetValues(fieldData, new int[] { nodeId });
             if (values == null || values.Length == 0)
                 throw new PythonAPIException("The component '" + componentName + "' could not be extracted from field '" +
                                              fieldName + "' for node ID " + nodeId + ".");
@@ -204,22 +210,26 @@ namespace APIs.Python
         {
             FeResults result = _resolver.ResolveResult(resultName);
             ValidateComponent(resultName, result, stepId, incrementId, fieldName, componentName);
-            FieldData fieldData = result.GetFieldData(fieldName, componentName, stepId, incrementId, true);
-            if (!fieldData.Valid)
-                throw new PythonAPIException("The field '" + fieldName + "' does not exist for step " + stepId +
-                                             ", increment " + incrementId + ".");
-            int[] ids = result.Mesh.Nodes.Keys.ToArray();
-            float[] values = result.GetValues(fieldData, ids);
-            if (values == null)
-                throw new PythonAPIException("The component '" + componentName + "' could not be extracted from field '" +
-                                             fieldName + "'.");
-            string unit = null;
-            try
+            // A field output the result computes on demand and the unit are evaluated in the result's units
+            using (result.UnitSystem.PutInForce())
             {
-                unit = result.GetFieldUnitAbbreviation(fieldName, componentName, stepId, incrementId);
+                FieldData fieldData = result.GetFieldData(fieldName, componentName, stepId, incrementId, true);
+                if (!fieldData.Valid)
+                    throw new PythonAPIException("The field '" + fieldName + "' does not exist for step " + stepId +
+                                                 ", increment " + incrementId + ".");
+                int[] ids = result.Mesh.Nodes.Keys.ToArray();
+                float[] values = result.GetValues(fieldData, ids);
+                if (values == null)
+                    throw new PythonAPIException("The component '" + componentName + "' could not be extracted from " +
+                                                 "field '" + fieldName + "'.");
+                string unit = null;
+                try
+                {
+                    unit = result.GetFieldUnitAbbreviation(fieldName, componentName, stepId, incrementId);
+                }
+                catch { }
+                return new ComponentArrays(ids, values, unit);
             }
-            catch { }
-            return new ComponentArrays(ids, values, unit);
         }
 
 

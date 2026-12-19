@@ -266,8 +266,9 @@ namespace APIs.Python
             if (componentNames == null || componentNames.Length == 0)
                 throw new PythonAPIException("The result field output '" + fieldOutputName +
                                              "' does not contain any components.");
-            FieldData fieldData = result.GetFieldData(storedFieldOutputName, componentNames[0], stepId, incrementId,
-                                                      true);
+            FieldData fieldData;
+            using (result.UnitSystem.PutInForce())
+                fieldData = result.GetFieldData(storedFieldOutputName, componentNames[0], stepId, incrementId, true);
             if (fieldData == null || !fieldData.Valid)
                 throw new PythonAPIException("The result field output '" + fieldOutputName +
                                              "' is not available at step " + stepId + ", increment " +

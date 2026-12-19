@@ -794,31 +794,35 @@ namespace PrePoMax
         }
         public string[] CheckAndUpdateModelValidity(bool afterRemove = false)
         {
-            // Update user keywords
-            if (_model != null && _model.CalculixUserKeywords != null)
+            using (PutModelUnitSystemInForce())
             {
-                int suppresedCount;
-                int unsuppresedCount;
-                int removedCount;
-                _model.UpdateUserKeywordStates(afterRemove, out suppresedCount, out unsuppresedCount, out removedCount);
-                //
-                _form.SetNumberOfModelUserKeywords(_model.GetNumberOfUnsuppresedUserKeywords());
-                //
-                if (suppresedCount > 0 || unsuppresedCount > 0 || removedCount > 0)
+                // Update user keywords
+                if (_model != null && _model.CalculixUserKeywords != null)
                 {
-                    var parts = new List<string>();
-                    if (suppresedCount > 0) parts.Add($"Number of suppressed CalculiX user keywords: {suppresedCount}.");
-                    if (unsuppresedCount > 0) parts.Add($"Number of unsuppressed CalculiX user keywords: {unsuppresedCount}.");
-                    if (removedCount > 0) parts.Add($"Number of deleted CalculiX user keywords: {removedCount}.");
-                    ShowOrDeferKeywordStateMessages(parts);
+                    int suppresedCount;
+                    int unsuppresedCount;
+                    int removedCount;
+                    _model.UpdateUserKeywordStates(afterRemove, out suppresedCount, out unsuppresedCount, out removedCount);
+                    //
+                    _form.SetNumberOfModelUserKeywords(_model.GetNumberOfUnsuppresedUserKeywords());
+                    //
+                    if (suppresedCount > 0 || unsuppresedCount > 0 || removedCount > 0)
+                    {
+                        var parts = new List<string>();
+                        if (suppresedCount > 0) parts.Add($"Number of suppressed CalculiX user keywords: {suppresedCount}.");
+                        if (unsuppresedCount > 0)
+                            parts.Add($"Number of unsuppressed CalculiX user keywords: {unsuppresedCount}.");
+                        if (removedCount > 0) parts.Add($"Number of deleted CalculiX user keywords: {removedCount}.");
+                        ShowOrDeferKeywordStateMessages(parts);
+                    }
                 }
+                // Tuple<NamedClass, string>   ...   Tuple<invalidItem, stepName>
+                List<Tuple<NamedClass, string>> items = new List<Tuple<NamedClass, string>>();
+                string[] invalidModelItems = _model.CheckValidity(items);
+                UpdateValidityTreeNodes(ViewGeometryModelResults.Model, items);
+                //
+                return invalidModelItems;
             }
-            // Tuple<NamedClass, string>   ...   Tuple<invalidItem, stepName>
-            List<Tuple<NamedClass, string>> items = new List<Tuple<NamedClass, string>>();
-            string[] invalidModelItems = _model.CheckValidity(items);
-            UpdateValidityTreeNodes(ViewGeometryModelResults.Model, items);
-            //
-            return invalidModelItems;
         }
         public string[] CheckAndUpdateResultValidity()
         {
@@ -4256,13 +4260,16 @@ namespace PrePoMax
                                      bool binaryResultsFileAllowed = true)
         {
             SuppressExplodedView();
-            // Add deformations to model
-            _model.Mesh.UpdateNodalCoordinatesFromDeformations(deformations);
-            UpdateNCalcParameters();
-            CalculixFileWriter.Write(fileName, _model, _settings.Solver.ConvertPyramidsTo,
-                                     binaryResultsFileAllowed && _settings.Solver.BinaryResultsFile);
-            // Remove deformations from model
-            _model.Mesh.UpdateNodalCoordinatesFromDeformations(deformations, true);
+            using (PutModelUnitSystemInForce())
+            {
+                // Add deformations to model
+                _model.Mesh.UpdateNodalCoordinatesFromDeformations(deformations);
+                UpdateNCalcParameters();
+                CalculixFileWriter.Write(fileName, _model, _settings.Solver.ConvertPyramidsTo,
+                                         binaryResultsFileAllowed && _settings.Solver.BinaryResultsFile);
+                // Remove deformations from model
+                _model.Mesh.UpdateNodalCoordinatesFromDeformations(deformations, true);
+            }
             ResumeExplodedViews(false);
             //
             _form.WriteDataToOutput("Model exported to file: " + fileName);
@@ -4270,7 +4277,7 @@ namespace PrePoMax
         public void ExportToAbaqus(string fileName)
         {
             SuppressExplodedView();
-            AbaqusFileWriter.Write(fileName, _model, _settings.Solver.ConvertPyramidsTo);
+            using (PutModelUnitSystemInForce()) AbaqusFileWriter.Write(fileName, _model, _settings.Solver.ConvertPyramidsTo);
             ResumeExplodedViews(false);
             //
             _form.WriteDataToOutput("Model exported to file: " + fileName);
@@ -21975,12 +21982,14 @@ namespace PrePoMax
         {
             _model.Properties.ModelSpace = modelSpace;
             _model.UnitSystem = new UnitSystem(unitSystemType);
+            _model.UnitSystem.SetConverterUnits();
             //
             _form.UpdateUnitSystem(_model.UnitSystem);
         }
         public void SetResultsUnitSystem(UnitSystemType unitSystemType)
         {
             _allResults.CurrentResult.UnitSystem = new UnitSystem(unitSystemType);
+            _allResults.CurrentResult.UnitSystem.SetConverterUnits();
             //
             _form.UpdateUnitSystem(_allResults.CurrentResult.UnitSystem);
             //
@@ -22006,6 +22015,15 @@ namespace PrePoMax
         {
             _allResults.CurrentResult.UnitSystem.SetConverterUnits();     // model and results units systems can be different
             _form.UpdateUnitSystem(_allResults.CurrentResult.UnitSystem); // model and results units systems can be different
+        }
+        public UnitSystemInForce PutModelUnitSystemInForce()
+        {
+            return new UnitSystemInForce(() => _model != null ? _model.UnitSystem : null);
+        }
+        public UnitSystemInForce PutCurrentResultUnitSystemInForce()
+        {
+            return new UnitSystemInForce(() => _allResults != null && _allResults.CurrentResult != null
+                                               ? _allResults.CurrentResult.UnitSystem : null);
         }
         //
         public void SetUndeformedModelType(UndeformedModelTypeEnum undeformedModelType)
@@ -23088,9 +23106,12 @@ namespace PrePoMax
             else if (job.CurrentRunIncrement == 2)
             {
                 SuppressExplodedView();
-                FeModel model = _model.PrepareBdmModel(deformations);
-                CalculixFileWriter.Write(job.InputFileName, model, _settings.Solver.ConvertPyramidsTo,
-                                         _settings.Solver.BinaryResultsFile, null);
+                using (PutModelUnitSystemInForce())
+                {
+                    FeModel model = _model.PrepareBdmModel(deformations);
+                    CalculixFileWriter.Write(job.InputFileName, model, _settings.Solver.ConvertPyramidsTo,
+                                             _settings.Solver.BinaryResultsFile, null);
+                }
                 ResumeExplodedViews(false);
             }
         }
@@ -27585,29 +27606,35 @@ namespace PrePoMax
         public void FeModelUpdate(UpdateType updateType)
         {
             if (_updateBatchCount > 0) { _batchedModelUpdateType |= updateType; return; }
-            // First check the validity to correctly draw the symbols
-            if (updateType.HasFlag(UpdateType.Check)) CheckAndUpdateModelValidity();
-            if (updateType.HasFlag(UpdateType.DrawModel))
+            using (PutModelUnitSystemInForce())
             {
-                DrawModel(updateType.HasFlag(UpdateType.ResetCamera));
-                _scriptModelSymbolsRedrawPending = false;
-            }
-            if (updateType.HasFlag(UpdateType.RedrawSymbols))
-            {
-                if (_scriptViewUpdateDeferralCount > 0)
+                // First check the validity to correctly draw the symbols
+                if (updateType.HasFlag(UpdateType.Check)) CheckAndUpdateModelValidity();
+                if (updateType.HasFlag(UpdateType.DrawModel))
                 {
-                    _scriptModelSymbolsRedrawPending = true;
-                    UpdateDeferredScriptViewWhenDue();
+                    DrawModel(updateType.HasFlag(UpdateType.ResetCamera));
+                    _scriptModelSymbolsRedrawPending = false;
                 }
-                else RedrawModelSymbols();
+                if (updateType.HasFlag(UpdateType.RedrawSymbols))
+                {
+                    if (_scriptViewUpdateDeferralCount > 0)
+                    {
+                        _scriptModelSymbolsRedrawPending = true;
+                        UpdateDeferredScriptViewWhenDue();
+                    }
+                    else RedrawModelSymbols();
+                }
             }
         }
         public void FeResultsUpdate(UpdateType updateType)
         {
             if (_updateBatchCount > 0) { _batchedResultsUpdateType |= updateType; return; }
-            if (updateType.HasFlag(UpdateType.Check)) CheckAndUpdateResultValidity();
-            if (updateType.HasFlag(UpdateType.DrawResults)) DrawResults(updateType.HasFlag(UpdateType.ResetCamera));
-            if (updateType.HasFlag(UpdateType.RedrawSymbols)) RedrawResultSymbols();
+            using (PutCurrentResultUnitSystemInForce())
+            {
+                if (updateType.HasFlag(UpdateType.Check)) CheckAndUpdateResultValidity();
+                if (updateType.HasFlag(UpdateType.DrawResults)) DrawResults(updateType.HasFlag(UpdateType.ResetCamera));
+                if (updateType.HasFlag(UpdateType.RedrawSymbols)) RedrawResultSymbols();
+            }
         }
         
         private vtkMaxActorRepresentation GetRepresentation(BasePart part)
@@ -27622,6 +27649,7 @@ namespace PrePoMax
         public void DrawGeometry(bool resetCamera)
         {
             bool rendering = _form.RenderingOn;
+            UnitSystemInForce unitSystemInForce = null;
             //
             try
             {
@@ -27638,6 +27666,7 @@ namespace PrePoMax
                         if (_model.Geometry != null && _model.Geometry.Parts.Count > 0)
                         {
                             ApplyModelUnitSystem();
+                            unitSystemInForce = PutModelUnitSystemInForce();
                             //
                             DetectMeshTypes();
                             //
@@ -27664,6 +27693,7 @@ namespace PrePoMax
             }
             finally
             {
+                if (unitSystemInForce != null) unitSystemInForce.Dispose();
                 if (rendering) _form.RenderingOn = true;
             }
         }
@@ -27793,6 +27823,7 @@ namespace PrePoMax
         public void DrawModel(bool resetCamera)
         {
             bool rendering = _form.RenderingOn;
+            UnitSystemInForce unitSystemInForce = null;
             //
             try
             {
@@ -27809,6 +27840,7 @@ namespace PrePoMax
                         if (_model.Mesh != null && _model.Mesh.Parts.Count > 0)
                         {
                             ApplyModelUnitSystem();
+                            unitSystemInForce = PutModelUnitSystemInForce();
                             // Must be inside to continue screen update
                             try
                             {
@@ -27852,6 +27884,7 @@ namespace PrePoMax
             }
             finally
             {
+                if (unitSystemInForce != null) unitSystemInForce.Dispose();
                 if (rendering) _form.RenderingOn = true;
             }
         }
@@ -35505,6 +35538,7 @@ namespace PrePoMax
         public void DrawResults(bool resetCamera)
         {
             bool rendering = _form.RenderingOn;
+            UnitSystemInForce unitSystemInForce = null;
             try
             {
                 // Set the current view and call DrawResults
@@ -35521,6 +35555,7 @@ namespace PrePoMax
                         _viewResultsType = ViewResultsTypeEnum.Undeformed;
                     //
                     ApplyResultsUnitSystem();
+                    unitSystemInForce = PutCurrentResultUnitSystemInForce();
                     // Settings - must be here before drawing parts to correctly set the numer of colors
                     SetPostLegendAndStatusBlockSettings();
                     AnnotateWithColorLegend();
@@ -35561,6 +35596,7 @@ namespace PrePoMax
             }
             finally
             {
+                if (unitSystemInForce != null) unitSystemInForce.Dispose();
                 if (rendering) _form.RenderingOn = true;
             }
         }
