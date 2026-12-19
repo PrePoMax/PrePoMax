@@ -2169,11 +2169,20 @@ namespace CaeModel
         }
         public string[] ImportGeometryFromBrepFile(FeMesh mesh, string brepFileName, bool updateNodeIdElementIds = true)
         {
-            if (mesh.Parts.GetValueByIndex(0) is GeometryPart gp)
-            {
-                gp.CADFileDataFromFile(brepFileName);
-                gp.SmoothShaded = true;
-            }
+            if (mesh.Parts.GetValueByIndex(0) is GeometryPart gp) gp.CADFileDataFromFile(brepFileName);
+            //
+            return ImportCADGeometry(mesh, updateNodeIdElementIds);
+        }
+        // The same as from the .brep file, with the text the file would hold
+        public string[] ImportGeometryFromCADFileData(FeMesh mesh, string cadFileData, bool updateNodeIdElementIds = true)
+        {
+            if (mesh.Parts.GetValueByIndex(0) is GeometryPart gp) gp.CADFileData = cadFileData;
+            //
+            return ImportCADGeometry(mesh, updateNodeIdElementIds);
+        }
+        private string[] ImportCADGeometry(FeMesh mesh, bool updateNodeIdElementIds)
+        {
+            if (mesh.Parts.GetValueByIndex(0) is GeometryPart gp) gp.SmoothShaded = true;
             //
             string[] addedPartNames = ImportGeometry(mesh, GetReservedPartNames(), updateNodeIdElementIds);
             //

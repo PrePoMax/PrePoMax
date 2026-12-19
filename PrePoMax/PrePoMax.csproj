@@ -26,6 +26,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\APIs\APIs.csproj" />
+    <ProjectReference Include="..\CadKernel\CadKernel.csproj" />
     <ProjectReference Include="..\CaeGlobals\CaeGlobals.csproj" />
     <ProjectReference Include="..\CaeJob\CaeJob.csproj" />
     <ProjectReference Include="..\CaeMesh\CaeMesh.csproj" />

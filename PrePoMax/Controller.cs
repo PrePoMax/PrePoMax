@@ -7,6 +7,7 @@
 // Author: Matej Borovinšek
 // Contributors:
 
+using CadKernel;
 using CaeGlobals;
 using CaeJob;
 using CaeMesh;
@@ -3065,78 +3066,187 @@ namespace PrePoMax
         public string[] ImportCADAssemblyFile(string assemblyFileName, string splitCommand,
                                               int numOfSplitFacesOverride = -1)
         {
+            if (CadImportMode.Current != CadImportModeEnum.Files && numOfSplitFacesOverride < 1)
+                return ImportCADAssemblyFromData(assemblyFileName, splitCommand);
+            //
             string[] filesToImport = SplitAssembly(assemblyFileName, splitCommand, numOfSplitFacesOverride);
+            if (filesToImport == null) return new string[0];
+            // The parts are tessellated and read concurrently and added to the model one by one in the order of the
+            // files, so they get the names and ids the order of the files gives them
+            bool[] isCompoundFile = new bool[filesToImport.Length];
+            int[] visualizationIndices = new int[filesToImport.Length];
+            List<string> partFileNames = new List<string>();
+            for (int i = 0; i < filesToImport.Length; i++)
+            {
+                isCompoundFile[i] = Path.GetFileName(filesToImport[i]).ToLower().Contains("compound");
+                visualizationIndices[i] = isCompoundFile[i] ? -1 : partFileNames.Count;
+                if (!isCompoundFile[i]) partFileNames.Add(filesToImport[i]);
+            }
+            Exception[] visualizationExceptions;
+            FeMesh[] visualizationMeshes = CreateVisualizationMeshes(partFileNames.ToArray(),
+                                                                     out visualizationExceptions);
+            //
+            return AddCADPartsInOrder(assemblyFileName, filesToImport.Length,
+                                      fileIndex => isCompoundFile[fileIndex],
+                                      fileIndex =>
+                                      {
+                                          ImportBrepCompoundPart(filesToImport[fileIndex], null, null,
+                                                                 out string compoundPartName,
+                                                                 out string[] importedPartNames);
+                                          return importedPartNames;
+                                      },
+                                      fileIndex =>
+                                      {
+                                          Exception exception = visualizationExceptions[visualizationIndices[fileIndex]];
+                                          if (exception != null) ExceptionDispatchInfo.Capture(exception).Throw();
+                                      },
+                                      fileIndex => ImportBrepPartVisualization(filesToImport[fileIndex],
+                                                                               visualizationMeshes[visualizationIndices[fileIndex]]),
+                                      fileIndex =>
+                                      {
+                                          string partFileName = filesToImport[fileIndex];
+                                          if (File.Exists(partFileName)) File.Delete(partFileName);
+                                          string colorsFileName = Path.ChangeExtension(partFileName, ".colors");
+                                          if (File.Exists(colorsFileName)) File.Delete(colorsFileName);
+                                      });
+        }
+        /// <summary>
+        /// Adds the parts of a CAD file one by one in their order, so they get the names and ids that order gives them.
+        /// A part that fails is reported and the others are still added. The data of a part is at hand when this is
+        /// called: a compound part is added by addCompoundPart, any other part is checked by throwIfPartFailed and
+        /// added by addPart, and partDone is called after each part, whether it was added or not.
+        /// </summary>
+        private string[] AddCADPartsInOrder(string assemblyFileName, int numOfParts, Func<int, bool> isCompoundPart,
+                                            Func<int, string[]> addCompoundPart, Action<int> throwIfPartFailed,
+                                            Func<int, string[]> addPart, Action<int> partDone)
+        {
             string[] addedPartNames;
             List<string> allAddedPartNames = new List<string>();
+            // Which elements share a node is found again over the whole geometry, so it is found once, after the
+            // parts are added, instead of once for every part
+            bool nodeIdElementIdsOutdated = false;
             //
-            if (filesToImport != null)
+            for (int partIndex = 0; partIndex < numOfParts; partIndex++)
             {
-                // The parts are tessellated and read concurrently and added to the model one by one in the order of the
-                // files, so they get the names and ids the order of the files gives them
-                bool[] isCompoundFile = new bool[filesToImport.Length];
-                List<string> partFileNames = new List<string>();
-                for (int i = 0; i < filesToImport.Length; i++)
+                try
                 {
-                    isCompoundFile[i] = Path.GetFileName(filesToImport[i]).ToLower().Contains("compound");
-                    if (!isCompoundFile[i]) partFileNames.Add(filesToImport[i]);
+                    if (isCompoundPart(partIndex))
+                    {
+                        if (nodeIdElementIdsOutdated) _model.Geometry.UpdateNodeIdElementIds();
+                        nodeIdElementIdsOutdated = false;
+                        addedPartNames = addCompoundPart(partIndex);
+                    }
+                    else
+                    {
+                        throwIfPartFailed(partIndex);
+                        nodeIdElementIdsOutdated = true;
+                        addedPartNames = addPart(partIndex);
+                    }
+                    if (addedPartNames != null) allAddedPartNames.AddRange(addedPartNames);
                 }
-                Exception[] visualizationExceptions;
-                FeMesh[] visualizationMeshes = CreateVisualizationMeshes(partFileNames.ToArray(),
-                                                                         out visualizationExceptions);
-                int partFileIndex = 0;
-                // Which elements share a node is found again over the whole geometry, so it is found once, after the
-                // parts are added, instead of once for every part
-                bool nodeIdElementIdsOutdated = false;
+                catch (Exception ex)
+                {
+                    AddCADPartImportError(assemblyFileName, ex);
+                }
                 //
-                for (int fileIndex = 0; fileIndex < filesToImport.Length; fileIndex++)
-                {
-                    string partFileName = filesToImport[fileIndex];
-                    try
-                    {
-                        if (isCompoundFile[fileIndex])
-                        {
-                            if (nodeIdElementIdsOutdated) _model.Geometry.UpdateNodeIdElementIds();
-                            nodeIdElementIdsOutdated = false;
-                            ImportBrepCompoundPart(partFileName, null, null,
-                                                   out string compoundPartName, out addedPartNames);
-                        }
-                        else
-                        {
-                            int index = partFileIndex++;
-                            if (visualizationExceptions[index] != null)
-                                ExceptionDispatchInfo.Capture(visualizationExceptions[index]).Throw();
-                            nodeIdElementIdsOutdated = true;
-                            addedPartNames = ImportBrepPartVisualization(partFileName, visualizationMeshes[index]);
-                        }
-                        if (addedPartNames != null) allAddedPartNames.AddRange(addedPartNames);
-                    }
-                    catch (Exception ex)
-                    {
-                        string[] lines = ex.StackTrace.Split(new string[] { "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-                        string error = ex.Message;
-                        if (!(ex is CaeException))
-                        {
-                            for (int i = 0; i < lines.Length; i++)
-                            {
-                                if (lines[i].Contains("PrePoMax"))
-                                {
-                                    error += Environment.NewLine + lines[i];
-                                    break;
-                                }
-                            }
-                        }
-                        _errors.Add("The file " + assemblyFileName + " could not be imported correctly: " +
-                                    Environment.NewLine + error);
-                    }
-                    //
-                    if (File.Exists(partFileName)) File.Delete(partFileName);
-                    string colorsFileName = Path.ChangeExtension(partFileName, ".colors");
-                    if (File.Exists(colorsFileName)) File.Delete(colorsFileName);
-                }
-                if (nodeIdElementIdsOutdated) _model.Geometry?.UpdateNodeIdElementIds();
+                if (partDone != null) partDone(partIndex);
             }
+            if (nodeIdElementIdsOutdated) _model.Geometry?.UpdateNodeIdElementIds();
             //
             return allAddedPartNames.ToArray();
+        }
+        private void AddCADPartImportError(string assemblyFileName, Exception ex)
+        {
+            string[] lines = ex.StackTrace.Split(new string[] { "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+            string error = ex.Message;
+            if (!(ex is CaeException))
+            {
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    if (lines[i].Contains("PrePoMax"))
+                    {
+                        error += Environment.NewLine + lines[i];
+                        break;
+                    }
+                }
+            }
+            _errors.Add("The file " + assemblyFileName + " could not be imported correctly: " +
+                        Environment.NewLine + error);
+        }
+        private ICadPartSource GetCadPartSource()
+        {
+            if (CadImportMode.Current == CadImportModeEnum.Kernel)
+            {
+                CadVisParameters visParameters = new CadVisParameters(_settings.Meshing.LinearDeflection,
+                                                                      _settings.Meshing.LinearDeflectionRelative,
+                                                                      _settings.Meshing.AngularDeflectionRad);
+                return new KernelCadPartSource(visParameters, _form.WriteDataToOutput, new FileCadPartSource(this));
+            }
+            return new FileCadPartSource(this);
+        }
+        private string[] ImportCADAssemblyFromData(string assemblyFileName, string splitCommand)
+        {
+            CadPartData[] parts = GetCadPartSource().ImportAssembly(assemblyFileName, splitCommand,
+                                                                    NumOfAutomaticSplitFaces);
+            if (parts == null) return new string[0];
+            //
+            CadPartTree partTree = new CadPartTree(parts);
+            Exception[] visualizationExceptions;
+            FeMesh[] visualizationMeshes = CreateVisualizationMeshes(parts, out visualizationExceptions);
+            return AddCADPartsFromData(assemblyFileName, partTree, partTree.GetTopLevelPartIndices(), visualizationMeshes,
+                                       visualizationExceptions);
+        }
+        private string[] AddCADPartsFromData(string assemblyFileName, CadPartTree partTree, int[] partIndices,
+                                             FeMesh[] visualizationMeshes, Exception[] visualizationExceptions)
+        {
+            CadPartData[] parts = partTree.Parts;
+            return AddCADPartsInOrder(assemblyFileName, partIndices.Length,
+                                      i => parts[partIndices[i]].Kind == CadPartKindEnum.Compound,
+                                      i =>
+                                      {
+                                          ImportCompoundPartFromData(assemblyFileName, partTree, partIndices[i],
+                                                                     visualizationMeshes, visualizationExceptions, null,
+                                                                     null, out string compoundPartName,
+                                                                     out string[] importedPartNames, null, -1);
+                                          return importedPartNames;
+                                      },
+                                      i => ThrowIfCADPartFailed(parts[partIndices[i]],
+                                                                visualizationExceptions[partIndices[i]]),
+                                      i => ImportCADPartVisualization(visualizationMeshes[partIndices[i]],
+                                                                      parts[partIndices[i]].BrepText),
+                                      null);
+        }
+        private static void ThrowIfCADPartFailed(CadPartData part, Exception visualizationException)
+        {
+            if (part.Failed)
+            {
+                string error = part.Error != null ? part.Error : "The part " + part.LegacyName +
+                                                                 " could not be imported: " + part.Status + ".";
+                throw new CaeException(error);
+            }
+            if (visualizationException != null) ExceptionDispatchInfo.Capture(visualizationException).Throw();
+        }
+        private FeMesh[] CreateVisualizationMeshes(CadPartData[] parts, out Exception[] exceptions)
+        {
+            FeMesh[] visualizationMeshes = new FeMesh[parts.Length];
+            Exception[] readExceptions = new Exception[parts.Length];
+            ParallelOptions options = new ParallelOptions();
+            options.MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount);
+            Parallel.For(0, parts.Length, options, index =>
+            {
+                try
+                {
+                    if (parts[index].VisData != null)
+                        visualizationMeshes[index] = FileInOut.Input.VisFileReader.ReadFromVisData(parts[index].VisData);
+                }
+                catch (Exception ex)
+                {
+                    readExceptions[index] = ex;
+                }
+            });
+            //
+            exceptions = readExceptions;
+            return visualizationMeshes;
         }
         //
         public string[] SplitAssembly(string assemblyFileName, string splitCommand,
@@ -3576,6 +3686,12 @@ namespace PrePoMax
                                             out string[] importedPartNames, string keptCompoundPartName = null,
                                             int keptCompoundPartId = -1)
         {
+            if (CadImportMode.Current != CadImportModeEnum.Files)
+            {
+                ImportBrepCompoundPartFromData(brepFileName, createdFromPartNames, targetGroupId, out compoundPartName,
+                                               out importedPartNames, keptCompoundPartName, keptCompoundPartId);
+                return;
+            }
             // While an older command is regenerated a part written out of a compound has its closed faces
             // divided, and the compound has to carry the same division: the compound is what the mesher is
             // given, and a face of a part that the compound does not hold is a surface id the mesher cannot
@@ -3599,13 +3715,60 @@ namespace PrePoMax
                                                    out string[] importedPartNames, string keptCompoundPartName,
                                                    int keptCompoundPartId)
         {
+            ImportCompoundPart(() => ImportCADAssemblyFile(dividedBrepFileName, "BREP_ASSEMBLY_SPLIT_TO_PARTS", 1),
+                               compPart => compPart.CADFileDataFromFile(dividedBrepFileName), createdFromPartNames,
+                               targetGroupId, out compoundPartName, out importedPartNames, keptCompoundPartName,
+                               keptCompoundPartId);
+        }
+        private void ImportBrepCompoundPartFromData(string brepFileName, string[] createdFromPartNames,
+                                                    Guid? targetGroupId, out string compoundPartName,
+                                                    out string[] importedPartNames, string keptCompoundPartName,
+                                                    int keptCompoundPartId)
+        {
+            CadPartData[] parts = GetCadPartSource().ImportCompound(brepFileName, NumOfAutomaticSplitFaces);
+            CadPartTree partTree = new CadPartTree(parts);
+            int[] topLevelPartIndices = partTree.GetTopLevelPartIndices();
+            if (topLevelPartIndices.Length != 1 || parts[topLevelPartIndices[0]].Kind != CadPartKindEnum.Compound)
+                throw new CaeException("The compound could not be read from the file " + brepFileName + ".");
+            //
+            Exception[] visualizationExceptions;
+            FeMesh[] visualizationMeshes = CreateVisualizationMeshes(parts, out visualizationExceptions);
+            ImportCompoundPartFromData(brepFileName, partTree, topLevelPartIndices[0], visualizationMeshes,
+                                       visualizationExceptions, createdFromPartNames, targetGroupId,
+                                       out compoundPartName, out importedPartNames, keptCompoundPartName,
+                                       keptCompoundPartId);
+        }
+        private void ImportCompoundPartFromData(string assemblyFileName, CadPartTree partTree, int compoundPartIndex,
+                                                FeMesh[] visualizationMeshes, Exception[] visualizationExceptions,
+                                                string[] createdFromPartNames, Guid? targetGroupId,
+                                                out string compoundPartName, out string[] importedPartNames,
+                                                string keptCompoundPartName, int keptCompoundPartId)
+        {
+            CadPartData compound = partTree.Parts[compoundPartIndex];
+            ThrowIfCADPartFailed(compound, null);
+            int[] subPartIndices = partTree.GetSubPartIndices(compoundPartIndex);
+            ImportCompoundPart(() => AddCADPartsFromData(assemblyFileName, partTree, subPartIndices, visualizationMeshes,
+                                                         visualizationExceptions),
+                               compPart => compPart.CADFileData = compound.BrepText, createdFromPartNames,
+                               targetGroupId, out compoundPartName, out importedPartNames, keptCompoundPartName,
+                               keptCompoundPartId);
+        }
+        /// <summary>
+        /// Adds the compound part of a CAD shape: importSubParts adds its solids or shells as parts and
+        /// setCADFileData gives the compound the text of the shape they were taken from.
+        /// </summary>
+        private void ImportCompoundPart(Func<string[]> importSubParts, Action<CompoundGeometryPart> setCADFileData,
+                                        string[] createdFromPartNames, Guid? targetGroupId,
+                                        out string compoundPartName, out string[] importedPartNames,
+                                        string keptCompoundPartName, int keptCompoundPartId)
+        {
             HashSet<string> oldPartNames = CaptureOrderedDictionaryItemNamesForGroupPlacement(
                 _model.Geometry.Parts, targetGroupId);
             // A compound that replaces one keeps its name, which only the mesh part meshed from it may still hold
             if (keptCompoundPartName != null && !_model.Geometry.Parts.ContainsKey(keptCompoundPartName))
                 compoundPartName = keptCompoundPartName;
             else compoundPartName = _model.GetPartAndPartGroupNames().GetNextNumberedKey("Compound");
-            importedPartNames = ImportCADAssemblyFile(dividedBrepFileName, "BREP_ASSEMBLY_SPLIT_TO_PARTS", 1);
+            importedPartNames = importSubParts();
             //
             bool shellParts = true;
             BasePart part;
@@ -3648,7 +3811,7 @@ namespace PrePoMax
                 }
                 SetCompoundPartMassProperties(compPart, subParts);
                 //
-                compPart.CADFileDataFromFile(dividedBrepFileName);
+                setCADFileData(compPart);
                 HashSet<int> reservedPartIds = _model.GetReservedPartIds();
                 if (keptCompoundPartId > 0 && !_model.Geometry.GetAllPartIds().Contains(keptCompoundPartId))
                     compPart.PartId = keptCompoundPartId;
@@ -3676,7 +3839,7 @@ namespace PrePoMax
         {
             return SplitClosedFacesOfBrep(brepFileName, NumOfAutomaticSplitFaces);
         }
-        private string SplitClosedFacesOfBrep(string brepFileName, int numOfSplitFaces)
+        internal string SplitClosedFacesOfBrep(string brepFileName, int numOfSplitFaces)
         {
             if (numOfSplitFaces <= 1) return brepFileName;
             //
@@ -3751,13 +3914,23 @@ namespace PrePoMax
         }
         private string[] ImportBrepPartVisualization(string brepFileName, FeMesh visualizationMesh)
         {
+            return ImportCADPartVisualization(visualizationMesh,
+                                              mesh => _model.ImportGeometryFromBrepFile(mesh, brepFileName, false));
+        }
+        private string[] ImportCADPartVisualization(FeMesh visualizationMesh, string cadFileData)
+        {
+            return ImportCADPartVisualization(visualizationMesh,
+                                              mesh => _model.ImportGeometryFromCADFileData(mesh, cadFileData, false));
+        }
+        private string[] ImportCADPartVisualization(FeMesh visualizationMesh, Func<FeMesh, string[]> importGeometry)
+        {
             if (visualizationMesh == null)
             {
                 MessageBoxes.ShowError("Importing brep file failed.");
                 return null;
             }
             //
-            string[] addedPartNames = _model.ImportGeometryFromBrepFile(visualizationMesh, brepFileName, false);
+            string[] addedPartNames = importGeometry(visualizationMesh);
             if (addedPartNames.Length == 0)
             {
                 MessageBoxes.ShowError("No geometry to import.");
@@ -3768,6 +3941,18 @@ namespace PrePoMax
         private FeMesh[] CreateVisualizationMeshes(string[] brepFileNames, out Exception[] exceptions)
         {
             FeMesh[] visualizationMeshes = new FeMesh[brepFileNames.Length];
+            exceptions = RunVisualizationJobs(brepFileNames, (index, visFileName) =>
+            {
+                visualizationMeshes[index] = FileInOut.Input.VisFileReader.Read(visFileName);
+            });
+            return visualizationMeshes;
+        }
+        /// <summary>
+        /// Runs BREP_VISUALIZATION for every file concurrently and calls readVisFile with the .vis file of every job
+        /// that ended well, which is deleted afterwards. Answers what readVisFile threw for each file.
+        /// </summary>
+        internal Exception[] RunVisualizationJobs(string[] brepFileNames, Action<int, string> readVisFile)
+        {
             Exception[] readExceptions = new Exception[brepFileNames.Length];
             string workDirectory = _settings.GetWorkDirectory();
             string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
@@ -3779,12 +3964,11 @@ namespace PrePoMax
                 arguments[i] = GetVisualizationArgument(brepFileNames[i], visFileNames[i]);
             }
             //
-            Action<int, JobStatus> readVisFile = (index, jobStatus) =>
+            Action<int, JobStatus> jobEnded = (index, jobStatus) =>
             {
                 try
                 {
-                    if (jobStatus == JobStatus.OK)
-                        visualizationMeshes[index] = FileInOut.Input.VisFileReader.Read(visFileNames[index]);
+                    if (jobStatus == JobStatus.OK) readVisFile(index, visFileNames[index]);
                 }
                 catch (Exception ex)
                 {
@@ -3796,10 +3980,9 @@ namespace PrePoMax
                 }
             };
             _jobRunner.RunConcurrently("Brep", executable, arguments, workDirectory, _form.WriteDataToOutput,
-                                       readVisFile);
+                                       jobEnded);
             //
-            exceptions = readExceptions;
-            return visualizationMeshes;
+            return readExceptions;
         }
         private string GetVisualizationArgument(string brepFileName, string visFileName)
         {
