@@ -53,6 +53,7 @@ namespace CadKernel
                     if (_module != IntPtr.Zero)
                         throw new InvalidOperationException("The folder of cadNative.dll cannot change once it is loaded.");
                     _libraryDirectory = value;
+                    _loadException = null;
                 }
             }
         }
