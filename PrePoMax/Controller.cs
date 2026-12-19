@@ -3610,27 +3610,17 @@ namespace PrePoMax
                 // Create compound part
                 CompoundGeometryPart compPart = new CompoundGeometryPart(compoundPartName, createdFromPartNames,
                                                                          importedPartNames);
-                double volume = 0;
-                Vec3D cm = new Vec3D();
+                List<BasePart> subParts = new List<BasePart>();
                 for (int i = 0; i < importedPartNames.Length; i++)
                 {
                     part = _model.Geometry.Parts[importedPartNames[i]];
                     //
-                    if (part.PartType == PartType.Solid || part.PartType == PartType.SolidAsShell)
-                    {
-                        volume += part.MassProperties.Volume;
-                        cm += new Vec3D(part.MassProperties.CenterOfMass) * part.MassProperties.Volume;
-                    }
+                    if (part.PartType == PartType.Solid || part.PartType == PartType.SolidAsShell) subParts.Add(part);
                     else throw new NotSupportedException();
                     //
                     compPart.BoundingBox.IncludeBox(part.BoundingBox);
                 }
-                cm *= (1 / volume);
-                //
-                PartMassProperties massProperties = compPart.MassProperties;
-                massProperties.Volume = volume;
-                massProperties.CenterOfMass = cm.Coor;
-                compPart.MassProperties = massProperties;
+                SetCompoundPartMassProperties(compPart, subParts);
                 //
                 compPart.CADFileDataFromFile(dividedBrepFileName);
                 HashSet<int> reservedPartIds = _model.GetReservedPartIds();
@@ -7874,22 +7864,43 @@ namespace PrePoMax
         /// </summary>
         private void UpdateCompoundPartMassProperties(CompoundGeometryPart compoundPart)
         {
-            double volume = 0;
-            Vec3D centerOfMass = new Vec3D();
-            //
+            List<BasePart> subParts = new List<BasePart>();
             foreach (string subPartName in compoundPart.SubPartNames)
             {
                 BasePart subPart;
-                if (!_model.Geometry.Parts.TryGetValue(subPartName, out subPart)) continue;
-                //
+                if (_model.Geometry.Parts.TryGetValue(subPartName, out subPart)) subParts.Add(subPart);
+            }
+            SetCompoundPartMassProperties(compoundPart, subParts);
+        }
+        // A compound has a volume and a center of mass only when every sub-part has them: a sum over the measured sub-parts
+        // would be presented as the whole compound, so a compound with an unmeasured sub-part is unmeasured as well
+        private static void SetCompoundPartMassProperties(CompoundGeometryPart compoundPart, List<BasePart> subParts)
+        {
+            double volume = 0;
+            Vec3D centerOfMass = new Vec3D();
+            bool measured = true;
+            foreach (BasePart subPart in subParts)
+            {
+                if (subPart.MassProperties.CenterOfMass == null)
+                {
+                    measured = false;
+                    break;
+                }
                 volume += subPart.MassProperties.Volume;
                 centerOfMass += new Vec3D(subPart.MassProperties.CenterOfMass) * subPart.MassProperties.Volume;
             }
-            if (volume > 0) centerOfMass *= (1 / volume);
             //
             PartMassProperties massProperties = compoundPart.MassProperties;
-            massProperties.Volume = volume;
-            massProperties.CenterOfMass = centerOfMass.Coor;
+            if (measured && volume > 0)
+            {
+                massProperties.Volume = volume;
+                massProperties.CenterOfMass = (centerOfMass * (1 / volume)).Coor;
+            }
+            else
+            {
+                massProperties.Volume = 0;
+                massProperties.CenterOfMass = null;
+            }
             compoundPart.MassProperties = massProperties;
         }
         public void SwapGeometryPartsDictionaryPositions(string partName1, string partName2,
