@@ -171,6 +171,11 @@ namespace CaeGlobals
         public static int FindFreeIntervalOfKeys<T>(this Dictionary<int, T> dic, int numOfKeys, int maxKey,
                                                     HashSet<int> reservedKeys)
         {
+            // The keys are positive and none is larger than maxKey, so as many keys as maxKey take every key up to
+            // it: the search would find no gap. A mesh that parts are added to one by one is such a dictionary, and
+            // searching it again for every part made adding many parts grow with the square of their number
+            if (dic.Count == maxKey) return maxKey + 1;
+            //
             int count = 0;
             int firstId = 1;                    // start at 1
             //
