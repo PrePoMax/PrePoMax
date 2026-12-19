@@ -1433,16 +1433,21 @@ namespace CaeMesh
                 connections.AddNode(node);
                 outerEdgeIdNode.Add(outerEdgeId, node);
             }
-            int[] edgeIds;
+            // Only the outer edges at a vertex are connected, in the order the vertex lists its edges
+            List<int> vertexOuterEdgeIds = new List<int>();
             foreach (var entry in vertexIdEdgeIds)
             {
-                edgeIds = entry.Value.ToArray();
-                for (int i = 0; i < edgeIds.Length - 1; i++)
+                vertexOuterEdgeIds.Clear();
+                foreach (var vertexEdgeId in entry.Value)
                 {
-                    for (int j = i + 1; j < edgeIds.Length; j++)
+                    if (outerEdgeIds.Contains(vertexEdgeId)) vertexOuterEdgeIds.Add(vertexEdgeId);
+                }
+                for (int i = 0; i < vertexOuterEdgeIds.Count - 1; i++)
+                {
+                    for (int j = i + 1; j < vertexOuterEdgeIds.Count; j++)
                     {
-                        if (outerEdgeIds.Contains(edgeIds[i]) && outerEdgeIds.Contains(edgeIds[j]))
-                            connections.AddUndirectedEdge(outerEdgeIdNode[edgeIds[i]], outerEdgeIdNode[edgeIds[j]]);
+                        connections.AddUndirectedEdge(outerEdgeIdNode[vertexOuterEdgeIds[i]],
+                                                      outerEdgeIdNode[vertexOuterEdgeIds[j]]);
                     }
                 }
             }
