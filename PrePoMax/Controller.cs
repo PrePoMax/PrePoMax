@@ -111,6 +111,7 @@ namespace PrePoMax
         [NonSerialized] protected string _drawSymbolName;
         [NonSerialized] protected List<string> _deferredSymbolFacePrefixesUnderHighlight;
         [NonSerialized] private bool _modelDrawPreparationRequested;
+        [NonSerialized] private bool _historyWrittenToOpeningFile;
         [NonSerialized] private bool _fileNamesSettingsSaveFailed;
         [NonSerialized] private bool _settingsSaveFailed;
         [NonSerialized] private Task<PreparedModelDraw> _modelDrawPreparation;
@@ -233,6 +234,7 @@ namespace PrePoMax
             get { return _batchRegenerationMode; }
             set { _batchRegenerationMode = value; }
         }
+        public bool IsHistoryWrittenToOpeningFile { get { return _historyWrittenToOpeningFile; } }
         public bool IsCommandRecordingSuppressed { get { return _commands.IsCommandRecordingSuppressed; } }
         public bool IsReplayingHistory { get { return _commands.IsReplayingHistory; } }
         // A recorded script running again - Regenerate, Undo, Redo, Edit History or a batch regeneration - rather than
@@ -863,7 +865,29 @@ namespace PrePoMax
         }
         public void DeleteHistoryFiles()
         {
-            if (_commands != null) _commands.DeleteHistoryFile();
+            if (_commands == null) return;
+            //
+            _commands.DeleteHistoryFile();
+            _commands.DeleteOpeningHistoryFile();
+        }
+        // The history of a .pmx file reaches the recovery file only once the file is open: a session ended during the open
+        // is recovered as it was before the open. Returns false when an open that already keeps the history apart encloses
+        // this one, which then ends it
+        public bool BeginOpeningHistoryFile()
+        {
+            if (_historyWrittenToOpeningFile) return false;
+            //
+            _commands.DeleteOpeningHistoryFile();
+            _historyWrittenToOpeningFile = true;
+            return true;
+        }
+        public void EndOpeningHistoryFile(bool opened)
+        {
+            if (!_historyWrittenToOpeningFile) return;
+            //
+            _historyWrittenToOpeningFile = false;
+            if (opened) _commands.ReplaceHistoryFileByOpeningFile();
+            else _commands.DeleteOpeningHistoryFile();
         }
         public void DeleteStaleMeshBatchDirectories()
         {

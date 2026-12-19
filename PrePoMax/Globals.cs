@@ -79,6 +79,9 @@ namespace PrePoMax
         public static string LegacySettingsFileName = "settings.bin";
         public static string MaterialLibraryFileName = "materials.lib";
         public static string HistoryFileName = "history.pmh";
+        // The history of a .pmx file being opened is written to the history file name followed by this, and replaces the
+        // history file once the open has finished, so that a session ended during the open is not recovered from it
+        public static string OpeningHistoryFileSuffix = ".opening";
         // The methods the JIT compiled in the last start of the user's session, which the next one compiles ahead on
         // another core; a session records into this name followed by its process id
         public static string JitProfileFileName = "startup.jitprofile";

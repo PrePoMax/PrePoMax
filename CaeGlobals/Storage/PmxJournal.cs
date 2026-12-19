@@ -24,7 +24,7 @@ namespace CaeGlobals
         // Variables                                                                                                                
         public const int JournalVersion = 1;
         private static readonly byte[] _magic = Encoding.ASCII.GetBytes("PMH2");
-        private readonly string _fileName;
+        private string _fileName;
         private readonly PmxObjectSerializer _serializer;
         private readonly List<object> _items;
         private readonly List<long> _frameOffsets;
@@ -154,6 +154,12 @@ namespace CaeGlobals
                 stream.Flush();
                 _length = stream.Length;
             }
+        }
+        // Renames the file in one step, replacing a file of the new name, and goes on appending to it there
+        public void MoveTo(string fileName)
+        {
+            File.Move(_fileName, fileName, true);
+            _fileName = fileName;
         }
         private static bool AreEqual(byte[] a, byte[] b)
         {

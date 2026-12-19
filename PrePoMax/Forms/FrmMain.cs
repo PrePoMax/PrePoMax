@@ -338,6 +338,7 @@ namespace PrePoMax
             {
                 Globals.HistoryFileName = Program.GetSessionHistoryFileName(Process.GetCurrentProcess().Id);
             }
+            Program.DeleteOpeningHistoryFile(Path.Combine(Tools.GetStartupPath(), Globals.HistoryFileName));
             MessageBoxes.Mode = _cmdOptions.GetMessageBoxMode();
             // Every dialog shown without a user present belongs in the run report
             BatchRunReport report = BatchRunReport.Current;
@@ -2822,11 +2823,14 @@ namespace PrePoMax
         public void Open(string fileName, Action<string, string> ActionOnFile, bool resetCamera = true, string parameters = null)
         {
             bool rendering = RenderingOn && Path.GetExtension(fileName).ToLower() != ".pmh";
+            bool isPmxFile = Path.GetExtension(fileName).ToLower() == ".pmx";
+            bool historyKeptApart = isPmxFile && _controller.BeginOpeningHistoryFile();
+            bool opened = false;
             try
             {
                 if (rendering) RenderingOn = false;
                 //
-                if (Path.GetExtension(fileName).ToLower() == ".pmx") _controller.RequestModelDrawPreparation();
+                if (isPmxFile) _controller.RequestModelDrawPreparation();
                 ActionOnFile(fileName, parameters);
                 //
                 UpdateResultMenus();
@@ -2846,11 +2850,13 @@ namespace PrePoMax
                 _controller.Annotations.DrawAnnotations(false, true);
                 //
                 RestorePendingSidePanelsState();
+                opened = true;
             }
             finally
             {
                 _controller.DiscardModelDrawPreparation();
                 if (rendering) RenderingOn = true;
+                if (historyKeptApart) _controller.EndOpeningHistoryFile(opened);
             }
         }
         private void UpdateResultMenus()

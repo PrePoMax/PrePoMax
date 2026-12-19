@@ -1090,10 +1090,45 @@ namespace PrePoMax.Commands
         {
             if (!_controller.BatchRegenerationMode && _commands.Count > 1)
             {
+                string fileName = _controller.IsHistoryWrittenToOpeningFile ? GetOpeningHistoryFileName()
+                                                                             : _historyFileNameBin;
                 // The journal appends the commands recorded since its last write
-                if (_journal == null || _journal.FileName != _historyFileNameBin) _journal = new PmxJournal(_historyFileNameBin);
+                if (_journal == null || _journal.FileName != fileName) _journal = new PmxJournal(fileName);
                 _journal.Write(_commands);
             }
+        }
+        private string GetOpeningHistoryFileName()
+        {
+            return _historyFileNameBin + Globals.OpeningHistoryFileSuffix;
+        }
+        // The history written while a file was opened replaces the history file in one step, and the journal goes on
+        // appending to it. When it cannot, the history file is written whole, as it was before the open was kept apart
+        public void ReplaceHistoryFileByOpeningFile()
+        {
+            string openingFileName = GetOpeningHistoryFileName();
+            if (!File.Exists(openingFileName)) return;
+            //
+            if (_journal != null && _journal.FileName == openingFileName)
+            {
+                try
+                {
+                    _journal.MoveTo(_historyFileNameBin);
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+            }
+            DeleteOpeningHistoryFile();
+            WriteToFile();
+        }
+        public void DeleteOpeningHistoryFile()
+        {
+            string openingFileName = GetOpeningHistoryFileName();
+            if (_journal != null && _journal.FileName == openingFileName) _journal = null;
+            try
+            {
+                if (File.Exists(openingFileName)) File.Delete(openingFileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
         public static void WriteToFile(List<Command> commands, string fileName)
         {

@@ -305,7 +305,53 @@ namespace PrePoMax
                 else endedSessionFileNames.Add(fileName);
             }
             DeleteMarksOfDeletedHistoryFiles(pattern + DroppedHistoryFileSuffix);
+            DeleteOpeningHistoryFilesOfEndedSessions(prefix, extension, sessionProcessIds);
             return endedSessionFileNames.OrderByDescending(File.GetLastWriteTimeUtc).ToArray();
+        }
+        // The history of a file an ended session was opening is never offered; it is deleted under the rule that decides
+        // which history files of ended sessions are offered
+        private static void DeleteOpeningHistoryFilesOfEndedSessions(string prefix, string extension,
+                                                                     HashSet<int> sessionProcessIds)
+        {
+            string[] fileNames;
+            try
+            {
+                fileNames = Directory.GetFiles(Tools.GetStartupPath(), prefix + "*" + extension +
+                                                                       Globals.OpeningHistoryFileSuffix);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return;
+            }
+            //
+            int processId;
+            string processIdText;
+            foreach (string fileName in fileNames)
+            {
+                if (!fileName.EndsWith(extension + Globals.OpeningHistoryFileSuffix, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                //
+                processIdText = Path.GetFileName(fileName);
+                processIdText = processIdText.Substring(0, processIdText.Length - extension.Length -
+                                                           Globals.OpeningHistoryFileSuffix.Length);
+                if (!processIdText.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                processIdText = processIdText.Substring(prefix.Length);
+                if (processIdText.Length == 0 || !processIdText.All(char.IsAsciiDigit)) continue;
+                if (!int.TryParse(processIdText, out processId) || processId <= 0 || sessionProcessIds.Contains(processId))
+                    continue;
+                //
+                DeleteOpeningHistoryFile(fileName.Substring(0, fileName.Length - Globals.OpeningHistoryFileSuffix.Length));
+            }
+        }
+        // What a session ended during an open left beside the history file it used
+        public static void DeleteOpeningHistoryFile(string historyFileName)
+        {
+            try
+            {
+                string fileName = historyFileName + Globals.OpeningHistoryFileSuffix;
+                if (File.Exists(fileName)) File.Delete(fileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
         // The history file of an ended session that was declined, recovered or holds nothing to recover is deleted, also
         // when it is read only. One the user answered for that cannot be deleted, being locked, say, is marked, so that it
