@@ -1598,7 +1598,7 @@ namespace PrePoMax
         private void KeyboardHook_KeyDown(KeyboardHook.VKeys vKey)
         {
             if (this != ActiveForm) return;
-            if (ToolStripMenuMode.IsActive) return;
+            if (IsMenuActive()) return;
             if (tbOutput.Focused) return;
             if (_modelTree.ContainsFocus) return;
             if (_visibleSidePanel != null && _visibleSidePanel.ContainsFocus) return;
@@ -1628,11 +1628,21 @@ namespace PrePoMax
             // The posted call runs before the key message itself reaches the dialog creation filter
             BeginInvoke((System.Windows.Forms.MethodInvoker)(() =>
             {
+                if (IsMenuActive()) return;
                 EnsureDialogsCreated();
                 _modelTree.cltv_KeyDown(this, new KeyEventArgs(key));
             }));
             // Prevent that the coders lab tree calls _modelTree.cltv_KeyDown again
             _vtk.Focus();
+        }
+        private bool IsMenuActive()
+        {
+            if (ToolStripMenuMode.IsActive) return true;
+            foreach (ToolStripItem item in menuStripMain.Items)
+            {
+                if (item.Pressed || (item is ToolStripMenuItem menuItem && menuItem.DropDown.Visible)) return true;
+            }
+            return false;
         }
         public static Control FindFocusedControl(Control control)
         {

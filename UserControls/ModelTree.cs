@@ -2349,6 +2349,7 @@ namespace UserControls
             // Let the native tree label editor consume Enter and Escape. Processing the
             // model-tree shortcuts here can act on the rebuilt tree after a rename.
             if (tree.EditModeActive) return;
+            if (ToolStripMenuMode.IsActive) return;
             if (IsApplicationBusy != null && IsApplicationBusy() &&
                 (e.KeyCode == Keys.Delete || e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter))
             {
