@@ -9,17 +9,29 @@
  *   API: every function catches Standard_Failure, std::exception and everything else.
  * - Signals: every call installs OpenCASCADE's structured exception translator on the calling thread for the time of
  *   the call (OSD::SetThreadLocalSignal, floating point traps off) and restores the translator and the floating point
- *   control word of the thread when it returns. An access violation inside OpenCASCADE therefore ends the call with
- *   CADN_ERROR_ACCESS_VIOLATION and the process works on. Nothing is set process wide. Not contained: a stack
- *   overflow ends the process, and a truncated or NaN filled brep text can hang OpenCASCADE (gate B of
- *   Dev/Plans/Geometry/Kernel_Log.md); text that may be damaged is read in the worker process.
+ *   control word of the thread when it returns, so an access violation becomes an exception instead of ending the
+ *   process. Not contained: a stack overflow ends the process, and a truncated or NaN filled brep text can hang
+ *   OpenCASCADE (gate B of Dev/Plans/Geometry/Kernel_Log.md); text that may be damaged is read in the worker process.
+ * - Fatal faults: a vectored exception handler counts every access violation, in-page error, illegal or privileged
+ *   instruction and stack overflow whose address lies in a TK*.dll, cadNative.dll, nglib.dll or NetGenMesher.exe, or
+ *   in the C runtime while a call of the library runs - on any thread, the threads of OpenCASCADE's pool included,
+ *   and whoever caught it afterwards (OpenCASCADE, PrePoMaxCad or the library itself). A call during which the count
+ *   moved returns CADN_ERROR_ACCESS_VIOLATION whatever it would have returned, and an import keeps no assembly and
+ *   no package: the process must be treated as damaged. A fault of a call on another thread at the same time fails
+ *   this call too. cadn_get_fault_count reads the count.
+ * - Process wide state the library changes: the vectored exception handler (installed at the first call), the
+ *   printers of the default messenger of its OpenCASCADE (replaced at the first call, see cadn_set_log_callback),
+ *   the log sink of PrePoMaxCad (set when the library is loaded), and the size of the default thread pool, only
+ *   through cadn_init. The translator and the floating point control word are per thread and restored.
  * - Objects are opaque handles: a shape (cadn_shape), the result of an operation (cadn_result), and later a
  *   visualization (cadn_vis) and an assembly import (cadn_assembly). A handle is a number registered in the library,
  *   not a pointer: a released, never created or foreign handle, or one of another kind, gives
  *   CADN_ERROR_INVALID_HANDLE and never a crash. Handle numbers are not reused.
  * - Threads: an object is used by one thread at a time; different objects may be used on different threads at once.
  *   A call that takes two shapes uses both. A release while another thread uses the object is safe: the object lives
- *   until that call ends.
+ *   until that call ends. The data exchange of OpenCASCADE (STEP and IGES reading, STEP writing) runs under one lock
+ *   of the library, since its parameters and XCAF application are global: such calls on several threads wait for
+ *   each other.
  * - Ids are 1-based and counted in the order of OCCGeometry::BuildFMap (pmxcad::BuildEntityMaps), the ids PrePoMax
  *   uses: the solids, each followed by its shells, faces, wires, edges and vertices, then the free shells, faces,
  *   wires, edges and vertices.
@@ -88,9 +100,11 @@ typedef struct cadn_vis_s* cadn_vis;
 typedef struct cadn_assembly_s* cadn_assembly;
 
 /* The text of the CAD code, one call per flushed piece; it usually ends with a new line. Called on the thread that
-   writes the text - in this build always the thread that made the call into the library, during that call - and
-   never by two threads at once (the library serializes the calls). The message is valid only during the call. The
-   callback must not call the library. */
+   made the call into the library, during that call, with no lock of the library held: calls on several threads may
+   call it at the same time, so it must be thread safe. The text of an import comes part after part in order. The
+   message is valid only during the call. The callback should not call the library; it may wait for other threads,
+   since nothing of the library is locked while it runs. Text OpenCASCADE sends from its pool threads through the
+   default messenger (none is known today) would come on such a thread. */
 typedef void (CADN_CALL* cadn_log_callback)(void* user_data, int32_t level, const char* message);
 /* Called on the thread that made the call into the library; total 0 when unknown. A non-zero return cancels: the
    call ends with CADN_ERROR_CANCELLED */
@@ -110,11 +124,14 @@ typedef struct cadn_init_options
 CADN_API int32_t     CADN_CALL cadn_get_api_version(void);
 /* The OpenCASCADE version the library was built with, "8.0.1" */
 CADN_API cadn_status CADN_CALL cadn_get_occt_version(char* buffer, int32_t capacity, int32_t* required);
-/* Sets the size of the default thread pool, which is the only process wide state the library changes. May be called
-   again; it fails with CADN_ERROR_INVALID_ARGUMENT while the pool runs a job. Never called: OpenCASCADE creates the
-   pool at its first use with the number of logical processors, and every function works as well. */
+/* Sets the size of the default thread pool of OpenCASCADE. Call it before other calls of the library, or when no
+   other call runs: resizing a pool another thread uses fails (CADN_ERROR_OCCT). Never called: OpenCASCADE creates
+   the pool at its first use with the number of logical processors, and every function works as well. No other
+   function of the library resizes the pool. */
 CADN_API cadn_status CADN_CALL cadn_init(const cadn_init_options* options);
 CADN_API cadn_status CADN_CALL cadn_get_last_error(char* buffer, int32_t capacity, int32_t* required);
+/* The number of fatal faults counted in the process so far (see Fatal faults at the top) */
+CADN_API cadn_status CADN_CALL cadn_get_fault_count(int64_t* count);
 /* Routes the text of the CAD code to the callback; null drops it. Until a callback is set the text is dropped: the
    library never writes to stdout or stderr of the process that loads it. The messages OpenCASCADE itself sends
    through Message::DefaultMessenger (the statistics of the STEP writer, a brep of another version) come through the
@@ -410,7 +427,9 @@ CADN_API cadn_status CADN_CALL cadn_vis_get_metadata(cadn_vis vis, cadn_vis_meta
    solids, then the free faces - a face shared by two solids comes twice. first_node, first_triangle and first_index
    are element indices (coordinates start at 3 * first_node). Node ids are 1..n inside their block, in order.
    Triangles as written, before VisFileReader swaps them for a Reversed face. One polyline per edge occurrence in
-   the face (a seam comes twice; an edge without polygon shorter than 1e-9 has none). triangulated 0: the face
+   the face (a seam comes twice; an edge without polygon shorter than 1e-9 has none). An edge without a polygon on
+   the face's triangulation takes the node by node fallback of the exe, which can write the node id -1 (no node
+   found); the arrays carry it as the .vis file does. triangulated 0: the face
    could not be triangulated - the file has its "Face mesh number" line only - and the block has 0 nodes, 0
    triangles and 0 polylines; triangulated 1 can still have 0 nodes. num_of_edges is the number the file writes in
    "Number of edge polylines:", the different edges of the face, which can differ from num_of_polylines. The two
@@ -470,10 +489,12 @@ CADN_API cadn_status CADN_CALL cadn_vis_get_triangulation(cadn_vis vis, cadn_vis
    through a pipeline: the calling thread makes them one after the other in their final order (the text and the
    colours of a part, and for a compound its division and its sub parts), budget worker threads visualize them
    (and pack them, for a package), and the calling thread hands each finished part on in order (to the assembly or
-   into the package file) with its log. At most 4 x budget parts are in flight; the producer waits when the window
-   is full. Each part's meshing runs serial on its worker (the pool is set to 1 for the pipeline and back
-   afterwards). With a budget of 1, or fewer planned parts than the budget, everything runs on the calling thread
-   with the meshing parallel on the pool. The source shape is freed when the last part is made. The bytes do not
+   into the package file) with its log. The calling thread and budget - 1 worker threads are busy, budget threads in
+   all. At most 4 x budget parts are in flight; the producer waits when the window is full. Each part's meshing
+   runs serially on its worker (pmxcad::Triangulate without parallelism; the pool is not touched). With a budget of
+   1, or fewer planned parts than the budget, everything runs on the calling thread with the meshing parallel on the
+   pool. Anything a worker thread throws is thrown again on the calling thread and fails the import cleanly (no
+   assembly, no package). The source shape is freed when the last part is made. The bytes do not
    depend on the budget or the dispatch order. Each job reads its own text into its own shapes, so no topology is
    shared between threads.
 
@@ -604,7 +625,9 @@ CADN_API cadn_status CADN_CALL cadn_assembly_get_part(cadn_assembly assembly, in
    written over the start. read_package reads and checks the header and the index (magic, version, checksums,
    lengths, the place of every block) without the blocks and fails with CADN_ERROR_FILE on a missing, truncated or
    corrupt file; a block is checked when its part is loaded. The file must stay in place while the assembly lives.
-   write_package writes an assembly (in memory or read) in the same format. */
+   write_package writes an assembly (in memory or read) in the same format, into <file>.tmp that is moved over the
+   file when it is finished, so a failed write leaves the old file as it was; writing an assembly read from a
+   package over that package gives CADN_ERROR_INVALID_ARGUMENT. */
 CADN_API cadn_status CADN_CALL cadn_assembly_write_package(cadn_assembly assembly, const char* file_name);
 CADN_API cadn_status CADN_CALL cadn_assembly_read_package(const char* file_name, cadn_assembly* assembly);
 /* Releases the assembly with the vis of its parts */

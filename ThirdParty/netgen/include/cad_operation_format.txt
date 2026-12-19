@@ -1,0 +1,61 @@
+PMXCADRQ and PMXCADOP - the request and the result of a geometry operation (cad_native_operations.h)
+
+Both version 1, little endian, written and read only by cadNative.dll: the request by cadn_op_request_write and
+cadn_op_request_read, the result by cadn_op_result_write and cadn_op_result_read. NetGenMesher.exe CAD_OPERATION
+<request> <result> <threads> reads a request and writes a result. A reader refuses another version.
+
+Notation: i32/u32/i64/u64 integers, u8 a byte, f64 an IEEE double (bit exact, never text).
+  str32 = u32 byte count, then the bytes (UTF-8, no terminating zero)
+  str64 = u64 byte count, then the bytes
+  vec<T> = u64 element count, then the elements
+
+Frame of both files
+  header (32 bytes)
+    8   magic "PMXCADRQ" (request) or "PMXCADOP" (result)
+    u32 version = 1
+    u32 flags = 0
+    u64 payload length (the bytes between the header and the checksum)
+    u32 operation (cadn_operation)
+    u32 reserved = 0
+  payload
+  u32 CRC-32 (IEEE, reflected, polynomial 0xEDB88320, as zlib's crc32) of every byte before it
+
+Request payload
+  follow-up block
+    i32 num_of_split_faces    i32 divide_after    i32 import_form    i32 secondary_import_form
+    i32 count_bodies          i32 count_input_bodies    i32 no_history
+    f64 linear deflection     i32 relative        f64 angular deflection
+  u32 number of inputs, then per input
+    i32 role (cadn_op_input_role)   i32 key (the caller's, a part id)
+    str32 name (the file the command would read it from; for the messages only; empty: a default name)
+    str64 brep text (CADFileData as PrePoMax stores it)
+    str64 companion text (a .colors file; empty for none)
+  u32 number of parameters, then per parameter (each key once)
+    i32 key (cadn_op_key)   i32 type (0 ints, 1 reals, 2 text)
+    then vec<i32> | vec<f64> | str64
+
+Result payload
+  i32 status (cadn_status of the operation)   i32 exit code of the command (0 or 1)
+  str32 error (empty when the status is CADN_OK)
+  u32 number of log entries, then per entry: i32 level (0 text = stdout, 2 error = stderr), str32 text
+  u32 number of outputs, then per output
+    i32 role (cadn_op_output_role)   i32 index   i32 source solid   i32 divided (-1, 0, 1)
+    i32 import form taken (cadn_op_import_form)   i32 number of solids   i32 number of shells (-1: not counted)
+    str64 final brep text
+    u8 has parts (0 or 1), then when 1: str64 the bytes of a whole PMXCADPK package (cad_package_format.txt) -
+      written by cadn_assembly_write_package and read by cadn_assembly_read_package, so the part and vis records
+      have one implementation and the package's own checks and version apply to them
+  u32 number of arrays, then per array: i32 id (cadn_op_array, each once), vec<i32> values
+  u8 has preview (0 or 1)
+  vec<i32> polyline lengths   vec<f64> polyline points (3 per point)   vec<f64> vertex points (3 per point)
+  u32 number of history tables, then per table
+    i32 input   i32 output   i32 entity kind (cadn_entity_kind)   i32 completeness (0 none, 1 partial, 2 complete)
+    vec<i32> offsets (number of old ids + 1, from 0, not decreasing, the last = the number of new ids)
+    vec<i32> new ids   vec<i32> states (one per old id)   vec<i32> generated ids
+
+Checks of the readers, before anything is exposed: the magic, the version, the payload length against the file
+size, the checksum, every count and length against the bytes left, the enumerations (input roles, parameter types,
+output roles, divided flags, import forms, log levels, array ids, flags 0 or 1), every key and array id once, the
+follow-up block (as cadn_op_request_set_follow_up checks it), the preview point count against the polyline
+lengths, the shape of every history table and its output index, no byte left after the last field, and then each
+embedded package with all the checks of cadn_assembly_read_package. Any failure: CADN_ERROR_FILE, no object.
