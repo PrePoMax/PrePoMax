@@ -23,7 +23,7 @@ namespace CadKernel
     {
         // Variables
         public const string LibraryName = "cadNative.dll";
-        public const int ApiVersion = 1;
+        public const int ApiVersion = 2;
         //
         public const int CADN_OK = 0;
         public const int CADN_ERROR_INVALID_ARGUMENT = 1;
@@ -213,6 +213,20 @@ namespace CadKernel
             public cadn_vis_parameters vis;
         }
         [StructLayout(LayoutKind.Sequential)]
+        public struct cadn_part_summary
+        {
+            public int kind;
+            public int number;
+            public int parent;
+            public int status;
+            public IntPtr legacy_name;
+            public IntPtr error;
+            public long brep_text_length;
+            public long companion_text_length;
+            public int has_vis;
+            public int loaded;
+        }
+        [StructLayout(LayoutKind.Sequential)]
         public struct cadn_part_info
         {
             public int kind;
@@ -354,6 +368,13 @@ namespace CadKernel
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern int cadn_assembly_get_part(CadAssemblyHandle assembly, int index, out cadn_part_info part);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_assembly_get_part_summary(CadAssemblyHandle assembly, int index,
+                                                                out cadn_part_summary summary);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_assembly_load_part(CadAssemblyHandle assembly, int index);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_assembly_unload_part(CadAssemblyHandle assembly, int index);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern int cadn_assembly_write_package(CadAssemblyHandle assembly, byte[] fileName);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern int cadn_assembly_read_package(byte[] fileName, out CadAssemblyHandle assembly);
@@ -411,6 +432,13 @@ namespace CadKernel
             CheckOffset<cadn_vis_triangulation>("num_of_faces_without_triangulation", 100);
             CheckSize<cadn_import_options>(56);
             CheckOffset<cadn_import_options>("vis", 24);
+            CheckSize<cadn_part_summary>(56);
+            CheckOffset<cadn_part_summary>("legacy_name", 16);
+            CheckOffset<cadn_part_summary>("error", 24);
+            CheckOffset<cadn_part_summary>("brep_text_length", 32);
+            CheckOffset<cadn_part_summary>("companion_text_length", 40);
+            CheckOffset<cadn_part_summary>("has_vis", 48);
+            CheckOffset<cadn_part_summary>("loaded", 52);
             CheckSize<cadn_part_info>(72);
             CheckOffset<cadn_part_info>("legacy_name", 16);
             CheckOffset<cadn_part_info>("error", 64);

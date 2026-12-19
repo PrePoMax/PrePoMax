@@ -45,7 +45,7 @@ namespace PrePoMax
         }
         public CadPartData GetData(int index)
         {
-            CadPartData data = _assembly.GetPart(index);
+            CadPartData data = _assembly.GetPartAndUnload(index);
             if (!data.Failed && !string.IsNullOrEmpty(data.BrepText)) CadShapeCache.MarkQualified(data.BrepText);
             return data;
         }

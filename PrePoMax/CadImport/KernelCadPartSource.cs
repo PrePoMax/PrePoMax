@@ -106,18 +106,8 @@ namespace PrePoMax
                     return null;
                 }
                 watch.Restart();
-                CadAssembly assembly = CadAssembly.ReadPackage(packageFileName);
-                CadAssemblyPartList parts;
-                try
-                {
-                    parts = new CadAssemblyPartList(assembly, packageFileName);
-                }
-                catch
-                {
-                    assembly.Dispose();
-                    throw;
-                }
-                if (_writeOutput != null)
+                ICadPartList parts = OpenPackage(packageFileName, fileName);
+                if (parts != null && _writeOutput != null)
                     _writeOutput("The geometry kernel worker imported " + parts.Count +
                                  (parts.Count == 1 ? " part in " : " parts in ") +
                                  workerSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s; the package was read in " +
@@ -129,6 +119,31 @@ namespace PrePoMax
             {
                 WriteFallback(fileName, "the package of the geometry kernel worker could not be read: " + ex.Message);
                 DeleteFile(packageFileName);
+                return null;
+            }
+        }
+        // The package is read lazily, a part when it is added, so the block of every part is read and checked here,
+        // before any part is added: a damaged block makes the whole import fall back, and a part of the model is never
+        // left without its siblings. The package stays until the part list is disposed
+        internal ICadPartList OpenPackage(string packageFileName, string fileName)
+        {
+            CadAssembly assembly = null;
+            try
+            {
+                assembly = CadAssembly.ReadPackage(packageFileName);
+                string damagedPart = assembly.VerifyParts();
+                if (damagedPart == null) return new CadAssemblyPartList(assembly, packageFileName);
+                //
+                assembly.Dispose();
+                DeleteFile(packageFileName);
+                WriteFallback(fileName, "a part of the package of the geometry kernel worker is damaged, " + damagedPart);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                assembly?.Dispose();
+                DeleteFile(packageFileName);
+                WriteFallback(fileName, "the package of the geometry kernel worker could not be read: " + ex.Message);
                 return null;
             }
         }

@@ -15,7 +15,8 @@ namespace CadKernel
     // The result of importing a STEP, IGES or BREP assembly in one pass: per part what the split and visualization
     // processes would have written into files. The visualizations of the parts belong to the assembly. GetPartInfo
     // gives what is light about a part and GetPart copies its texts and its visualization, so a caller holds the heavy
-    // data of one part at a time; an assembly read part by part from its package changes only this class
+    // data of one part at a time. An assembly read from a package reads a part from the file when it is asked for, so
+    // the file stays in place until the assembly is released
     public sealed class CadAssembly : IDisposable
     {
         // Variables                                                                                                                
@@ -114,33 +115,28 @@ namespace CadKernel
         public void WritePackage(string fileName)
         {
             byte[] nativeFileName = CadMarshal.ToUtf8(fileName);
-            lock (_lock)
-            {
-                CheckNotDisposed();
-                CadMarshal.Check(CadNativeMethods.cadn_assembly_write_package(_handle, nativeFileName));
-            }
+            Use(() => CadMarshal.Check(CadNativeMethods.cadn_assembly_write_package(_handle, nativeFileName)));
         }
         public int GetPartCount()
         {
-            lock (_lock)
-            {
-                CheckNotDisposed();
-                int count;
-                CadMarshal.Check(CadNativeMethods.cadn_assembly_get_part_count(_handle, out count));
-                return count;
-            }
+            int count = 0;
+            Use(() => CadMarshal.Check(CadNativeMethods.cadn_assembly_get_part_count(_handle, out count)));
+            return count;
         }
+        // The light data of a part, read without loading the part
         public CadPartInfo GetPartInfo(int index)
         {
-            lock (_lock)
+            CadPartInfo info = null;
+            Use(() =>
             {
-                CheckNotDisposed();
-                CadNativeMethods.cadn_part_info part;
-                CadMarshal.Check(CadNativeMethods.cadn_assembly_get_part(_handle, index, out part));
-                return new CadPartInfo(index, (CadPartKindEnum)part.kind, part.number,
-                                       CadMarshal.FromUtf8(part.legacy_name), part.parent, (CadStatusEnum)part.status,
-                                       part.vis != IntPtr.Zero, CadMarshal.FromUtf8(part.error));
-            }
+                CadNativeMethods.cadn_part_summary summary;
+                CadMarshal.Check(CadNativeMethods.cadn_assembly_get_part_summary(_handle, index, out summary));
+                info = new CadPartInfo(index, (CadPartKindEnum)summary.kind, summary.number,
+                                       CadMarshal.FromUtf8(summary.legacy_name), summary.parent,
+                                       (CadStatusEnum)summary.status, summary.has_vis != 0,
+                                       CadMarshal.FromUtf8(summary.error));
+            });
+            return info;
         }
         public CadPartInfo[] GetPartInfos()
         {
@@ -148,33 +144,38 @@ namespace CadKernel
             for (int i = 0; i < infos.Length; i++) infos[i] = GetPartInfo(i);
             return infos;
         }
+        // Copies the texts and the visualization of a part, loading it from the package when it is not loaded; a
+        // part block that is damaged on disk fails here. Different parts may be copied on different threads at once
         public CadPartData GetPart(int index)
         {
-            lock (_lock)
+            CadPartData data = null;
+            Use(() =>
             {
-                CheckNotDisposed();
                 CadNativeMethods.cadn_part_info part;
                 CadMarshal.Check(CadNativeMethods.cadn_assembly_get_part(_handle, index, out part));
-                //
-                CadVisData visData = null;
-                if (part.vis != IntPtr.Zero)
-                {
-                    bool added = false;
-                    try
-                    {
-                        _handle.DangerousAddRef(ref added);
-                        visData = CadVis.ReadVisData(part.vis);
-                    }
-                    finally
-                    {
-                        if (added) _handle.DangerousRelease();
-                    }
-                }
-                return new CadPartData((CadPartKindEnum)part.kind, part.number, CadMarshal.FromUtf8(part.legacy_name),
+                CadVisData visData = part.vis != IntPtr.Zero ? CadVis.ReadVisData(part.vis) : null;
+                data = new CadPartData((CadPartKindEnum)part.kind, part.number, CadMarshal.FromUtf8(part.legacy_name),
                                        part.parent, (CadStatusEnum)part.status,
                                        CadMarshal.FromUtf8(part.brep_text, part.brep_text_length),
                                        CadMarshal.FromUtf8(part.companion_text, part.companion_text_length), visData,
                                        CadMarshal.FromUtf8(part.error));
+            });
+            return data;
+        }
+        // Frees the heavy data of a part; a part of a package is loaded again by GetPart
+        public void UnloadPart(int index)
+        {
+            Use(() => CadMarshal.Check(CadNativeMethods.cadn_assembly_unload_part(_handle, index)));
+        }
+        public CadPartData GetPartAndUnload(int index)
+        {
+            try
+            {
+                return GetPart(index);
+            }
+            finally
+            {
+                UnloadPart(index);
             }
         }
         public CadPartData[] GetParts()
@@ -183,6 +184,26 @@ namespace CadKernel
             for (int i = 0; i < parts.Length; i++) parts[i] = GetPart(i);
             return parts;
         }
+        // Loads and unloads every part, which reads and checks the block of every part of a package: null when all
+        // of them are sound, else why the first one that is not failed
+        public string VerifyParts()
+        {
+            int count = GetPartCount();
+            for (int i = 0; i < count; i++)
+            {
+                try
+                {
+                    Use(() => CadMarshal.Check(CadNativeMethods.cadn_assembly_load_part(_handle, i)));
+                    UnloadPart(i);
+                }
+                catch (CadKernelException ex)
+                {
+                    if (ex.Status == CadStatusEnum.Faulted || ex.Status == CadStatusEnum.AccessViolation) throw;
+                    return "part " + (i + 1) + " of " + count + ": " + ex.Message;
+                }
+            }
+            return null;
+        }
         public void Dispose()
         {
             lock (_lock)
@@ -190,10 +211,25 @@ namespace CadKernel
                 _handle.Dispose();
             }
         }
-        private void CheckNotDisposed()
+        // The handle is held for the call, so the assembly is not released under it; calls on different parts run at
+        // the same time, as the library allows
+        private void Use(Action action)
         {
             CadNativeLibrary.CheckNotFaulted();
-            if (_handle.IsClosed) throw new ObjectDisposedException(nameof(CadAssembly));
+            bool added = false;
+            try
+            {
+                lock (_lock)
+                {
+                    if (_handle.IsClosed) throw new ObjectDisposedException(nameof(CadAssembly));
+                    _handle.DangerousAddRef(ref added);
+                }
+                action();
+            }
+            finally
+            {
+                if (added) _handle.DangerousRelease();
+            }
         }
     }
 }
