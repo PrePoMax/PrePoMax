@@ -13,7 +13,7 @@ using System.IO;
 namespace PrePoMax
 {
     // How a CAD file is imported, chosen for the process by the environment variable PREPOMAX_CAD_IMPORT and stored
-    // nowhere: kernel (the geometry kernel worker, the default when cadNative.dll is in Meshers\Netgen), files (the
+    // nowhere: kernel (the geometry kernel worker, the default when cadNative.dll in Meshers\Netgen loads), files (the
     // parts are added from the files the processes write, the default without it) or data-from-files (the same
     // processes, the parts added from their data as the kernel gives it; it is also what the kernel falls back to)
     internal static class CadImportMode
@@ -43,7 +43,8 @@ namespace PrePoMax
         {
             try
             {
-                if (File.Exists(CadKernel.CadNativeLibrary.LibraryPath)) return CadImportModeEnum.Kernel;
+                if (File.Exists(CadKernel.CadNativeLibrary.LibraryPath) && CadKernel.CadNativeLibrary.TryLoad())
+                    return CadImportModeEnum.Kernel;
             }
             catch
             {

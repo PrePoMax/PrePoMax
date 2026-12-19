@@ -15,7 +15,9 @@ namespace CadKernel
 {
     // A shape of the library, read from the text of a .brep. The library lets one thread at a time use a shape, so
     // the calls on one shape are serialized here; different shapes may be used at once. Ids are 1-based, in the
-    // order of OCCGeometry::BuildFMap. The batch queries take the points as 3 values per point
+    // order of OCCGeometry::BuildFMap. The batch queries take the points as 3 values per point. Reading a text, the
+    // triangulation and the operations are internal: in PrePoMax a shape is made only by CadShapeCache from a
+    // qualified text (CaeMesh sees the internals for that), and the rest runs in the worker process
     public sealed class CadShape : IDisposable
     {
         // Variables
@@ -34,7 +36,7 @@ namespace CadKernel
 
 
         // Static methods
-        public static CadShape FromBrepText(string brepText)
+        internal static CadShape FromBrepText(string brepText)
         {
             if (brepText == null) throw new ArgumentNullException(nameof(brepText));
             CadNativeLibrary.EnsureLoaded();
@@ -44,7 +46,7 @@ namespace CadKernel
             int status = CadNativeMethods.cadn_shape_read_brep_text(text, text.Length - 1, out handle);
             return Create(status, handle);
         }
-        public static CadShape FromBrepFile(string fileName, bool readCompanion)
+        internal static CadShape FromBrepFile(string fileName, bool readCompanion)
         {
             if (fileName == null) throw new ArgumentNullException(nameof(fileName));
             CadNativeLibrary.EnsureLoaded();
@@ -76,12 +78,12 @@ namespace CadKernel
             return new CadDistance(distance);
         }
         // BREP_COMPOUND: the general fuse of the shapes as one shape; the .origins file is the side data
-        public static CadResult MakeCompound(CadShape[] shapes)
+        internal static CadResult MakeCompound(CadShape[] shapes)
         {
             return RunOnShapes(shapes, CadNativeMethods.cadn_op_make_compound);
         }
         // BREP_ASSEMBLY: the shapes gathered into one compound without a boolean operation
-        public static CadResult MakeAssembly(CadShape[] shapes)
+        internal static CadResult MakeAssembly(CadShape[] shapes)
         {
             return RunOnShapes(shapes, CadNativeMethods.cadn_op_make_assembly);
         }
@@ -298,32 +300,32 @@ namespace CadKernel
             return result;
         }
         // Operations
-        public CadResult Transform(CadTransform transform)
+        internal CadResult Transform(CadTransform transform)
         {
             if (transform == null) throw new ArgumentNullException(nameof(transform));
             CadNativeMethods.cadn_transform nativeTransform = ToNative(transform);
             return RunOperation((out CadResultHandle handle) =>
                 CadNativeMethods.cadn_op_transform(_handle, ref nativeTransform, out handle));
         }
-        public CadResult ReverseFaces(int[] faceIds)
+        internal CadResult ReverseFaces(int[] faceIds)
         {
             if (faceIds == null) throw new ArgumentNullException(nameof(faceIds));
             return RunOperation((out CadResultHandle handle) =>
                 CadNativeMethods.cadn_op_reverse_faces(_handle, faceIds, faceIds.Length, out handle));
         }
-        public CadResult SolidsToShells()
+        internal CadResult SolidsToShells()
         {
             return RunOperation((out CadResultHandle handle) =>
                 CadNativeMethods.cadn_op_solids_to_shells(_handle, out handle));
         }
-        public CadResult ShellsToSolids()
+        internal CadResult ShellsToSolids()
         {
             return RunOperation((out CadResultHandle handle) =>
                 CadNativeMethods.cadn_op_shells_to_solids(_handle, out handle));
         }
         // Triangulates a fresh read of the source text of the shape and builds the metadata and the face blocks of
         // the .vis; progress returns true to cancel
-        public CadVis BuildVis(CadVisParameters parameters, Func<CadStageEnum, long, long, bool> progress)
+        internal CadVis BuildVis(CadVisParameters parameters, Func<CadStageEnum, long, long, bool> progress)
         {
             if (parameters == null) throw new ArgumentNullException(nameof(parameters));
             CadNativeMethods.cadn_vis_parameters nativeParameters = ToNative(parameters);
@@ -340,7 +342,7 @@ namespace CadKernel
             });
             return vis;
         }
-        public CadVisData BuildVisData(CadVisParameters parameters, Func<CadStageEnum, long, long, bool> progress)
+        internal CadVisData BuildVisData(CadVisParameters parameters, Func<CadStageEnum, long, long, bool> progress)
         {
             using (CadVis vis = BuildVis(parameters, progress)) return vis.GetVisData();
         }

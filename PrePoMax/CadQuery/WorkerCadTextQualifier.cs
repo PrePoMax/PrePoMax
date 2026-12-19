@@ -69,7 +69,7 @@ namespace PrePoMax
                     if (File.Exists(outFileName)) File.Delete(outFileName);
                     string argument = Command + " \"" + listFileName.ToUTF8() + "\" \"" + outFileName.ToUTF8() + "\" " +
                                       TimeLimitPerFileS.ToString(CultureInfo.InvariantCulture);
-                    JobStatus jobStatus = _controller.RunCadWorker("CadQualify", argument);
+                    JobStatus jobStatus = _controller.RunCadQualifier("CadQualify", argument);
                     if (jobStatus == JobStatus.Killed)
                         throw new CaeException("The qualification of CAD geometry for the geometry kernel was cancelled.");
                     //
@@ -88,7 +88,9 @@ namespace PrePoMax
                         else unanswered.Add(remaining[i]);
                     }
                     if (unanswered.Count == 0) break;
-                    bool stoppedAtFailure = lastAnswered > 0 && answers[lastAnswered] != null;
+                    // A run that answered none of its files is blamed on the first, so the loop always ends
+                    bool stoppedAtFailure = lastAnswered >= 1 && lastAnswered <= remaining.Count &&
+                                            answers[lastAnswered] != null && unanswered.Count < remaining.Count;
                     if (!stoppedAtFailure)
                     {
                         errors[unanswered[0]] = "the worker ended while reading it, with the status " + jobStatus;

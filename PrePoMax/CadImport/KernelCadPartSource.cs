@@ -63,14 +63,25 @@ namespace PrePoMax
             ICadPartList parts = ImportPackage(CompoundPackageCommand, inputArgument, brepFileName, numOfSplitFaces,
                                                 out cancelled);
             if (parts != null) return parts;
-            if (cancelled) throw new CaeException("The import of the compound " + brepFileName + " was cancelled.");
+            if (cancelled) throw new CaeException("The import of the compound " + brepFileName + " was stopped.");
             return _fallbackSource.ImportCompound(brepFileName, numOfSplitFaces);
         }
-        // <command> <input> <out package> <numSplitFaces> <linear> <relative> <angular> <threads>
+        // <command> <input> <out package> <numSplitFaces> <linear> <relative> <angular> <threads>. The worker runs only
+        // when the library that reads its package is loaded. A worker that was cancelled or timed out is not followed
+        // by the processes, which would wait as long again: the user is told as the split process tells it (stopped)
         private ICadPartList ImportPackage(string command, string inputArgument, string fileName, int numOfSplitFaces,
                                            out bool cancelled)
         {
             cancelled = false;
+            try
+            {
+                CadNativeLibrary.EnsureLoaded();
+            }
+            catch (CadKernelException ex)
+            {
+                WriteFallback(fileName, "the geometry kernel library cannot be used: " + ex.Message);
+                return null;
+            }
             string packageFileName = _controller.GetCadWorkerFileName(PackageExtension);
             if (packageFileName == null)
             {
@@ -88,10 +99,13 @@ namespace PrePoMax
                 Stopwatch watch = Stopwatch.StartNew();
                 JobStatus jobStatus = _controller.RunCadWorker("CadImport", argument);
                 double workerSeconds = watch.Elapsed.TotalSeconds;
-                if (jobStatus == JobStatus.Killed)
+                if (jobStatus == JobStatus.Killed || jobStatus == JobStatus.TimedOut)
                 {
                     cancelled = true;
                     DeleteFile(packageFileName);
+                    MessageBoxes.ShowError("Splitting the file: '" + fileName + "' failed." + Environment.NewLine +
+                                           "The geometry kernel worker ended with the status: " + jobStatus + "." +
+                                           Environment.NewLine + "See the output window for the details.");
                     return null;
                 }
                 if (jobStatus != JobStatus.OK)

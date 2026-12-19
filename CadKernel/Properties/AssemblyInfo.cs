@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 [assembly: AssemblyTitle("CadKernel")]
@@ -13,3 +14,5 @@ using System.Runtime.InteropServices;
 [assembly: Guid("7c3b5e2a-41d8-4f6b-9a0e-3d2c8b6f1a47")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
+// CadShapeCache of CaeMesh is the one place a shape is read in process, from a qualified text
+[assembly: InternalsVisibleTo("CaeMesh")]

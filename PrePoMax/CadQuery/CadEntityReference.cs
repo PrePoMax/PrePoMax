@@ -21,6 +21,8 @@ namespace PrePoMax
         private readonly CadEntityKindEnum _kind;
         private readonly int _kernelId;
         private readonly int _itemId;
+        private readonly bool _backSide;
+        private readonly bool _mapped;
 
 
         // Properties                                                                                                               
@@ -28,15 +30,22 @@ namespace PrePoMax
         public CadEntityKindEnum Kind { get { return _kind; } }
         public int KernelId { get { return _kernelId; } }
         public int ItemId { get { return _itemId; } }
+        // The back of a shell face, whose normal is the face's reversed
+        public bool BackSide { get { return _backSide; } }
+        // The kernel id was read from a map or the metadata, not guessed from the place of the item
+        public bool Mapped { get { return _mapped; } }
 
 
         // Constructor                                                                                                              
-        public CadEntityReference(GeometryPart part, CadEntityKindEnum kind, int kernelId, int itemId)
+        public CadEntityReference(GeometryPart part, CadEntityKindEnum kind, int kernelId, int itemId, bool backSide,
+                                  bool mapped)
         {
             _part = part;
             _kind = kind;
             _kernelId = kernelId;
             _itemId = itemId;
+            _backSide = backSide;
+            _mapped = mapped;
         }
     }
 }

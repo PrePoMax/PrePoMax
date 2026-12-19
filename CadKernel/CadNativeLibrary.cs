@@ -107,14 +107,19 @@ namespace CadKernel
                 try
                 {
                     CadNativeMethods.CheckStructureLayouts();
-                    Load();
-                    //
-                    int apiVersion = CadNativeMethods.cadn_get_api_version();
-                    if (apiVersion != CadNativeMethods.ApiVersion)
-                        throw new CadKernelException(CadStatusEnum.LibraryNotLoaded,
-                                                     "The geometry kernel library has API version " + apiVersion +
-                                                     ", PrePoMax needs version " + CadNativeMethods.ApiVersion + ": " +
-                                                     LibraryPath);
+                    // The version is read through the export, before any declaration binds to the module, so a library
+                    // of another version is freed again and a library in another folder can still be loaded
+                    IntPtr module = Load();
+                    try
+                    {
+                        CheckApiVersion(module);
+                    }
+                    catch
+                    {
+                        FreeLibrary(module);
+                        throw;
+                    }
+                    _module = module;
                     //
                     CadNativeMethods.cadn_init_options options = new CadNativeMethods.cadn_init_options();
                     options.struct_size = Marshal.SizeOf<CadNativeMethods.cadn_init_options>();
@@ -138,6 +143,19 @@ namespace CadKernel
                     _loadException = ex;
                     throw;
                 }
+            }
+        }
+        // Loads the library if it can: false, without an exception, when it is missing, of another version or fails
+        public static bool TryLoad()
+        {
+            try
+            {
+                EnsureLoaded();
+                return true;
+            }
+            catch (CadKernelException)
+            {
+                return false;
             }
         }
         public static string GetOcctVersion()
@@ -192,7 +210,19 @@ namespace CadKernel
             {
             }
         }
-        private static void Load()
+        private static unsafe void CheckApiVersion(IntPtr module)
+        {
+            IntPtr address;
+            if (!NativeLibrary.TryGetExport(module, "cadn_get_api_version", out address))
+                throw new CadKernelException(CadStatusEnum.LibraryNotLoaded,
+                                             "The geometry kernel library lacks cadn_get_api_version: " + LibraryPath);
+            int apiVersion = ((delegate* unmanaged[Cdecl]<int>)address)();
+            if (apiVersion != CadNativeMethods.ApiVersion)
+                throw new CadKernelException(CadStatusEnum.LibraryNotLoaded,
+                                             "The geometry kernel library has API version " + apiVersion +
+                                             ", PrePoMax needs version " + CadNativeMethods.ApiVersion + ": " + LibraryPath);
+        }
+        private static IntPtr Load()
         {
             string path = LibraryPath;
             if (!File.Exists(path))
@@ -205,7 +235,7 @@ namespace CadKernel
                 throw new CadKernelException(CadStatusEnum.LibraryNotLoaded,
                                              "The geometry kernel library could not be loaded: " + path + " - " + reason);
             }
-            _module = module;
+            return module;
         }
         // Every DllImport of cadNative.dll binds to the module loaded by its full path, never to one found by name
         private static IntPtr Resolve(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
@@ -229,5 +259,7 @@ namespace CadKernel
         //
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr LoadLibraryEx(string fileName, IntPtr file, uint flags);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool FreeLibrary(IntPtr module);
     }
 }

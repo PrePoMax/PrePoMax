@@ -12,40 +12,53 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using CadKernel;
 using CaeGlobals;
 
 namespace CaeMesh
 {
     // The live shapes of the geometry kernel made from the stored CAD text of geometry parts. A shape is made the
-    // first time a part is queried and kept until its part is removed, its text is replaced, the model is cleared or
-    // more than MaxNumOfLiveShapes are alive, when the least recently used goes. Nothing here is stored or copied with
-    // a part: a part only remembers the hash of its text, which names its shape.
+    // first time a part is queried and kept until its part is removed, its text is replaced, the model is cleared, or
+    // more than MaxNumOfLiveShapes shapes or MaxLiveTextLength characters of their texts are alive, when the least
+    // recently used go. The cache is keyed by the hash of the text, so a shape is never stale nor another part's: a
+    // part dropped without passing through a release only keeps its shape until it is evicted. Nothing here is stored
+    // or copied with a part: a part only remembers the hash of its text.
     // A text is read in process only when it is qualified: it came out of a worker package in this session, or the
-    // worker read it with the same reader (ICadTextQualifier). What the worker answered is remembered for the session
-    // by the hash of the text and the version of the kernel. A part whose text failed gets no shape
+    // worker read it with the same reader (ICadTextQualifier). What the worker answered - and a qualifier run that
+    // failed as a whole - is remembered for the session by the hash of the text and the version of the kernel. A
+    // part whose text failed gets no shape. Use never runs the worker: Qualify does, and QualifyInBackground off the
+    // calling thread
     public static class CadShapeCache
     {
-        // Variables                                                                                                                
+        // Variables
         public const int MaxNumOfLiveShapes = 64;
+        public const long MaxLiveTextLength = 256L * 1024 * 1024;
         private static readonly object _lock = new object();
         private static readonly Dictionary<string, Entry> _entries = new Dictionary<string, Entry>();
         private static readonly LinkedList<string> _recentlyUsed = new LinkedList<string>();
         private static readonly Dictionary<string, string> _qualificationErrors = new Dictionary<string, string>();
         private static readonly HashSet<string> _qualifiedKeys = new HashSet<string>();
         private static ICadTextQualifier _qualifier;
+        private static Task _backgroundQualification;
+        private static long _liveTextLength;
 
 
-        // Properties                                                                                                               
+        // Properties
         public static ICadTextQualifier Qualifier
         {
             get { lock (_lock) return _qualifier; }
             set { lock (_lock) _qualifier = value; }
         }
         public static int NumOfLiveShapes { get { lock (_lock) return _entries.Count; } }
+        public static long LiveTextLength { get { lock (_lock) return _liveTextLength; } }
+        public static bool IsQualifying
+        {
+            get { lock (_lock) return _backgroundQualification != null && !_backgroundQualification.IsCompleted; }
+        }
 
 
-        // Methods                                                                                                                  
+        // Methods
         public static string GetTextHash(string brepText)
         {
             if (brepText == null) throw new ArgumentNullException(nameof(brepText));
@@ -73,60 +86,90 @@ namespace CaeMesh
         {
             error = null;
             if (part == null || !part.IsCADPart) return false;
-            string key = GetQualificationKey(part.CADFileDataHash);
+            return TryGetQualification(part.CADFileDataHash, out error);
+        }
+        private static bool TryGetQualification(string textHash, out string error)
+        {
+            error = null;
+            string key = GetQualificationKey(textHash);
             lock (_lock)
             {
                 if (_qualifiedKeys.Contains(key)) return true;
                 return _qualificationErrors.TryGetValue(key, out error);
             }
         }
-        // Asks the worker about every text of the parts it was not asked about yet, in one run
+        // Asks the worker about every text of the parts it was not asked about yet, in one run, on the calling thread.
+        // A run that fails as a whole is the answer for each of its texts
         public static void Qualify(IEnumerable<GeometryPart> parts)
         {
-            ICadTextQualifier qualifier = Qualifier;
-            if (qualifier == null) throw new CaeException("No worker is set to qualify CAD geometry for the geometry kernel.");
-            //
-            Dictionary<string, GeometryPart> textHashPart = new Dictionary<string, GeometryPart>();
+            Dictionary<string, string> hashText = new Dictionary<string, string>();
             string error;
             foreach (GeometryPart part in parts)
             {
-                if (part == null || !part.IsCADPart || TryGetQualification(part, out error)) continue;
-                if (!textHashPart.ContainsKey(part.CADFileDataHash)) textHashPart.Add(part.CADFileDataHash, part);
+                if (part == null || !part.IsCADPart) continue;
+                string text = part.CADFileData;
+                string textHash = GetTextHash(text);
+                if (!TryGetQualification(textHash, out error) && !hashText.ContainsKey(textHash))
+                    hashText.Add(textHash, text);
             }
-            if (textHashPart.Count == 0) return;
+            if (hashText.Count == 0) return;
             //
-            string[] textHashes = textHashPart.Keys.ToArray();
-            string[] texts = textHashes.Select(textHash => textHashPart[textHash].CADFileData).ToArray();
-            string[] errors = qualifier.Qualify(texts);
-            if (errors == null || errors.Length != texts.Length)
-                throw new CaeException("The worker that qualifies CAD geometry gave no answer for every text.");
+            string[] textHashes = hashText.Keys.ToArray();
+            string[] texts = textHashes.Select(textHash => hashText[textHash]).ToArray();
+            string[] errors;
+            ICadTextQualifier qualifier = Qualifier;
+            try
+            {
+                if (qualifier == null) throw new CaeException("No worker is set to qualify CAD geometry.");
+                errors = qualifier.Qualify(texts);
+                if (errors == null || errors.Length != texts.Length)
+                    throw new CaeException("The worker that qualifies CAD geometry gave no answer for every text.");
+            }
+            catch (Exception ex)
+            {
+                errors = Enumerable.Repeat(ex.Message, texts.Length).ToArray();
+            }
             lock (_lock)
             {
                 for (int i = 0; i < textHashes.Length; i++)
                 {
-                    if (errors[i] == null) _qualifiedKeys.Add(GetQualificationKey(textHashes[i]));
-                    else _qualificationErrors[GetQualificationKey(textHashes[i])] = errors[i];
+                    string key = GetQualificationKey(textHashes[i]);
+                    if (errors[i] == null) _qualifiedKeys.Add(key);
+                    else _qualificationErrors[key] = errors[i];
                 }
             }
         }
+        // Qualify on a thread of the pool; a call while a run is going on starts nothing
+        public static void QualifyInBackground(IEnumerable<GeometryPart> parts)
+        {
+            GeometryPart[] partArray = parts.ToArray();
+            lock (_lock)
+            {
+                if (_backgroundQualification != null && !_backgroundQualification.IsCompleted) return;
+                _backgroundQualification = Task.Run(() => Qualify(partArray));
+            }
+        }
         // Runs the function on the live shape of the part, made first when there is none; the shape is not released
-        // while the function runs
+        // while the function runs. The text is read once, and its hash both decides the qualification and names the
+        // shape, so a text that changes meanwhile is never parsed unqualified
         public static T Use<T>(GeometryPart part, Func<CadShape, T> function)
         {
             if (part == null) throw new ArgumentNullException(nameof(part));
             if (!part.IsCADPart) throw new CaeException("The part " + part.Name + " has no CAD geometry.");
             //
+            // The part remembers the hash it releases its shape by
+            _ = part.CADFileDataHash;
+            string text = part.CADFileData;
+            string textHash = GetTextHash(text);
             string error;
-            if (!TryGetQualification(part, out error))
-            {
-                Qualify(new GeometryPart[] { part });
-                TryGetQualification(part, out error);
-            }
+            if (!TryGetQualification(textHash, out error))
+                throw new CaeException("The CAD geometry of the part " + part.Name + " is not checked by the geometry " +
+                                       "kernel worker yet.");
             if (error != null)
                 throw new CaeException("The CAD geometry of the part " + part.Name + " cannot be queried: the geometry " +
                                        "kernel worker could not read it (" + error + ").");
             //
-            Entry entry = Acquire(part);
+            Entry entry = Acquire(textHash, text);
             try
             {
                 return function(entry.Shape);
@@ -162,9 +205,8 @@ namespace CaeMesh
             }
             foreach (Entry entry in released) entry.Shape.Dispose();
         }
-        private static Entry Acquire(GeometryPart part)
+        private static Entry Acquire(string textHash, string text)
         {
-            string textHash = part.CADFileDataHash;
             Entry entry;
             lock (_lock)
             {
@@ -177,24 +219,26 @@ namespace CaeMesh
                 }
             }
             // Read outside the lock, so queries on other shapes go on meanwhile
-            CadShape shape = CadShape.FromBrepText(part.CADFileData);
+            CadShape shape = CadShape.FromBrepText(text);
             List<Entry> evicted = new List<Entry>();
             lock (_lock)
             {
                 Entry existing;
                 if (_entries.TryGetValue(textHash, out existing))
                 {
-                    evicted.Add(new Entry(textHash, shape));
+                    evicted.Add(new Entry(textHash, shape, 0));
                     entry = existing;
                     _recentlyUsed.Remove(entry.Node);
                     _recentlyUsed.AddFirst(entry.Node);
                 }
                 else
                 {
-                    entry = new Entry(textHash, shape);
+                    entry = new Entry(textHash, shape, text.Length);
                     entry.Node = _recentlyUsed.AddFirst(textHash);
                     _entries.Add(textHash, entry);
-                    while (_entries.Count > MaxNumOfLiveShapes)
+                    _liveTextLength += entry.TextLength;
+                    while (_entries.Count > 1 && (_entries.Count > MaxNumOfLiveShapes ||
+                                                  _liveTextLength > MaxLiveTextLength))
                     {
                         Entry oldest = _entries[_recentlyUsed.Last.Value];
                         Remove(oldest);
@@ -220,6 +264,7 @@ namespace CaeMesh
         {
             _entries.Remove(entry.TextHash);
             _recentlyUsed.Remove(entry.Node);
+            _liveTextLength -= entry.TextLength;
             entry.Removed = true;
         }
         private static string GetQualificationKey(string textHash)
@@ -228,19 +273,21 @@ namespace CaeMesh
         }
 
 
-        // Classes                                                                                                                  
+        // Classes
         private class Entry
         {
             public readonly string TextHash;
             public readonly CadShape Shape;
+            public readonly long TextLength;
             public LinkedListNode<string> Node;
             public int NumOfUsers;
             public bool Removed;
             //
-            public Entry(string textHash, CadShape shape)
+            public Entry(string textHash, CadShape shape, long textLength)
             {
                 TextHash = textHash;
                 Shape = shape;
+                TextLength = textLength;
             }
         }
     }

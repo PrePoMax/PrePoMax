@@ -16,7 +16,8 @@ namespace CadKernel
     // processes would have written into files. The visualizations of the parts belong to the assembly. GetPartInfo
     // gives what is light about a part and GetPart copies its texts and its visualization, so a caller holds the heavy
     // data of one part at a time. An assembly read from a package reads a part from the file when it is asked for, so
-    // the file stays in place until the assembly is released
+    // the file stays in place until the assembly is released. The imports run in the worker process, so in PrePoMax
+    // only ReadPackage is public
     public sealed class CadAssembly : IDisposable
     {
         // Variables                                                                                                                
@@ -32,7 +33,7 @@ namespace CadKernel
 
 
         // Static methods                                                                                                           
-        public static CadAssembly Import(string fileName, CadImportOptions options,
+        internal static CadAssembly Import(string fileName, CadImportOptions options,
                                          Func<CadStageEnum, long, long, bool> progress)
         {
             if (fileName == null) throw new ArgumentNullException(nameof(fileName));
@@ -43,7 +44,7 @@ namespace CadKernel
                                                       out handle));
         }
         // One brep as one compound part: part 0 is the compound, its solids and shells follow
-        public static CadAssembly ImportCompoundText(string brepText, CadImportOptions options,
+        internal static CadAssembly ImportCompoundText(string brepText, CadImportOptions options,
                                                      Func<CadStageEnum, long, long, bool> progress)
         {
             if (brepText == null) throw new ArgumentNullException(nameof(brepText));
@@ -53,7 +54,7 @@ namespace CadKernel
                 CadNativeMethods.cadn_assembly_import_compound_text(text, text.Length - 1, ref nativeOptions, callback,
                                                                     IntPtr.Zero, out handle));
         }
-        public static CadAssembly ImportCompoundFile(string fileName, CadImportOptions options,
+        internal static CadAssembly ImportCompoundFile(string fileName, CadImportOptions options,
                                                      Func<CadStageEnum, long, long, bool> progress)
         {
             if (fileName == null) throw new ArgumentNullException(nameof(fileName));
@@ -64,7 +65,7 @@ namespace CadKernel
                                                                     IntPtr.Zero, out handle));
         }
         // One brep as one part named "part", with the .colors file beside it when readCompanion
-        public static CadAssembly ImportPartFile(string fileName, bool readCompanion, CadImportOptions options,
+        internal static CadAssembly ImportPartFile(string fileName, bool readCompanion, CadImportOptions options,
                                                  Func<CadStageEnum, long, long, bool> progress)
         {
             if (fileName == null) throw new ArgumentNullException(nameof(fileName));
@@ -112,7 +113,7 @@ namespace CadKernel
 
 
         // Methods                                                                                                                  
-        public void WritePackage(string fileName)
+        internal void WritePackage(string fileName)
         {
             byte[] nativeFileName = CadMarshal.ToUtf8(fileName);
             Use(() => CadMarshal.Check(CadNativeMethods.cadn_assembly_write_package(_handle, nativeFileName)));

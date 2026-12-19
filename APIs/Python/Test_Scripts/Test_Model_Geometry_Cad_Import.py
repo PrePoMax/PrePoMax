@@ -5,8 +5,10 @@
 #file, imported into one model. The part names and ids, their types, the sub parts of the compound and the group
 #they are put in, the counts of faces, edges and vertices, the face types and the colours are compared with the
 #values written here, which the import through the files of the processes gave. Run without PREPOMAX_CAD_IMPORT
-#the import goes through the geometry kernel worker when cadNative.dll is present; with PREPOMAX_CAD_IMPORT=files
-#through the processes; both must give these values.
+#the import goes through the geometry kernel worker when cadNative.dll loads; with PREPOMAX_CAD_IMPORT=files
+#through the processes; both must give these values. Where the mode is the kernel, the parts must have come out of
+#the worker's package - their texts are then known as read back by the worker - so a fall back to the processes,
+#which gives the same values, does not pass as a kernel import.
 #
 #  PrePoMax.com --script Test_Model_Geometry_Cad_Import.py -g No -x Yes -w <dir>
 #
@@ -14,6 +16,10 @@
 
 import os
 import sys
+
+import clr
+import System
+from System.Reflection import BindingFlags
 
 MODELS = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "Models")
 PRINT_ONLY = "print" in sys.argv[1:]
@@ -58,6 +64,37 @@ def strip_group_ids(layout):
     return result
 
 
+FLAGS = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static
+
+
+def get_member(instance, name):
+    type_ = instance.GetType()
+    while type_ is not None:
+        field = type_.GetField(name, FLAGS)
+        if field is not None:
+            return field.GetValue(instance)
+        type_ = type_.BaseType
+    raise Exception("TEST FAILED: no member " + name)
+
+
+def check_kernel_import():
+    """Where the mode is the kernel, every CAD part must carry a text the worker read back."""
+    assembly = [a for a in System.AppDomain.CurrentDomain.GetAssemblies() if a.GetName().Name == "PrePoMax"][0]
+    mode = str(assembly.GetType("PrePoMax.CadImportMode").GetProperty("Current", FLAGS).GetValue(None))
+    if mode != "Kernel":
+        print("import mode: " + mode)
+        return
+    clr.AddReference("CaeMesh")
+    from CaeMesh import CadShapeCache, GeometryPart, CompoundGeometryPart
+    form = assembly.GetType("PrePoMax.Program").GetField("_mainForm", FLAGS).GetValue(None)
+    geometry = get_member(get_member(form, "_controller"), "_model").Geometry
+    for part in geometry.Parts.Values:
+        if isinstance(part, GeometryPart) and part.IsCADPart:
+            check(CadShapeCache.IsQualified(part), "the part " + part.Name + " did not come out of the geometry " +
+                  "kernel worker: the import fell back to the processes")
+    print("import mode: Kernel, every part from the worker's package")
+
+
 def part_values(part):
     faces = part.get_face_data()
     return (int(part.id), str(part.part_type), int(faces.count), int(part.get_edge_data().count),
@@ -82,6 +119,7 @@ def main():
     check(layout == EXPECTED_LAYOUT, "the tree of the parts: " + str(layout))
     for part in pmx.model.geometry.parts:
         check(part.is_cad_part, "the part " + part.name + " must be a CAD part")
+    check_kernel_import()
     print("TEST PASSED")
 
 

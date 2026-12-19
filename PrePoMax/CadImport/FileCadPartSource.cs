@@ -118,9 +118,19 @@ namespace PrePoMax
             for (int i = 0; i < numOfParts; i++)
             {
                 string legacyName = partFiles.LegacyNames[i];
-                string brepText = File.ReadAllText(partFiles.TextFileNames[i]);
-                string colorsFileName = Path.ChangeExtension(partFiles.BrepFileNames[i], ".colors");
-                string companionText = File.Exists(colorsFileName) ? File.ReadAllText(colorsFileName) : null;
+                // A file that cannot be read fails its part only, as it did when the part was added from its file
+                string brepText = null;
+                string companionText = null;
+                try
+                {
+                    brepText = File.ReadAllText(partFiles.TextFileNames[i]);
+                    string colorsFileName = Path.ChangeExtension(partFiles.BrepFileNames[i], ".colors");
+                    companionText = File.Exists(colorsFileName) ? File.ReadAllText(colorsFileName) : null;
+                }
+                catch (Exception ex)
+                {
+                    if (exceptions[i] == null) exceptions[i] = ex;
+                }
                 CadStatusEnum status = exceptions[i] == null ? CadStatusEnum.Ok : CadStatusEnum.Internal;
                 string error = exceptions[i] == null ? null : exceptions[i].Message;
                 parts[i] = new CadPartData(partFiles.Kinds[i], GetLegacyNumber(legacyName), legacyName,

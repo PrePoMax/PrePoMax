@@ -144,6 +144,7 @@ namespace PrePoMax
         [NonSerialized] private QuadWildMesherRunner _quadWildRunner;
         [NonSerialized] private MesherRegistry _mesherRegistry;
         [NonSerialized] private CadQueryService _cadQueries;
+        [NonSerialized] private ExecutableJobRunner _cadQualifierJobRunner;
         [NonSerialized] private bool _cadKernelFaultReported;
         [NonSerialized] protected Stopwatch _watch;
         [NonSerialized] protected string[] _lastMeshedPartNames;
@@ -673,6 +674,7 @@ namespace PrePoMax
             _form.Controller = this;
             // Jobs
             _jobRunner = new ExecutableJobRunner(() => TimeSpan.FromMinutes(_settings.Meshing.MesherTimeLimit));
+            _cadQualifierJobRunner = new ExecutableJobRunner(() => TimeSpan.FromMinutes(_settings.Meshing.MesherTimeLimit));
             _netgenRunner = new NetgenMesherRunner(this);
             _mmgRunner = new MmgMesherRunner(this);
             _gmshRunner = new GmshMesherRunner(this);
@@ -681,6 +683,7 @@ namespace PrePoMax
             // Geometry kernel
             _cadQueries = new CadQueryService(() => _model?.Geometry,
                                               part => IsExplodedViewActive() ? part.Offset : null);
+            CadNativeLibrary.LibraryDirectory = Path.GetDirectoryName(Tools.GetStartupPath() + Globals.NetGenMesher);
             CadShapeCache.Qualifier = new WorkerCadTextQualifier(this);
             CadNativeLibrary.Faulted += CadNativeLibrary_Faulted;
             _jobs = new CaeGlobals.OrderedDictionary<string, AnalysisJob>("Analysis Jobs", StringComparer.OrdinalIgnoreCase);
@@ -3216,9 +3219,21 @@ namespace PrePoMax
         /// </summary>
         internal JobStatus RunCadWorker(string jobName, string argument)
         {
+            return RunCadWorker(_jobRunner, jobName, argument);
+        }
+        /// <summary>
+        /// The qualification of CAD texts runs on a job runner of its own, so it may run on a thread of the pool while
+        /// another job runs, and a Kill of that job never ends it.
+        /// </summary>
+        internal JobStatus RunCadQualifier(string jobName, string argument)
+        {
+            return RunCadWorker(_cadQualifierJobRunner, jobName, argument);
+        }
+        private JobStatus RunCadWorker(ExecutableJobRunner jobRunner, string jobName, string argument)
+        {
             string workDirectory = _settings.GetWorkDirectory();
             string executable = Tools.GetStartupPath() + Globals.NetGenMesher;
-            return _jobRunner.Run(jobName, executable, argument, workDirectory, _form.WriteDataToOutput);
+            return jobRunner.Run(jobName, executable, argument, workDirectory, _form.WriteDataToOutput);
         }
         /// <summary>
         /// A new file name in the work directory for a file of the geometry kernel worker, or null when there is no
