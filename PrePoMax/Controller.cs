@@ -142,6 +142,8 @@ namespace PrePoMax
         [NonSerialized] private GmshMesherRunner _gmshRunner;
         [NonSerialized] private QuadWildMesherRunner _quadWildRunner;
         [NonSerialized] private MesherRegistry _mesherRegistry;
+        [NonSerialized] private CadQueryService _cadQueries;
+        [NonSerialized] private bool _cadKernelFaultReported;
         [NonSerialized] protected Stopwatch _watch;
         [NonSerialized] protected string[] _lastMeshedPartNames;
         [NonSerialized] protected string[] _lastMeshedModelPartNames;
@@ -170,6 +172,7 @@ namespace PrePoMax
         // Properties                                                                                                               
         public FrmMain Form { get { return _form; } }
         internal ExecutableJobRunner JobRunner { get { return _jobRunner; } }
+        internal CadQueryService CadQueries { get { return _cadQueries; } }
         /// <summary>
         /// Highlights both sides of the selected faces, for a dialog that picks the faces of shells.
         /// </summary>
@@ -674,6 +677,11 @@ namespace PrePoMax
             _gmshRunner = new GmshMesherRunner(this);
             _quadWildRunner = new QuadWildMesherRunner(this, _netgenRunner, _mmgRunner, _gmshRunner);
             _mesherRegistry = new MesherRegistry(_netgenRunner, _mmgRunner, _gmshRunner, _quadWildRunner);
+            // Geometry kernel
+            _cadQueries = new CadQueryService(() => _model?.Geometry,
+                                              part => IsExplodedViewActive() ? part.Offset : null);
+            CadShapeCache.Qualifier = new WorkerCadTextQualifier(this);
+            CadNativeLibrary.Faulted += CadNativeLibrary_Faulted;
             _jobs = new CaeGlobals.OrderedDictionary<string, AnalysisJob>("Analysis Jobs", StringComparer.OrdinalIgnoreCase);
             // Edges visibilities
             _edgesVisibilities = new EdgesVisibilitiesCollection(this);
@@ -952,6 +960,8 @@ namespace PrePoMax
             CaeGlobals.OrderedDictionary<string, EquationParameter> overriddenParameters = null;
             if (_model != null) overriddenParameters = _model.Parameters.OverriddenParameters;
             _model = new FeModel("Model-1", null, true, overriddenParameters);
+            CadShapeCache.Clear();
+            _cadQueries?.ClearCache();
             _effectiveMeshTypes = null;
             _defaultSweepMeshes = null;
             //
@@ -3203,6 +3213,42 @@ namespace PrePoMax
             string workDirectory = _settings.GetWorkDirectory();
             if (workDirectory == null || !Directory.Exists(workDirectory)) return null;
             return Tools.GetNonExistentRandomFileName(workDirectory, extension);
+        }
+        private void CadNativeLibrary_Faulted(string message)
+        {
+            if (_cadKernelFaultReported) return;
+            _cadKernelFaultReported = true;
+            _form.WriteDataToOutput(CadNativeLibrary.FatalErrorText + Environment.NewLine + message +
+                                    Environment.NewLine);
+        }
+        /// <summary>
+        /// The surface and the area of a face of a CAD part read from the geometry kernel. False, with the reason,
+        /// when the part is no CAD part or the kernel cannot answer, so the caller answers as it did without it.
+        /// </summary>
+        internal bool TryGetCadSurface(int geometryId, out CadSurfaceInfo surface, out double area, out string reason)
+        {
+            surface = null;
+            area = 0;
+            reason = null;
+            try
+            {
+                int[] itemTypePartIds = FeMesh.GetItemTypePartIdsFromGeometryId(geometryId);
+                BasePart part = _model.Geometry?.GetPartFromId(itemTypePartIds[2]);
+                if (!_cadQueries.IsCadPart(part) || !((GeometryType)itemTypePartIds[1]).IsSurface())
+                {
+                    reason = "no face of a CAD part";
+                    return false;
+                }
+                surface = _cadQueries.GetSurface(geometryId);
+                area = _cadQueries.GetFaceArea(geometryId);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                surface = null;
+                reason = ex.Message;
+                return false;
+            }
         }
         private string[] ImportCADAssemblyFromData(string assemblyFileName, string splitCommand)
         {
