@@ -112,6 +112,7 @@ namespace PrePoMax
         [NonSerialized] protected List<string> _deferredSymbolFacePrefixesUnderHighlight;
         [NonSerialized] private bool _modelDrawPreparationRequested;
         [NonSerialized] private bool _fileNamesSettingsSaveFailed;
+        [NonSerialized] private bool _settingsSaveFailed;
         [NonSerialized] private Task<PreparedModelDraw> _modelDrawPreparation;
         [NonSerialized] private PreparedModelDraw _preparedModelDraw;
         // Selection
@@ -189,7 +190,9 @@ namespace PrePoMax
                     bool previousUseCADColors = _settings.Color.UseCADColors;
                     //
                     _settings.Set(value, _currentView, _currentFieldData);
-                    _settings.SaveToFile();
+                    // A changed setting applies to the session even when the settings file cannot be written
+                    SaveSettingsToFile(ref _settingsSaveFailed, "Warning: The settings could not be saved to the " +
+                                                                "settings file, so the changes apply to this session only. ");
                     //
                     ApplySettings();
                     UpdatePartColorsFromColorTable(previousColorTable);
@@ -4556,23 +4559,27 @@ namespace PrePoMax
         // or in a folder without write access, must not stop a file from opening or saving, so the output tells it once
         private void SaveFileNamesSettings()
         {
+            SaveSettingsToFile(ref _fileNamesSettingsSaveFailed,
+                               "Warning: The last and the recent files could not be saved to the settings. ");
+        }
+        private void SaveSettingsToFile(ref bool saveFailureReported, string warning)
+        {
             try
             {
                 _settings.SaveToFile();
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                if (_fileNamesSettingsSaveFailed) return;
-                _fileNamesSettingsSaveFailed = true;
-                _form.WriteDataToOutput("Warning: The last and the recent files could not be saved to the settings. " +
-                                        ex.Message);
+                if (saveFailureReported) return;
+                saveFailureReported = true;
+                _form.WriteDataToOutput(warning + ex.Message);
             }
         }
         public void ClearRecentFiles()
         {
             // Settings
             _settings.General.ClearRecentFiles();
-            Settings = _settings;   // save to file
+            SaveFileNamesSettings();
             //
             _form.UpdateRecentFilesThreadSafe();
         }
