@@ -60,6 +60,7 @@ namespace PrePoMax
         private static string _jitProfileFileName;
         private static Mutex _sharedHistoryFileClaim;
         private const string DroppedHistoryFileSuffix = ".dropped";
+        private const string SessionHistoryFileTag = ".session-";
         private static System.Threading.Timer _timeoutTimer;
         private static ConsoleCtrlHandler _consoleCtrlHandler;
         private static EventWaitHandle _cancelEvent;
@@ -258,16 +259,23 @@ namespace PrePoMax
             claim?.Dispose();
             return false;
         }
-        // A session that keeps a history file of its own, history.<process id>.pmh, deletes it when it closes; a crashed or a
-        // killed one leaves it. They are found, newest first, only by the session that claims the shared history file, so
-        // that two sessions never recover the same file, and the file of a session that still runs, with or without a
-        // window, is left alone. A process id that another program took over in the meantime does not keep a file
+        // A session that keeps a history file of its own, history.session-<process id>.pmh, deletes it when it closes; a
+        // crashed or a killed one leaves it. They are found, newest first, only by the session that claims the shared history
+        // file, so that two sessions never recover the same file, and the file of a session that still runs, with or without
+        // a window, is left alone. A process id that another program took over in the meantime does not keep a file. Other
+        // files named history.<something>.pmh, the user's own copies among them, are not touched
+        public static string GetSessionHistoryFileName(int processId)
+        {
+            return Path.GetFileNameWithoutExtension(Globals.HistoryFileName) + SessionHistoryFileTag + processId +
+                   Path.GetExtension(Globals.HistoryFileName);
+        }
         public static string[] GetHistoryFilesOfEndedSessions()
         {
             if (_sharedHistoryFileClaim == null) return new string[0];
             //
             string extension = Path.GetExtension(Globals.HistoryFileName);
-            string pattern = Path.GetFileNameWithoutExtension(Globals.HistoryFileName) + ".*" + extension;
+            string prefix = Path.GetFileNameWithoutExtension(Globals.HistoryFileName) + SessionHistoryFileTag;
+            string pattern = prefix + "*" + extension;
             string[] fileNames;
             try
             {
@@ -286,8 +294,12 @@ namespace PrePoMax
             {
                 if (!string.Equals(Path.GetExtension(fileName), extension, StringComparison.OrdinalIgnoreCase)) continue;
                 //
-                processIdText = Path.GetExtension(Path.GetFileNameWithoutExtension(fileName)).TrimStart('.');
-                if (!int.TryParse(processIdText, out processId) || sessionProcessIds.Contains(processId)) continue;
+                processIdText = Path.GetFileNameWithoutExtension(fileName);
+                if (!processIdText.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                processIdText = processIdText.Substring(prefix.Length);
+                if (processIdText.Length == 0 || !processIdText.All(char.IsAsciiDigit)) continue;
+                if (!int.TryParse(processIdText, out processId) || processId <= 0 || sessionProcessIds.Contains(processId))
+                    continue;
                 // A file dropped before is not offered again; its deletion is tried once more
                 if (File.Exists(fileName + DroppedHistoryFileSuffix)) DropHistoryFileOfEndedSession(fileName);
                 else endedSessionFileNames.Add(fileName);

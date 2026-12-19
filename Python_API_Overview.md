@@ -199,7 +199,7 @@ PrePoMax.com --script build.py --scriptArgs "40 steel" -f model.pmx -g No -x Yes
 - `--settings <file>` reads the settings from an explicit file, and `--noSettingsSave` does not write them back. A script run
   and a `-g No` session with `--rpc` never write the settings file, so parallel runs cannot disturb each other or the
   interactive user. Such a session without a window, and every script or regeneration run, also keeps its recovery
-  history in a file of its own, `history.<process id>.pmh`, so it never overwrites or deletes the one of a session the
+  history in a file of its own, `history.session-<process id>.pmh`, so it never overwrites or deletes the one of a session the
   user has open - not even a run with `-x No` that goes on as an ordinary session.
 - A file name without a folder - `-f`, `--script`, `--save`, `--report`, `--journal`, `--settings` - is taken from the work
   directory `-w`, or from the current directory when there is none.

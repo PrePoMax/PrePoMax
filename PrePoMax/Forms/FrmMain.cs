@@ -335,8 +335,7 @@ namespace PrePoMax
             if (_cmdOptions.GetIsHiddenAutomationSession() || _cmdOptions.GetIsBatchMode() ||
                 !Program.TryClaimSharedHistoryFile())
             {
-                Globals.HistoryFileName = Path.GetFileNameWithoutExtension(Globals.HistoryFileName) + "." +
-                                          Process.GetCurrentProcess().Id + Path.GetExtension(Globals.HistoryFileName);
+                Globals.HistoryFileName = Program.GetSessionHistoryFileName(Process.GetCurrentProcess().Id);
             }
             MessageBoxes.Mode = _cmdOptions.GetMessageBoxMode();
             // Every dialog shown without a user present belongs in the run report
