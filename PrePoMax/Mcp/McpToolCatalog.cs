@@ -315,10 +315,13 @@ namespace PrePoMax.Mcp
             text.Append("The model surface is the PrePoMax Python API. 'pmx' is its root object, describe_api is ");
             text.Append("how to learn it, and run_python is how to use it. Look a call up rather than guessing: ");
             text.Append("the API refuses what it does not recognize, and the refusal names the reason.\n\n");
-            text.Append("A plain number is a value in the model's unit system, which get_status reports as ");
-            text.Append("model.unitSystem. Nothing converts it and nothing warns you, so read the unit system before ");
-            text.Append("you write the first number: 210000 is a steel modulus in MM_TON_S_C and wrong in ");
-            text.Append("M_KG_S_C. Where the user could type an expression you may pass one as a string, and ");
+            text.Append("A plain number of the model is a value in the model's unit system, which get_status ");
+            text.Append("reports as model.unitSystem; a plain number of a result (its values, result reference ");
+            text.Append("points, coordinate systems and field outputs) is in that result's unit system, ");
+            text.Append("pmx.results.current.unit_system, whatever view is current. Nothing converts it and nothing ");
+            text.Append("warns you, so read the unit system before you write the first number: 210000 is a steel ");
+            text.Append("modulus in MM_TON_S_C and wrong in M_KG_S_C. Where the user could type an expression you ");
+            text.Append("may pass one as a string, and ");
             text.Append("it is stored as an equation that re-evaluates.\n\n");
             text.Append("Everything you change is recorded in the command history as the command the user would ");
             text.Append("have produced by hand. They can see it in the model tree, remove it in ");

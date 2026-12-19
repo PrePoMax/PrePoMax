@@ -63,10 +63,13 @@ step.bcs.add_fixed('Fix-1', pmx.create.region('NodeSetName', 'Bottom'))
 
 ## Numbers have units
 
-A plain number is a value in the model's unit system, which `get_status` reports as `model.unitSystem`. In
-`MM_TON_S_C` a length is a millimetre, a force a newton, a stress a megapascal. Nothing converts for
-you, and nothing warns you: 210000 is a correct steel modulus in that system and wrong in `M_KG_S_C`.
-Read the unit system before you write the first number.
+A plain number given to or read from the model is a value in the model's unit system, which
+`get_status` reports as `model.unitSystem`. In `MM_TON_S_C` a length is a millimetre, a force a
+newton, a stress a megapascal. Nothing converts for you, and nothing warns you: 210000 is a correct
+steel modulus in that system and wrong in `M_KG_S_C`. A result's values - its field and history
+values, result reference points, result coordinate systems and result field outputs - are read and
+written in that result's unit system, `pmx.results.current.unit_system`, which can differ from the
+model's. Neither depends on the current view. Read the unit system before you write the first number.
 
 Anywhere the user could type an expression you may pass a string instead of a number, and it is
 stored as an equation that re-evaluates - `'=2*width'` follows the parameter `width`. Use

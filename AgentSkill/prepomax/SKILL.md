@@ -30,8 +30,10 @@ names the habits.
 - **Check a selection before you use it.** `selection.preview()` resolves it and reports the count,
   the parts, the bounding box and the centroid, and records nothing. A point pick takes the nearest
   entity, so a mistyped coordinate silently selects the wrong face.
-- **Read the unit system.** `get_status` reports it as `model.unitSystem`. A plain number is a value
-  in that system and nothing converts it.
+- **Read the unit system.** `get_status` reports it as `model.unitSystem`. A plain number of the
+  model is a value in that system; one of a result (its values, reference points, coordinate systems
+  and field outputs) is in the result's own `pmx.results.current.unit_system`, whatever view is
+  current. Nothing converts it.
 - **A screenshot answers what reading cannot.** Orientation, a selection, a result plot. The
   `screenshot` tool can set the view up first.
 - **A report picture is `pmx.view` work.** `rotate` and `look_at` frame it, `deformation_type`,
