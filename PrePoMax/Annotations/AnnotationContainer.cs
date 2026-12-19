@@ -464,8 +464,14 @@ namespace PrePoMax
         public void RemoveAllResultArrowAnnotations()
         {
             _allResultsAnnotations.Clear();
+            RemoveMinMaxAnnotationWidgets();
             //
             AnnotationBase.Controller.ModelChanged = true;
+        }
+        // The min/max annotations belong to the results only, and drawing a result adds them again
+        public void RemoveMinMaxAnnotationWidgets()
+        {
+            AnnotationBase.Controller.Form.RemoveArrowWidgets(new string[] { MinAnnotationName, MaxAnnotationName });
         }
         public void RemoveAllArrowAnnotations()
         {

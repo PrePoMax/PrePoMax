@@ -23497,6 +23497,7 @@ namespace PrePoMax
             _transformations.RemoveCurrentTransformations();
             // Results
             _allResults.RemoveCurrentResult();
+            if (_allResults.Count == 0) _annotations.RemoveMinMaxAnnotationWidgets();
             _form.SetResultNames();
             //
             _modelChanged = true;
