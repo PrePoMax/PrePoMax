@@ -1186,8 +1186,16 @@ namespace PrePoMax
                     foreach (string recoveryFileName in recoveryFileNames)
                     {
                         bool endedSessionFile = recoveryFileName != _controller.GetHistoryFileNameBin();
-                        if (MessageBoxes.ShowWarningQuestionOKCancel("A recovery file from a previous PrePoMax session exists. " +
-                                                                     "Would you like to try to recover it?") == DialogResult.OK)
+                        // An ended session's file that holds nothing to recover is not offered
+                        if (endedSessionFile && !IsRecoverableHistoryFile(recoveryFileName))
+                        {
+                            Program.DropHistoryFileOfEndedSession(recoveryFileName);
+                            continue;
+                        }
+                        string question = endedSessionFile ? GetEndedSessionRecoveryQuestion(recoveryFileName)
+                                                           : "A recovery file from a previous PrePoMax session exists. " +
+                                                             "Would you like to try to recover it?";
+                        if (MessageBoxes.ShowWarningQuestionOKCancel(question) == DialogResult.OK)
                         {
                             fileName = recoveryFileName;
                             //
@@ -1206,7 +1214,7 @@ namespace PrePoMax
                             if (endedSessionFile && fileName != null) endedSessionHistoryFileName = fileName;
                             break;
                         }
-                        else if (endedSessionFile) DeleteHistoryFileOfEndedSession(recoveryFileName);
+                        else if (endedSessionFile) Program.DropHistoryFileOfEndedSession(recoveryFileName);
                     }
                     if (fileName == null)
                     {
@@ -1244,9 +1252,10 @@ namespace PrePoMax
                         if (extension == ".pmx" || extension == ".pmh" || extension == ".frd")
                         {
                             bool opened = await Task.Run(() => OpenAsync(fileName, _controller.Open, true, null, parameters));
-                            // The recovered history is in this session's own file from here on
-                            if (opened && endedSessionHistoryFileName != null)
-                                DeleteHistoryFileOfEndedSession(endedSessionHistoryFileName);
+                            // The recovered history is in this session's own file from here on, and one that failed would
+                            // fail again
+                            if (endedSessionHistoryFileName != null)
+                                Program.DropHistoryFileOfEndedSession(endedSessionHistoryFileName);
                         }
                         else if (importExtensions.Contains(extension))
                         {
@@ -1375,13 +1384,26 @@ namespace PrePoMax
             // The time limit is the limit of the unattended run, not of the session the user goes on with
             Program.StopTimeoutTimer();
         }
-        private static void DeleteHistoryFileOfEndedSession(string fileName)
+        private static bool IsRecoverableHistoryFile(string fileName)
         {
             try
             {
-                File.Delete(fileName);
+                List<Command> commands;
+                CommandsCollection.ReadFromFile(fileName, out commands);
+                return commands.Count > 0;
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+            catch (Exception)
+            {
+                // Empty, damaged or locked
+                return false;
+            }
+        }
+        private static string GetEndedSessionRecoveryQuestion(string fileName)
+        {
+            return "A recovery file of another PrePoMax session, which has ended, exists (" + Path.GetFileName(fileName) +
+                   ", last changed " + File.GetLastWriteTime(fileName).ToString("g", Globals.SystemCulture) + "). " +
+                   "Would you like to try to recover it?" + Environment.NewLine + Environment.NewLine +
+                   "Cancel deletes the file.";
         }
         private void FrmMain_Resize(object sender, EventArgs e)
         {

@@ -59,6 +59,7 @@ namespace PrePoMax
         private static CommandLineOptions _cmdOptions;
         private static string _jitProfileFileName;
         private static Mutex _sharedHistoryFileClaim;
+        private const string DroppedHistoryFileSuffix = ".dropped";
         private static System.Threading.Timer _timeoutTimer;
         private static ConsoleCtrlHandler _consoleCtrlHandler;
         private static EventWaitHandle _cancelEvent;
@@ -286,10 +287,50 @@ namespace PrePoMax
                 if (!string.Equals(Path.GetExtension(fileName), extension, StringComparison.OrdinalIgnoreCase)) continue;
                 //
                 processIdText = Path.GetExtension(Path.GetFileNameWithoutExtension(fileName)).TrimStart('.');
-                if (int.TryParse(processIdText, out processId) && !sessionProcessIds.Contains(processId))
-                    endedSessionFileNames.Add(fileName);
+                if (!int.TryParse(processIdText, out processId) || sessionProcessIds.Contains(processId)) continue;
+                // A file dropped before is not offered again; its deletion is tried once more
+                if (File.Exists(fileName + DroppedHistoryFileSuffix)) DropHistoryFileOfEndedSession(fileName);
+                else endedSessionFileNames.Add(fileName);
             }
+            DeleteMarksOfDeletedHistoryFiles(pattern + DroppedHistoryFileSuffix);
             return endedSessionFileNames.OrderByDescending(File.GetLastWriteTimeUtc).ToArray();
+        }
+        // The history file of an ended session that was declined, recovered or cannot be recovered is deleted, also when it
+        // is read only. One that cannot be deleted, being locked, say, is marked, so that it is not offered again
+        public static void DropHistoryFileOfEndedSession(string fileName)
+        {
+            string markFileName = fileName + DroppedHistoryFileSuffix;
+            try
+            {
+                if (File.Exists(fileName))
+                {
+                    FileAttributes attributes = File.GetAttributes(fileName);
+                    if ((attributes & FileAttributes.ReadOnly) != 0)
+                        File.SetAttributes(fileName, attributes & ~FileAttributes.ReadOnly);
+                    File.Delete(fileName);
+                }
+                File.Delete(markFileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                try
+                {
+                    if (!File.Exists(markFileName)) File.WriteAllBytes(markFileName, new byte[0]);
+                }
+                catch (Exception markEx) when (markEx is IOException || markEx is UnauthorizedAccessException) { }
+            }
+        }
+        private static void DeleteMarksOfDeletedHistoryFiles(string markPattern)
+        {
+            try
+            {
+                foreach (string markFileName in Directory.GetFiles(Tools.GetStartupPath(), markPattern))
+                {
+                    string fileName = markFileName.Substring(0, markFileName.Length - DroppedHistoryFileSuffix.Length);
+                    if (!File.Exists(fileName)) File.Delete(markFileName);
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
         private static HashSet<int> GetRunningProcessIds(string processName)
         {
