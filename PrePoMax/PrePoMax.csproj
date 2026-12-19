@@ -12,7 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CommandLineParser" Version="2.9.1" />
-    <PackageReference Include="FCTB" Version="2.16.24" NoWarn="NU1701" />
+    <PackageReference Include="FastColoredTextBox.NET10" Version="2.16.26.9180" />
     <PackageReference Include="pythonnet" Version="3.1.0" />
   </ItemGroup>
   <!-- Markdig is used only by Build\PythonApiHelp.targets; it is downloaded, not referenced, so its dependencies stay out -->
@@ -713,6 +713,9 @@ IF EXIST "$(TargetDir)lib\gmsh-*.dll" copy "$(SolutionDir)Licenses\gmsh\LICENSE.
 IF EXIST "$(TargetDir)lib\gmsh-*.dll" copy "$(SolutionDir)Licenses\gmsh\CREDITS.txt" "$(TargetDir)lib\gmsh-CREDITS.txt"
 IF EXIST "$(TargetDir)lib\highs.dll" copy "$(SolutionDir)Licenses\highs\LICENSE.txt" "$(TargetDir)lib\highs-LICENSE.txt"
 IF EXIST "$(TargetDir)lib\highs.dll" copy "$(SolutionDir)Licenses\highs\NOTICE.md" "$(TargetDir)lib\highs-NOTICE.md"
+copy "$(SolutionDir)Licenses\fastcoloredtextbox\NOTICE.md" "$(TargetDir)lib\FastColoredTextBox-NOTICE.md"
+copy "$(SolutionDir)Licenses\fastcoloredtextbox\license.txt" "$(TargetDir)lib\FastColoredTextBox-license.txt"
+copy "$(SolutionDir)Licenses\fastcoloredtextbox\COPYING.LESSER" "$(TargetDir)lib\FastColoredTextBox-COPYING.LESSER"
 IF EXIST "$(TargetDir)Meshers\Mmg\mmgs.exe" copy "$(SolutionDir)Licenses\mmg\LICENSE" "$(TargetDir)Meshers\Mmg\LICENSE"
 IF EXIST "$(TargetDir)Meshers\Mmg\mmgs.exe" copy "$(SolutionDir)Licenses\mmg\COPYING.LESSER" "$(TargetDir)Meshers\Mmg\COPYING.LESSER"
 IF EXIST "$(TargetDir)Meshers\Mmg\mmgs.exe" copy "$(SolutionDir)Licenses\mmg\COPYING" "$(TargetDir)Meshers\Mmg\COPYING"
