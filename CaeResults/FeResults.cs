@@ -2220,6 +2220,18 @@ namespace CaeResults
                                                   out TypeConverter unitConverter, out string unitAbbreviation);
             return unitAbbreviation;
         }
+        public string GetHistoryComponentUnitAbbreviation(HistoryResultField field, HistoryResultComponent component)
+        {
+            if (component.Unit != null) return component.Unit;
+            else return GetHistoryUnitAbbreviation(field.Name, component.Name, -1, -1);
+        }
+        public string GetHistoryEntryUnitAbbreviation(HistoryResultField field, HistoryResultComponent component,
+                                                      HistoryResultEntries entry)
+        {
+            PrepareFrequencyUnits(component);
+            if (entry.Unit != null) return entry.Unit;
+            else return GetHistoryComponentUnitAbbreviation(field, component);
+        }
         public void GetHistoryUnitConverterAndAbbreviation(string fieldName, string componentName,
                                                           int stepId, int incrementId,
                                                           out TypeConverter unitConverter,
@@ -6560,9 +6572,7 @@ namespace CaeResults
             HistoryResultSet set = _history.Sets[historyData.SetName];
             HistoryResultField field = set.Fields[historyData.FieldName];
             HistoryResultComponent component = field.Components[historyData.ComponentName];
-            string unit;
-            if (component.Unit != null) unit = component.Unit;
-            else unit = GetHistoryUnitAbbreviation(field.Name, component.Name, -1, -1);
+            string unit = GetHistoryComponentUnitAbbreviation(field, component);
             string frequencyColumnName = PrepareFrequencyUnits(component);
             bool hideTimeColumn = component.Name == HOFieldNames.EigenvalueOutput &&
                                   component.Entries.ContainsKey(HOComponentNames.MODE) &&

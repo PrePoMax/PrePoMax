@@ -48,14 +48,19 @@ namespace APIs.Python
         public ResultHistoryOutputComponentDataAPI GetComponentData(string resultName, string historyOutputName, string fieldName,
                                                         string componentName)
         {
+            FeResults result = _resolver.ResolveResult(resultName);
+            HistoryResultField field = ResolveField(resultName, historyOutputName, fieldName);
             HistoryResultComponent component = ResolveComponent(resultName, historyOutputName, fieldName, componentName);
             if (component.Entries.Count == 0)
-                return new ResultHistoryOutputComponentDataAPI(new double[0], new double[0], component.Unit, new string[0]);
+                return new ResultHistoryOutputComponentDataAPI(new double[0], new double[0],
+                                                               result.GetHistoryComponentUnitAbbreviation(field, component),
+                                                               new string[0]);
             if (component.Entries.Count == 1)
             {
                 HistoryResultEntries entry = component.Entries.First().Value;
                 return new ResultHistoryOutputComponentDataAPI(entry.Time.ToArray(), entry.Values.ToArray(),
-                                                         GetUnit(component, entry), new string[] { entry.Name });
+                                                         result.GetHistoryEntryUnitAbbreviation(field, component, entry),
+                                                         new string[] { entry.Name });
             }
             List<string> entryNames = component.Entries.Keys.ToList();
             List<double> time = component.Entries.First().Value.Time;
@@ -72,15 +77,18 @@ namespace APIs.Python
                 for (int row = 0; row < entry.Value.Values.Count; row++) values[row, column] = entry.Value.Values[row];
                 column++;
             }
-            return new ResultHistoryOutputComponentDataAPI(time.ToArray(), values, component.Unit, entryNames.ToArray());
+            return new ResultHistoryOutputComponentDataAPI(time.ToArray(), values, GetComponentUnit(result, field, component),
+                                                           entryNames.ToArray());
         }
         public ResultHistoryOutputEntryDataAPI GetEntryData(string resultName, string historyOutputName, string fieldName,
                                                 string componentName, string entryName)
         {
+            FeResults result = _resolver.ResolveResult(resultName);
+            HistoryResultField field = ResolveField(resultName, historyOutputName, fieldName);
             HistoryResultComponent component = ResolveComponent(resultName, historyOutputName, fieldName, componentName);
             HistoryResultEntries entry = ResolveEntry(resultName, historyOutputName, fieldName, componentName, entryName);
             return new ResultHistoryOutputEntryDataAPI(entry.Name, entry.Time.ToArray(), entry.Values.ToArray(),
-                                           GetUnit(component, entry));
+                                           result.GetHistoryEntryUnitAbbreviation(field, component, entry));
         }
         public ResultHistoryOutputAPI CreateAPI(string resultName, string historyOutputName)
         {
@@ -186,10 +194,17 @@ namespace APIs.Python
             }
             return true;
         }
-        private static string GetUnit(HistoryResultComponent component, HistoryResultEntries entry)
+        // The entries of a component are shown each with its own unit; the component reports it when all of them share it
+        private static string GetComponentUnit(FeResults result, HistoryResultField field, HistoryResultComponent component)
         {
-            if (!string.IsNullOrEmpty(entry.Unit)) return entry.Unit;
-            return component.Unit;
+            string unit = null;
+            foreach (var entry in component.Entries)
+            {
+                string entryUnit = result.GetHistoryEntryUnitAbbreviation(field, component, entry.Value);
+                if (unit == null) unit = entryUnit;
+                else if (unit != entryUnit) return result.GetHistoryComponentUnitAbbreviation(field, component);
+            }
+            return unit;
         }
     }
 }
