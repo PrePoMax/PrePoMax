@@ -1889,7 +1889,9 @@ namespace PrePoMax
         private void SetShellResultData(FeResults results)
         {
             string message;
-            results.ShellResultData = GetShellResultData(results.Mesh, out message);
+            // The strengths and stiffnesses of the plies are compared with the stresses of the result, so the values of
+            // the model's materials are read in the result's units
+            using (results.UnitSystem.PutInForce()) results.ShellResultData = GetShellResultData(results.Mesh, out message);
             if (message != null) _form.WriteDataToOutput(message);
         }
         private ShellResultData GetShellResultData(FeMesh resultMesh, out string message)
@@ -4501,6 +4503,7 @@ namespace PrePoMax
                 throw new CaeException("The result " + foundResultName + " has no increment " + incrementId +
                                        " in the step " + stepId + ".");
             //
+            UnitSystemInForce unitSystemInForce = result.UnitSystem.PutInForce();
             try
             {
                 result.SetMeshDeformation(deformationFactor, stepId, incrementId);
@@ -4521,6 +4524,7 @@ namespace PrePoMax
             }
             finally
             {
+                unitSystemInForce.Dispose();
                 if (result == _allResults.CurrentResult && _currentFieldData != null)
                     result.SetMeshDeformation(GetScale(), _currentFieldData.StepId, _currentFieldData.StepIncrementId);
             }

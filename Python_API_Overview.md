@@ -406,9 +406,13 @@ an OK button - an error, a warning - is answered for the call instead. The texts
 `messages`, present only when there were any, and are written to the output window; `run_job` and
 `pmx.jobs[...].run()` add them to the refusal of an analysis whose model preparation was refused.
 
-**Units are not converted.** A plain number is a value in the model's unit system, which `get_status`
-reports as `model.unitSystem`. The instructions say so, because nothing else will: 210000 is a correct
-steel modulus in `MM_TON_S_C` and wrong by a factor of a million in `M_KG_S_C`.
+**Units are not converted.** A plain number given to or read from the model is a value in the model's
+unit system, which `get_status` reports as `model.unitSystem`. The instructions say so, because nothing
+else will: 210000 is a correct steel modulus in `MM_TON_S_C` and wrong by a factor of a million in
+`M_KG_S_C`. Everything a result holds - field and history values and their units, result reference
+points and coordinate systems, result field and history outputs - is read and written in that result's
+unit system, `pmx.results.current.unit_system`, which can differ from the model's. Neither depends on
+the displayed view.
 
 ### A skill for a client project
 
@@ -3591,7 +3595,7 @@ Single loaded result file.
 | `name` | Immutable user-visible result name. |
 | `file_name` | Source result file name. |
 | `date_time` | Result file date and time, as an ISO-8601 string in local time without fractions of a second or a time zone, for example `'2026-10-10T14:03:22'`. |
-| `unit_system` | Result unit system. |
+| `unit_system` | Result unit system. Every value of the result, read or given, is in it, whatever the model's unit system and the displayed view. |
 | `steps` | Result steps indexed by result step ID. |
 | `mesh` | Result mesh. |
 | `history_outputs` | Result history outputs indexed by history output name. |
