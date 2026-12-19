@@ -1,0 +1,50 @@
+PMXCADPK - the package of an assembly import (cadn_assembly_write_package / cadn_assembly_read_package)
+
+Version 1. Little endian. Written by the worker (NetGenMesher.exe CAD_IMPORT_PACKAGE, CAD_COMPOUND_PACKAGE,
+CAD_VIS_PACKAGE), read by PrePoMax through cadNative.dll. A reader refuses another version.
+
+Notation: i32/u32/i64/u64 integers, u8 a byte, f64 an IEEE double.
+  str32 = u32 byte count, then the bytes (UTF-8, no terminating zero)
+  str64 = u64 byte count, then the bytes
+  vec<T> = u64 element count, then the elements
+
+File
+  header (32 bytes)
+    8   magic "PMXCADPK"
+    u32 version = 1
+    u32 flags = 0
+    u64 payload length (the bytes between the header and the checksum)
+    u32 number of parts
+    u32 reserved = 0
+  payload: the parts, in the order of the assembly
+  u32 CRC-32 (IEEE, reflected, polynomial 0xEDB88320, as zlib's crc32) of every byte before it
+
+Part
+  i32 kind (cadn_part_kind)      i32 number      i32 parent (-1, or the index of an earlier part)      i32 status
+  str32 legacy name
+  str64 brep text
+  str64 companion text
+  str32 error (empty: none)
+  u8 has vis (0 or 1), then the vis when 1
+
+Vis (pmxcad::VisData, field by field)
+  i32 format version, str32 coordinate system, str32 length unit
+  i32[5] number of solids, shells, faces, edges, vertices
+  u32 number of entities, then per entity: i32 kind (0..4, in non-decreasing order), i32 id,
+      u32 number of properties, then per property: str32 name, i32 value kind (0 text, 1 integers, 2 reals,
+      3 companion line), vec<f64> numbers, str64 text
+  vec<f64> vertex coordinates (3 per vertex)
+  u32 number of face blocks, then per block: i32 face id, i32 triangulated (0/1), i64 first node, i32 number of
+      nodes, i64 first triangle, i32 number of triangles, i32 number of edges, i32 first polyline,
+      i32 number of polylines
+  vec<f64> node coordinates (3 per node)
+  vec<i32> triangle nodes (3 per triangle, 1-based in their block)
+  u32 number of polylines, then per polyline: i32 edge id, i64 first index, i32 number of indices
+  vec<i32> polyline nodes (1-based in their block)
+  i32 number of solids, shells outside solids, free faces, edge occurrences, fallback edges, faces without
+      triangulation
+
+Checks of the reader, before anything is exposed: the magic, the version, the payload length against the file
+size, the checksum, every count and length against the bytes left, the entity counts against the entities, the
+kinds, the parents, every range of a block and a polyline inside its array, every node id of a triangle or a
+polyline inside its block, and no byte left after the last part. Any failure: CADN_ERROR_FILE, no assembly.
