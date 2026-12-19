@@ -10388,6 +10388,7 @@ namespace CaeMesh
                         _elements.Remove(elementId);
                     }
                     // Remove parts
+                    if (_parts[name] is GeometryPart geometryPart) geometryPart.ReleaseLiveShape();
                     _parts.Remove(name);
                     removedPartNamesList.Add(name);
                 }

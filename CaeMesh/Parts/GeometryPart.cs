@@ -53,6 +53,9 @@ namespace CaeMesh
         private double _smallFeatureSize;
         [NonSerialized]
         private int[] _smallFeatureEdgeIds;
+        // Names the live shape of the geometry kernel made from the CAD text; the shape is never stored or copied
+        [NonSerialized]
+        private string _cadFileDataHash;
 
 
         // Properties
@@ -98,11 +101,25 @@ namespace CaeMesh
             }
             set
             {
+                ReleaseLiveShape();
+                _cadFileDataHash = null;
                 if (value == null) _cadFileData = null;
                 else _cadFileData = StringCompressor.CompressString(value);
             }
         }
         public bool IsCADPart { get { return _cadFileData != null; } }
+        /// <summary>
+        /// The hash of the CAD text, which names the live shape of the geometry kernel made from it.
+        /// </summary>
+        public string CADFileDataHash
+        {
+            get
+            {
+                if (_cadFileDataHash == null && _cadFileData != null)
+                    _cadFileDataHash = CadShapeCache.GetTextHash(CADFileData);
+                return _cadFileDataHash;
+            }
+        }
         /// <summary>
         /// The groups of faces of a shell part that are meshed with it but become mesh parts of their own. The faces
         /// of no group stay in the mesh part named after the part.
@@ -276,6 +293,13 @@ namespace CaeMesh
         {
             if (_shellSubParts == null) return new string[0];
             return _shellSubParts.Select(shellSubPart => shellSubPart.Name).ToArray();
+        }
+        /// <summary>
+        /// Releases the live shape of the geometry kernel made from the CAD text, if one was made.
+        /// </summary>
+        public void ReleaseLiveShape()
+        {
+            if (_cadFileDataHash != null) CadShapeCache.Release(_cadFileDataHash);
         }
         //
         public void CADFileDataFromFile(string brepFileName)

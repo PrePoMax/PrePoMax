@@ -9,6 +9,7 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\CadKernel\CadKernel.csproj" />
     <ProjectReference Include="..\CaeGlobals\CaeGlobals.csproj" />
     <ProjectReference Include="..\GmshCommon\GmshCommon.csproj" />
   </ItemGroup>
