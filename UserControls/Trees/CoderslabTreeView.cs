@@ -210,6 +210,7 @@ namespace UserControls
                     // The drop indicator is painted over the tree, so it is restored after every repaint.
                     if (m.Msg == WM_PAINT && _dropInsertionLineNode != null) DrawDropInsertionLine();
                     if (m.Msg == 277 || m.Msg == 276) OnAfterScroll();
+                    if (m.Msg == WM_REFLECT_NOTIFY || TreeViewLabelEditHooks.Pending) TreeViewLabelEditHooks.Update(this);
                 }
             }
             catch (Exception ex) 
@@ -231,6 +232,7 @@ namespace UserControls
         }
         // Drag and drop indicator
         private const int WM_PAINT = 0x000F;
+        private const int WM_REFLECT_NOTIFY = 0x204E;
         private const int _dropInsertionLineHalfHeight = 6;
         private TreeNode _dragOverNode;
         private Color _dragOverNodeBackColor;
