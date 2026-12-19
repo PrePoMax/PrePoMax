@@ -1538,6 +1538,7 @@ namespace PrePoMax
         private void KeyboardHook_KeyDown(KeyboardHook.VKeys vKey)
         {
             if (this != ActiveForm) return;
+            if (ToolStripMenuMode.IsActive) return;
             if (tbOutput.Focused) return;
             if (_modelTree.ContainsFocus) return;
             if (_visibleSidePanel != null && _visibleSidePanel.ContainsFocus) return;

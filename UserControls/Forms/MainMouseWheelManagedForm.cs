@@ -124,8 +124,8 @@ namespace UserControls
                     MouseInteractionOnForm(FromHandle(m.HWnd));
                 }
             }
-            // Prevent arrow keys to change focus from PassThroughControl
-            if (m.Msg == WM_KEYDOWN || m.Msg == WM_KEYUP)
+            // Prevent arrow keys to change focus from PassThroughControl - an active menu takes them to move through it
+            if ((m.Msg == WM_KEYDOWN || m.Msg == WM_KEYUP) && !ToolStripMenuMode.IsActive)
             {
                 //System.Diagnostics.Debug.WriteLine(DateTime.Now + " Focus: " + PassThroughControl.ContainsFocus);
                 if (PassThroughControl != null && PassThroughControl.ContainsFocus)
