@@ -967,6 +967,9 @@ namespace PrePoMax
             _form.ClearResults();
             //
             if (_currentView == ViewGeometryModelResults.Results) _form.Clear3D();
+            // The results view without a result shows the model's units, as before a result was opened
+            if (_currentView == ViewGeometryModelResults.Results && _model != null && _model.UnitSystem != null)
+                ApplyModelUnitSystem();
             //
             ClearAllSelection();
         }
