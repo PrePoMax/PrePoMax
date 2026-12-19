@@ -98,6 +98,7 @@ namespace PrePoMax
         private bool _dialogCreationFailed;
         private DialogCreationFilter _dialogCreationFilter;
         private bool _pythonScriptTookState;
+        private bool _menuDropDownsDisabled;
         private bool _pythonPanelStateApplied;
         private bool _xyPlotPanelStateApplied;
         private bool _advisorPanelStateApplied;
@@ -2383,7 +2384,7 @@ namespace PrePoMax
             tsFile.DisableMouseButtons = !menusActive;
             tsSymbols.Enabled = menusActive; // changing the symbols clears the selection - unwanted during selection
         }
-        private void SetMenuAndToolStripVisibilityBySetState(bool menusActive)
+        private void SetMenuAndToolStripVisibilityBySetState(bool menusActive, bool keepDropDowns)
         {
             // Do not use Enable here - use DisableMouseButtons
             _modelTree.DisableMouse = !menusActive;
@@ -2393,8 +2394,17 @@ namespace PrePoMax
             tsResultDeformation.DisableMouseButtons = !menusActive;
             tsResults.DisableMouseButtons = !menusActive;
             // The drop-downs do not open while busy, so disabling them shows nothing, yet it refuses every item in them
-            // to the keyboard, its shortcut, an accessibility client and a mirror of the item alike
-            SetDropDownsEnabled(menuStripMain.Items, menusActive);
+            // to the keyboard, its shortcut, an accessibility client and a mirror of the item alike. A state that ends
+            // before the user interface thread takes the next message, as a pick, leaves them, which takes 60 of them
+            if (menusActive == _menuDropDownsDisabled && (!keepDropDowns || menusActive))
+            {
+                SetDropDownsEnabled(menuStripMain.Items, menusActive);
+                _menuDropDownsDisabled = !menusActive;
+            }
+        }
+        private static bool IsStateOfUserInterfaceThreadOnly(string stateText)
+        {
+            return stateText == Globals.SelectionText || stateText == Globals.RenderingText;
         }
         private static void SetDropDownsEnabled(ToolStripItemCollection items, bool enabled)
         {
@@ -12736,7 +12746,7 @@ namespace PrePoMax
                 //else _vtk.Left = 100000;
                 //
                 bool menusActive = !working;
-                SetMenuAndToolStripVisibilityBySetState(menusActive);
+                SetMenuAndToolStripVisibilityBySetState(menusActive, IsStateOfUserInterfaceThreadOnly(text));
             });
         }
         public void SetStateReady(string currentText)
