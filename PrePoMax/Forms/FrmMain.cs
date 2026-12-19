@@ -3147,6 +3147,14 @@ namespace PrePoMax
             try
             {
                 _controller.ClearResultsCommand(); // calls this.ClearResults();
+                // With no result left the model is shown, in its units
+                if (_controller.CurrentView == ViewGeometryModelResults.Results && _controller.AllResults.Count == 0)
+                {
+                    FeModel model = _controller.Model;
+                    if (model != null && model.Mesh != null && model.Mesh.Parts.Count > 0)
+                        _controller.CurrentView = ViewGeometryModelResults.Model;
+                    else _controller.CurrentView = ViewGeometryModelResults.Geometry;
+                }
             }
             catch (Exception ex)
             {
