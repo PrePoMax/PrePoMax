@@ -22,6 +22,10 @@ namespace CadKernel
         Cancelled = 7,
         File = 8,
         AccessViolation = 9,
-        LibraryNotLoaded = 100
+        NotImplemented = 10,
+        OperationFailed = 11,
+        LibraryNotLoaded = 100,
+        // An earlier call met an access violation: the kernel refuses every call for the rest of the process
+        Faulted = 101
     }
 }

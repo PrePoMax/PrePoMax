@@ -130,6 +130,7 @@ namespace CadKernel
         }
         private void CheckNotDisposed()
         {
+            CadNativeLibrary.CheckNotFaulted();
             if (_handle.IsClosed) throw new ObjectDisposedException(nameof(CadAssembly));
         }
     }

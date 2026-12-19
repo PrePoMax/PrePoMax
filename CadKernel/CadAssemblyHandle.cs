@@ -29,6 +29,7 @@ namespace CadKernel
         // Methods                                                                                                                  
         protected override bool ReleaseHandle()
         {
+            if (CadNativeLibrary.IsFaulted) return true;
             return CadNativeMethods.cadn_assembly_release(handle) == CadNativeMethods.CADN_OK;
         }
     }

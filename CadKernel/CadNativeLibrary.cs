@@ -30,15 +30,26 @@ namespace CadKernel
         private static CadKernelException _loadException;
         private static int _numOfThreads;
         private static CadNativeMethods.LogCallback _logCallback;
+        private static volatile string _faultMessage;
+        private static volatile string _versionKey;
+        //
+        public const string FatalErrorText = "The geometry kernel met a fatal error and cannot be used for the rest of " +
+                                             "this session. Save the model and restart PrePoMax.";
 
 
-        // Events                                                                                                                   
+        // Events
         // Raised on whichever thread the library reports from; a handler must not throw and must not block
         public static event Action<CadLogLevelEnum, string> LogMessage;
+        // Raised once, on the thread of the call that met the access violation, with the message of the library
+        public static event Action<string> Faulted;
 
 
-        // Properties                                                                                                               
+        // Properties
         public static bool IsLoaded { get { return _loaded; } }
+        // A call met an access violation. OpenCASCADE translated it and the process works on, but the state of the
+        // library is unknown, so every later call is refused until the process ends
+        public static bool IsFaulted { get { return _faultMessage != null; } }
+        public static string FaultMessage { get { return _faultMessage; } }
         public static string LibraryDirectory
         {
             get
@@ -86,6 +97,7 @@ namespace CadKernel
         // Methods                                                                                                                  
         public static void EnsureLoaded()
         {
+            CheckNotFaulted();
             if (_loaded) return;
             lock (_loadLock)
             {
@@ -107,7 +119,7 @@ namespace CadKernel
                     CadNativeMethods.cadn_init_options options = new CadNativeMethods.cadn_init_options();
                     options.struct_size = Marshal.SizeOf<CadNativeMethods.cadn_init_options>();
                     options.num_of_threads = _numOfThreads;
-                    options.translate_signals = 0;
+                    options.reserved = 0;
                     CadMarshal.Check(CadNativeMethods.cadn_init(ref options));
                     //
                     _logCallback = OnLog;
@@ -132,6 +144,39 @@ namespace CadKernel
         {
             EnsureLoaded();
             return CadMarshal.GetString(CadNativeMethods.cadn_get_occt_version);
+        }
+        // The API version and the OpenCASCADE version, which name the reader that qualified a text
+        public static string GetVersionKey()
+        {
+            string versionKey = _versionKey;
+            if (versionKey == null)
+            {
+                versionKey = "api " + CadNativeMethods.ApiVersion + ", OCCT " + GetOcctVersion();
+                _versionKey = versionKey;
+            }
+            return versionKey;
+        }
+        public static void CheckNotFaulted()
+        {
+            string faultMessage = _faultMessage;
+            if (faultMessage != null)
+                throw new CadKernelException(CadStatusEnum.Faulted, FatalErrorText + " The first fatal error: " +
+                                             faultMessage);
+        }
+        internal static void SetFaulted(string message)
+        {
+            lock (_loadLock)
+            {
+                if (_faultMessage != null) return;
+                _faultMessage = string.IsNullOrEmpty(message) ? "access violation" : message;
+            }
+            try
+            {
+                Faulted?.Invoke(_faultMessage);
+            }
+            catch
+            {
+            }
         }
         private static void Load()
         {

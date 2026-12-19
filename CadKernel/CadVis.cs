@@ -56,6 +56,7 @@ namespace CadKernel
         }
         private T Use<T>(Func<IntPtr, T> function)
         {
+            CadNativeLibrary.CheckNotFaulted();
             if (_handle.IsClosed) throw new ObjectDisposedException(nameof(CadVis));
             bool added = false;
             try

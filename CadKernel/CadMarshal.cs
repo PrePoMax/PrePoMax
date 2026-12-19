@@ -28,11 +28,18 @@ namespace CadKernel
 
         // Methods                                                                                                                  
         // Status
+        // An access violation is fatal: the kernel is marked faulted and refuses every later call
         public static void Check(int status)
         {
             if (status == CadNativeMethods.CADN_OK) return;
             CadStatusEnum statusEnum = (CadStatusEnum)status;
-            throw new CadKernelException(statusEnum, statusEnum + ": " + GetLastError());
+            string lastError = GetLastError();
+            if (status == CadNativeMethods.CADN_ERROR_ACCESS_VIOLATION)
+            {
+                CadNativeLibrary.SetFaulted(lastError);
+                throw new CadKernelException(statusEnum, CadNativeLibrary.FatalErrorText + " " + lastError);
+            }
+            throw new CadKernelException(statusEnum, statusEnum + ": " + lastError);
         }
         // Read on the thread of the failed call, right after it, as the library keeps one last error per thread
         public static string GetLastError()
