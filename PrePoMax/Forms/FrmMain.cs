@@ -2334,6 +2334,20 @@ namespace PrePoMax
             tsViews.DisableMouseButtons = !menusActive;
             tsResultDeformation.DisableMouseButtons = !menusActive;
             tsResults.DisableMouseButtons = !menusActive;
+            // The drop-downs do not open while busy, so disabling them shows nothing, yet it refuses every item in them
+            // to the keyboard, its shortcut, an accessibility client and a mirror of the item alike
+            SetDropDownsEnabled(menuStripMain.Items, menusActive);
+        }
+        private static void SetDropDownsEnabled(ToolStripItemCollection items, bool enabled)
+        {
+            foreach (ToolStripItem item in items)
+            {
+                if (item is ToolStripMenuItem menuItem && menuItem.HasDropDown)
+                {
+                    menuItem.DropDown.Enabled = enabled;
+                    SetDropDownsEnabled(menuItem.DropDownItems, enabled);
+                }
+            }
         }
         private void SetMenuAndToolStripVisibilityByAnimation(bool menusActive)
         {
@@ -2816,6 +2830,10 @@ namespace PrePoMax
         }
         private async void ImportFile(bool onlyMaterials)
         {
+            // Reached through the tool bar and the advisor panel as well, which the busy state does not refuse
+            if (IsBusyForUserInput()) return;
+            //
+            bool stateSet = false;
             try
             {
                 if (!_controller.ModelInitialized)
@@ -2840,8 +2858,13 @@ namespace PrePoMax
                     //
                     _controller.ClearErrors();
                     _controller.ClearWarnings();
-                    //
-                    SetStateWorking(Globals.ImportingText);
+                    // Another operation may have started while the file dialog was open
+                    if (!SetStateWorking(Globals.ImportingText))
+                    {
+                        MessageBoxes.ShowWarning("Another task is already running.");
+                        return;
+                    }
+                    stateSet = true;
                     foreach (var file in files)
                     {
                         await _controller.ImportFileAsync(file, onlyMaterials);
@@ -2857,7 +2880,7 @@ namespace PrePoMax
             }
             finally
             {
-                SetStateReady(Globals.ImportingText);
+                if (stateSet) SetStateReady(Globals.ImportingText);
             }
         }
         private static bool IsCADFileToImport(string fileName)
@@ -3667,6 +3690,12 @@ namespace PrePoMax
         private string GetPythonConsoleRefusal(string whatHappened)
         {
             bool isAutomationCall = tsslState.Text == Globals.AutomationText;
+            // Python would act on what the running operation is still changing - a file being opened, say
+            if (!isAutomationCall && IsStateWorking() && !IsStateHeldByPython())
+            {
+                return "PrePoMax is busy (" + tsslState.Text.TrimEnd('.') + "), so " + whatHappened + ". Wait for it " +
+                       "to finish." + Environment.NewLine;
+            }
             if (!isAutomationCall && !PythonEngineManager.IsExecuting) return null;
             //
             if (isAutomationCall)
