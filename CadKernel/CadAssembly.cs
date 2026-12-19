@@ -13,7 +13,9 @@ using System.Runtime.InteropServices;
 namespace CadKernel
 {
     // The result of importing a STEP, IGES or BREP assembly in one pass: per part what the split and visualization
-    // processes would have written into files. The visualizations of the parts belong to the assembly
+    // processes would have written into files. The visualizations of the parts belong to the assembly. GetPartInfo
+    // gives what is light about a part and GetPart copies its texts and its visualization, so a caller holds the heavy
+    // data of one part at a time; an assembly read part by part from its package changes only this class
     public sealed class CadAssembly : IDisposable
     {
         // Variables                                                                                                                
@@ -33,6 +35,60 @@ namespace CadKernel
                                          Func<CadStageEnum, long, long, bool> progress)
         {
             if (fileName == null) throw new ArgumentNullException(nameof(fileName));
+            byte[] nativeFileName = CadMarshal.ToUtf8(fileName);
+            return Run(options, progress, (ref CadNativeMethods.cadn_import_options nativeOptions,
+                                           CadNativeMethods.ProgressCallback callback, out CadAssemblyHandle handle) =>
+                CadNativeMethods.cadn_assembly_import(nativeFileName, ref nativeOptions, callback, IntPtr.Zero,
+                                                      out handle));
+        }
+        // One brep as one compound part: part 0 is the compound, its solids and shells follow
+        public static CadAssembly ImportCompoundText(string brepText, CadImportOptions options,
+                                                     Func<CadStageEnum, long, long, bool> progress)
+        {
+            if (brepText == null) throw new ArgumentNullException(nameof(brepText));
+            byte[] text = CadMarshal.ToUtf8(brepText);
+            return Run(options, progress, (ref CadNativeMethods.cadn_import_options nativeOptions,
+                                           CadNativeMethods.ProgressCallback callback, out CadAssemblyHandle handle) =>
+                CadNativeMethods.cadn_assembly_import_compound_text(text, text.Length - 1, ref nativeOptions, callback,
+                                                                    IntPtr.Zero, out handle));
+        }
+        public static CadAssembly ImportCompoundFile(string fileName, CadImportOptions options,
+                                                     Func<CadStageEnum, long, long, bool> progress)
+        {
+            if (fileName == null) throw new ArgumentNullException(nameof(fileName));
+            byte[] nativeFileName = CadMarshal.ToUtf8(fileName);
+            return Run(options, progress, (ref CadNativeMethods.cadn_import_options nativeOptions,
+                                           CadNativeMethods.ProgressCallback callback, out CadAssemblyHandle handle) =>
+                CadNativeMethods.cadn_assembly_import_compound_file(nativeFileName, ref nativeOptions, callback,
+                                                                    IntPtr.Zero, out handle));
+        }
+        // One brep as one part named "part", with the .colors file beside it when readCompanion
+        public static CadAssembly ImportPartFile(string fileName, bool readCompanion, CadImportOptions options,
+                                                 Func<CadStageEnum, long, long, bool> progress)
+        {
+            if (fileName == null) throw new ArgumentNullException(nameof(fileName));
+            byte[] nativeFileName = CadMarshal.ToUtf8(fileName);
+            return Run(options, progress, (ref CadNativeMethods.cadn_import_options nativeOptions,
+                                           CadNativeMethods.ProgressCallback callback, out CadAssemblyHandle handle) =>
+                CadNativeMethods.cadn_assembly_import_part_file(nativeFileName, readCompanion ? 1 : 0,
+                                                                ref nativeOptions, callback, IntPtr.Zero, out handle));
+        }
+        public static CadAssembly ReadPackage(string fileName)
+        {
+            if (fileName == null) throw new ArgumentNullException(nameof(fileName));
+            CadNativeLibrary.EnsureLoaded();
+            //
+            CadAssemblyHandle handle;
+            int status = CadNativeMethods.cadn_assembly_read_package(CadMarshal.ToUtf8(fileName), out handle);
+            if (status != CadNativeMethods.CADN_OK) handle.Dispose();
+            CadMarshal.Check(status);
+            return new CadAssembly(handle);
+        }
+        private delegate int ImportFunction(ref CadNativeMethods.cadn_import_options options,
+                                            CadNativeMethods.ProgressCallback callback, out CadAssemblyHandle handle);
+        private static CadAssembly Run(CadImportOptions options, Func<CadStageEnum, long, long, bool> progress,
+                                       ImportFunction function)
+        {
             if (options == null) throw new ArgumentNullException(nameof(options));
             CadNativeLibrary.EnsureLoaded();
             //
@@ -47,21 +103,9 @@ namespace CadKernel
             //
             CadProgress nativeProgress = new CadProgress(progress);
             CadAssemblyHandle handle;
-            int status = CadNativeMethods.cadn_assembly_import(CadMarshal.ToUtf8(fileName), ref nativeOptions,
-                                                               nativeProgress.Callback, IntPtr.Zero, out handle);
+            int status = function(ref nativeOptions, nativeProgress.Callback, out handle);
             if (status != CadNativeMethods.CADN_OK) handle.Dispose();
             nativeProgress.Check(status);
-            return new CadAssembly(handle);
-        }
-        public static CadAssembly ReadPackage(string fileName)
-        {
-            if (fileName == null) throw new ArgumentNullException(nameof(fileName));
-            CadNativeLibrary.EnsureLoaded();
-            //
-            CadAssemblyHandle handle;
-            int status = CadNativeMethods.cadn_assembly_read_package(CadMarshal.ToUtf8(fileName), out handle);
-            if (status != CadNativeMethods.CADN_OK) handle.Dispose();
-            CadMarshal.Check(status);
             return new CadAssembly(handle);
         }
 
@@ -85,6 +129,24 @@ namespace CadKernel
                 CadMarshal.Check(CadNativeMethods.cadn_assembly_get_part_count(_handle, out count));
                 return count;
             }
+        }
+        public CadPartInfo GetPartInfo(int index)
+        {
+            lock (_lock)
+            {
+                CheckNotDisposed();
+                CadNativeMethods.cadn_part_info part;
+                CadMarshal.Check(CadNativeMethods.cadn_assembly_get_part(_handle, index, out part));
+                return new CadPartInfo(index, (CadPartKindEnum)part.kind, part.number,
+                                       CadMarshal.FromUtf8(part.legacy_name), part.parent, (CadStatusEnum)part.status,
+                                       part.vis != IntPtr.Zero, CadMarshal.FromUtf8(part.error));
+            }
+        }
+        public CadPartInfo[] GetPartInfos()
+        {
+            CadPartInfo[] infos = new CadPartInfo[GetPartCount()];
+            for (int i = 0; i < infos.Length; i++) infos[i] = GetPartInfo(i);
+            return infos;
         }
         public CadPartData GetPart(int index)
         {

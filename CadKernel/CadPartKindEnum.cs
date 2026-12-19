@@ -17,6 +17,7 @@ namespace CadKernel
         Compound = 1,
         Shell = 2,
         CompoundSolid = 3,
-        CompoundShell = 4
+        CompoundShell = 4,
+        Face = 5
     }
 }

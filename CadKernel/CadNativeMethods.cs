@@ -168,8 +168,10 @@ namespace CadKernel
         public struct cadn_vis_face_block
         {
             public int face_id;
+            public int num_of_edges;
             public long first_node;
             public int num_of_nodes;
+            public int triangulated;
             public long first_triangle;
             public int num_of_triangles;
             public int first_polyline;
@@ -334,6 +336,20 @@ namespace CadKernel
                                                       ProgressCallback progress, IntPtr userData,
                                                       out CadAssemblyHandle assembly);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_assembly_import_compound_text(byte[] text, long length,
+                                                                    ref cadn_import_options options,
+                                                                    ProgressCallback progress, IntPtr userData,
+                                                                    out CadAssemblyHandle assembly);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_assembly_import_compound_file(byte[] fileName, ref cadn_import_options options,
+                                                                    ProgressCallback progress, IntPtr userData,
+                                                                    out CadAssemblyHandle assembly);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_assembly_import_part_file(byte[] fileName, int readCompanion,
+                                                                ref cadn_import_options options,
+                                                                ProgressCallback progress, IntPtr userData,
+                                                                out CadAssemblyHandle assembly);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern int cadn_assembly_get_part_count(CadAssemblyHandle assembly, out int count);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern int cadn_assembly_get_part(CadAssemblyHandle assembly, int index, out cadn_part_info part);
@@ -382,7 +398,9 @@ namespace CadKernel
             CheckOffset<cadn_vis_metadata>("strings_length", 72);
             CheckOffset<cadn_vis_metadata>("strings", 80);
             CheckSize<cadn_vis_face_block>(48);
+            CheckOffset<cadn_vis_face_block>("num_of_edges", 4);
             CheckOffset<cadn_vis_face_block>("first_node", 8);
+            CheckOffset<cadn_vis_face_block>("triangulated", 20);
             CheckOffset<cadn_vis_face_block>("first_triangle", 24);
             CheckOffset<cadn_vis_face_block>("first_polyline", 36);
             CheckSize<cadn_vis_polyline>(24);

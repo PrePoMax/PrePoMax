@@ -102,7 +102,8 @@ namespace CadKernel
                 for (int i = 0; i < faceBlocks.Length; i++)
                 {
                     CadNativeMethods.cadn_vis_face_block faceBlock = nativeFaceBlocks[i];
-                    faceBlocks[i] = new CadVisFaceBlock(faceBlock.face_id,
+                    faceBlocks[i] = new CadVisFaceBlock(faceBlock.face_id, faceBlock.num_of_edges,
+                                                        faceBlock.triangulated != 0,
                                                         CadMarshal.CheckArrayLength(faceBlock.first_node, "nodes"),
                                                         faceBlock.num_of_nodes,
                                                         CadMarshal.CheckArrayLength(faceBlock.first_triangle, "triangles"),
