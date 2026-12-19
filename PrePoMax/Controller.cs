@@ -111,6 +111,7 @@ namespace PrePoMax
         [NonSerialized] protected string _drawSymbolName;
         [NonSerialized] protected List<string> _deferredSymbolFacePrefixesUnderHighlight;
         [NonSerialized] private bool _modelDrawPreparationRequested;
+        [NonSerialized] private bool _fileNamesSettingsSaveFailed;
         [NonSerialized] private Task<PreparedModelDraw> _modelDrawPreparation;
         [NonSerialized] private PreparedModelDraw _preparedModelDraw;
         // Selection
@@ -541,7 +542,7 @@ namespace PrePoMax
                     if (value != _settings.General.LastFileName)
                     {
                         _settings.General.LastFileName = value;
-                        _settings.SaveToFile();
+                        SaveFileNamesSettings();
                     }
                     //
                     if (_settings.General.LastFileName != null)
@@ -4533,7 +4534,7 @@ namespace PrePoMax
         {
             // Settings
             _settings.General.AddRecentFile(fileName);
-            _settings.SaveToFile();
+            SaveFileNamesSettings();
             //
             _form.UpdateRecentFilesThreadSafe();
         }
@@ -4541,9 +4542,25 @@ namespace PrePoMax
         {
             // Settings
             _settings.General.RemoveRecentFile(fileName);
-            _settings.SaveToFile();
+            SaveFileNamesSettings();
             //
             _form.UpdateRecentFilesThreadSafe();
+        }
+        // The last and the recent files are remembered for convenience; a settings file that cannot be written, read-only
+        // or in a folder without write access, must not stop a file from opening or saving, so the output tells it once
+        private void SaveFileNamesSettings()
+        {
+            try
+            {
+                _settings.SaveToFile();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                if (_fileNamesSettingsSaveFailed) return;
+                _fileNamesSettingsSaveFailed = true;
+                _form.WriteDataToOutput("Warning: The last and the recent files could not be saved to the settings. " +
+                                        ex.Message);
+            }
         }
         public void ClearRecentFiles()
         {

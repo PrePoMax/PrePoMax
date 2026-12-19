@@ -217,9 +217,15 @@ namespace PrePoMax
             {
                 // Use a temporary file to save the data and copy it at the end
                 string tmpFileName = Tools.GetNonExistentRandomFileName(Path.GetDirectoryName(fileName), ".tmp");
-                File.WriteAllText(tmpFileName, PmxJsonSerializer.Serialize(ToDictionary()), new UTF8Encoding(false));
-                File.Copy(tmpFileName, fileName, true);
-                File.Delete(tmpFileName);
+                try
+                {
+                    File.WriteAllText(tmpFileName, PmxJsonSerializer.Serialize(ToDictionary()), new UTF8Encoding(false));
+                    File.Copy(tmpFileName, fileName, true);
+                }
+                finally
+                {
+                    if (File.Exists(tmpFileName)) File.Delete(tmpFileName);
+                }
             }
         }
         public void LoadFromFile()
