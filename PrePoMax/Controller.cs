@@ -3497,7 +3497,14 @@ namespace PrePoMax
             else if (cadPartTypes.Count > 0)
             {
                 CadResultGeometry[] results = CreateBrepCompoundPart(GetCadOperationSource(), partNames);
-                //
+                // Without a work directory the user was told so already; a compound that could not be made is said
+                if (results == null)
+                {
+                    string workDirectory = _settings.GetWorkDirectory();
+                    if (workDirectory == null || !Directory.Exists(workDirectory)) return;
+                    throw new CaeException("The compound part of the parts " + string.Join(", ", partNames) +
+                                           " could not be created. See the output window for the details.");
+                }
                 if (results.Length == 1)
                 {
                     CadResultGeometry result = results[0];
@@ -8537,7 +8544,8 @@ namespace PrePoMax
                         CreateAndImportCompoundPart(compoundPart.CreatedFromPartNames, out importedCompoundPartName,
                                                     out importedPartNames);
                         //
-                        SwapCompoundParts(compoundPartName, importedCompoundPartName, true);
+                        if (importedCompoundPartName != null)
+                            SwapCompoundParts(compoundPartName, importedCompoundPartName, true);
                     }
                 }
             }
