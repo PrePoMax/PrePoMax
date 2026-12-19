@@ -81,8 +81,10 @@ namespace CaeMesh
         }
 
         public CompoundGeometryPart(CompoundGeometryPart part)
-            : this(part.Name, part.CreatedFromPartNames, part.SubPartNames)
+            : base((GeometryPart)part)
         {
+            _createdFromPartNames = part._createdFromPartNames?.ToArray();
+            _subPartNames = part._subPartNames?.ToArray();
             _linkedGroupId = part._linkedGroupId;
             _cellSubPartNames = part._cellSubPartNames?.ToArray();
             _cellSubPartIds = part._cellSubPartIds?.ToArray();
@@ -93,7 +95,7 @@ namespace CaeMesh
         // Methods                                                                                                                  
         public override BasePart DeepCopy()
         {
-            return new GeometryPart(this);
+            return new CompoundGeometryPart(this);
         }
         public override PartProperties GetProperties()
         {
