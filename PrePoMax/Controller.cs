@@ -7859,7 +7859,7 @@ namespace PrePoMax
             return jobStatus == JobStatus.OK ? brepFileName : null;
         }
         /// <summary>
-        /// The volume and the center of mass of a compound are those of its sub parts together. The
+        /// The mass properties of a compound are those of its sub parts together. The
         /// bounding box is not recomputed here, since removing the parts does that for every compound.
         /// </summary>
         private void UpdateCompoundPartMassProperties(CompoundGeometryPart compoundPart)
@@ -7872,36 +7872,22 @@ namespace PrePoMax
             }
             SetCompoundPartMassProperties(compoundPart, subParts);
         }
-        // A compound has a volume and a center of mass only when every sub-part has them: a sum over the measured sub-parts
-        // would be presented as the whole compound, so a compound with an unmeasured sub-part is unmeasured as well
+        // A compound is measured only when every sub-part is: a sum over the measured sub-parts would be presented as the
+        // whole compound, so a compound with an unmeasured sub-part is unmeasured as well. The area is the sum of the
+        // areas of the sub-parts, so a face two of them share counts twice, as it does for a part of several solids
         private static void SetCompoundPartMassProperties(CompoundGeometryPart compoundPart, List<BasePart> subParts)
         {
-            double volume = 0;
-            Vec3D centerOfMass = new Vec3D();
-            bool measured = true;
+            List<PartMassProperties> bodies = new List<PartMassProperties>();
             foreach (BasePart subPart in subParts)
             {
                 if (subPart.MassProperties.CenterOfMass == null)
                 {
-                    measured = false;
-                    break;
+                    compoundPart.MassProperties = new PartMassProperties(false);
+                    return;
                 }
-                volume += subPart.MassProperties.Volume;
-                centerOfMass += new Vec3D(subPart.MassProperties.CenterOfMass) * subPart.MassProperties.Volume;
+                bodies.Add(subPart.MassProperties);
             }
-            //
-            PartMassProperties massProperties = compoundPart.MassProperties;
-            if (measured && volume > 0)
-            {
-                massProperties.Volume = volume;
-                massProperties.CenterOfMass = (centerOfMass * (1 / volume)).Coor;
-            }
-            else
-            {
-                massProperties.Volume = 0;
-                massProperties.CenterOfMass = null;
-            }
-            compoundPart.MassProperties = massProperties;
+            compoundPart.MassProperties = PartMassProperties.Combine(bodies);
         }
         public void SwapGeometryPartsDictionaryPositions(string partName1, string partName2,
                                                          out GeometryPart part1, out GeometryPart part2)

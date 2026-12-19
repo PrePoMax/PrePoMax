@@ -48,6 +48,69 @@ namespace CaeMesh
                 InertiaMatrixOrigin = null;
             }
         }
+        /// <summary>
+        /// The properties of several bodies taken together, each of them with a volume and a center of mass. The volumes
+        /// and the areas add up, the center of mass is the mean weighted by volume, and each inertia tensor is moved to
+        /// the origin by the parallel axis theorem, added up and moved back to the common center of mass. A body without
+        /// an inertia tensor leaves the whole without one, and bodies of no volume together leave it unmeasured.
+        /// </summary>
+        public static PartMassProperties Combine(IList<PartMassProperties> bodies)
+        {
+            double volume = 0;
+            double area = 0;
+            double[] firstMoment = new double[3];
+            double[,] inertiaAtOrigin = new double[3, 3];
+            bool hasInertia = true;
+            foreach (PartMassProperties body in bodies)
+            {
+                double[] center = body.CenterOfMass;
+                volume += body.Volume;
+                area += body.Area;
+                for (int i = 0; i < 3; i++) firstMoment[i] += body.Volume * center[i];
+                if (body.InertiaMatrixCG == null)
+                {
+                    hasInertia = false;
+                    continue;
+                }
+                //
+                double radiusSquared = center[0] * center[0] + center[1] * center[1] + center[2] * center[2];
+                for (int row = 0; row < 3; row++)
+                {
+                    for (int column = 0; column < 3; column++)
+                    {
+                        double shift = body.Volume * ((row == column ? radiusSquared : 0) - center[row] * center[column]);
+                        inertiaAtOrigin[row, column] += body.InertiaMatrixCG[row][column] + shift;
+                    }
+                }
+            }
+            if (volume <= 0) return new PartMassProperties(false);
+            //
+            PartMassProperties properties = new PartMassProperties(true);
+            properties.Volume = volume;
+            properties.Area = area;
+            for (int i = 0; i < 3; i++) properties.CenterOfMass[i] = firstMoment[i] / volume;
+            if (!hasInertia)
+            {
+                properties.InertiaMatrixCG = null;
+                properties.InertiaMatrixOrigin = null;
+                return properties;
+            }
+            //
+            double[] centerOfMass = properties.CenterOfMass;
+            double centerRadiusSquared = centerOfMass[0] * centerOfMass[0] + centerOfMass[1] * centerOfMass[1] +
+                                         centerOfMass[2] * centerOfMass[2];
+            for (int row = 0; row < 3; row++)
+            {
+                for (int column = 0; column < 3; column++)
+                {
+                    properties.InertiaMatrixOrigin[row][column] = inertiaAtOrigin[row, column];
+                    double shift = volume * ((row == column ? centerRadiusSquared : 0) -
+                                             centerOfMass[row] * centerOfMass[column]);
+                    properties.InertiaMatrixCG[row][column] = inertiaAtOrigin[row, column] - shift;
+                }
+            }
+            return properties;
+        }
         //public PartMassProperties(PartMassProperties massProperties)
         //{
         //    PartMassProperties copy = new PartMassProperties(true);
