@@ -19,8 +19,8 @@ namespace PrePoMax
         // Methods                                                                                                                  
         // splitCommand is STEP_, IGES_ or BREP_ASSEMBLY_SPLIT_TO_COMPOUNDS. Null when the file could not be split, after
         // the error was shown
-        CadPartData[] ImportAssembly(string assemblyFileName, string splitCommand, int numOfSplitFaces);
+        ICadPartList ImportAssembly(string assemblyFileName, string splitCommand, int numOfSplitFaces);
         // The whole .brep file is one compound, as a compound made of parts or by an operation is
-        CadPartData[] ImportCompound(string brepFileName, int numOfSplitFaces);
+        ICadPartList ImportCompound(string brepFileName, int numOfSplitFaces);
     }
 }

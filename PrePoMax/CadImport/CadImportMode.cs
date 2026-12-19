@@ -8,13 +8,14 @@
 // Contributors:
 
 using System;
+using System.IO;
 
 namespace PrePoMax
 {
     // How a CAD file is imported, chosen for the process by the environment variable PREPOMAX_CAD_IMPORT and stored
-    // nowhere: files (the parts are added from the files the processes write, the default), data-from-files (the
-    // same processes, but the parts are added from their data, as the geometry kernel will give it) or kernel (the
-    // geometry kernel)
+    // nowhere: kernel (the geometry kernel worker, the default when cadNative.dll is in Meshers\Netgen), files (the
+    // parts are added from the files the processes write, the default without it) or data-from-files (the same
+    // processes, the parts added from their data as the kernel gives it; it is also what the kernel falls back to)
     internal static class CadImportMode
     {
         // Variables                                                                                                                
@@ -30,12 +31,24 @@ namespace PrePoMax
         // Static methods                                                                                                           
         public static CadImportModeEnum Parse(string value)
         {
-            if (value == null) return CadImportModeEnum.Files;
+            if (value == null) return GetDefault();
             //
             value = value.Trim().ToLowerInvariant();
             if (value == "data-from-files") return CadImportModeEnum.DataFromFiles;
             else if (value == "kernel") return CadImportModeEnum.Kernel;
-            else return CadImportModeEnum.Files;
+            else if (value == "files") return CadImportModeEnum.Files;
+            else return GetDefault();
+        }
+        private static CadImportModeEnum GetDefault()
+        {
+            try
+            {
+                if (File.Exists(CadKernel.CadNativeLibrary.LibraryPath)) return CadImportModeEnum.Kernel;
+            }
+            catch
+            {
+            }
+            return CadImportModeEnum.Files;
         }
     }
 }

@@ -8,6 +8,7 @@
 // Contributors:
 
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using CadKernel;
@@ -19,8 +20,8 @@ namespace PrePoMax
 {
     // The parts of a CAD file from the geometry kernel. Reading a foreign file can crash OpenCASCADE, so it is read in
     // the worker process: NetGenMesher.exe imports the file in one pass and answers with one package, which is read
-    // here and deleted. The package is a format of our own, validated by the library, so it is read in process, and
-    // the texts in it count as qualified, since the worker read each of them back. When the worker fails or its
+    // here and deleted when the import is done. The package is a format of our own, validated by the library, so it is
+    // read in process, and the texts in it count as qualified, since the worker read each of them back. When the worker fails or its
     // package cannot be read, this import falls back to the file path and says so in the output window
     internal class KernelCadPartSource : ICadPartSource
     {
@@ -46,28 +47,28 @@ namespace PrePoMax
 
 
         // Methods                                                                                                                  
-        public CadPartData[] ImportAssembly(string assemblyFileName, string splitCommand, int numOfSplitFaces)
+        public ICadPartList ImportAssembly(string assemblyFileName, string splitCommand, int numOfSplitFaces)
         {
             string inputArgument = GetFileKindName(splitCommand) + " \"" + assemblyFileName.ToUTF8() + "\"";
             bool cancelled;
-            CadPartData[] parts = ImportPackage(ImportPackageCommand, inputArgument, assemblyFileName, numOfSplitFaces,
+            ICadPartList parts = ImportPackage(ImportPackageCommand, inputArgument, assemblyFileName, numOfSplitFaces,
                                                 out cancelled);
             if (parts != null || cancelled) return parts;
             return _fallbackSource.ImportAssembly(assemblyFileName, splitCommand, numOfSplitFaces);
         }
-        public CadPartData[] ImportCompound(string brepFileName, int numOfSplitFaces)
+        public ICadPartList ImportCompound(string brepFileName, int numOfSplitFaces)
         {
             string inputArgument = "\"" + brepFileName.ToUTF8() + "\"";
             bool cancelled;
-            CadPartData[] parts = ImportPackage(CompoundPackageCommand, inputArgument, brepFileName, numOfSplitFaces,
+            ICadPartList parts = ImportPackage(CompoundPackageCommand, inputArgument, brepFileName, numOfSplitFaces,
                                                 out cancelled);
             if (parts != null) return parts;
             if (cancelled) throw new CaeException("The import of the compound " + brepFileName + " was cancelled.");
             return _fallbackSource.ImportCompound(brepFileName, numOfSplitFaces);
         }
         // <command> <input> <out package> <numSplitFaces> <linear> <relative> <angular> <threads>
-        private CadPartData[] ImportPackage(string command, string inputArgument, string fileName, int numOfSplitFaces,
-                                            out bool cancelled)
+        private ICadPartList ImportPackage(string command, string inputArgument, string fileName, int numOfSplitFaces,
+                                           out bool cancelled)
         {
             cancelled = false;
             string packageFileName = _controller.GetCadWorkerFileName(PackageExtension);
@@ -84,15 +85,19 @@ namespace PrePoMax
                                   (_visParameters.Relative ? 1 : 0) + " " +
                                   _visParameters.AngularDeflection.ToString("R", CultureInfo.InvariantCulture) + " " +
                                   Math.Max(1, Environment.ProcessorCount);
+                Stopwatch watch = Stopwatch.StartNew();
                 JobStatus jobStatus = _controller.RunCadWorker("CadImport", argument);
+                double workerSeconds = watch.Elapsed.TotalSeconds;
                 if (jobStatus == JobStatus.Killed)
                 {
                     cancelled = true;
+                    DeleteFile(packageFileName);
                     return null;
                 }
                 if (jobStatus != JobStatus.OK)
                 {
                     WriteFallback(fileName, "the geometry kernel worker ended with the status " + jobStatus);
+                    DeleteFile(packageFileName);
                     return null;
                 }
                 if (!File.Exists(packageFileName))
@@ -100,28 +105,40 @@ namespace PrePoMax
                     WriteFallback(fileName, "the geometry kernel worker wrote no package");
                     return null;
                 }
-                CadPartData[] parts;
-                using (CadAssembly assembly = CadAssembly.ReadPackage(packageFileName)) parts = assembly.GetParts();
-                foreach (CadPartData part in parts)
+                watch.Restart();
+                CadAssembly assembly = CadAssembly.ReadPackage(packageFileName);
+                CadAssemblyPartList parts;
+                try
                 {
-                    if (!part.Failed && part.BrepText != null) CadShapeCache.MarkQualified(part.BrepText);
+                    parts = new CadAssemblyPartList(assembly, packageFileName);
                 }
+                catch
+                {
+                    assembly.Dispose();
+                    throw;
+                }
+                if (_writeOutput != null)
+                    _writeOutput("The geometry kernel worker imported " + parts.Count + " parts in " +
+                                 workerSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s; the package was read in " +
+                                 watch.Elapsed.TotalSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s." +
+                                 Environment.NewLine);
                 return parts;
             }
             catch (Exception ex)
             {
                 WriteFallback(fileName, "the package of the geometry kernel worker could not be read: " + ex.Message);
+                DeleteFile(packageFileName);
                 return null;
             }
-            finally
+        }
+        private static void DeleteFile(string fileName)
+        {
+            try
             {
-                try
-                {
-                    if (File.Exists(packageFileName)) File.Delete(packageFileName);
-                }
-                catch
-                {
-                }
+                if (File.Exists(fileName)) File.Delete(fileName);
+            }
+            catch
+            {
             }
         }
         private void WriteFallback(string fileName, string reason)

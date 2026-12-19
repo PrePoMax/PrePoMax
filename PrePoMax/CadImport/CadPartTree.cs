@@ -19,20 +19,22 @@ namespace PrePoMax
     internal class CadPartTree
     {
         // Variables                                                                                                                
-        private readonly CadPartData[] _parts;
+        private readonly CadPartInfo[] _parts;
         private readonly int[] _topLevelPartIndices;
         private readonly Dictionary<int, int[]> _subPartIndices;
 
 
         // Properties                                                                                                               
-        public CadPartData[] Parts { get { return _parts; } }
+        public CadPartInfo[] Parts { get { return _parts; } }
 
 
         // Constructor                                                                                                              
-        public CadPartTree(CadPartData[] parts)
+        public CadPartTree(ICadPartList partList)
         {
-            if (parts == null) throw new ArgumentNullException(nameof(parts));
+            if (partList == null) throw new ArgumentNullException(nameof(partList));
             //
+            CadPartInfo[] parts = new CadPartInfo[partList.Count];
+            for (int i = 0; i < parts.Length; i++) parts[i] = partList.GetInfo(i);
             _parts = parts;
             List<int> topLevelPartIndices = new List<int>();
             Dictionary<int, List<int>> subPartIndices = new Dictionary<int, List<int>>();
@@ -70,6 +72,17 @@ namespace PrePoMax
             int[] indices;
             if (_subPartIndices.TryGetValue(partIndex, out indices)) return (int[])indices.Clone();
             return new int[0];
+        }
+        // The parts that carry a visualization in the order they are added: a compound is replaced by its sub parts
+        public int[] GetAddingOrder(int[] partIndices)
+        {
+            List<int> order = new List<int>();
+            foreach (int partIndex in partIndices)
+            {
+                if (_parts[partIndex].Kind == CadPartKindEnum.Compound) order.AddRange(GetAddingOrder(GetSubPartIndices(partIndex)));
+                else order.Add(partIndex);
+            }
+            return order.ToArray();
         }
         private int[] SortByLegacyFileName(List<int> indices)
         {

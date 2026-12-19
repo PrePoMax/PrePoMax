@@ -24,6 +24,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.IO.Ports;
@@ -3252,37 +3253,63 @@ namespace PrePoMax
         }
         private string[] ImportCADAssemblyFromData(string assemblyFileName, string splitCommand)
         {
-            CadPartData[] parts = GetCadPartSource().ImportAssembly(assemblyFileName, splitCommand,
-                                                                    NumOfAutomaticSplitFaces);
-            if (parts == null) return new string[0];
-            //
-            CadPartTree partTree = new CadPartTree(parts);
-            Exception[] visualizationExceptions;
-            FeMesh[] visualizationMeshes = CreateVisualizationMeshes(parts, out visualizationExceptions);
-            return AddCADPartsFromData(assemblyFileName, partTree, partTree.GetTopLevelPartIndices(), visualizationMeshes,
-                                       visualizationExceptions);
+            using (ICadPartList parts = GetCadPartSource().ImportAssembly(assemblyFileName, splitCommand,
+                                                                          NumOfAutomaticSplitFaces))
+            {
+                if (parts == null) return new string[0];
+                //
+                CadPartTree partTree = new CadPartTree(parts);
+                int[] topLevelPartIndices = partTree.GetTopLevelPartIndices();
+                using (CadPartMeshes meshes = CreateCadPartMeshes(parts, partTree, topLevelPartIndices))
+                {
+                    string[] partNames = AddCADPartsFromData(assemblyFileName, partTree, topLevelPartIndices, meshes);
+                    WriteCadPartMeshesTime(meshes, parts.Count);
+                    return partNames;
+                }
+            }
         }
-        private string[] AddCADPartsFromData(string assemblyFileName, CadPartTree partTree, int[] partIndices,
-                                             FeMesh[] visualizationMeshes, Exception[] visualizationExceptions)
+        private CadPartMeshes CreateCadPartMeshes(ICadPartList parts, CadPartTree partTree, int[] partIndices)
         {
-            CadPartData[] parts = partTree.Parts;
+            return new CadPartMeshes(parts, partTree.GetAddingOrder(partIndices), Math.Max(1, Environment.ProcessorCount));
+        }
+        private void WriteCadPartMeshesTime(CadPartMeshes meshes, int numOfParts)
+        {
+            _form.WriteDataToOutput("Visualization meshes of " + numOfParts + " CAD parts built in " +
+                                    meshes.BuildSeconds.ToString("F2", CultureInfo.InvariantCulture) +
+                                    " s (summed over the threads).");
+        }
+        /// <summary>
+        /// Adds the parts in their order; the mesh of a part is taken from the meshes when the part is checked and
+        /// added right after it.
+        /// </summary>
+        private string[] AddCADPartsFromData(string assemblyFileName, CadPartTree partTree, int[] partIndices,
+                                             CadPartMeshes meshes)
+        {
+            CadPartInfo[] parts = partTree.Parts;
+            CadPartMesh partMesh = null;
             return AddCADPartsInOrder(assemblyFileName, partIndices.Length,
                                       i => parts[partIndices[i]].Kind == CadPartKindEnum.Compound,
                                       i =>
                                       {
-                                          ImportCompoundPartFromData(assemblyFileName, partTree, partIndices[i],
-                                                                     visualizationMeshes, visualizationExceptions, null,
-                                                                     null, out string compoundPartName,
+                                          ImportCompoundPartFromData(assemblyFileName, partTree, partIndices[i], meshes,
+                                                                     null, null, out string compoundPartName,
                                                                      out string[] importedPartNames, null, -1);
                                           return importedPartNames;
                                       },
-                                      i => ThrowIfCADPartFailed(parts[partIndices[i]],
-                                                                visualizationExceptions[partIndices[i]]),
-                                      i => ImportCADPartVisualization(visualizationMeshes[partIndices[i]],
-                                                                      parts[partIndices[i]].BrepText),
+                                      i =>
+                                      {
+                                          partMesh = meshes.Take(partIndices[i]);
+                                          ThrowIfCADPartFailed(parts[partIndices[i]], partMesh.Exception);
+                                      },
+                                      i =>
+                                      {
+                                          CadPartMesh taken = partMesh;
+                                          partMesh = null;
+                                          return ImportCADPartVisualization(taken.Mesh, taken.BrepText);
+                                      },
                                       null);
         }
-        private static void ThrowIfCADPartFailed(CadPartData part, Exception visualizationException)
+        private static void ThrowIfCADPartFailed(CadPartInfo part, Exception visualizationException)
         {
             if (part.Failed)
             {
@@ -3291,28 +3318,6 @@ namespace PrePoMax
                 throw new CaeException(error);
             }
             if (visualizationException != null) ExceptionDispatchInfo.Capture(visualizationException).Throw();
-        }
-        private FeMesh[] CreateVisualizationMeshes(CadPartData[] parts, out Exception[] exceptions)
-        {
-            FeMesh[] visualizationMeshes = new FeMesh[parts.Length];
-            Exception[] readExceptions = new Exception[parts.Length];
-            ParallelOptions options = new ParallelOptions();
-            options.MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount);
-            Parallel.For(0, parts.Length, options, index =>
-            {
-                try
-                {
-                    if (parts[index].VisData != null)
-                        visualizationMeshes[index] = FileInOut.Input.VisFileReader.ReadFromVisData(parts[index].VisData);
-                }
-                catch (Exception ex)
-                {
-                    readExceptions[index] = ex;
-                }
-            });
-            //
-            exceptions = readExceptions;
-            return visualizationMeshes;
         }
         //
         public string[] SplitAssembly(string assemblyFileName, string splitCommand,
@@ -3791,33 +3796,35 @@ namespace PrePoMax
                                                     out string[] importedPartNames, string keptCompoundPartName,
                                                     int keptCompoundPartId)
         {
-            CadPartData[] parts = GetCadPartSource().ImportCompound(brepFileName, NumOfAutomaticSplitFaces);
-            CadPartTree partTree = new CadPartTree(parts);
-            int[] topLevelPartIndices = partTree.GetTopLevelPartIndices();
-            if (topLevelPartIndices.Length != 1 || parts[topLevelPartIndices[0]].Kind != CadPartKindEnum.Compound)
-                throw new CaeException("The compound could not be read from the file " + brepFileName + ".");
-            //
-            Exception[] visualizationExceptions;
-            FeMesh[] visualizationMeshes = CreateVisualizationMeshes(parts, out visualizationExceptions);
-            ImportCompoundPartFromData(brepFileName, partTree, topLevelPartIndices[0], visualizationMeshes,
-                                       visualizationExceptions, createdFromPartNames, targetGroupId,
-                                       out compoundPartName, out importedPartNames, keptCompoundPartName,
-                                       keptCompoundPartId);
+            using (ICadPartList parts = GetCadPartSource().ImportCompound(brepFileName, NumOfAutomaticSplitFaces))
+            {
+                CadPartTree partTree = new CadPartTree(parts);
+                int[] topLevelPartIndices = partTree.GetTopLevelPartIndices();
+                if (topLevelPartIndices.Length != 1 ||
+                    partTree.Parts[topLevelPartIndices[0]].Kind != CadPartKindEnum.Compound)
+                    throw new CaeException("The compound could not be read from the file " + brepFileName + ".");
+                //
+                using (CadPartMeshes meshes = CreateCadPartMeshes(parts, partTree, topLevelPartIndices))
+                {
+                    ImportCompoundPartFromData(brepFileName, partTree, topLevelPartIndices[0], meshes,
+                                               createdFromPartNames, targetGroupId, out compoundPartName,
+                                               out importedPartNames, keptCompoundPartName, keptCompoundPartId);
+                }
+            }
         }
         private void ImportCompoundPartFromData(string assemblyFileName, CadPartTree partTree, int compoundPartIndex,
-                                                FeMesh[] visualizationMeshes, Exception[] visualizationExceptions,
-                                                string[] createdFromPartNames, Guid? targetGroupId,
-                                                out string compoundPartName, out string[] importedPartNames,
-                                                string keptCompoundPartName, int keptCompoundPartId)
+                                                CadPartMeshes meshes, string[] createdFromPartNames,
+                                                Guid? targetGroupId, out string compoundPartName,
+                                                out string[] importedPartNames, string keptCompoundPartName,
+                                                int keptCompoundPartId)
         {
-            CadPartData compound = partTree.Parts[compoundPartIndex];
+            CadPartInfo compound = partTree.Parts[compoundPartIndex];
             ThrowIfCADPartFailed(compound, null);
             int[] subPartIndices = partTree.GetSubPartIndices(compoundPartIndex);
-            ImportCompoundPart(() => AddCADPartsFromData(assemblyFileName, partTree, subPartIndices, visualizationMeshes,
-                                                         visualizationExceptions),
-                               compPart => compPart.CADFileData = compound.BrepText, createdFromPartNames,
-                               targetGroupId, out compoundPartName, out importedPartNames, keptCompoundPartName,
-                               keptCompoundPartId);
+            ImportCompoundPart(() => AddCADPartsFromData(assemblyFileName, partTree, subPartIndices, meshes),
+                               compPart => compPart.CADFileData = meshes.GetBrepText(compoundPartIndex),
+                               createdFromPartNames, targetGroupId, out compoundPartName, out importedPartNames,
+                               keptCompoundPartName, keptCompoundPartId);
         }
         /// <summary>
         /// Adds the compound part of a CAD shape: importSubParts adds its solids or shells as parts and

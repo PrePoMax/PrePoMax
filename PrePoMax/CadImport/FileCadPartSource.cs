@@ -34,7 +34,7 @@ namespace PrePoMax
 
 
         // Methods                                                                                                                  
-        public CadPartData[] ImportAssembly(string assemblyFileName, string splitCommand, int numOfSplitFaces)
+        public ICadPartList ImportAssembly(string assemblyFileName, string splitCommand, int numOfSplitFaces)
         {
             string[] fileNames = _controller.SplitAssembly(assemblyFileName, splitCommand, numOfSplitFaces);
             if (fileNames == null) return null;
@@ -50,7 +50,7 @@ namespace PrePoMax
                 DeleteFiles(partFiles.FilesToDelete);
             }
         }
-        public CadPartData[] ImportCompound(string brepFileName, int numOfSplitFaces)
+        public ICadPartList ImportCompound(string brepFileName, int numOfSplitFaces)
         {
             CadPartFiles partFiles = new CadPartFiles();
             try
@@ -97,7 +97,7 @@ namespace PrePoMax
             string[] subPartFileNames = _controller.SplitAssembly(dividedBrepFileName, SplitToPartsCommand, 1);
             if (subPartFileNames != null) AddPartFiles(partFiles, subPartFileNames, compoundIndex, numOfSplitFaces);
         }
-        private CadPartData[] ReadPartFiles(CadPartFiles partFiles)
+        private ICadPartList ReadPartFiles(CadPartFiles partFiles)
         {
             int numOfParts = partFiles.BrepFileNames.Count;
             List<int> partIndices = new List<int>();
@@ -126,7 +126,7 @@ namespace PrePoMax
                 parts[i] = new CadPartData(partFiles.Kinds[i], GetLegacyNumber(legacyName), legacyName,
                                            partFiles.ParentIndices[i], status, brepText, companionText, visData[i], error);
             }
-            return parts;
+            return new CadPartArray(parts);
         }
         // The split processes name a file <stem>_<legacy name>.brep, and the stem of a random file name has no '_'
         private static string GetLegacyName(string fileName)

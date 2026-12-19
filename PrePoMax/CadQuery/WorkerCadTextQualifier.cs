@@ -24,8 +24,10 @@ namespace PrePoMax
     // "CAD_QUALIFY <count>" into the out file before it reads anything, then reads every file with the reader of the
     // kernel under the time limit and appends, flushed after each file, "<number>\t<OK|FAIL>\t<message>" with the
     // 1-based number of the file in the list; on stdout it prints "CAD_QUALIFY <number> of <count>: <path>" before
-    // each file. A file that ends the worker (a crash, a hang the worker or the job time limit ends) is the first one
-    // without an answer: it fails, and the files after it are given to a new run
+    // each file. The worker ends itself after a file that takes longer than the time limit (FAIL "timeout after <s>
+    // s", exit 3) or meets an access violation (FAIL, exit 4); the files after it are given to a new run. When the
+    // answers stop after an OK or there are none, the worker died or was ended while reading the first file without
+    // an answer: that file fails, and the files after it are given to a new run
     internal class WorkerCadTextQualifier : ICadTextQualifier
     {
         // Variables                                                                                                                
@@ -72,7 +74,8 @@ namespace PrePoMax
                         throw new CaeException("The qualification of CAD geometry for the geometry kernel was cancelled.");
                     //
                     bool started;
-                    Dictionary<int, string> answers = ReadAnswers(outFileName, out started);
+                    int lastAnswered;
+                    Dictionary<int, string> answers = ReadAnswers(outFileName, out started, out lastAnswered);
                     if (!started)
                         throw new CaeException("The geometry kernel worker does not qualify CAD geometry (" + Command +
                                                " ended with the status " + jobStatus + ").");
@@ -85,8 +88,12 @@ namespace PrePoMax
                         else unanswered.Add(remaining[i]);
                     }
                     if (unanswered.Count == 0) break;
-                    errors[unanswered[0]] = "the worker ended while reading it, with the status " + jobStatus;
-                    unanswered.RemoveAt(0);
+                    bool stoppedAtFailure = lastAnswered > 0 && answers[lastAnswered] != null;
+                    if (!stoppedAtFailure)
+                    {
+                        errors[unanswered[0]] = "the worker ended while reading it, with the status " + jobStatus;
+                        unanswered.RemoveAt(0);
+                    }
                     remaining = unanswered;
                 }
                 return errors;
@@ -97,10 +104,11 @@ namespace PrePoMax
             }
         }
         // number -> null for OK, else the message
-        private static Dictionary<int, string> ReadAnswers(string outFileName, out bool started)
+        private static Dictionary<int, string> ReadAnswers(string outFileName, out bool started, out int lastAnswered)
         {
             Dictionary<int, string> answers = new Dictionary<int, string>();
             started = false;
+            lastAnswered = 0;
             if (!File.Exists(outFileName)) return answers;
             foreach (string line in File.ReadAllLines(outFileName, Encoding.UTF8))
             {
@@ -116,6 +124,7 @@ namespace PrePoMax
                 string message = fields.Length > 2 ? fields[2].Trim() : "";
                 if (fields[1].Trim() == "OK") answers[number] = null;
                 else answers[number] = message.Length > 0 ? message : "the worker could not read it";
+                lastAnswered = number;
             }
             return answers;
         }
