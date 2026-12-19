@@ -156,6 +156,20 @@ namespace CadKernel
             }
             return versionKey;
         }
+        // Whether the library has a function, for a function a later build adds; false when it cannot be loaded
+        public static bool HasExport(string functionName)
+        {
+            try
+            {
+                EnsureLoaded();
+                IntPtr address;
+                return NativeLibrary.TryGetExport(_module, functionName, out address);
+            }
+            catch (CadKernelException)
+            {
+                return false;
+            }
+        }
         public static void CheckNotFaulted()
         {
             string faultMessage = _faultMessage;
