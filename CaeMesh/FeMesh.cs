@@ -6311,27 +6311,10 @@ namespace CaeMesh
                     if (oldIdNewId.TryGetValue(nodeSet.Labels[i], out nodeId))
                         nodeSet.Labels[i] = nodeId;
                 }
-                // Renumber selection
-                if (nodeSet.CreationData != null)
-                {
-                    foreach (var node in nodeSet.CreationData.Nodes)
-                    {
-                        if (node is SelectionNodeIds snids)
-                        {
-                            if (snids.IsGeometryBased) { }
-                            else if (snids.ItemIds == null) { }
-                            else
-                            {
-                                for (int i = 0; i < snids.ItemIds.Length; i++)
-                                {
-                                    if (oldIdNewId.TryGetValue(snids.ItemIds[i], out nodeId))
-                                        snids.ItemIds[i] = nodeId;
-                                }
-                            }
-                        }
-                    }
-                }
             }
+            // Renumber selections; the map may hold only the merged nodes, so an id it does not hold is kept
+            foreach (var entry in GetRenumberedSelectionIds(vtkSelectItem.Node, oldIdNewId, false, true))
+                entry.Key.ItemIds = entry.Value;
             // Renumber 3D part's nodes, visualization cells and edges
             BasePart part;
             foreach (var entry in _parts)
@@ -6353,80 +6336,51 @@ namespace CaeMesh
         public void RenumberElements(int startId = 0)
         {
             Dictionary<int, int> oldIdNewId = new Dictionary<int, int>();
-            Dictionary<int, FeElement> renumberedElements = new Dictionary<int, FeElement>();
-            int oldId;
             int newId = startId;
-            FeElement newElement;
-            // Renumber elements and fill the lookup map oldIds
             foreach (var entry in _elements)
             {
-                newElement = entry.Value;
-                oldId = entry.Key;
-                //
-                oldIdNewId.Add(oldId, newId);
-                newElement.Id = newId;
-                renumberedElements.Add(newId, newElement);
-                //
+                oldIdNewId.Add(entry.Key, newId);
                 newId++;
             }
-            _elements = renumberedElements;
-            _maxElementId = newId - 1;
-            // Renumber element sets
-            FeElementSet elementSet;
+            // Every id is looked up before the mesh is changed, so that an id the mesh does not hold leaves it unchanged
+            Dictionary<FeElementSet, int[]> elementSetLabels = new Dictionary<FeElementSet, int[]>();
             foreach (var entry in _elementSets)
             {
-                elementSet = entry.Value;
-                if (elementSet.CreatedFromParts) continue;
-                //
-                for (int i = 0; i < elementSet.Labels.Length; i++)
-                {
-                    elementSet.Labels[i] = oldIdNewId[elementSet.Labels[i]];
-                }
-                // Renumber selection
-                if (elementSet.CreationData != null)
-                {                    
-                    foreach (var node in elementSet.CreationData.Nodes)
-                    {
-                        if (node is SelectionNodeIds snids)
-                        {
-                            for (int i = 0; i < snids.ItemIds.Length; i++)
-                            {
-                                snids.ItemIds[i] = oldIdNewId[snids.ItemIds[i]];
-                            }
-                        }
-                    }
-                }
+                if (entry.Value.CreatedFromParts) continue;
+                elementSetLabels.Add(entry.Value, GetRenumberedIds(entry.Value.Labels, oldIdNewId));
             }
-            // Renumber surface faceIds
-            int faceId;
-            FeSurface surface;
+            Dictionary<FeSurface, int[]> surfaceFaceIds = new Dictionary<FeSurface, int[]>();
             foreach (var entry in _surfaces)
             {
-                surface = entry.Value;
-                if (surface.FaceIds != null)
-                {
-                    for (int i = 0; i < surface.FaceIds.Length; i++)
-                    {
-                        faceId = surface.FaceIds[i] % 10;
-                        oldId = surface.FaceIds[i] / 10;
-                        newId = oldIdNewId[oldId];
-                        surface.FaceIds[i] = newId * 10 + faceId;
-                    }
-                }
+                if (entry.Value.FaceIds != null)
+                    surfaceFaceIds.Add(entry.Value, GetRenumberedFaceIds(entry.Value.FaceIds, oldIdNewId));
             }
-            BasePart part;
-            foreach (var entry in _parts)
+            Dictionary<BasePart, int[]> partLabels = new Dictionary<BasePart, int[]>();
+            foreach (var entry in _parts) partLabels.Add(entry.Value, GetRenumberedIds(entry.Value.Labels, oldIdNewId));
+            // A selection by element or element face ids keeps only the elements the mesh still holds
+            List<KeyValuePair<SelectionNodeIds, int[]>> selectionIds =
+                GetRenumberedSelectionIds(vtkSelectItem.Element, oldIdNewId, false, false);
+            selectionIds.AddRange(GetRenumberedSelectionIds(vtkSelectItem.Surface, oldIdNewId, true, false));
+            //
+            Dictionary<int, FeElement> renumberedElements = new Dictionary<int, FeElement>();
+            foreach (var entry in _elements)
             {
-                // Renumber parts
-                part = entry.Value;
-                for (int i = 0; i < part.Labels.Length; i++)
-                {
-                    part.Labels[i] = oldIdNewId[part.Labels[i]];
-                }
-                // Renumber 3D part's visualization cells
-                part.RenumberVisualizationElements(oldIdNewId);
+                newId = oldIdNewId[entry.Key];
+                entry.Value.Id = newId;
+                renumberedElements.Add(newId, entry.Value);
             }
-            _visibilityCache = null;    // the part labels were renumbered in place
+            _elements = renumberedElements;
+            _maxElementId = startId + _elements.Count - 1;
+            //
+            foreach (var entry in elementSetLabels) entry.Key.Labels = entry.Value;
+            foreach (var entry in surfaceFaceIds) entry.Key.FaceIds = entry.Value;
+            foreach (var entry in selectionIds) entry.Key.ItemIds = entry.Value;
+            foreach (var entry in partLabels)
+            {
+                entry.Key.Labels = entry.Value;
+                entry.Key.RenumberVisualizationElements(oldIdNewId);
+            }
+            _visibilityCache = null;    // the part labels were renumbered
             // Renumber node-element map
             if (_nodeIdElementIds == null) return;
             HashSet<int> newIds;
@@ -6437,6 +6391,57 @@ namespace CaeMesh
                 entry.Value.Clear();
                 entry.Value.UnionWith(newIds);
             }
+        }
+        private static int[] GetRenumberedIds(int[] ids, Dictionary<int, int> oldIdNewId)
+        {
+            int[] renumberedIds = new int[ids.Length];
+            for (int i = 0; i < ids.Length; i++) renumberedIds[i] = oldIdNewId[ids[i]];
+            return renumberedIds;
+        }
+        // Face id = 10 * elementId + vtkCellId
+        private static int[] GetRenumberedFaceIds(int[] faceIds, Dictionary<int, int> oldIdNewId)
+        {
+            int[] renumberedFaceIds = new int[faceIds.Length];
+            for (int i = 0; i < faceIds.Length; i++)
+                renumberedFaceIds[i] = oldIdNewId[faceIds[i] / 10] * 10 + faceIds[i] % 10;
+            return renumberedFaceIds;
+        }
+        // The ids of a selection by ids that are not geometry ids are the ids of the item it selects: nodes, elements, element
+        // faces or parts. Only those of the given item are renumbered
+        private List<KeyValuePair<SelectionNodeIds, int[]>> GetRenumberedSelectionIds(vtkSelectItem selectItem,
+                                                                                       Dictionary<int, int> oldIdNewId,
+                                                                                       bool faceIds, bool keepUnmappedIds)
+        {
+            List<Selection> selections = new List<Selection>();
+            foreach (var entry in _nodeSets) selections.Add(entry.Value.CreationData);
+            foreach (var entry in _elementSets) selections.Add(entry.Value.CreationData);
+            foreach (var entry in _surfaces) selections.Add(entry.Value.CreationData);
+            foreach (var entry in _referencePoints) selections.Add(entry.Value.CreationData);
+            //
+            int id;
+            int newId;
+            List<int> renumberedIds;
+            List<KeyValuePair<SelectionNodeIds, int[]>> selectionIds = new List<KeyValuePair<SelectionNodeIds, int[]>>();
+            foreach (var selection in selections)
+            {
+                if (selection == null || selection.SelectItem != selectItem) continue;
+                //
+                foreach (var node in selection.Nodes)
+                {
+                    if (!(node is SelectionNodeIds snids) || snids.IsGeometryBased || snids.ItemIds == null) continue;
+                    //
+                    renumberedIds = new List<int>(snids.ItemIds.Length);
+                    foreach (var itemId in snids.ItemIds)
+                    {
+                        id = faceIds ? itemId / 10 : itemId;
+                        if (oldIdNewId.TryGetValue(id, out newId))
+                            renumberedIds.Add(faceIds ? newId * 10 + itemId % 10 : newId);
+                        else if (keepUnmappedIds) renumberedIds.Add(itemId);
+                    }
+                    selectionIds.Add(new KeyValuePair<SelectionNodeIds, int[]>(snids, renumberedIds.ToArray()));
+                }
+            }
+            return selectionIds;
         }
         public void RenumberParts(HashSet<int> reservedIds)
         {
