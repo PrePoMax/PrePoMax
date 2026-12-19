@@ -21,5 +21,10 @@ namespace PrePoMax
         {
             return false;
         }
+        // Null when the operation is not one of work package C
+        private CadOperationResult RunSolidsAndFaces(CadOperationRequest request, string workDirectory)
+        {
+            return null;
+        }
     }
 }

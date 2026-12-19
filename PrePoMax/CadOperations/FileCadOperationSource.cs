@@ -47,6 +47,9 @@ namespace PrePoMax
                 MessageBoxes.ShowWorkDirectoryError();
                 return CadOperationResult.Failed(null, false);
             }
+            // The commands of work package C give side files and outputs of several kinds, so they pack their result
+            CadOperationResult solidsAndFacesResult = RunSolidsAndFaces(request, workDirectory);
+            if (solidsAndFacesResult != null) return solidsAndFacesResult;
             //
             string[] outputFileNames = null;
             string error = null;
