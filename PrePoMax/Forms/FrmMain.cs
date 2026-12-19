@@ -383,6 +383,12 @@ namespace PrePoMax
 
             return base.ProcessCmdKey(ref msg, keyData);
         }
+        // The busy state disables the mouse on the menus, but Alt and the arrows still open one. Its dialogs would then be
+        // shown on a view that takes no pick until the operation ends, so the menus stay closed as they do for the mouse
+        private void MainMenuDropDown_Opening(object sender, CancelEventArgs e)
+        {
+            if (IsBusyForUserInput()) e.Cancel = true;
+        }
         // Event handling                                                                                                           
         private void FrmMain_Load(object sender, EventArgs e)
         {
@@ -423,6 +429,10 @@ namespace PrePoMax
                 // Menu
                 tsmiColorAnnotations.DropDown.Closing += DropDown_Closing;
                 tsmiViewItems.DropDown.Closing += DropDown_Closing;
+                foreach (ToolStripItem item in menuStripMain.Items)
+                {
+                    if (item is ToolStripMenuItem menuItem) menuItem.DropDown.Opening += MainMenuDropDown_Opening;
+                }
                 // Tree
                 _modelTree = new ModelTree();
                 // Controller
