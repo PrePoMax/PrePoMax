@@ -1,0 +1,173 @@
+// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
+//
+// Licensed under the terms defined in the LICENSE file located in the root directory of this source code.
+//
+// Source code: https://github.com/PrePoMax/PrePoMax
+//
+// Author: Matej Borovinšek
+// Contributors:
+
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+
+namespace CadKernel
+{
+    // Loads cadNative.dll on first use from Meshers\Netgen beside the executable, where it sits with the OpenCASCADE
+    // libraries it depends on. It is loaded by its full path with the search path altered to its own folder, so those
+    // libraries are found there and not in the lib folder or on the PATH, and the DllImport declarations of this
+    // assembly are resolved to that module. Nothing is loaded before the first call
+    public static class CadNativeLibrary
+    {
+        // Variables                                                                                                                
+        private const uint LOAD_WITH_ALTERED_SEARCH_PATH = 0x00000008;
+        private static readonly object _loadLock = new object();
+        private static volatile bool _loaded;
+        private static IntPtr _module;
+        private static string _libraryDirectory;
+        private static CadKernelException _loadException;
+        private static int _numOfThreads;
+        private static CadNativeMethods.LogCallback _logCallback;
+
+
+        // Events                                                                                                                   
+        // Raised on whichever thread the library reports from; a handler must not throw and must not block
+        public static event Action<CadLogLevelEnum, string> LogMessage;
+
+
+        // Properties                                                                                                               
+        public static bool IsLoaded { get { return _loaded; } }
+        public static string LibraryDirectory
+        {
+            get
+            {
+                if (_libraryDirectory != null) return _libraryDirectory;
+                return Path.Combine(Path.GetDirectoryName(Environment.ProcessPath), "Meshers", "Netgen");
+            }
+            set
+            {
+                lock (_loadLock)
+                {
+                    if (_module != IntPtr.Zero)
+                        throw new InvalidOperationException("The folder of cadNative.dll cannot change once it is loaded.");
+                    _libraryDirectory = value;
+                }
+            }
+        }
+        public static string LibraryPath { get { return Path.Combine(LibraryDirectory, CadNativeMethods.LibraryName); } }
+        // The size of the thread pool of OpenCASCADE, a setting of the whole process taken when the library is loaded;
+        // 0 uses every logical processor
+        public static int NumOfThreads
+        {
+            get { return _numOfThreads; }
+            set
+            {
+                lock (_loadLock)
+                {
+                    if (_module != IntPtr.Zero)
+                        throw new InvalidOperationException("The number of threads cannot change once cadNative.dll is " +
+                                                            "loaded.");
+                    _numOfThreads = Math.Max(value, 0);
+                }
+            }
+        }
+
+
+        // Constructors                                                                                                             
+        static CadNativeLibrary()
+        {
+            NativeLibrary.SetDllImportResolver(typeof(CadNativeLibrary).Assembly, Resolve);
+        }
+
+
+        // Methods                                                                                                                  
+        public static void EnsureLoaded()
+        {
+            if (_loaded) return;
+            lock (_loadLock)
+            {
+                if (_loaded) return;
+                if (_loadException != null) throw _loadException;
+                //
+                try
+                {
+                    CadNativeMethods.CheckStructureLayouts();
+                    Load();
+                    //
+                    int apiVersion = CadNativeMethods.cadn_get_api_version();
+                    if (apiVersion != CadNativeMethods.ApiVersion)
+                        throw new CadKernelException(CadStatusEnum.LibraryNotLoaded,
+                                                     "The geometry kernel library has API version " + apiVersion +
+                                                     ", PrePoMax needs version " + CadNativeMethods.ApiVersion + ": " +
+                                                     LibraryPath);
+                    //
+                    CadNativeMethods.cadn_init_options options = new CadNativeMethods.cadn_init_options();
+                    options.struct_size = Marshal.SizeOf<CadNativeMethods.cadn_init_options>();
+                    options.num_of_threads = _numOfThreads;
+                    options.translate_signals = 0;
+                    CadMarshal.Check(CadNativeMethods.cadn_init(ref options));
+                    //
+                    _logCallback = OnLog;
+                    CadMarshal.Check(CadNativeMethods.cadn_set_log_callback(_logCallback, IntPtr.Zero));
+                    _loaded = true;
+                }
+                catch (EntryPointNotFoundException ex)
+                {
+                    _loadException = new CadKernelException(CadStatusEnum.LibraryNotLoaded,
+                                                            "The geometry kernel library lacks a function: " +
+                                                            LibraryPath + " - " + ex.Message, ex);
+                    throw _loadException;
+                }
+                catch (CadKernelException ex)
+                {
+                    _loadException = ex;
+                    throw;
+                }
+            }
+        }
+        public static string GetOcctVersion()
+        {
+            EnsureLoaded();
+            return CadMarshal.GetString(CadNativeMethods.cadn_get_occt_version);
+        }
+        private static void Load()
+        {
+            string path = LibraryPath;
+            if (!File.Exists(path))
+                throw new CadKernelException(CadStatusEnum.LibraryNotLoaded,
+                                             "The geometry kernel library is missing: " + path);
+            IntPtr module = LoadLibraryEx(path, IntPtr.Zero, LOAD_WITH_ALTERED_SEARCH_PATH);
+            if (module == IntPtr.Zero)
+            {
+                string reason = new Win32Exception(Marshal.GetLastWin32Error()).Message;
+                throw new CadKernelException(CadStatusEnum.LibraryNotLoaded,
+                                             "The geometry kernel library could not be loaded: " + path + " - " + reason);
+            }
+            _module = module;
+        }
+        // Every DllImport of cadNative.dll binds to the module loaded by its full path, never to one found by name
+        private static IntPtr Resolve(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
+        {
+            if (libraryName != CadNativeMethods.LibraryName) return IntPtr.Zero;
+            if (_module == IntPtr.Zero)
+                throw new CadKernelException(CadStatusEnum.LibraryNotLoaded,
+                                             "The geometry kernel library was called before it was loaded.");
+            return _module;
+        }
+        private static void OnLog(IntPtr userData, int level, IntPtr message)
+        {
+            try
+            {
+                LogMessage?.Invoke((CadLogLevelEnum)level, CadMarshal.FromUtf8(message));
+            }
+            catch
+            {
+            }
+        }
+        //
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr LoadLibraryEx(string fileName, IntPtr file, uint flags);
+    }
+}
