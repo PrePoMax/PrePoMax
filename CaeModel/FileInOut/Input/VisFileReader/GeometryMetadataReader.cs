@@ -15,6 +15,15 @@ namespace FileInOut.Input
         // Methods
         public static GeometryMetadata Read(string data)
         {
+            return Read(data, false);
+        }
+        // The text from "VIS file format" to the visualization section, which ends after the last entity
+        public static GeometryMetadata ReadGeometryText(string geometryText)
+        {
+            return Read(geometryText, true);
+        }
+        private static GeometryMetadata Read(string data, bool addEntityAtEnd)
+        {
             if (String.IsNullOrEmpty(data)) return null;
             string[] lines = data.Split(new string[] { "\r\n", "\n", "\r" },
                                         StringSplitOptions.None);
@@ -72,6 +81,7 @@ namespace FileInOut.Input
                     }
                 }
             }
+            if (addEntityAtEnd && current != null) entities.Add(current);
             if (version != 2 || entities.Count == 0) return null;
             //
             GeometryMetadata metadata = new GeometryMetadata(version, coordinateSystem, lengthUnit);
