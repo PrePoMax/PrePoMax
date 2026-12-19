@@ -69,6 +69,8 @@ namespace CadKernel
         private CadTransform _transform;
         private bool _inputIsCompound;
         private string _failureError;
+        private CadImportFormEnum _secondaryImportForm;
+        private bool _countBodies;
 
 
         // Properties                                                                                                               
@@ -100,6 +102,16 @@ namespace CadKernel
         // The error of a result whose command failed (it ended with exit code 1) as the processes report it today; null
         // for the text of the source, "The command <command> ended with the status Failed for part '<job name>'."
         public string FailureError { get { return _failureError; } set { _failureError = value; } }
+        // What is made of the outputs that are not results: the pieces a deletion of faces leaves and the files of the
+        // solids a deletion of faces of a compound opened
+        public CadImportFormEnum SecondaryImportForm
+        {
+            get { return _secondaryImportForm; }
+            set { _secondaryImportForm = value; }
+        }
+        // The solids and the shells of each result are counted, as a replace of a split part counts them; the forms
+        // BySolidCount and SurfaceReplace count them always
+        public bool CountBodies { get { return _countBodies; } set { _countBodies = value; } }
 
 
         // Constructor                                                                                                              
@@ -119,6 +131,8 @@ namespace CadKernel
             _numOfVisualizationAttempts = 1;
             _transform = null;
             _failureError = null;
+            _secondaryImportForm = CadImportFormEnum.None;
+            _countBodies = false;
         }
 
 

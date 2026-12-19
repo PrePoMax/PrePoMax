@@ -20,6 +20,9 @@ namespace CadKernel
         Compound = 2,
         BySolidCount = 3,
         PartsOfAssembly = 4,
-        SurfaceReplace = 5
+        SurfaceReplace = 5,
+        // The compound of the solids an operation kept: a compound for more than one solid, a part for one and nothing
+        // for none, as the deletion of the faces of a compound replaces it
+        KeptSolids = 6
     }
 }
