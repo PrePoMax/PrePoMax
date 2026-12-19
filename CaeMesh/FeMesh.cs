@@ -13819,7 +13819,15 @@ namespace CaeMesh
         //
         public void ComputeVolumeArea()
         {
-            foreach (var entry in _parts) ComputeVolumeArea(entry.Value);
+            foreach (var entry in _parts)
+            {
+                // The values of a CAD part come from its metadata and those of a compound from its sub-parts, not from
+                // the triangles of their geometry
+                if (entry.Value is GeometryPart geometryPart &&
+                    (geometryPart.IsCADPart || geometryPart is CompoundGeometryPart)) continue;
+                //
+                ComputeVolumeArea(entry.Value);
+            }
         }
         public void ComputeVolumeArea(BasePart part)
         {
