@@ -254,6 +254,8 @@ namespace CadKernel
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern int cadn_get_last_error(byte[] buffer, int capacity, out int required);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_get_fault_count(out long count);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern int cadn_set_log_callback(LogCallback callback, IntPtr userData);
         // Shapes
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

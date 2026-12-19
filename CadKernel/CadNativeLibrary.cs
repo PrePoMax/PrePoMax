@@ -12,6 +12,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace CadKernel
 {
@@ -38,7 +39,10 @@ namespace CadKernel
 
 
         // Events
-        // Raised on whichever thread the library reports from; a handler must not throw and must not block
+        // Raised on the thread of the library call that logs, with no lock of the library held, so calls on several
+        // threads raise it at the same time: a handler must be thread-safe, must not call the library and should not
+        // throw (a throwing handler is skipped, the others still get the text). It may wait for another thread, the
+        // user interface thread included, since the library holds nothing while it runs
         public static event Action<CadLogLevelEnum, string> LogMessage;
         // Raised once, on the thread of the call that met the access violation, with the message of the library
         public static event Action<string> Faulted;
@@ -158,6 +162,17 @@ namespace CadKernel
                 return false;
             }
         }
+        // The number of fatal faults the library counted in this process (cad_native.h), -1 for a library that does not
+        // count them. For diagnostics only: the policy rests on the status of each call. It answers after a fault too
+        public static long GetFaultCount()
+        {
+            if (!_loaded) EnsureLoaded();
+            IntPtr address;
+            if (!NativeLibrary.TryGetExport(_module, "cadn_get_fault_count", out address)) return -1;
+            long count;
+            if (CadNativeMethods.cadn_get_fault_count(out count) != CadNativeMethods.CADN_OK) return -1;
+            return count;
+        }
         public static string GetOcctVersion()
         {
             EnsureLoaded();
@@ -246,14 +261,30 @@ namespace CadKernel
                                              "The geometry kernel library was called before it was loaded.");
             return _module;
         }
+        // The handlers are read once, so a handler added or removed on another thread meanwhile neither breaks the call
+        // nor is called half; the message is valid only during the call and is copied first
         private static void OnLog(IntPtr userData, int level, IntPtr message)
         {
+            Action<CadLogLevelEnum, string> handlers = Volatile.Read(ref LogMessage);
+            if (handlers == null) return;
+            string text;
             try
             {
-                LogMessage?.Invoke((CadLogLevelEnum)level, CadMarshal.FromUtf8(message));
+                text = CadMarshal.FromUtf8(message);
             }
             catch
             {
+                return;
+            }
+            foreach (Action<CadLogLevelEnum, string> handler in handlers.GetInvocationList())
+            {
+                try
+                {
+                    handler((CadLogLevelEnum)level, text);
+                }
+                catch
+                {
+                }
             }
         }
         //
