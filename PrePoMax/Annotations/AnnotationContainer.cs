@@ -463,6 +463,12 @@ namespace PrePoMax
         }
         public void RemoveAllResultArrowAnnotations()
         {
+            // A widget is drawn again under its name by the view that owns it, so one a geometry or model annotation
+            // shares a name with is back when that view is shown
+            string[] resultAnnotationNames = _allResultsAnnotations.Values.SelectMany(annotations => annotations.Keys)
+                                                                    .Distinct().ToArray();
+            AnnotationBase.Controller.Form.RemoveArrowWidgets(resultAnnotationNames);
+            AnnotationBase.Controller.Form.RemoveMeasurementAnnotations(resultAnnotationNames);
             _allResultsAnnotations.Clear();
             RemoveMinMaxAnnotationWidgets();
             //
