@@ -58,6 +58,7 @@ namespace PrePoMax
         private static FrmMain _mainForm;
         private static CommandLineOptions _cmdOptions;
         private static string _jitProfileFileName;
+        private static Mutex _sharedHistoryFileClaim;
         private static System.Threading.Timer _timeoutTimer;
         private static ConsoleCtrlHandler _consoleCtrlHandler;
         private static EventWaitHandle _cancelEvent;
@@ -221,6 +222,40 @@ namespace PrePoMax
                 using (process) processIds.Add(process.Id);
             }
             return processIds;
+        }
+        // The recovery file of one session at a time is the shared history file next to the executable; a session started
+        // next to a running one would offer to recover the running session's file and then write over it and delete it.
+        // The claim is held until the process ends, also by a crash, so the next start still finds the file to recover
+        public static bool TryClaimSharedHistoryFile()
+        {
+            if (_sharedHistoryFileClaim != null) return true;
+            //
+            byte[] folderHash = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Tools.GetStartupPath().ToLowerInvariant()));
+            string name = "Global\\PrePoMax.History." + Convert.ToHexString(folderHash);
+            Mutex claim = null;
+            try
+            {
+                claim = new Mutex(false, name);
+                bool claimed;
+                try
+                {
+                    claimed = claim.WaitOne(0);
+                }
+                catch (AbandonedMutexException)
+                {
+                    claimed = true;
+                }
+                if (claimed)
+                {
+                    _sharedHistoryFileClaim = claim;
+                    return true;
+                }
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException ||
+                                       ex is WaitHandleCannotBeOpenedException) { }
+            //
+            claim?.Dispose();
+            return false;
         }
         private static void SetCultureAndLanguage()
         {

@@ -331,8 +331,9 @@ namespace PrePoMax
             // A session an agent drives without a window runs next to the user's own, which keeps its recovery file
             // in the same folder, so it writes a file of its own and deletes only that one when it closes. So does a
             // batch run, which goes on as an ordinary session with -x No and would then write and delete the file
-            // of the user's session
-            if (_cmdOptions.GetIsHiddenAutomationSession() || _cmdOptions.GetIsBatchMode())
+            // of the user's session. So does a session started while another one of the same folder runs
+            if (_cmdOptions.GetIsHiddenAutomationSession() || _cmdOptions.GetIsBatchMode() ||
+                !Program.TryClaimSharedHistoryFile())
             {
                 Globals.HistoryFileName = Path.GetFileNameWithoutExtension(Globals.HistoryFileName) + "." +
                                           Process.GetCurrentProcess().Id + Path.GetExtension(Globals.HistoryFileName);
