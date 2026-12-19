@@ -86,6 +86,8 @@ namespace CaeGlobals
         [PmxKey(28)] private string _absoluteZero = "0 K";
         [PmxKey(29)] private string _stefanBoltzmann = "5.67038E-8 kg/(s^3*°C^4)";
         [PmxKey(30)] private string _newtonGravity = "6.67430E-11 N*m^2/kg^2";
+        //
+        private static Task _unitTypesInitialization;
 
 
         // Properties                                                                                                               
@@ -408,6 +410,12 @@ namespace CaeGlobals
         public UnitSystem(UnitSystemType unitSystemType)
         {
             SetUnits(unitSystemType);
+            SetConverterUnits();
+        }
+        private UnitSystem(UnitSystemType unitSystemType, bool initializeUnitTypes)
+        {
+            SetUnits(unitSystemType);
+            WriteConverterUnits();
         }
         // ISerialization
         public UnitSystem(SerializationInfo info, StreamingContext context)
@@ -428,6 +436,17 @@ namespace CaeGlobals
             }
             //
             SetUnits(unitSystemType);
+            SetConverterUnits();
+        }
+
+
+        // Static methods                                                                                                           
+        // The first unit system initializes the types of the units, which takes a while, so one is created on another thread
+        // at the start. The units of every unit system set later wait for it, so that its units are never left in the
+        // static converters
+        public static void StartUnitTypesInitialization()
+        {
+            _unitTypesInitialization = Task.Run(() => new UnitSystem(UnitSystemType.MM_TON_S_C, true));
         }
 
 
@@ -604,10 +623,15 @@ namespace CaeGlobals
                 default:
                     break;
             }
-            //
-            SetConverterUnits();
         }
         public void SetConverterUnits()
+        {
+            Task unitTypesInitialization = _unitTypesInitialization;
+            if (unitTypesInitialization != null && !unitTypesInitialization.IsCompleted) unitTypesInitialization.Wait();
+            //
+            WriteConverterUnits();
+        }
+        private void WriteConverterUnits()
         {
             // Base units
             StringLengthConverter.SetUnit = LengthUnitAbbreviation;

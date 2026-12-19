@@ -1179,6 +1179,9 @@ namespace PrePoMax
             if (_model != null && _model.Mesh != null && _model.Mesh.Parts.Count > 0)
                 _currentView = ViewGeometryModelResults.Model;
             else if (_allResults.Count > 0) _currentView = ViewGeometryModelResults.Results;
+            // The menus of the view are usable from here on, before it is drawn, so its units are put in force now
+            if (_currentView == ViewGeometryModelResults.Results) _allResults.CurrentResult.UnitSystem.SetConverterUnits();
+            else _model.UnitSystem.SetConverterUnits();
             // Set view
             _form.SetCurrentView(_currentView);
             // Regenerate tree
@@ -2613,6 +2616,9 @@ namespace PrePoMax
                 }
                 //
                 model.UpdateMeshPartsElementTypes(true);
+                // The model is read without its constructors, so its units are put in force here, as the reading of
+                // a legacy file does, before anything evaluates or writes a value in them
+                model.UnitSystem.SetConverterUnits();
                 UpdateNCalcParameters(false);
                 return document;
             }
