@@ -402,7 +402,7 @@ namespace CadKernel
             for (int i = 0; i < values.Length; i++) result[i] = values[i] != 0;
             return result;
         }
-        private static unsafe CadNativeMethods.cadn_transform ToNative(CadTransform transform)
+        internal static unsafe CadNativeMethods.cadn_transform ToNative(CadTransform transform)
         {
             double[] point = CheckVector(transform.Point, nameof(transform.Point));
             double[] direction = CheckVector(transform.Direction, nameof(transform.Direction));

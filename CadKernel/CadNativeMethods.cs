@@ -37,6 +37,94 @@ namespace CadKernel
         public const int CADN_ERROR_ACCESS_VIOLATION = 9;
         public const int CADN_ERROR_NOT_IMPLEMENTED = 10;
         public const int CADN_ERROR_OPERATION_FAILED = 11;
+        // cad_native_operations.h
+        public const int OperationsApiVersion = 1;
+        //
+        public const int CADN_OP_IMPORT = 0;
+        public const int CADN_OP_TRANSFORM = 1;
+        public const int CADN_OP_REVERSE_FACES = 2;
+        public const int CADN_OP_SOLID_TO_SHELL = 3;
+        public const int CADN_OP_SHELL_TO_SOLID = 4;
+        public const int CADN_OP_OFFSET_FACES = 5;
+        public const int CADN_OP_SPLIT = 6;
+        public const int CADN_OP_SPLIT_PREVIEW = 7;
+        public const int CADN_OP_SPLIT_FACE_TWO_POINTS = 8;
+        public const int CADN_OP_SPLIT_CLOSED_FACES = 9;
+        public const int CADN_OP_DEFEATURE = 10;
+        public const int CADN_OP_DEFEATURE_COMPOUND = 11;
+        public const int CADN_OP_REMOVE_FACES = 12;
+        public const int CADN_OP_REMOVE_COMPOUND_FACES = 13;
+        public const int CADN_OP_FUSE_FACES = 14;
+        public const int CADN_OP_REPAIR = 15;
+        public const int CADN_OP_REPAIR_PREVIEW = 16;
+        public const int CADN_OP_MERGE_SOLIDS = 17;
+        public const int CADN_OP_REMOVE_SOLIDS = 18;
+        public const int CADN_OP_COMPOUND = 19;
+        public const int CADN_OP_ASSEMBLY = 20;
+        public const int CADN_OP_STEP_ASSEMBLY = 21;
+        public const int CADN_OP_SAVE_STEP = 22;
+        //
+        public const int CADN_INPUT_SHAPE = 0;
+        public const int CADN_INPUT_TOOL_SOURCE = 1;
+        public const int CADN_INPUT_FILE = 2;
+        //
+        public const int CADN_KEY_IDS = 1;
+        public const int CADN_KEY_FACE_GROUPS = 2;
+        public const int CADN_KEY_OFFSET = 3;
+        public const int CADN_KEY_REPAIR_OPTIONS = 4;
+        public const int CADN_KEY_TOLERANCE = 5;
+        public const int CADN_KEY_NUM_OF_SPLIT_FACES = 6;
+        public const int CADN_KEY_TRANSFORM_INTS = 7;
+        public const int CADN_KEY_TRANSFORM_REALS = 8;
+        public const int CADN_KEY_TRANSFORM_DEFINITION = 9;
+        public const int CADN_KEY_TWO_POINTS_FACE = 10;
+        public const int CADN_KEY_TWO_POINTS = 11;
+        public const int CADN_KEY_SPLIT_TOOL_DEFINITION = 20;
+        public const int CADN_KEY_TOOL_TYPE = 21;
+        public const int CADN_KEY_SPLIT_TARGET = 22;
+        public const int CADN_KEY_FUZZY_VALUE = 23;
+        public const int CADN_KEY_TOOL_OFFSET = 24;
+        public const int CADN_KEY_EXTENT = 25;
+        public const int CADN_KEY_PLANE_ORIGIN = 26;
+        public const int CADN_KEY_PLANE_NORMAL = 27;
+        public const int CADN_KEY_POINT_1 = 28;
+        public const int CADN_KEY_POINT_2 = 29;
+        public const int CADN_KEY_EXTRUSION_OFFSET = 30;
+        public const int CADN_KEY_EXTRUSION_VECTOR = 31;
+        public const int CADN_KEY_SOLID_IDS = 32;
+        public const int CADN_KEY_TOOL_FACE_GROUPS = 33;
+        public const int CADN_KEY_TOOL_EDGE_GROUPS = 34;
+        public const int CADN_KEY_TARGET_FACE_GROUPS = 35;
+        public const int CADN_KEY_OUTPUT_NAME = 50;
+        public const int CADN_KEY_DIVIDED_NAME = 51;
+        public const int CADN_KEY_TARGET_FILE = 52;
+        public const int CADN_KEY_COMMAND_LINE = 60;
+        //
+        public const int CADN_IMPORT_NONE = 0;
+        public const int CADN_IMPORT_PART = 1;
+        public const int CADN_IMPORT_COMPOUND = 2;
+        public const int CADN_IMPORT_AUTO = 3;
+        public const int CADN_IMPORT_PARTS_OF_ASSEMBLY = 4;
+        public const int CADN_IMPORT_KEPT_SOLIDS = 5;
+        //
+        public const int CADN_OUTPUT_RESULT = 0;
+        public const int CADN_OUTPUT_PATTERN_COPY = 1;
+        public const int CADN_OUTPUT_PIECE = 2;
+        public const int CADN_OUTPUT_OPENED_SOLID = 3;
+        //
+        public const int CADN_OP_ARRAY_SPLIT_ORIGINS = 0;
+        public const int CADN_OP_ARRAY_COMPOUND_ORIGIN_OFFSETS = 1;
+        public const int CADN_OP_ARRAY_COMPOUND_ORIGINS = 2;
+        public const int CADN_OP_ARRAY_REMOVED_REPEATED_SOLIDS = 3;
+        public const int CADN_OP_ARRAY_PIECES = 4;
+        public const int CADN_OP_ARRAY_OPENED = 5;
+        public const int CADN_OP_ARRAY_REMOVED = 6;
+        public const int CADN_OP_ARRAY_INPUT_BODY_COUNTS = 7;
+        //
+        public const int CADN_HISTORY_KEPT = 0;
+        public const int CADN_HISTORY_MODIFIED = 1;
+        public const int CADN_HISTORY_DELETED = 2;
+        public const int CADN_HISTORY_UNKNOWN = 3;
 
 
         // Callbacks
@@ -241,6 +329,71 @@ namespace CadKernel
             public IntPtr vis;
             public IntPtr error;
         }
+        // cad_native_operations.h
+        [StructLayout(LayoutKind.Sequential)]
+        public struct cadn_op_follow_up
+        {
+            public int struct_size;
+            public int num_of_split_faces;
+            public int divide_after;
+            public int import_form;
+            public int secondary_import_form;
+            public int count_bodies;
+            public int count_input_bodies;
+            public int no_history;
+            public cadn_vis_parameters vis;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct cadn_op_result_info
+        {
+            public int operation;
+            public int status;
+            public int exit_code;
+            public int num_of_outputs;
+            public int num_of_log_entries;
+            public int has_preview;
+            public int num_of_files;
+            public IntPtr error;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct cadn_op_output_info
+        {
+            public int role;
+            public int index;
+            public int source_solid;
+            public int divided;
+            public int import_form;
+            public int num_of_solids;
+            public int num_of_shells;
+            public int reserved;
+            public IntPtr brep_text;
+            public long brep_text_length;
+            public IntPtr parts;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct cadn_op_preview
+        {
+            public int num_of_polylines;
+            public IntPtr polyline_lengths;
+            public long num_of_points;
+            public IntPtr points;
+            public int num_of_vertices;
+            public IntPtr vertices;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct cadn_op_history
+        {
+            public int input;
+            public int output;
+            public int kind;
+            public int completeness;
+            public int num_of_old_ids;
+            public IntPtr offsets;
+            public IntPtr new_ids;
+            public IntPtr states;
+            public int num_of_generated;
+            public IntPtr generated_ids;
+        }
 
 
         // Methods
@@ -382,6 +535,56 @@ namespace CadKernel
         public static extern int cadn_assembly_read_package(byte[] fileName, out CadAssemblyHandle assembly);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern int cadn_assembly_release(IntPtr assembly);
+        // Operations as one request (cad_native_operations.h). A library without them lacks cadn_op_get_api_version
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_get_api_version();
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_request_create(int operation, out IntPtr request);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_request_release(IntPtr request);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_request_add_input(IntPtr request, int role, int key, byte[] name, byte[] brepText,
+                                                           long brepLength, byte[] companionText, long companionLength);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_request_set_ints(IntPtr request, int key, int[] values, long count);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_request_set_reals(IntPtr request, int key, double[] values, long count);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_request_set_text(IntPtr request, int key, byte[] text, long length);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_request_set_transform(IntPtr request, ref cadn_transform transform);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_request_set_follow_up(IntPtr request, ref cadn_op_follow_up followUp);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_request_write(IntPtr request, byte[] fileName);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_request_read(byte[] fileName, out IntPtr request);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_run(IntPtr request, ProgressCallback progress, IntPtr userData, out IntPtr result);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_result_get_info(IntPtr result, out cadn_op_result_info info);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_result_get_file(IntPtr result, int index, out IntPtr name, out IntPtr bytes,
+                                                         out long length, out int textMode);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_result_get_log_entry(IntPtr result, int index, out int level, out IntPtr text,
+                                                              out long length);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_result_get_output(IntPtr result, int index, out cadn_op_output_info output);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_result_get_array(IntPtr result, int array, out IntPtr values, out long count);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_result_get_preview(IntPtr result, out cadn_op_preview preview);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_result_get_history_count(IntPtr result, out int count);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_result_get_history(IntPtr result, int index, out cadn_op_history history);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_result_write(IntPtr result, byte[] fileName);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_result_read(byte[] fileName, out IntPtr result);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int cadn_op_result_release(IntPtr result);
         // Layout
         public static void CheckStructureLayouts()
         {
@@ -444,6 +647,45 @@ namespace CadKernel
             CheckSize<cadn_part_info>(72);
             CheckOffset<cadn_part_info>("legacy_name", 16);
             CheckOffset<cadn_part_info>("error", 64);
+            // cad_native_operations.h (static_asserts of cadNative's OperationLayout.cxx)
+            CheckSize<cadn_op_follow_up>(64);
+            CheckOffset<cadn_op_follow_up>("num_of_split_faces", 4);
+            CheckOffset<cadn_op_follow_up>("divide_after", 8);
+            CheckOffset<cadn_op_follow_up>("import_form", 12);
+            CheckOffset<cadn_op_follow_up>("secondary_import_form", 16);
+            CheckOffset<cadn_op_follow_up>("count_bodies", 20);
+            CheckOffset<cadn_op_follow_up>("count_input_bodies", 24);
+            CheckOffset<cadn_op_follow_up>("no_history", 28);
+            CheckOffset<cadn_op_follow_up>("vis", 32);
+            CheckSize<cadn_op_result_info>(40);
+            CheckOffset<cadn_op_result_info>("exit_code", 8);
+            CheckOffset<cadn_op_result_info>("num_of_log_entries", 16);
+            CheckOffset<cadn_op_result_info>("has_preview", 20);
+            CheckOffset<cadn_op_result_info>("num_of_files", 24);
+            CheckOffset<cadn_op_result_info>("error", 32);
+            CheckSize<cadn_op_output_info>(56);
+            CheckOffset<cadn_op_output_info>("import_form", 16);
+            CheckOffset<cadn_op_output_info>("num_of_solids", 20);
+            CheckOffset<cadn_op_output_info>("reserved", 28);
+            CheckOffset<cadn_op_output_info>("brep_text", 32);
+            CheckOffset<cadn_op_output_info>("brep_text_length", 40);
+            CheckOffset<cadn_op_output_info>("parts", 48);
+            CheckSize<cadn_op_preview>(48);
+            CheckOffset<cadn_op_preview>("polyline_lengths", 8);
+            CheckOffset<cadn_op_preview>("num_of_points", 16);
+            CheckOffset<cadn_op_preview>("points", 24);
+            CheckOffset<cadn_op_preview>("num_of_vertices", 32);
+            CheckOffset<cadn_op_preview>("vertices", 40);
+            CheckSize<cadn_op_history>(64);
+            CheckOffset<cadn_op_history>("output", 4);
+            CheckOffset<cadn_op_history>("kind", 8);
+            CheckOffset<cadn_op_history>("completeness", 12);
+            CheckOffset<cadn_op_history>("num_of_old_ids", 16);
+            CheckOffset<cadn_op_history>("offsets", 24);
+            CheckOffset<cadn_op_history>("new_ids", 32);
+            CheckOffset<cadn_op_history>("states", 40);
+            CheckOffset<cadn_op_history>("num_of_generated", 48);
+            CheckOffset<cadn_op_history>("generated_ids", 56);
         }
         private static void CheckSize<T>(int size) where T : struct
         {

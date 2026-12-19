@@ -21,6 +21,7 @@ namespace CadKernel
         private readonly bool _cancelled;
         private readonly string _error;
         private readonly string[] _log;
+        private readonly CadLogLevelEnum[] _logLevels;
         private readonly CadOperationOutput[] _outputs;
         private readonly Dictionary<CadOperationArrayEnum, int[]> _arrays;
         private readonly double[][][] _previewPolylines;
@@ -34,21 +35,36 @@ namespace CadKernel
         public bool Cancelled { get { return _cancelled; } }
         public string Error { get { return _error; } }
         public string[] Log { get { return _log; } }
+        // The level of each text of Log: Text for what the commands print to stdout, Error for stderr
+        public CadLogLevelEnum[] LogLevels { get { return _logLevels; } }
         public CadOperationOutput[] Outputs { get { return _outputs; } }
         public double[][][] PreviewPolylines { get { return _previewPolylines; } }
         public double[][] PreviewPoints { get { return _previewPoints; } }
         public CadOperationHistory[] History { get { return _history; } }
 
 
-        // Constructor                                                                                                              
+        // Constructors                                                                                                             
         public CadOperationResult(CadStatusEnum status, bool cancelled, string error, string[] log,
                                   CadOperationOutput[] outputs, Dictionary<CadOperationArrayEnum, int[]> arrays,
                                   double[][][] previewPolylines, double[][] previewPoints, CadOperationHistory[] history)
+            : this(status, cancelled, error, log, null, outputs, arrays, previewPolylines, previewPoints, history)
+        {
+        }
+        public CadOperationResult(CadStatusEnum status, bool cancelled, string error, string[] log,
+                                  CadLogLevelEnum[] logLevels, CadOperationOutput[] outputs,
+                                  Dictionary<CadOperationArrayEnum, int[]> arrays, double[][][] previewPolylines,
+                                  double[][] previewPoints, CadOperationHistory[] history)
         {
             _status = status;
             _cancelled = cancelled;
             _error = error;
             _log = log ?? new string[0];
+            if (logLevels == null || logLevels.Length != _log.Length)
+            {
+                logLevels = new CadLogLevelEnum[_log.Length];
+                for (int i = 0; i < logLevels.Length; i++) logLevels[i] = CadLogLevelEnum.Text;
+            }
+            _logLevels = logLevels;
             _outputs = outputs ?? new CadOperationOutput[0];
             _arrays = arrays ?? new Dictionary<CadOperationArrayEnum, int[]>();
             _previewPolylines = previewPolylines;

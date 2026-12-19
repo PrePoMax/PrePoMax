@@ -75,6 +75,13 @@ namespace CadKernel
                 CadNativeMethods.cadn_assembly_import_part_file(nativeFileName, readCompanion ? 1 : 0,
                                                                 ref nativeOptions, callback, IntPtr.Zero, out handle));
         }
+        // The parts of an output of an operation result, which the result owns: the assembly is valid while the result
+        // is and is never released by this object
+        internal static CadAssembly FromResultParts(IntPtr parts)
+        {
+            if (parts == IntPtr.Zero) throw new ArgumentNullException(nameof(parts));
+            return new CadAssembly(new CadAssemblyHandle(parts, false));
+        }
         public static CadAssembly ReadPackage(string fileName)
         {
             if (fileName == null) throw new ArgumentNullException(nameof(fileName));

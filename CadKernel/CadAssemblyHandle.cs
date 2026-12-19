@@ -12,7 +12,8 @@ using System.Runtime.InteropServices;
 
 namespace CadKernel
 {
-    // Owns a cadn_assembly of the library and releases it with cadn_assembly_release
+    // Owns a cadn_assembly of the library and releases it with cadn_assembly_release, or borrows one that another
+    // object of the library owns (the parts of an operation result), which it never releases
     public sealed class CadAssemblyHandle : SafeHandle
     {
         // Properties                                                                                                               
@@ -23,6 +24,11 @@ namespace CadKernel
         public CadAssemblyHandle()
             : base(IntPtr.Zero, true)
         {
+        }
+        internal CadAssemblyHandle(IntPtr handle, bool ownsHandle)
+            : base(IntPtr.Zero, ownsHandle)
+        {
+            SetHandle(handle);
         }
 
 
