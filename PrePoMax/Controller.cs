@@ -10952,7 +10952,7 @@ namespace PrePoMax
             return brepFileName + ".edges";
         }
         // The edges the mesher wrote for a preview, each one as the points it was sampled at
-        private static double[][][] ReadSplitGeometryPreviewEdges(string edgesFileName)
+        internal static double[][][] ReadSplitGeometryPreviewEdges(string edgesFileName)
         {
             if (!File.Exists(edgesFileName)) return null;
             //
@@ -12854,7 +12854,7 @@ namespace PrePoMax
             return previews;
         }
         // The vertices the repair would take away, one point per line
-        private static double[][] ReadRepairGeometryPreviewPoints(string previewFileName)
+        internal static double[][] ReadRepairGeometryPreviewPoints(string previewFileName)
         {
             if (!File.Exists(previewFileName)) return null;
             //

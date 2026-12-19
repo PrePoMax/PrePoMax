@@ -57,6 +57,7 @@ namespace PrePoMax
                 throw new NotSupportedException("The operation " + request.Kind + " does not run through the data " +
                                                 "path yet.");
             if (outputFileNames == null) return CadOperationResult.Failed(error, cancelled);
+            if (request.Preview) return CreatePreviewResult(outputFileNames[0]);
             //
             Dictionary<CadOperationArrayEnum, int[]> arrays = new Dictionary<CadOperationArrayEnum, int[]>();
             if (request.CountInputBodies) arrays[CadOperationArrayEnum.InputBodyCounts] = CountInputBodies(request);
@@ -65,10 +66,40 @@ namespace PrePoMax
             List<CadOperationOutput> outputs = new List<CadOperationOutput>();
             for (int i = 0; i < outputFileNames.Length; i++)
             {
-                ReadOrigins(request, outputFileNames[i], arrays);
-                outputs.AddRange(CreateOutputs(request, outputFileNames[i], role, i + 1));
+                // As SplitClosedFacesOfBrep after the command: the divided file, or the command's own when the
+                // division was not asked for or failed. The divided file is read and deleted, as the caller deleted it
+                string fileName = outputFileNames[i];
+                int divided = -1;
+                if (request.DivideAfter > 1)
+                {
+                    fileName = _controller.SplitClosedFacesOfBrep(outputFileNames[i], request.DivideAfter);
+                    divided = fileName != outputFileNames[i] ? 1 : 0;
+                }
+                try
+                {
+                    ReadOrigins(request, fileName, arrays);
+                    foreach (CadOperationOutput output in CreateOutputs(request, fileName, role, i + 1))
+                    {
+                        outputs.Add(divided == -1 ? output :
+                                    new CadOperationOutput(output.Role, output.Index, output.SourceSolid, divided,
+                                                           output.BrepText, output.NumOfSolids, output.NumOfShells,
+                                                           output.Parts));
+                    }
+                }
+                finally
+                {
+                    if (fileName != outputFileNames[i] && File.Exists(fileName)) File.Delete(fileName);
+                }
             }
             return new CadOperationResult(CadStatusEnum.Ok, false, null, null, outputs.ToArray(), arrays, null, null, null);
+        }
+        // The file of a preview: its "Edge:" blocks as polylines and its "Point:" lines as points, null when it cannot
+        // be read, as the readers of the Controller answer
+        private static CadOperationResult CreatePreviewResult(string fileName)
+        {
+            return new CadOperationResult(CadStatusEnum.Ok, false, null, null, null, null,
+                                          Controller.ReadSplitGeometryPreviewEdges(fileName),
+                                          Controller.ReadRepairGeometryPreviewPoints(fileName), null);
         }
         // The command reads and writes geometry.brep, as the commands of the Controller do it; a job that did not end
         // well is an error, which the caller turns into today's answer
