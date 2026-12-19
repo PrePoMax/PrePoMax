@@ -2185,6 +2185,21 @@ namespace CaeResults
                             }
                             break;
                         }
+                        // Coordinate system transform and envelope, in the unit of the field they are made of
+                        else if (_resultFieldOutputs.TryGetValue(fieldDataName, out ResultFieldOutput rfo5) &&
+                                 rfo5 is ResultFieldOutputCoordinateSystemTransform rfocst)
+                        {
+                            GetFieldUnitConverterAndAbbreviation(rfocst.FieldName, componentName, stepId, incrementId,
+                                                                 out unitConverter, out unitAbbreviation);
+                            break;
+                        }
+                        else if (_resultFieldOutputs.TryGetValue(fieldDataName, out ResultFieldOutput rfo6) &&
+                                 rfo6 is ResultFieldOutputEnvelope rfoen)
+                        {
+                            GetFieldUnitConverterAndAbbreviation(rfoen.FieldName, rfoen.ComponentName, stepId, incrementId,
+                                                                 out unitConverter, out unitAbbreviation);
+                            break;
+                        }
                         // OpenFOAM
                         if (stepId == 1 && incrementId == 0) unitAbbreviation = "/";    // User field outputs at 0 increment
                         else if (componentName.ToUpper() == "ALL" || componentName.ToUpper().StartsWith("VAL")) { }
