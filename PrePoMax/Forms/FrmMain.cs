@@ -2654,7 +2654,10 @@ namespace PrePoMax
         {
             try
             {
-                TopMost = true;    // fix the problem with Solidworks opened in the background
+                // The questions are owned by this form and stay in front of it; when another application holds the
+                // foreground, the taskbar button asks for attention instead of this form covering every other window
+                if (ForegroundWindowTools.IsAnotherApplicationInForeground())
+                    ForegroundWindowTools.FlashTaskbarButtonUntilActivated(Handle);
                 //
                 if ((_controller.ModelChanged || _controller.ModelInitialized || _controller.ResultsInitialized) &&
                     MessageBoxes.ShowWarningQuestionOKCancel("OK to close the current model?") != DialogResult.OK) return false;
@@ -2691,10 +2694,6 @@ namespace PrePoMax
             catch (Exception ex)
             {
                 ExceptionTools.Show(this, ex);
-            }
-            finally
-            {
-                TopMost = false;
             }
             return true;
         }
@@ -10121,9 +10120,6 @@ namespace PrePoMax
                             if (_frmNewModel.PrepareForm("", "New Model"))
                             {
                                 _frmNewModel.SetCancelPossible(cancelPossible);
-                                // New makes the main form top most, and a dialog that another application kept from
-                                // being activated stays beneath it, where it cannot be seen or reached
-                                _frmNewModel.TopMost = TopMost;
                                 dialogResult = _frmNewModel.ShowDialog(this);
                             }
                         }
@@ -10194,7 +10190,6 @@ namespace PrePoMax
                                 //
                                 if (_frmNewModel.PrepareForm("", "Results"))
                                 {
-                                    _frmNewModel.TopMost = TopMost;
                                     if (_frmNewModel.ShowDialog(this) == DialogResult.OK)
                                     {
                                         _controller.SetResultsUnitSystem(_frmNewModel.UnitSystem.UnitSystemType);
