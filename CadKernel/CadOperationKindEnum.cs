@@ -33,6 +33,7 @@ namespace CadKernel
         Compound = 18,              // BREP_COMPOUND
         SaveAsStep = 19,            // SAVE_BREP_AS_STEP
         StepAssembly = 20,          // STEP_ASSEMBLY
-        BrepAssembly = 21           // BREP_ASSEMBLY
+        BrepAssembly = 21,          // BREP_ASSEMBLY
+        Import = 22                 // no command: the text of the input itself, for the follow-ups alone
     }
 }
