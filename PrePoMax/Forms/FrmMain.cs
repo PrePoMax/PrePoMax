@@ -2652,8 +2652,9 @@ namespace PrePoMax
             try
             {
                 string parameters = Globals.FromFileOpenMenu;
-                if (CheckBeforeOpen(fileName))
-                    await OpenAsync(fileName, _controller.OpenFileCommand, true, null, parameters);
+                if (!CheckBeforeOpen(fileName)) return;
+                // An open refused as busy or failed has no results to run the postprocessing on
+                if (!await OpenAsync(fileName, _controller.OpenFileCommand, true, null, parameters)) return;
                 //
                 string extension = Path.GetExtension(fileName).ToLower();
                 if (extension == ".frd") RunHistoryPostprocessing();    // must be here
@@ -2665,9 +2666,11 @@ namespace PrePoMax
                 tsmiNew_Click(null, null);
             }
         }
-        private async Task OpenAsync(string fileName, Action<string, string> ActionOnFile, bool resetCamera = true,
-                                     Action callback = null, string parameters = null)
+        // Whether the file was opened
+        private async Task<bool> OpenAsync(string fileName, Action<string, string> ActionOnFile, bool resetCamera = true,
+                                           Action callback = null, string parameters = null)
         {
+            bool opened = false;
             bool stateSet = false;
             string stateText = Globals.OpeningText;
             try
@@ -2679,6 +2682,7 @@ namespace PrePoMax
                 {
                     stateSet = true;
                     await Task.Run(() => Open(fileName, ActionOnFile, resetCamera, parameters));
+                    opened = true;
                     callback?.Invoke(); // close monitor window
                 }
                 else MessageBoxes.ShowWarning("Another task is already running.");
@@ -2695,6 +2699,7 @@ namespace PrePoMax
                 if (stateSet) SetStateReady(stateText);
                 SetMenuAndToolStripVisibility();
             }
+            return opened;
         }
         public void Open(string fileName, Action<string, string> ActionOnFile, bool resetCamera = true, string parameters = null)
         {
