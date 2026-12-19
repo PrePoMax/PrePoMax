@@ -1162,13 +1162,24 @@ namespace PrePoMax
                     }
                     // Try to recover unsaved progress due to crushed PrePoMax - a question for a
                     // person, so a session without a window is not asked: the unattended answer is the
-                    // affirmative one and would regenerate the crash file of the interactive user
-                    if (!scriptMode && !_hideWindow && File.Exists(_controller.GetHistoryFileNameBin()))
+                    // affirmative one and would regenerate the crash file of the interactive user. The file of an ended
+                    // session that kept its own is offered after this session's own one, and one that is not recovered
+                    // is deleted, as the own one is written over
+                    string endedSessionHistoryFileName = null;
+                    List<string> recoveryFileNames = new List<string>();
+                    if (!scriptMode && !_hideWindow)
                     {
+                        if (File.Exists(_controller.GetHistoryFileNameBin()))
+                            recoveryFileNames.Add(_controller.GetHistoryFileNameBin());
+                        recoveryFileNames.AddRange(Program.GetHistoryFilesOfEndedSessions());
+                    }
+                    foreach (string recoveryFileName in recoveryFileNames)
+                    {
+                        bool endedSessionFile = recoveryFileName != _controller.GetHistoryFileNameBin();
                         if (MessageBoxes.ShowWarningQuestionOKCancel("A recovery file from a previous PrePoMax session exists. " +
                                                                      "Would you like to try to recover it?") == DialogResult.OK)
                         {
-                            fileName = _controller.GetHistoryFileNameBin();
+                            fileName = recoveryFileName;
                             //
                             bool regenerateTypeUsed;
                             try { regenerateTypeUsed = _controller.IsRegenerateTypeUsedByHistoryFile(fileName); }
@@ -1182,7 +1193,10 @@ namespace PrePoMax
                                 if (dialogResult == DialogResult.Yes) parameters = Globals.RegenerateAll;
                                 else if (dialogResult == DialogResult.Cancel) fileName = null;
                             }
+                            if (endedSessionFile && fileName != null) endedSessionHistoryFileName = fileName;
+                            break;
                         }
+                        else if (endedSessionFile) DeleteHistoryFileOfEndedSession(recoveryFileName);
                     }
                     if (fileName == null)
                     {
@@ -1218,7 +1232,12 @@ namespace PrePoMax
                         HashSet<string> importExtensions = GetFileImportExtensions();
                         //
                         if (extension == ".pmx" || extension == ".pmh" || extension == ".frd")
-                            await Task.Run(() => OpenAsync(fileName, _controller.Open, true, null, parameters));
+                        {
+                            bool opened = await Task.Run(() => OpenAsync(fileName, _controller.Open, true, null, parameters));
+                            // The recovered history is in this session's own file from here on
+                            if (opened && endedSessionHistoryFileName != null)
+                                DeleteHistoryFileOfEndedSession(endedSessionHistoryFileName);
+                        }
                         else if (importExtensions.Contains(extension))
                         {
                             // Create new model
@@ -1345,6 +1364,14 @@ namespace PrePoMax
             _controller.BatchRegenerationMode = false;
             // The time limit is the limit of the unattended run, not of the session the user goes on with
             Program.StopTimeoutTimer();
+        }
+        private static void DeleteHistoryFileOfEndedSession(string fileName)
+        {
+            try
+            {
+                File.Delete(fileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
         private void FrmMain_Resize(object sender, EventArgs e)
         {

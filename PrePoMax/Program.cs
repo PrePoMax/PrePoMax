@@ -257,6 +257,49 @@ namespace PrePoMax
             claim?.Dispose();
             return false;
         }
+        // A session that keeps a history file of its own, history.<process id>.pmh, deletes it when it closes; a crashed or a
+        // killed one leaves it. They are found, newest first, only by the session that claims the shared history file, so
+        // that two sessions never recover the same file, and the file of a session that still runs, with or without a
+        // window, is left alone. A process id that another program took over in the meantime does not keep a file
+        public static string[] GetHistoryFilesOfEndedSessions()
+        {
+            if (_sharedHistoryFileClaim == null) return new string[0];
+            //
+            string extension = Path.GetExtension(Globals.HistoryFileName);
+            string pattern = Path.GetFileNameWithoutExtension(Globals.HistoryFileName) + ".*" + extension;
+            string[] fileNames;
+            try
+            {
+                fileNames = Directory.GetFiles(Tools.GetStartupPath(), pattern);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return new string[0];
+            }
+            //
+            int processId;
+            string processIdText;
+            List<string> endedSessionFileNames = new List<string>();
+            HashSet<int> sessionProcessIds = GetRunningProcessIds(Process.GetCurrentProcess().ProcessName);
+            foreach (string fileName in fileNames)
+            {
+                if (!string.Equals(Path.GetExtension(fileName), extension, StringComparison.OrdinalIgnoreCase)) continue;
+                //
+                processIdText = Path.GetExtension(Path.GetFileNameWithoutExtension(fileName)).TrimStart('.');
+                if (int.TryParse(processIdText, out processId) && !sessionProcessIds.Contains(processId))
+                    endedSessionFileNames.Add(fileName);
+            }
+            return endedSessionFileNames.OrderByDescending(File.GetLastWriteTimeUtc).ToArray();
+        }
+        private static HashSet<int> GetRunningProcessIds(string processName)
+        {
+            HashSet<int> processIds = new HashSet<int>();
+            foreach (Process process in Process.GetProcessesByName(processName))
+            {
+                using (process) processIds.Add(process.Id);
+            }
+            return processIds;
+        }
         private static void SetCultureAndLanguage()
         {
             Globals.SystemCulture = System.Globalization.CultureInfo.CurrentCulture;
