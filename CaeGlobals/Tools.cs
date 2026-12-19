@@ -341,9 +341,6 @@ namespace CaeGlobals
             {
                 try
                 {
-                    if (process.Id == 30960)
-                        result = result;
-
                     if (process.ProcessName.ToLower().StartsWith("ccx"))
                     {
 
