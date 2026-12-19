@@ -20,23 +20,20 @@ namespace PrePoMax
         private readonly FeMesh _mesh;
         private readonly string _brepText;
         private readonly Exception _exception;
-        private readonly double _buildSeconds;
 
 
         // Properties                                                                                                               
         public FeMesh Mesh { get { return _mesh; } }
         public string BrepText { get { return _brepText; } }
         public Exception Exception { get { return _exception; } }
-        public double BuildSeconds { get { return _buildSeconds; } }
 
 
         // Constructor                                                                                                              
-        public CadPartMesh(FeMesh mesh, string brepText, Exception exception, double buildSeconds)
+        public CadPartMesh(FeMesh mesh, string brepText, Exception exception)
         {
             _mesh = mesh;
             _brepText = brepText;
             _exception = exception;
-            _buildSeconds = buildSeconds;
         }
     }
 }

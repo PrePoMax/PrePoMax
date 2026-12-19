@@ -28,12 +28,12 @@ namespace PrePoMax
         private readonly Dictionary<int, Task<CadPartMesh>> _tasks;
         private int _nextPosition;
         private int _nextToStart;
-        private double _buildSeconds;
+        private double _waitSeconds;
 
 
         // Properties                                                                                                               
-        // The time spent building the meshes, summed over the threads
-        public double BuildSeconds { get { return _buildSeconds; } }
+        // The time the adding of the parts waited for meshes that were not built yet
+        public double WaitSeconds { get { return _waitSeconds; } }
 
 
         // Constructor                                                                                                              
@@ -58,8 +58,9 @@ namespace PrePoMax
             StartWindow(position);
             Task<CadPartMesh> task = _tasks[position];
             _tasks.Remove(position);
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
             CadPartMesh partMesh = task.GetAwaiter().GetResult();
-            _buildSeconds += partMesh.BuildSeconds;
+            _waitSeconds += watch.Elapsed.TotalSeconds;
             return partMesh;
         }
         // The text of a part without a visualization of its own, a compound
@@ -108,7 +109,6 @@ namespace PrePoMax
         }
         private CadPartMesh Build(int partIndex)
         {
-            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
             CadPartData data = null;
             FeMesh mesh = null;
             Exception exception = null;
@@ -121,7 +121,7 @@ namespace PrePoMax
             {
                 exception = ex;
             }
-            return new CadPartMesh(mesh, data?.BrepText, exception, watch.Elapsed.TotalSeconds);
+            return new CadPartMesh(mesh, data?.BrepText, exception);
         }
     }
 }

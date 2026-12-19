@@ -118,7 +118,8 @@ namespace PrePoMax
                     throw;
                 }
                 if (_writeOutput != null)
-                    _writeOutput("The geometry kernel worker imported " + parts.Count + " parts in " +
+                    _writeOutput("The geometry kernel worker imported " + parts.Count +
+                                 (parts.Count == 1 ? " part in " : " parts in ") +
                                  workerSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s; the package was read in " +
                                  watch.Elapsed.TotalSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s." +
                                  Environment.NewLine);

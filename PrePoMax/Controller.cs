@@ -3274,9 +3274,9 @@ namespace PrePoMax
         }
         private void WriteCadPartMeshesTime(CadPartMeshes meshes, int numOfParts)
         {
-            _form.WriteDataToOutput("Visualization meshes of " + numOfParts + " CAD parts built in " +
-                                    meshes.BuildSeconds.ToString("F2", CultureInfo.InvariantCulture) +
-                                    " s (summed over the threads).");
+            _form.WriteDataToOutput("The visualization meshes of " + numOfParts + " CAD parts were built while the " +
+                                    "parts were added, which waited " +
+                                    meshes.WaitSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s for them.");
         }
         /// <summary>
         /// Adds the parts in their order; the mesh of a part is taken from the meshes when the part is checked and
