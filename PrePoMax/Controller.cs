@@ -1231,9 +1231,8 @@ namespace PrePoMax
                 }
                 foreach (var name in initialVelocityElementSetNames) _model.Mesh.ElementSets.Remove(name);
             }
-            // Compatibility v2.3.4 - a later version computed the mass properties when the part was imported, so a part
-            // that still has none is one NetGenMesher cannot measure, and running it again at every open is in vain
-            if (_openedPmxVersion < 2_003_004)
+            // Compatibility v2.6.3 - the .vis metadata reader of later builds sets the mass properties of every CAD part
+            if (_openedPmxVersion < 2_006_004)
                 UpdateGeometryPartMassProperties(false);
             // Compatibility v2.6.3
             _defaultMeshTypesDisabled = _openedPmxVersion > 0 && _openedPmxVersion < 2_006_003;
