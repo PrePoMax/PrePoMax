@@ -3187,13 +3187,28 @@ namespace PrePoMax
         private ICadPartSource GetCadPartSource()
         {
             if (CadImportMode.Current == CadImportModeEnum.Kernel)
-            {
-                CadVisParameters visParameters = new CadVisParameters(_settings.Meshing.LinearDeflection,
-                                                                      _settings.Meshing.LinearDeflectionRelative,
-                                                                      _settings.Meshing.AngularDeflectionRad);
-                return new KernelCadPartSource(this, visParameters, _form.WriteDataToOutput, new FileCadPartSource(this));
-            }
+                return new KernelCadPartSource(this, GetCadVisParameters(), _form.WriteDataToOutput,
+                                               new FileCadPartSource(this));
             return new FileCadPartSource(this);
+        }
+        private CadVisParameters GetCadVisParameters()
+        {
+            return new CadVisParameters(_settings.Meshing.LinearDeflection, _settings.Meshing.LinearDeflectionRelative,
+                                        _settings.Meshing.AngularDeflectionRad);
+        }
+        /// <summary>
+        /// Where the geometry operations that are switched to the data path run: null in the files mode, which keeps
+        /// today's code, the processes packed into a result in the data-from-files mode, and the geometry kernel worker,
+        /// which falls back to the processes, in the kernel mode. One switch, PREPOMAX_CAD_IMPORT, serves the import
+        /// and the operations.
+        /// </summary>
+        private ICadOperationSource GetCadOperationSource()
+        {
+            if (CadImportMode.Current == CadImportModeEnum.Files) return null;
+            ICadOperationSource fileSource = new FileCadOperationSource(this);
+            if (CadImportMode.Current == CadImportModeEnum.Kernel)
+                return new KernelCadOperationSource(this, _form.WriteDataToOutput, fileSource);
+            return fileSource;
         }
         /// <summary>
         /// Runs a command of the geometry kernel worker, NetGenMesher.exe, through the job runner, so its output, time
@@ -3752,7 +3767,7 @@ namespace PrePoMax
             if (jobStatus == JobStatus.OK) return new string[] { brepFileName };
             else return null;
         }
-        private void ImportBrepCompoundPart(string brepFileName, string[] createdFromPartNames,
+        internal void ImportBrepCompoundPart(string brepFileName, string[] createdFromPartNames,
                                             Guid? targetGroupId, out string compoundPartName,
                                             out string[] importedPartNames, string keptCompoundPartName = null,
                                             int keptCompoundPartId = -1)
@@ -3798,18 +3813,30 @@ namespace PrePoMax
         {
             using (ICadPartList parts = GetCadPartSource().ImportCompound(brepFileName, NumOfAutomaticSplitFaces))
             {
-                CadPartTree partTree = new CadPartTree(parts);
-                int[] topLevelPartIndices = partTree.GetTopLevelPartIndices();
-                if (topLevelPartIndices.Length != 1 ||
-                    partTree.Parts[topLevelPartIndices[0]].Kind != CadPartKindEnum.Compound)
-                    throw new CaeException("The compound could not be read from the file " + brepFileName + ".");
-                //
-                using (CadPartMeshes meshes = CreateCadPartMeshes(parts, partTree, topLevelPartIndices))
-                {
-                    ImportCompoundPartFromData(brepFileName, partTree, topLevelPartIndices[0], meshes,
-                                               createdFromPartNames, targetGroupId, out compoundPartName,
-                                               out importedPartNames, keptCompoundPartName, keptCompoundPartId);
-                }
+                ImportCompoundFromParts(parts, brepFileName, createdFromPartNames, targetGroupId, out compoundPartName,
+                                        out importedPartNames, keptCompoundPartName, keptCompoundPartId);
+            }
+        }
+        /// <summary>
+        /// Adds the compound part of a part list whose one top level part is a compound, followed by its solids and
+        /// shells: the data form of ImportBrepCompoundPart, for an import and for the output of a geometry operation.
+        /// </summary>
+        internal void ImportCompoundFromParts(ICadPartList parts, string sourceName, string[] createdFromPartNames,
+                                              Guid? targetGroupId, out string compoundPartName,
+                                              out string[] importedPartNames, string keptCompoundPartName,
+                                              int keptCompoundPartId)
+        {
+            CadPartTree partTree = new CadPartTree(parts);
+            int[] topLevelPartIndices = partTree.GetTopLevelPartIndices();
+            if (topLevelPartIndices.Length != 1 ||
+                partTree.Parts[topLevelPartIndices[0]].Kind != CadPartKindEnum.Compound)
+                throw new CaeException("The compound could not be read from the file " + sourceName + ".");
+            //
+            using (CadPartMeshes meshes = CreateCadPartMeshes(parts, partTree, topLevelPartIndices))
+            {
+                ImportCompoundPartFromData(sourceName, partTree, topLevelPartIndices[0], meshes,
+                                           createdFromPartNames, targetGroupId, out compoundPartName,
+                                           out importedPartNames, keptCompoundPartName, keptCompoundPartId);
             }
         }
         private void ImportCompoundPartFromData(string assemblyFileName, CadPartTree partTree, int compoundPartIndex,
@@ -3935,55 +3962,37 @@ namespace PrePoMax
         //
         public string[] ImportBrepPartFile(string brepFileName, bool showError = true)
         {
-            //string workDirectory = _settings.GetWorkDirectory();
-            ////
-            //if (workDirectory == null || !Directory.Exists(workDirectory))
-            //{
-            //    MessageBoxes.ShowWorkDirectoryError();
-            //    return null;
-            //}
-            ////
-            //string executable = Application.StartupPath + Globals.NetGenMesher;
-            //string visFileName = Path.Combine(workDirectory, Globals.VisFileName);
-            ////
-            //if (File.Exists(visFileName)) File.Delete(visFileName);
-            ////
-            //string argument = "BREP_VISUALIZATION " +
-            //                  "\"" + brepFileName.ToUTF8() + "\" " +
-            //                  "\"" + visFileName + "\" " +
-            //                  _settings.Graphics.GeometryDeflection.ToString();
-            ////
-            //_executableJob = new ExecutableJob("Brep", executable, argument, workDirectory);
-            //_executableJob.AppendOutput += executableJob_AppendOutput;
-            //_executableJob.Submit();
-            ////
-            //if (_executableJob.JobStatus == JobStatus.OK)
-            //{
-            //    string[] addedPartNames = _model.ImportGeometryFromBrepFile(visFileName, brepFileName);
-            //    if (addedPartNames.Length == 0)
-            //    {
-            //        if (showError) MessageBoxes.ShowError("No geometry to import.");
-            //        return null;
-            //    }
-            //    return addedPartNames;
-            //}
-            //else
-            //{
-            //    if (showError) MessageBoxes.ShowError("Importing brep file failed.");
-            //    return null;
-            //}
             string visFileName = CreateVisFile(brepFileName, showError);
-            if (visFileName != null)
+            if (visFileName == null) return null;
+            //
+            return CheckImportedGeometry(_model.ImportGeometryFromBrepFile(visFileName, brepFileName), showError);
+        }
+        /// <summary>
+        /// Adds one part from its data, the text it keeps and its visualization: the data form of ImportBrepPartFile,
+        /// with the same messages. A part without a visualization is a visualization that failed.
+        /// </summary>
+        internal string[] ImportCADPartFromData(CadPartData part, bool showError = true)
+        {
+            if (part == null || part.VisData == null)
             {
-                string[] addedPartNames = _model.ImportGeometryFromBrepFile(visFileName, brepFileName);
-                if (addedPartNames.Length == 0)
-                {
-                    if (showError) MessageBoxes.ShowError("No geometry to import.");
-                    return null;
-                }
-                return addedPartNames;
+                if (showError) MessageBoxes.ShowError("Importing brep file failed.");
+                return null;
             }
-            else return null;
+            FeMesh mesh = FileInOut.Input.VisFileReader.ReadFromVisData(part.VisData);
+            return CheckImportedGeometry(_model.ImportGeometryFromCADFileData(mesh, part.BrepText), showError);
+        }
+        internal string[] ImportStlPartFile(string stlFileName)
+        {
+            return _model.ImportGeometryFromStlFile(stlFileName);
+        }
+        private static string[] CheckImportedGeometry(string[] addedPartNames, bool showError)
+        {
+            if (addedPartNames.Length == 0)
+            {
+                if (showError) MessageBoxes.ShowError("No geometry to import.");
+                return null;
+            }
+            return addedPartNames;
         }
         private string[] ImportBrepPartVisualization(string brepFileName, FeMesh visualizationMesh)
         {
@@ -6724,6 +6733,13 @@ namespace PrePoMax
                                                       int[] keptSolidNumbers, string operation,
                                                       IEnumerable<int> heldPartIds)
         {
+            return ReplaceCompoundKeepingSubParts(compoundPart, CadResultGeometry.FromFile(brepFileName), keptSolidNumbers,
+                                                  operation, heldPartIds);
+        }
+        internal string ReplaceCompoundKeepingSubParts(CompoundGeometryPart compoundPart, CadResultGeometry geometry,
+                                                       int[] keptSolidNumbers, string operation,
+                                                       IEnumerable<int> heldPartIds)
+        {
             List<string> subPartNames = new List<string>();
             List<int> subPartIds = new List<int>();
             List<Color> subPartColors = new List<Color>();
@@ -6742,8 +6758,8 @@ namespace PrePoMax
             try
             {
                 RemoveGeometryParts(new string[] { compoundPart.Name }, true, false);
-                ImportBrepCompoundPart(brepFileName, null, null, out compoundPartName, out importedPartNames,
-                                       compoundPart.Name, compoundPart.PartId);
+                geometry.ImportAsCompound(this, null, null, out compoundPartName, out importedPartNames,
+                                          compoundPart.Name, compoundPart.PartId);
             }
             finally
             {
@@ -6786,6 +6802,13 @@ namespace PrePoMax
                                                int subPartId, Color color, string operation = "Fuse bodies",
                                                IEnumerable<int> heldPartIds = null)
         {
+            return ReplaceCompoundWithPart(compoundPart, CadResultGeometry.FromFile(brepFileName), subPartName, subPartId,
+                                           color, operation, heldPartIds);
+        }
+        internal string ReplaceCompoundWithPart(CompoundGeometryPart compoundPart, CadResultGeometry geometry,
+                                                string subPartName, int subPartId, Color color, string operation,
+                                                IEnumerable<int> heldPartIds)
+        {
             Dictionary<MeshSetupItem, string[]> coveredSubPartNames;
             Dictionary<MeshSetupItem, int[]> meshSetupItems = GetMeshSetupItemsCoveringCompound(compoundPart,
                                                                   out coveredSubPartNames);
@@ -6795,7 +6818,7 @@ namespace PrePoMax
             try
             {
                 RemoveGeometryParts(new string[] { compoundPart.Name }, false, false);
-                importedPartNames = ImportBrepPartFile(brepFileName);
+                importedPartNames = geometry.ImportAsPart(this, true);
             }
             finally
             {
@@ -6908,6 +6931,7 @@ namespace PrePoMax
                 CompoundGeometryPart newCompoundPart;
                 // The parts reach the tree and the scene together at the end, so that the transform is one tree and one
                 // redraw instead of several of each per part
+                ICadOperationSource operationSource = GetCadOperationSource();
                 bool rendering = _form.RenderingOn;
                 bool screenUpdating = _form.ScreenUpdating;
                 _form.RenderingOn = false;
@@ -6919,6 +6943,23 @@ namespace PrePoMax
                     {
                         geometryPart = (GeometryPart)_model.Geometry.Parts[partName];
                         //
+                        if (operationSource != null)
+                        {
+                            CadOperationResult result = RunTransform(operationSource, geometryPart, transform,
+                                                                     CadImportFormEnum.Part, copy ? 1 : 5);
+                            if (result == null) ClearAllSelection();
+                            else if (copy)
+                            {
+                                foreach (var output in result.Outputs)
+                                {
+                                    importedPartNames = CadResultGeometry.FromOutput(result, output).ImportAsPart(this, true);
+                                    count++;
+                                }
+                            }
+                            else ReplacePartGeometry(geometryPart, CadResultGeometry.FromOutput(result, result.Outputs[0]),
+                                                     true); // calls UpdateAfterPartsChanged
+                            continue;
+                        }
                         brepFileNames = _netgenRunner.Transform(geometryPart, transform);
                         //
                         if (brepFileNames != null)
@@ -6941,14 +6982,26 @@ namespace PrePoMax
                     {
                         compoundPart = (CompoundGeometryPart)_model.Geometry.Parts[partName];
                         //
-                        brepFileNames = _netgenRunner.Transform(compoundPart, transform);
-                        //
-                        if (brepFileNames != null)
+                        CadResultGeometry[] results;
+                        if (operationSource != null)
                         {
-                            foreach (var brepFileName in brepFileNames)
+                            CadOperationResult result = RunTransform(operationSource, compoundPart, transform,
+                                                                     CadImportFormEnum.Compound, 1);
+                            results = result?.Outputs.Select(output => CadResultGeometry.FromOutput(result, output))
+                                                     .ToArray();
+                        }
+                        else
+                        {
+                            brepFileNames = _netgenRunner.Transform(compoundPart, transform);
+                            results = brepFileNames?.Select(CadResultGeometry.FromFile).ToArray();
+                        }
+                        //
+                        if (results != null)
+                        {
+                            foreach (var result in results)
                             {
-                                ImportBrepCompoundPart(brepFileName, compoundPart.SubPartNames, targetGroupId,
-                                                       out newCompoundPartName, out importedPartNames);
+                                result.ImportAsCompound(this, compoundPart.SubPartNames, targetGroupId,
+                                                        out newCompoundPartName, out importedPartNames, null, -1);
                                 newCompoundPart = (CompoundGeometryPart)_model.Geometry.Parts[newCompoundPartName];
                                 //
                                 if (copy)
@@ -6991,6 +7044,23 @@ namespace PrePoMax
                 //
                 CheckAndUpdateModelValidity();
             });
+        }
+        // The transform of one part through the operation source: null when the user was told why nothing was done,
+        // and an exception, as the process gives today, when the transform failed
+        private CadOperationResult RunTransform(ICadOperationSource operationSource, GeometryPart part,
+                                                GeometryTransform transform, CadImportFormEnum importForm,
+                                                int numOfVisualizationAttempts)
+        {
+            CadOperationRequest request = CadOperationRequest.CreateTransform(part.Name, part.CADFileData,
+                                                                              transform.ToCadTransform(),
+                                                                              transform.GetDefinition(), importForm,
+                                                                              NumOfAutomaticSplitFaces,
+                                                                              GetCadVisParameters());
+            request.NumOfVisualizationAttempts = numOfVisualizationAttempts;
+            CadOperationResult result = operationSource.Run(request);
+            if (result.Succeeded) return result;
+            if (result.Error != null) throw new CaeException(result.Error);
+            return null;
         }
         private Dictionary<string, Selection> GetMeshSetupItemSelections()
         {
@@ -7112,6 +7182,11 @@ namespace PrePoMax
         /// </summary>
         private void SetCompoundedSplitSubParts(string[] sourcePartNames, string compoundPartName, string brepFileName)
         {
+            SetCompoundedSplitSubParts(sourcePartNames, compoundPartName, CadResultGeometry.FromFile(brepFileName));
+        }
+        internal void SetCompoundedSplitSubParts(string[] sourcePartNames, string compoundPartName,
+                                                 CadResultGeometry geometry)
+        {
             BasePart basePart;
             if (compoundPartName == null || !_model.Geometry.Parts.TryGetValue(compoundPartName, out basePart) ||
                 !(basePart is CompoundGeometryPart compoundPart)) return;
@@ -7140,7 +7215,7 @@ namespace PrePoMax
             }
             if (!splitSource) return;
             //
-            int[][] origins = ReadCompoundGeometryOrigins(brepFileName, compoundPart.SubPartNames.Length,
+            int[][] origins = geometry.ReadCompoundOrigins(this, compoundPart.SubPartNames.Length,
                                                           sourceSubPartNames.Count);
             if (origins == null)
             {
@@ -8595,18 +8670,19 @@ namespace PrePoMax
             }
             //
             int count = 0;
-            string brepFileName;
+            CadResultGeometry result;
             CompoundGeometryPart compoundPart;
+            ICadOperationSource operationSource = GetCadOperationSource();
             // Extract CAD parts
             foreach (var partName in cadPartNames)
             {
                 geometryPart = (GeometryPart)_model.Geometry.Parts[partName];
                 //
-                brepFileName = ConvertGeometryParts(geometryPart, convertCommand);
+                result = ConvertGeometryParts(operationSource, geometryPart, convertCommand, CadImportFormEnum.Part);
                 //
-                if (brepFileName != null)
+                if (result != null)
                 {
-                    ImportBrepPartFile(brepFileName);
+                    result.ImportAsPart(this, true);
                     count++;
                 }
                 else ClearAllSelection();
@@ -8616,12 +8692,11 @@ namespace PrePoMax
             {
                 compoundPart = (CompoundGeometryPart)_model.Geometry.Parts[partName];
                 //
-                brepFileName = ConvertGeometryParts(compoundPart, convertCommand);
+                result = ConvertGeometryParts(operationSource, compoundPart, convertCommand, CadImportFormEnum.Compound);
                 //
-                if (brepFileName != null)
+                if (result != null)
                 {
-                    ImportBrepCompoundPart(brepFileName, compoundPart.SubPartNames, targetGroupId,
-                                           out _, out _);
+                    result.ImportAsCompound(this, compoundPart.SubPartNames, targetGroupId, out _, out _, null, -1);
                     count++;
                 }
                 else ClearAllSelection();
@@ -8634,6 +8709,23 @@ namespace PrePoMax
             }
             //
             CheckAndUpdateModelValidity();
+        }
+        private CadResultGeometry ConvertGeometryParts(ICadOperationSource operationSource, GeometryPart part,
+                                                       string convertCommand, CadImportFormEnum importForm)
+        {
+            if (operationSource == null)
+            {
+                string brepFileName = ConvertGeometryParts(part, convertCommand);
+                return brepFileName != null ? CadResultGeometry.FromFile(brepFileName) : null;
+            }
+            CadOperationRequest request = CadOperationRequest.CreateConvert(part.Name, part.CADFileData,
+                                                                            convertCommand == "BREP_CONVERT_SHELL_TO_SOLID",
+                                                                            importForm, NumOfAutomaticSplitFaces,
+                                                                            GetCadVisParameters());
+            CadOperationResult result = operationSource.Run(request);
+            // Job completed
+            if (result.Succeeded || result.Error != null || result.Cancelled) CheckAndUpdateModelValidity();
+            return result.Succeeded ? CadResultGeometry.FromOutput(result, result.Outputs[0]) : null;
         }
         private string ConvertGeometryParts(GeometryPart part, string convertCommand)
         {
@@ -8700,7 +8792,7 @@ namespace PrePoMax
             if (partIdFaceIds.Keys.Count > 0)
             {
                 BasePart part;
-                string brepFileName;
+                ICadOperationSource operationSource = GetCadOperationSource();
                 int numOfShellParts = 0;
                 foreach (var entry in partIdFaceIds)
                 {
@@ -8710,11 +8802,11 @@ namespace PrePoMax
                     _lastGeometryOperationCounts[part.Name] = 0;
                     if (part is GeometryPart gp && gp.IsCADPart && part.PartType == PartType.Shell)
                     {
-                        brepFileName = FlipPartFaceOrientations(gp, entry.Value.ToArray());
+                        CadResultGeometry result = FlipPartFaceOrientations(operationSource, gp, entry.Value.ToArray());
                         //
-                        if (brepFileName != null)
+                        if (result != null)
                         {
-                            ReplacePartGeometryFromFile(gp, brepFileName, true);
+                            ReplacePartGeometry(gp, result, true);
                             _lastGeometryOperationCounts[part.Name] = entry.Value.Count;
                         }
                         else ClearAllSelection();
@@ -8733,6 +8825,24 @@ namespace PrePoMax
             }
             //
             CheckAndUpdateModelValidity();
+        }
+        private CadResultGeometry FlipPartFaceOrientations(ICadOperationSource operationSource, GeometryPart part,
+                                                           int[] faceIds)
+        {
+            if (operationSource == null)
+            {
+                string brepFileName = FlipPartFaceOrientations(part, faceIds);
+                return brepFileName != null ? CadResultGeometry.FromFile(brepFileName) : null;
+            }
+            // Add 1 for the geometry counting
+            CadOperationRequest request = CadOperationRequest.CreateReverseFaces(part.Name, part.CADFileData,
+                                                                                 faceIds.Select(id => id + 1).ToArray(),
+                                                                                 CadImportFormEnum.Part,
+                                                                                 NumOfAutomaticSplitFaces,
+                                                                                 GetCadVisParameters());
+            request.NumOfVisualizationAttempts = 5;
+            CadOperationResult result = operationSource.Run(request);
+            return result.Succeeded ? CadResultGeometry.FromOutput(result, result.Outputs[0]) : null;
         }
         private string FlipPartFaceOrientations(GeometryPart part, int[] faceIds)
         {
@@ -9142,17 +9252,23 @@ namespace PrePoMax
         }
         private bool ReplacePartGeometryFromFile(GeometryPart part, string fileName, bool keepGeometrySelections)
         {
+            return ReplacePartGeometry(part, CadResultGeometry.FromFile(fileName), keepGeometrySelections);
+        }
+        /// <summary>
+        /// The part takes the geometry of the result in its place, with its name, id, color and shell sub parts. The
+        /// import is tried five times, as a visualization of a file may fail once.
+        /// </summary>
+        internal bool ReplacePartGeometry(GeometryPart part, CadResultGeometry geometry, bool keepGeometrySelections)
+        {
             return UpdateTreeInOneStep(() =>
             {
                 int count = 0;
                 string[] importedFileNames = null;
-                string extension = Path.GetExtension(fileName);
+                string extension = geometry.Extension;
                 //
                 while (importedFileNames == null && count < 5)  // Check for timeout
                 {
-                    if (extension == ".brep") importedFileNames = ImportBrepPartFile(fileName, false);
-                    else if (extension == ".stl") importedFileNames = _model.ImportGeometryFromStlFile(fileName);
-                    else throw new NotSupportedException();
+                    importedFileNames = geometry.ImportAsPart(this, false);
                     count++;
                 }
                 if (importedFileNames == null)
@@ -9888,12 +10004,17 @@ namespace PrePoMax
         /// </summary>
         private string ReplaceSplitGeometryPart(GeometryPart part, string brepFileName, IEnumerable<int> heldPartIds = null)
         {
+            return ReplaceSplitGeometryPart(part, CadResultGeometry.FromFile(brepFileName), heldPartIds);
+        }
+        internal string ReplaceSplitGeometryPart(GeometryPart part, CadResultGeometry geometry,
+                                                 IEnumerable<int> heldPartIds = null)
+        {
             string partName = part.Name;
             //
-            int numOfSolids = GetNumberOfSplitGeometrySolids(brepFileName);
+            int numOfSolids = geometry.GetNumberOfSolids(this);
             if (numOfSolids <= 1)
             {
-                ReplacePartGeometryFromFile(part, brepFileName, true);
+                ReplacePartGeometry(part, geometry, true);
                 return partName;
             }
             // Every cell keeps the sub part, the color and the visibility of the solid it was cut from, which the
@@ -9904,7 +10025,7 @@ namespace PrePoMax
             bool[] sourceVisibilities;
             GetSplitGeometrySourceSolids(part, out sourceSubPartNames, out sourceSubPartIds, out sourceColors,
                                          out sourceVisibilities);
-            int[] origins = ReadSplitGeometryOrigins(brepFileName, numOfSolids, sourceSubPartNames.Length);
+            int[] origins = geometry.ReadSplitOrigins(this, numOfSolids, sourceSubPartNames.Length);
             if (origins == null) return null;
             // The pieces are imported from a brep file, so nothing of the part is needed once it is
             // written; the command history is what rebuilds the compound on a regenerate, so the
@@ -9928,8 +10049,8 @@ namespace PrePoMax
             {
                 // The geometry is drawn once the pieces are imported, so it is not drawn without the part first
                 RemoveGeometryParts(new string[] { partName }, false, false, false);
-                ImportBrepCompoundPart(brepFileName, null, null, out compoundPartName, out importedPartNames,
-                                       keptCompoundPartName, keptCompoundPartId);
+                geometry.ImportAsCompound(this, null, null, out compoundPartName, out importedPartNames,
+                                          keptCompoundPartName, keptCompoundPartId);
             }
             catch
             {
@@ -10107,7 +10228,7 @@ namespace PrePoMax
                 return firstCell.PartId;
             return -1;
         }
-        private static string GetSplitGeometryOriginsFileName(string brepFileName)
+        internal static string GetSplitGeometryOriginsFileName(string brepFileName)
         {
             return brepFileName + ".origins";
         }
@@ -10116,7 +10237,7 @@ namespace PrePoMax
         /// mesher writes it beside the result. An answer that does not name one of the solids for every
         /// piece is no answer, since a cell gathered under the wrong part would be meshed with it.
         /// </summary>
-        private int[] ReadSplitGeometryOrigins(string brepFileName, int numOfSolids, int numOfSourceSolids)
+        internal int[] ReadSplitGeometryOrigins(string brepFileName, int numOfSolids, int numOfSourceSolids)
         {
             string originsFileName = GetSplitGeometryOriginsFileName(brepFileName);
             List<int> origins = new List<int>();
@@ -10134,6 +10255,17 @@ namespace PrePoMax
                     origins.Add(origin);
                 }
             }
+            return CheckSplitGeometryOrigins(origins, numOfSolids);
+        }
+        // The origins of the result of a split given as data, checked as the file is
+        internal int[] CheckSplitGeometryOrigins(int[] values, int numOfSolids, int numOfSourceSolids)
+        {
+            List<int> origins = values == null ? null : new List<int>(values);
+            if (origins != null && origins.Any(origin => origin < 1 || origin > numOfSourceSolids)) origins = null;
+            return CheckSplitGeometryOrigins(origins, numOfSolids);
+        }
+        private int[] CheckSplitGeometryOrigins(List<int> origins, int numOfSolids)
+        {
             if (origins == null || origins.Count != numOfSolids)
             {
                 _form.WriteDataToOutput("Split solid: the mesher did not say which solid each piece of the split " +
@@ -10148,7 +10280,7 @@ namespace PrePoMax
         /// one part, several where the parts overlap, and none where the mesher found no part around it. An answer
         /// without a line for every solid is no answer.
         /// </summary>
-        private int[][] ReadCompoundGeometryOrigins(string brepFileName, int numOfSolids, int numOfSourceSolids)
+        internal int[][] ReadCompoundGeometryOrigins(string brepFileName, int numOfSolids, int numOfSourceSolids)
         {
             string originsFileName = GetSplitGeometryOriginsFileName(brepFileName);
             if (!File.Exists(originsFileName)) return null;
@@ -10169,6 +10301,26 @@ namespace PrePoMax
             }
             if (origins.Count != numOfSolids) return null;
             return origins.ToArray();
+        }
+        // The origins of the solids of a compound given as data - per solid the values from its offset to the next -
+        // checked as the file is
+        internal static int[][] CheckCompoundGeometryOrigins(int[] offsets, int[] values, int numOfSolids,
+                                                             int numOfSourceSolids)
+        {
+            if (offsets == null || values == null || offsets.Length != numOfSolids + 1) return null;
+            int[][] origins = new int[numOfSolids][];
+            for (int i = 0; i < numOfSolids; i++)
+            {
+                if (offsets[i] < 0 || offsets[i] > offsets[i + 1] || offsets[i + 1] > values.Length) return null;
+                List<int> solidOrigins = new List<int>();
+                for (int j = offsets[i]; j < offsets[i + 1]; j++)
+                {
+                    if (values[j] < 0 || values[j] > numOfSourceSolids) return null;
+                    if (values[j] > 0) solidOrigins.Add(values[j]);
+                }
+                origins[i] = solidOrigins.ToArray();
+            }
+            return origins;
         }
         /// <summary>
         /// Names the cells of a split compound after the sub part each of them belongs to, numbered in the
@@ -10277,11 +10429,15 @@ namespace PrePoMax
         /// </summary>
         private bool ReplaceSplitSurfacePart(GeometryPart part, string brepFileName, out string resultPartName)
         {
+            return ReplaceSplitSurfacePart(part, CadResultGeometry.FromFile(brepFileName), out resultPartName);
+        }
+        internal bool ReplaceSplitSurfacePart(GeometryPart part, CadResultGeometry geometry, out string resultPartName)
+        {
             resultPartName = part.Name;
             //
             int numOfSolids;
             int numOfShells;
-            if (!TryGetSplitGeometryBodyCounts(brepFileName, out numOfSolids, out numOfShells)) return false;
+            if (!geometry.TryGetBodyCounts(this, out numOfSolids, out numOfShells)) return false;
             //
             if (part is CompoundGeometryPart compoundPart)
             {
@@ -10291,8 +10447,8 @@ namespace PrePoMax
                     GetLastOrderedDictionaryItemParentGroupId(_model.Geometry.Parts,
                                                               new string[] { compoundPart.Name });
                 string newCompoundPartName;
-                ImportBrepCompoundPart(brepFileName, compoundPart.SubPartNames, targetGroupId,
-                                       out newCompoundPartName, out _);
+                geometry.ImportAsCompound(this, compoundPart.SubPartNames, targetGroupId, out newCompoundPartName, out _,
+                                          null, -1);
                 SwapCompoundParts(compoundPart.Name, newCompoundPartName, true);
                 //
                 return true;
@@ -10303,10 +10459,10 @@ namespace PrePoMax
             // holds two - so the result is compared with the part and not with one shell
             int numOfSolidsBefore;
             int numOfShellsBefore;
-            if (!TryGetSplitGeometryPartBodyCounts(part, out numOfSolidsBefore, out numOfShellsBefore)) return false;
+            if (!geometry.TryGetInputBodyCounts(this, part, out numOfSolidsBefore, out numOfShellsBefore)) return false;
             if (numOfSolids != numOfSolidsBefore || numOfShells != numOfShellsBefore) return false;
             //
-            ReplacePartGeometryFromFile(part, brepFileName, true);
+            ReplacePartGeometry(part, geometry, true);
             //
             return true;
         }
@@ -10314,7 +10470,7 @@ namespace PrePoMax
         /// The bodies a brep holds, as the visualization counts them: the solids, and the shells including
         /// the one a solid is made of. Together they say whether a split gave back the body it was given.
         /// </summary>
-        private bool TryGetSplitGeometryBodyCounts(string brepFileName, out int numOfSolids, out int numOfShells)
+        internal bool TryGetSplitGeometryBodyCounts(string brepFileName, out int numOfSolids, out int numOfShells)
         {
             numOfSolids = 0;
             numOfShells = 0;
@@ -10337,16 +10493,20 @@ namespace PrePoMax
             return false;
         }
         // The bodies of the part as it is, counted the way the result of its split is counted
-        private bool TryGetSplitGeometryPartBodyCounts(GeometryPart part, out int numOfSolids, out int numOfShells)
+        internal bool TryGetSplitGeometryPartBodyCounts(GeometryPart part, out int numOfSolids, out int numOfShells)
+        {
+            return TryGetSplitGeometryTextBodyCounts(part.CADFileData, out numOfSolids, out numOfShells);
+        }
+        internal bool TryGetSplitGeometryTextBodyCounts(string cadFileData, out int numOfSolids, out int numOfShells)
         {
             numOfSolids = 0;
             numOfShells = 0;
             //
             string workDirectory = _settings.GetWorkDirectory();
-            if (part.CADFileData == null || workDirectory == null || !Directory.Exists(workDirectory)) return false;
+            if (cadFileData == null || workDirectory == null || !Directory.Exists(workDirectory)) return false;
             //
             string brepFileName = Path.Combine(workDirectory, "splitBodies.brep");
-            File.WriteAllText(brepFileName, part.CADFileData);
+            File.WriteAllText(brepFileName, cadFileData);
             try
             {
                 return TryGetSplitGeometryBodyCounts(brepFileName, out numOfSolids, out numOfShells);
@@ -10356,7 +10516,7 @@ namespace PrePoMax
                 if (File.Exists(brepFileName)) File.Delete(brepFileName);
             }
         }
-        private int GetNumberOfSplitGeometrySolids(string brepFileName)
+        internal int GetNumberOfSplitGeometrySolids(string brepFileName)
         {
             string visFileName = CreateVisFile(brepFileName, false);
             if (visFileName == null || !File.Exists(visFileName)) return 1;

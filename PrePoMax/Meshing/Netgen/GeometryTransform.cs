@@ -82,6 +82,23 @@ namespace PrePoMax
             else if (_type == GeometryTransformTypeEnum.Scale) return AffineTransform.Scaling(_point, _factors);
             else throw new NotSupportedException();
         }
+        // The same transform for the geometry kernel, the angle in degrees as the definition writes it
+        public CadKernel.CadTransform ToCadTransform()
+        {
+            CadKernel.CadTransformTypeEnum type;
+            if (_type == GeometryTransformTypeEnum.Translate) type = CadKernel.CadTransformTypeEnum.Translate;
+            else if (_type == GeometryTransformTypeEnum.Rotate) type = CadKernel.CadTransformTypeEnum.Rotate;
+            else if (_type == GeometryTransformTypeEnum.Mirror) type = CadKernel.CadTransformTypeEnum.Mirror;
+            else if (_type == GeometryTransformTypeEnum.Scale) type = CadKernel.CadTransformTypeEnum.Scale;
+            else throw new NotSupportedException();
+            CadKernel.CadTransform transform = new CadKernel.CadTransform(type);
+            if (_point != null) transform.Point = (double[])_point.Clone();
+            if (_direction != null) transform.Direction = (double[])_direction.Clone();
+            if (_type == GeometryTransformTypeEnum.Rotate) transform.AngleDeg = _angleRad * 180 / Math.PI;
+            if (_factors != null) transform.Factors = (double[])_factors.Clone();
+            transform.NumOfCopies = _numberOfCopies;
+            return transform;
+        }
         public string GetDefinition()
         {
             StringBuilder sb = new StringBuilder();
