@@ -2936,6 +2936,7 @@ namespace PrePoMax
             //
             string visFileName;
             string brepFileName = Path.Combine(workDirectory, Globals.BrepFileName);
+            ICadOperationSource operationSource = GetCadOperationSource();
             //
             foreach (var entry in _model.Geometry.Parts)
             {
@@ -2943,12 +2944,37 @@ namespace PrePoMax
                 {
                     if (gp.IsCADPart && gp.MassProperties.CenterOfMass == null)
                     {
+                        if (operationSource != null)
+                        {
+                            UpdateGeometryPartMassProperties(operationSource, gp, showError);
+                            continue;
+                        }
                         File.WriteAllText(brepFileName, gp.CADFileData);
                         visFileName = CreateVisFile(brepFileName, showError);
                         _model.UpdateGeometryPartMassPropertiesFromVisFile(visFileName, gp.Name);
-                    }   
+                    }
                 }
             }
+        }
+        // The mass properties from the visualization the operation source made of the part's text
+        private void UpdateGeometryPartMassProperties(ICadOperationSource operationSource, GeometryPart part,
+                                                      bool showError)
+        {
+            CadOperationRequest request = CadOperationRequest.CreateImport(part.Name, part.CADFileData,
+                                                                           CadImportFormEnum.Part,
+                                                                           NumOfAutomaticSplitFaces,
+                                                                           GetCadVisParameters());
+            CadOperationResult result = operationSource.Run(request);
+            CadVisData visData = null;
+            if (result.Succeeded && result.Outputs.Length == 1 && result.Outputs[0].Parts.Length == 1)
+                visData = result.Outputs[0].Parts[0].VisData;
+            if (visData == null)
+            {
+                if (showError) MessageBoxes.ShowError("Importing brep file failed.");
+                return;
+            }
+            _model.UpdateGeometryPartMassPropertiesFromVisualization(FileInOut.Input.VisFileReader.ReadFromVisData(visData),
+                                                                     part.Name);
         }
         // Run history
         public void RunHistoryFile(string fileName)
@@ -3470,16 +3496,16 @@ namespace PrePoMax
             }
             else if (cadPartTypes.Count > 0)
             {
-                string[] createdFileNames = CreateBrepCompoundPart(partNames);
+                CadResultGeometry[] results = CreateBrepCompoundPart(GetCadOperationSource(), partNames);
                 //
-                if (createdFileNames.Length == 1)
+                if (results.Length == 1)
                 {
-                    string brepFileName = createdFileNames[0];
+                    CadResultGeometry result = results[0];
                     HideGeometryParts(partNames);
                     if (extractSubPartsAndGroupBaseParts) MoveToBaseCompoundPartsGroup(partNames);
-                    ImportBrepCompoundPart(brepFileName, partNames, targetGroupId,
-                                           out compoundPartName, out importedPartNames);
-                    SetCompoundedSplitSubParts(partNames, compoundPartName, brepFileName);
+                    result.ImportAsCompound(this, partNames, targetGroupId, out compoundPartName, out importedPartNames,
+                                            null, -1);
+                    SetCompoundedSplitSubParts(partNames, compoundPartName, result);
                     if (mergeShellSubParts) MergeShellSubPartsOfAddedParts(partNamesBefore);
                 }
             }
@@ -3742,6 +3768,31 @@ namespace PrePoMax
                     }
                 }
             }
+        }
+        /// <summary>
+        /// The compound of the parts as the processes made it, or as the operation source made it with the compound
+        /// imported from the result. Null when the compound could not be made, as the processes answered.
+        /// </summary>
+        private CadResultGeometry[] CreateBrepCompoundPart(ICadOperationSource operationSource, string[] partNames)
+        {
+            if (operationSource == null)
+                return CreateBrepCompoundPart(partNames)?.Select(CadResultGeometry.FromFile).ToArray();
+            //
+            string[] brepTexts = new string[partNames.Length];
+            int[] partIds = new int[partNames.Length];
+            for (int i = 0; i < partNames.Length; i++)
+            {
+                GeometryPart part = (GeometryPart)_model.Geometry.Parts[partNames[i]];
+                brepTexts[i] = part.CADFileData;
+                partIds[i] = part.PartId;
+            }
+            CadOperationRequest request = CadOperationRequest.CreateCompound("CompoundPart", brepTexts, partIds,
+                                                                             CadImportFormEnum.Compound,
+                                                                             NumOfAutomaticSplitFaces,
+                                                                             GetCadVisParameters());
+            CadOperationResult result = operationSource.Run(request);
+            if (!result.Succeeded) return null;
+            return result.Outputs.Select(output => CadResultGeometry.FromOutput(result, output)).ToArray();
         }
         public string[] CreateBrepCompoundPart(string[] partNames)
         {
@@ -4421,6 +4472,13 @@ namespace PrePoMax
         }
         private void ExportCADGeometryPartsAsAssembly(string[] partNames, string fileName, string command)
         {
+            ICadOperationSource operationSource = GetCadOperationSource();
+            if (operationSource != null)
+            {
+                ExportCADGeometryPartsAsAssembly(operationSource, partNames, fileName, command == "STEP_ASSEMBLY");
+                return;
+            }
+            //
             string workDirectory = _settings.GetWorkDirectory();
             //
             if (workDirectory == null || !Directory.Exists(workDirectory))
@@ -4461,6 +4519,35 @@ namespace PrePoMax
             }
         }
         /// <summary>
+        /// The assembly made by the operation source: a STEP assembly is written by the operation, a brep assembly is
+        /// the text of its output.
+        /// </summary>
+        private void ExportCADGeometryPartsAsAssembly(ICadOperationSource operationSource, string[] partNames,
+                                                      string fileName, bool step)
+        {
+            string[] brepTexts = new string[partNames.Length];
+            int[] partIds = new int[partNames.Length];
+            for (int i = 0; i < partNames.Length; i++)
+            {
+                GeometryPart part = (GeometryPart)_model.Geometry.Parts[partNames[i]];
+                brepTexts[i] = part.CADFileData;
+                partIds[i] = part.PartId;
+            }
+            CadOperationRequest request = CadOperationRequest.CreateAssembly("Assembly", brepTexts, partIds, step,
+                                                                             fileName, NumOfAutomaticSplitFaces,
+                                                                             GetCadVisParameters());
+            CadOperationResult result = operationSource.Run(request);
+            // Job completed
+            if (!result.Succeeded) return;
+            if (!step && result.Outputs.Length == 1) File.WriteAllText(fileName, result.Outputs[0].BrepText);
+            //
+            foreach (var partName in partNames)
+            {
+                _form.WriteDataToOutput("Part " + GetGeometryPartDisplayName(partName) + " exported to file: " +
+                                        fileName);
+            }
+        }
+        /// <summary>
         /// The name a part is shown by: a compound that is one part cut into cells is shown as that part.
         /// </summary>
         private string GetGeometryPartDisplayName(string partName)
@@ -4472,6 +4559,13 @@ namespace PrePoMax
         }
         public void ExportCADGeometryPartAsStep(GeometryPart part, string fileName)
         {
+            ICadOperationSource operationSource = GetCadOperationSource();
+            if (operationSource != null)
+            {
+                ExportCADGeometryPartAsStep(operationSource, part, fileName);
+                return;
+            }
+            //
             string workDirectory = _settings.GetWorkDirectory();
             //
             if (workDirectory == null || !Directory.Exists(workDirectory))
@@ -4499,6 +4593,18 @@ namespace PrePoMax
                 _form.WriteDataToOutput("Part " + GetGeometryPartDisplayName(part.Name) + " exported to file: " +
                                         fileName);
             else return;
+        }
+        // The STEP file written by the operation source
+        private void ExportCADGeometryPartAsStep(ICadOperationSource operationSource, GeometryPart part, string fileName)
+        {
+            CadOperationRequest request = CadOperationRequest.CreateSaveAsStep(part.Name, part.CADFileData, fileName,
+                                                                               NumOfAutomaticSplitFaces,
+                                                                               GetCadVisParameters());
+            CadOperationResult result = operationSource.Run(request);
+            // Job completed
+            if (result.Succeeded)
+                _form.WriteDataToOutput("Part " + GetGeometryPartDisplayName(part.Name) + " exported to file: " +
+                                        fileName);
         }
         public void ExportTo3mf(Export3mfFileProperties export3mfFileProperties)
         {

@@ -2860,8 +2860,11 @@ namespace CaeModel
         // Update                                                                                   
         public void UpdateGeometryPartMassPropertiesFromVisFile(string visFileName, string partName)
         {
-            FeMesh mesh = VisFileReader.Read(visFileName);
-            //
+            UpdateGeometryPartMassPropertiesFromVisualization(VisFileReader.Read(visFileName), partName);
+        }
+        // The same from the mesh of the part's visualization
+        public void UpdateGeometryPartMassPropertiesFromVisualization(FeMesh mesh, string partName)
+        {
             if (mesh != null && mesh.Parts.Count == 1)
             {
                 BasePart part = _geometry.Parts[partName];
