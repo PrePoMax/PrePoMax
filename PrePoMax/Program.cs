@@ -301,15 +301,16 @@ namespace PrePoMax
                 if (!int.TryParse(processIdText, out processId) || processId <= 0 || sessionProcessIds.Contains(processId))
                     continue;
                 // A file dropped before is not offered again; its deletion is tried once more
-                if (File.Exists(fileName + DroppedHistoryFileSuffix)) DropHistoryFileOfEndedSession(fileName);
+                if (File.Exists(fileName + DroppedHistoryFileSuffix)) DropHistoryFileOfEndedSession(fileName, true);
                 else endedSessionFileNames.Add(fileName);
             }
             DeleteMarksOfDeletedHistoryFiles(pattern + DroppedHistoryFileSuffix);
             return endedSessionFileNames.OrderByDescending(File.GetLastWriteTimeUtc).ToArray();
         }
-        // The history file of an ended session that was declined, recovered or cannot be recovered is deleted, also when it
-        // is read only. One that cannot be deleted, being locked, say, is marked, so that it is not offered again
-        public static void DropHistoryFileOfEndedSession(string fileName)
+        // The history file of an ended session that was declined, recovered or holds nothing to recover is deleted, also
+        // when it is read only. One the user answered for that cannot be deleted, being locked, say, is marked, so that it
+        // is not offered again; one that was not offered is only tried again at the next start
+        public static void DropHistoryFileOfEndedSession(string fileName, bool markWhenNotDeleted)
         {
             string markFileName = fileName + DroppedHistoryFileSuffix;
             try
@@ -325,6 +326,7 @@ namespace PrePoMax
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
+                if (!markWhenNotDeleted) return;
                 try
                 {
                     if (!File.Exists(markFileName)) File.WriteAllBytes(markFileName, new byte[0]);

@@ -1185,11 +1185,17 @@ namespace PrePoMax
                     foreach (string recoveryFileName in recoveryFileNames)
                     {
                         bool endedSessionFile = recoveryFileName != _controller.GetHistoryFileNameBin();
-                        // An ended session's file that holds nothing to recover is not offered
-                        if (endedSessionFile && !IsRecoverableHistoryFile(recoveryFileName))
+                        // An ended session's file that holds nothing to recover is not offered, and one that another
+                        // program holds open now is looked at again at the next start
+                        if (endedSessionFile)
                         {
-                            Program.DropHistoryFileOfEndedSession(recoveryFileName);
-                            continue;
+                            bool? recoverable = IsRecoverableHistoryFile(recoveryFileName);
+                            if (recoverable == null) continue;
+                            if (recoverable == false)
+                            {
+                                Program.DropHistoryFileOfEndedSession(recoveryFileName, false);
+                                continue;
+                            }
                         }
                         string question = endedSessionFile ? GetEndedSessionRecoveryQuestion(recoveryFileName)
                                                            : "A recovery file from a previous PrePoMax session exists. " +
@@ -1213,7 +1219,7 @@ namespace PrePoMax
                             if (endedSessionFile && fileName != null) endedSessionHistoryFileName = fileName;
                             break;
                         }
-                        else if (endedSessionFile) Program.DropHistoryFileOfEndedSession(recoveryFileName);
+                        else if (endedSessionFile) Program.DropHistoryFileOfEndedSession(recoveryFileName, true);
                     }
                     if (fileName == null)
                     {
@@ -1254,7 +1260,7 @@ namespace PrePoMax
                             // The recovered history is in this session's own file from here on, and one that failed would
                             // fail again
                             if (endedSessionHistoryFileName != null)
-                                Program.DropHistoryFileOfEndedSession(endedSessionHistoryFileName);
+                                Program.DropHistoryFileOfEndedSession(endedSessionHistoryFileName, true);
                         }
                         else if (importExtensions.Contains(extension))
                         {
@@ -1383,19 +1389,40 @@ namespace PrePoMax
             // The time limit is the limit of the unattended run, not of the session the user goes on with
             Program.StopTimeoutTimer();
         }
-        private static bool IsRecoverableHistoryFile(string fileName)
+        // Null for a file that cannot be read now; false for one that is empty, damaged or holds only the commands every
+        // session starts with
+        private static bool? IsRecoverableHistoryFile(string fileName)
         {
             try
             {
-                List<Command> commands;
-                CommandsCollection.ReadFromFile(fileName, out commands);
-                return commands.Count > 0;
+                using (new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    List<Command> commands;
+                    CommandsCollection.ReadFromFile(fileName, out commands);
+                    return commands.Any(command => !(command is CClear) && !(command is CSetNewModelProperties));
+                }
+            }
+            catch (Exception ex) when (IsFileInUse(ex))
+            {
+                return null;
             }
             catch (Exception)
             {
-                // Empty, damaged or locked
                 return false;
             }
+        }
+        private static bool IsFileInUse(Exception exception)
+        {
+            const int sharingViolation = 32;
+            const int lockViolation = 33;
+            for (; exception != null; exception = exception.InnerException)
+            {
+                if (exception is UnauthorizedAccessException) return true;
+                if (exception is IOException && !(exception is EndOfStreamException) &&
+                    ((exception.HResult & 0xFFFF) == sharingViolation || (exception.HResult & 0xFFFF) == lockViolation))
+                    return true;
+            }
+            return false;
         }
         private static string GetEndedSessionRecoveryQuestion(string fileName)
         {
