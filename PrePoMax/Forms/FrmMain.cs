@@ -2365,6 +2365,10 @@ namespace PrePoMax
         #region File menu ##########################################################################################################
         internal void tsmiNew_Click(object sender, EventArgs e)
         {
+            // The busy state ignores the mouse on the menu and the tool strip, but a menu chosen with the keyboard, an
+            // accessibility client and the advisor panel still reach this: a new model would be made under the open
+            if (IsBusyForUserInput()) return;
+            //
             New(ModelSpaceEnum.Undefined, UnitSystemType.Undefined);
         }
         private void tsmiOpen_Click(object sender, EventArgs e)
