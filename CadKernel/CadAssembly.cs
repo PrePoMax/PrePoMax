@@ -8,7 +8,9 @@
 // Contributors:
 
 using System;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace CadKernel
 {
@@ -195,12 +197,15 @@ namespace CadKernel
         }
         // Loads and unloads every part, which reads and checks the block of every part of a package: null when all
         // of them are sound, else why the first one that is not failed. The topology key of every visualization is
-        // taken meanwhile
+        // taken meanwhile. The parts are loaded on several threads, and what failed is answered in the order of the
+        // parts, as if they were loaded one after the other
         public string VerifyParts()
         {
             int count = GetPartCount();
             byte[][] visTopologyKeys = new byte[count][];
-            for (int i = 0; i < count; i++)
+            Exception[] exceptions = new Exception[count];
+            ParallelOptions options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) };
+            Parallel.For(0, count, options, i =>
             {
                 try
                 {
@@ -213,11 +218,19 @@ namespace CadKernel
                     });
                     UnloadPart(i);
                 }
-                catch (CadKernelException ex)
+                catch (Exception ex)
                 {
-                    if (ex.Status == CadStatusEnum.Faulted || ex.Status == CadStatusEnum.AccessViolation) throw;
-                    return "part " + (i + 1) + " of " + count + ": " + ex.Message;
+                    exceptions[i] = ex;
                 }
+            });
+            for (int i = 0; i < count; i++)
+            {
+                if (exceptions[i] == null) continue;
+                CadKernelException kernelException = exceptions[i] as CadKernelException;
+                if (kernelException == null || kernelException.Status == CadStatusEnum.Faulted ||
+                    kernelException.Status == CadStatusEnum.AccessViolation)
+                    ExceptionDispatchInfo.Capture(exceptions[i]).Throw();
+                return "part " + (i + 1) + " of " + count + ": " + kernelException.Message;
             }
             _visTopologyKeys = visTopologyKeys;
             return null;
