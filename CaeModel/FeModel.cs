@@ -2185,7 +2185,8 @@ namespace CaeModel
         {
             if (mesh.Parts.GetValueByIndex(0) is GeometryPart gp) gp.SmoothShaded = true;
             //
-            string[] addedPartNames = ImportGeometry(mesh, GetReservedPartNames(), updateNodeIdElementIds);
+            // The mesh of a CAD part is read for this import alone
+            string[] addedPartNames = ImportGeometry(mesh, GetReservedPartNames(), updateNodeIdElementIds, false);
             //
             return addedPartNames;
         }
@@ -2802,7 +2803,7 @@ namespace CaeModel
         }
         //
         private string[] ImportGeometry(FeMesh mesh, ICollection<string> reservedPartNames,
-                                        bool updateNodeIdElementIds = true)
+                                        bool updateNodeIdElementIds = true, bool copyParts = true)
         {
             Check2D(mesh);
             //
@@ -2813,7 +2814,7 @@ namespace CaeModel
             }
             //
             string[] addedPartNames = _geometry.AddMesh(mesh, reservedPartNames, GetReservedPartIds(), true, true,
-                                                        updateNodeIdElementIds);
+                                                        updateNodeIdElementIds, copyParts);
             return addedPartNames;
         }
         public void ImportMesh(FeMesh mesh, ICollection<string> reservedPartNames, bool forceRenameParts = true,
