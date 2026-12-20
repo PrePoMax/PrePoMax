@@ -423,6 +423,9 @@ namespace PrePoMax.Commands
             if (command is PreprocessCommand || command is AnalysisCommand)
                 unitSystemInForce = _controller.PutModelUnitSystemInForce();
             else if (command is PostprocessCommand) unitSystemInForce = _controller.PutCurrentResultUnitSystemInForce();
+            // A script changes the model only by the commands it executes, which are changes of their own
+            bool modelChange = !(command is CRunPythonScript);
+            if (modelChange) _controller.BeginModelChange();
             try
             {
                 if (executeWithDialog && command is ICommandWithDialog cwd)
@@ -438,6 +441,7 @@ namespace PrePoMax.Commands
             }
             finally
             {
+                if (modelChange) _controller.EndModelChange();
                 if (unitSystemInForce != null) unitSystemInForce.Dispose();
                 _controller.NumOfAutomaticSplitFaces = numOfAutomaticSplitFaces;
                 if (batchKeywordStateNotifications)
@@ -600,12 +604,14 @@ namespace PrePoMax.Commands
             // The history already holds every command a replayed one executes inside itself
             BeginCommandRecordingSuppression();
             _historyReplayCount++;
+            _controller.BeginModelChange();
             try
             {
                 ExecuteHistoryCommands(showFileDialog, showMeshDialog, regenerateType, lastSave);
             }
             finally
             {
+                _controller.EndModelChange();
                 _historyReplayCount--;
                 EndCommandRecordingSuppression();
             }
