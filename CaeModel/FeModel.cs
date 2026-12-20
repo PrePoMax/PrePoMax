@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using CaeMesh;
 using CaeGlobals;
@@ -3069,12 +3070,27 @@ namespace CaeModel
             GeometryPart[] tetrahedralParts = solidPartIds.Select(id => (GeometryPart)_geometry.GetPartFromId(id))
                                                           .Where(solidPart => solidPart.MeshType == MeshTypeEnum.Tetrahedral)
                                                           .ToArray();
-            Parallel.ForEach(tetrahedralParts, tetrahedralPart =>
+            // An assembly places one shape many times, and the shape is recognized on its first placement. The other
+            // placements are given its mesh type and detect their sweep when it is asked for
+            int[] firstPlacementIds = GeometryPartPlacements.GetFirstPlacementIds(tetrahedralParts, _geometry,
+                                                                             CancellationToken.None);
+            List<GeometryPart> firstPlacements = new List<GeometryPart>();
+            for (int i = 0; i < tetrahedralParts.Length; i++)
+            {
+                if (firstPlacementIds[i] == i) firstPlacements.Add(tetrahedralParts[i]);
+            }
+            // The largest parts are started first and every thread takes one part at a time, so that no thread is
+            // left with a large part at the end
+            GeometryPart[] partsBySize = firstPlacements.OrderByDescending(part => part.Visualization.FaceCount)
+                                                        .ToArray();
+            Parallel.ForEach(Partitioner.Create(partsBySize, EnumerablePartitionerOptions.NoBuffering), tetrahedralPart =>
             {
                 SweepDetectionData detection = GetCellSweepDetection(tetrahedralPart);
                 if (detection.Error == null)
                     tetrahedralPart.MeshType = detection.IsRevolved ? MeshTypeEnum.Revolve : MeshTypeEnum.Sweep;
             });
+            for (int i = 0; i < tetrahedralParts.Length; i++)
+                tetrahedralParts[i].MeshType = tetrahedralParts[firstPlacementIds[i]].MeshType;
         }
         /// <summary>
         /// What the automatic detection finds for one part alone - a single part, or one cell of a compound taken
