@@ -158,8 +158,12 @@ namespace PrePoMax
         [NonSerialized] protected string[] _lastExtractedPartNames;
         [NonSerialized] private int _numOfAutomaticSplitFaces;
         [NonSerialized] private Dictionary<string, MeshTypeEnum[]> _effectiveMeshTypes;
-        [NonSerialized] private bool _meshTypesDetectionDeferred;
+        [NonSerialized] private volatile bool _meshTypesDetectionDeferred;
         [NonSerialized] private readonly object _meshTypesDetectionLock = new object();
+        [NonSerialized] private readonly object _meshTypesRecognitionTaskLock = new object();
+        [NonSerialized] private Task<double> _meshTypesRecognitionTask;
+        [NonSerialized] private System.Threading.CancellationTokenSource _meshTypesRecognitionCancellation;
+        [NonSerialized] private int _modelChangeDepth;
         [NonSerialized] private Dictionary<string, KeyValuePair<string, SweepMesh>> _defaultSweepMeshes;
         [NonSerialized] private int _openedPmxVersion;
         [NonSerialized] private bool _defaultMeshTypesDisabled;
@@ -1122,30 +1126,40 @@ namespace PrePoMax
         }
         public void Open(string fileName, string parameters = null)
         {
-            string extension = Path.GetExtension(fileName).ToLower();
-            //
-            if (extension == ".pmx") OpenPmx(fileName, parameters);
-            else if (extension == ".pmh") OpenPmh(fileName, parameters);
-            else if (extension == ".frd") OpenFrd(fileName, parameters);
-            else if (extension == ".dat") OpenDat(fileName, parameters);
-            else if (extension == ".odb") OpenOdb(fileName, parameters);
-            else if (extension == ".foam") OpenFoam(fileName);
-            else throw new NotSupportedException();
-            // Check validity
-            CheckAndUpdateModelValidity();
-            // Get first component of the first field for the last increment in the last step
-            if (ResultsInitialized)
-                CurrentFieldData = _allResults.CurrentResult.GetFirstComponentOfTheFirstFieldAtDefaultIncrement();
-            //
-            // The recognition of the mesh types is needed only by the geometry view and by meshing, so an opened
-            // model is shown without waiting for it
-            UpdateAfterPartsChanged(true); // must be here before any drawing
-            //
-            UpdateExplodedView(false);
-            // Settings
-            if (parameters != null && (parameters.Contains(Globals.FromMonitorForm) ||
-                                       parameters.Contains(Globals.FromLastSave))) { }
-            else AddFileNameToRecentFiles(fileName);
+            // An open outside the command history - the file of the command line, the results of an analysis - replaces
+            // the model as well
+            BeginModelChange();
+            try
+            {
+                string extension = Path.GetExtension(fileName).ToLower();
+                //
+                if (extension == ".pmx") OpenPmx(fileName, parameters);
+                else if (extension == ".pmh") OpenPmh(fileName, parameters);
+                else if (extension == ".frd") OpenFrd(fileName, parameters);
+                else if (extension == ".dat") OpenDat(fileName, parameters);
+                else if (extension == ".odb") OpenOdb(fileName, parameters);
+                else if (extension == ".foam") OpenFoam(fileName);
+                else throw new NotSupportedException();
+                // Check validity
+                CheckAndUpdateModelValidity();
+                // Get first component of the first field for the last increment in the last step
+                if (ResultsInitialized)
+                    CurrentFieldData = _allResults.CurrentResult.GetFirstComponentOfTheFirstFieldAtDefaultIncrement();
+                //
+                // The recognition of the mesh types is needed only by the geometry view and by meshing, so an opened
+                // model is shown without waiting for it
+                UpdateAfterPartsChanged(true); // must be here before any drawing
+                //
+                UpdateExplodedView(false);
+                // Settings
+                if (parameters != null && (parameters.Contains(Globals.FromMonitorForm) ||
+                                           parameters.Contains(Globals.FromLastSave))) { }
+                else AddFileNameToRecentFiles(fileName);
+            }
+            finally
+            {
+                EndModelChange();
+            }
         }
         private void OpenPmx(string fileName, string parameters = null)
         {
@@ -5434,13 +5448,22 @@ namespace PrePoMax
             //
             _explodedViews.SetCurrentExplodedViewParameters(parameters);
             //
-            mesh.RemoveExplodedView();
-            //
             Dictionary<string, double[]> partOffsets;
-            partOffsets = mesh.GetExplodedViewOffsets((int)parameters.Method, parameters.Center,
-                                                      (int)parameters.Direction, parameters.ScaleFactor * parameters.Magnification,
-                                                      parameters.Tolerance, parameters.Sequential, partNames);
-            mesh.ApplyExplodedView(partOffsets);
+            BeginModelChange();
+            try
+            {
+                mesh.RemoveExplodedView();
+                //
+                partOffsets = mesh.GetExplodedViewOffsets((int)parameters.Method, parameters.Center,
+                                                          (int)parameters.Direction,
+                                                          parameters.ScaleFactor * parameters.Magnification,
+                                                          parameters.Tolerance, parameters.Sequential, partNames);
+                mesh.ApplyExplodedView(partOffsets);
+            }
+            finally
+            {
+                EndModelChange();
+            }
             //
             _form.SetExplodedViewStatus(true);
             //
@@ -5488,7 +5511,15 @@ namespace PrePoMax
             //
             if (_model.Geometry != null && _explodedViews.IsGeometryExplodedViewActive())
             {
-                _model.Geometry.SuppressExplodedView(partNames);
+                BeginModelChange();
+                try
+                {
+                    _model.Geometry.SuppressExplodedView(partNames);
+                }
+                finally
+                {
+                    EndModelChange();
+                }
             }
             if (_model.Mesh != null && _explodedViews.IsModelExplodedViewActive())
             {
@@ -5514,7 +5545,18 @@ namespace PrePoMax
             bool updateR = false;
             bool updateCR = false;
             //
-            if (_model.Geometry != null) updateG = _model.Geometry.ResumeExplodedView();
+            if (_model.Geometry != null)
+            {
+                BeginModelChange();
+                try
+                {
+                    updateG = _model.Geometry.ResumeExplodedView();
+                }
+                finally
+                {
+                    EndModelChange();
+                }
+            }
             if (_model.Mesh != null) updateM = _model.Mesh.ResumeExplodedView();
             //
             FeResults result;
@@ -5551,14 +5593,22 @@ namespace PrePoMax
             //
             if (parameters.ScaleFactor != -1)
             {
-                mesh.RemoveExplodedView();
-                //
-                Dictionary<string, double[]> partOffsets =
-                    mesh.GetExplodedViewOffsets((int)parameters.Method, parameters.Center,
-                                                (int)parameters.Direction,
-                                                parameters.ScaleFactor * parameters.Magnification,
-                                                parameters.Tolerance, parameters.Sequential, partNames);
-                mesh.ApplyExplodedView(partOffsets);
+                BeginModelChange();
+                try
+                {
+                    mesh.RemoveExplodedView();
+                    //
+                    Dictionary<string, double[]> partOffsets =
+                        mesh.GetExplodedViewOffsets((int)parameters.Method, parameters.Center,
+                                                    (int)parameters.Direction,
+                                                    parameters.ScaleFactor * parameters.Magnification,
+                                                    parameters.Tolerance, parameters.Sequential, partNames);
+                    mesh.ApplyExplodedView(partOffsets);
+                }
+                finally
+                {
+                    EndModelChange();
+                }
                 //
                 ClearSelectionBuffer();
                 //
@@ -5687,7 +5737,15 @@ namespace PrePoMax
                 {
                     _explodedViews.RemoveCurrentExplodedView();
                     //
-                    partOffsets = mesh.RemoveExplodedView(partNames);
+                    BeginModelChange();
+                    try
+                    {
+                        partOffsets = mesh.RemoveExplodedView(partNames);
+                    }
+                    finally
+                    {
+                        EndModelChange();
+                    }
                     //
                     ClearSelectionBuffer();
                     //
@@ -16405,6 +16463,107 @@ namespace PrePoMax
             }
         }
         /// <summary>
+        /// A command, a replay of the history or an exploded view changes the model, so a recognition running in the
+        /// background is stopped before the change and started again once the last change has ended and the user has
+        /// control again. The sweeps it already detected are kept on the parts and not detected again.
+        /// </summary>
+        internal void BeginModelChange()
+        {
+            System.Threading.Interlocked.Increment(ref _modelChangeDepth);
+            StopMeshTypesRecognition();
+        }
+        internal void EndModelChange()
+        {
+            if (System.Threading.Interlocked.Decrement(ref _modelChangeDepth) == 0) StartMeshTypesRecognition();
+        }
+        /// <summary>
+        /// Starts the recognition left for its first reader on the thread pool, leaving a processor to the user
+        /// interface. A reader that needs the mesh types meanwhile waits for it in DetectMeshTypes.
+        /// </summary>
+        private void StartMeshTypesRecognition()
+        {
+            FeModel model = _model;
+            if (!_meshTypesDetectionDeferred || model == null || model.Geometry == null) return;
+            //
+            lock (_meshTypesRecognitionTaskLock)
+            {
+                if (System.Threading.Volatile.Read(ref _modelChangeDepth) > 0) return;
+                if (_meshTypesRecognitionTask != null && !_meshTypesRecognitionTask.IsCompleted) return;
+                //
+                System.Threading.CancellationTokenSource cancellation = new System.Threading.CancellationTokenSource();
+                Task<double> task = Task.Run(() => RecognizeMeshTypesInBackground(model, cancellation.Token));
+                task.ContinueWith(ReportMeshTypesRecognition, System.Threading.CancellationToken.None,
+                                  TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+                _meshTypesRecognitionCancellation = cancellation;
+                _meshTypesRecognitionTask = task;
+            }
+        }
+        /// <summary>
+        /// Stops a recognition running in the background and waits until it has let go of the model.
+        /// </summary>
+        internal void StopMeshTypesRecognition()
+        {
+            Task<double> task;
+            System.Threading.CancellationTokenSource cancellation;
+            lock (_meshTypesRecognitionTaskLock)
+            {
+                task = _meshTypesRecognitionTask;
+                cancellation = _meshTypesRecognitionCancellation;
+                _meshTypesRecognitionTask = null;
+                _meshTypesRecognitionCancellation = null;
+            }
+            if (task == null) return;
+            //
+            cancellation.Cancel();
+            task.Wait();
+            cancellation.Dispose();
+        }
+        /// <summary>
+        /// The seconds the recognition of the given model took, or -1 when it was stopped, failed or was no longer
+        /// needed. A recognition that did not finish is left for the first reader, which makes it again.
+        /// </summary>
+        private double RecognizeMeshTypesInBackground(FeModel model, System.Threading.CancellationToken cancellationToken)
+        {
+            lock (_meshTypesDetectionLock)
+            {
+                if (cancellationToken.IsCancellationRequested || model != _model || !_meshTypesDetectionDeferred) return -1;
+                //
+                Stopwatch watch = Stopwatch.StartNew();
+                try
+                {
+                    if (!model.AreMeshTypesDetected())
+                    {
+                        _effectiveMeshTypes = null;
+                        _defaultSweepMeshes = null;
+                        model.DetectMeshTypes(cancellationToken, Math.Max(1, Environment.ProcessorCount - 1));
+                        if (!model.AreMeshTypesDetected()) return -1;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (!cancellationToken.IsCancellationRequested) Debug.WriteLine(ex);
+                    return -1;
+                }
+                //
+                _meshTypesDetectionDeferred = false;
+                return watch.Elapsed.TotalSeconds;
+            }
+        }
+        private void ReportMeshTypesRecognition(Task<double> task)
+        {
+            if (task.Result <= 1 || _form == null) return;
+            // The window may be closing
+            try
+            {
+                _form.WriteDataToOutput("Recognizing the mesh type of the geometry parts took " +
+                                        Math.Round(task.Result, 1) + " s in the background.");
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(ex);
+            }
+        }
+        /// <summary>
         /// The most structured mesh the recognition finds a geometry part supports, regardless of the mesh
         /// setup items. A compound part reports the most restrictive type of its sub-parts, except that one in
         /// which some cells sweep and others do not reports a sweep, which meshes the others by tetrahedra.
@@ -18314,7 +18473,8 @@ namespace PrePoMax
             ClearSelectionBuffer();
             //
             _effectiveMeshTypes = null;
-            if (deferMeshTypesDetection) _meshTypesDetectionDeferred = true;
+            // A recognition still left for its first reader stays so, and is made in the background once the change ends
+            if (deferMeshTypesDetection || _meshTypesDetectionDeferred) _meshTypesDetectionDeferred = true;
             else DetectMeshTypes();
             //
             UpdateNCalcParameters(false);

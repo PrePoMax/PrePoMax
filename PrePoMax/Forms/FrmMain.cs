@@ -1524,6 +1524,7 @@ namespace PrePoMax
                 // Save form size and location and delete history files
                 if (e.Cancel == false && _controller != null)
                 {
+                    _controller.StopMeshTypesRecognition();
                     StopAutomationServer();
                     //
                     if (!_controller.BatchRegenerationMode)

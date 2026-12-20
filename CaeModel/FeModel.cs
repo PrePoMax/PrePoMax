@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using CaeMesh;
 using CaeGlobals;
@@ -3025,63 +3026,94 @@ namespace CaeModel
         /// </summary>
         public void DetectMeshTypes()
         {
+            DetectMeshTypes(CancellationToken.None, -1);
+        }
+        /// <summary>
+        /// DetectMeshTypes on at most the given number of threads, -1 for every processor, which stops with an
+        /// OperationCanceledException when it is cancelled. The mesh types are written to the parts only once all of them
+        /// are recognized, so a cancelled recognition leaves the parts as they were, and a recognition during which the
+        /// parts changed is not taken for a recognition of the parts they are now.
+        /// </summary>
+        public void DetectMeshTypes(CancellationToken cancellationToken, int maxDegreeOfParallelism)
+        {
             if (_geometry == null || _geometry.Parts == null) return;
             //
             string stamp = GetMeshTypesStamp();
-            DetectMeshTypesOfParts();
+            DetectMeshTypesOfParts(cancellationToken, maxDegreeOfParallelism);
+            if (cancellationToken.CanBeCanceled && GetMeshTypesStamp() != stamp) return;
             _meshTypesStamp = stamp;
         }
-        private void DetectMeshTypesOfParts()
+        private void DetectMeshTypesOfParts(CancellationToken cancellationToken, int maxDegreeOfParallelism)
         {
             GeometryPart part;
-            HashSet<int> solidPartIds = new HashSet<int>();
+            List<GeometryPart> parts = new List<GeometryPart>();
+            List<MeshTypeEnum> meshTypes = new List<MeshTypeEnum>();
+            List<int> tetrahedralPartIds = new List<int>();
             foreach (var entry in _geometry.Parts)
             {
                 part = entry.Value as GeometryPart;
                 if (part == null || part is CompoundGeometryPart) continue;
+                //
+                parts.Add(part);
                 // A CAD shell is meshed by the shell gmsh mesher, which lays a structured grid face by face, so
                 // which of its faces are structured is told by the faces and not by the part
-                if (part.IsCADPart && part.PartType == PartType.Shell)
-                {
-                    part.MeshType = MeshTypeEnum.Free;
-                    continue;
-                }
+                if (part.IsCADPart && part.PartType == PartType.Shell) meshTypes.Add(MeshTypeEnum.Free);
                 // An stl part is meshed by the stl meshers: a closed one is filled by tetrahedra and an open one
                 // is meshed as a shell without a structured grid
-                if (!part.IsCADPart)
+                else if (!part.IsCADPart)
                 {
-                    if (part.PartType == PartType.SolidAsShell) part.MeshType = MeshTypeEnum.Tetrahedral;
-                    else if (part.PartType == PartType.Shell) part.MeshType = MeshTypeEnum.Free;
-                    else part.MeshType = MeshTypeEnum.Other;
-                    continue;
+                    if (part.PartType == PartType.SolidAsShell) meshTypes.Add(MeshTypeEnum.Tetrahedral);
+                    else if (part.PartType == PartType.Shell) meshTypes.Add(MeshTypeEnum.Free);
+                    else meshTypes.Add(MeshTypeEnum.Other);
                 }
-                if (part.PartType != PartType.Solid && part.PartType != PartType.SolidAsShell)
+                else if (part.PartType != PartType.Solid && part.PartType != PartType.SolidAsShell)
+                    meshTypes.Add(MeshTypeEnum.Other);
+                else if (IsPartTransfinite(part, false) == null) meshTypes.Add(MeshTypeEnum.Transfinite);
+                else
                 {
-                    part.MeshType = MeshTypeEnum.Other;
-                    continue;
+                    meshTypes.Add(MeshTypeEnum.Tetrahedral);
+                    tetrahedralPartIds.Add(parts.Count - 1);
                 }
-                part.MeshType = IsPartTransfinite(part, false) == null ? MeshTypeEnum.Transfinite
-                                                                      : MeshTypeEnum.Tetrahedral;
-                solidPartIds.Add(part.PartId);
+                cancellationToken.ThrowIfCancellationRequested();
             }
-            if (solidPartIds.Count == 0) return;
             //
-            GeometryPart[] tetrahedralParts = solidPartIds.Select(id => (GeometryPart)_geometry.GetPartFromId(id))
-                                                          .Where(solidPart => solidPart.MeshType == MeshTypeEnum.Tetrahedral)
-                                                          .ToArray();
-            Parallel.ForEach(tetrahedralParts, tetrahedralPart =>
+            GeometryPart[] tetrahedralParts = tetrahedralPartIds.Select(id => parts[id]).ToArray();
+            // An assembly places one shape many times, and the shape is recognized on its first placement. The other
+            // placements are given its mesh type and detect their sweep when it is asked for
+            int[] firstPlacementIds = GeometryPartPlacements.GetFirstPlacementIds(tetrahedralParts, _geometry,
+                                                                                 cancellationToken);
+            List<int> firstPlacements = new List<int>();
+            for (int i = 0; i < tetrahedralParts.Length; i++)
             {
-                SweepDetectionData detection = GetCellSweepDetection(tetrahedralPart);
-                if (detection.Error == null)
-                    tetrahedralPart.MeshType = detection.IsRevolved ? MeshTypeEnum.Revolve : MeshTypeEnum.Sweep;
+                if (firstPlacementIds[i] == i) firstPlacements.Add(i);
+            }
+            // The largest parts are started first and every thread takes one part at a time, so that no thread is
+            // left with a large part at the end
+            int[] partIdsBySize = firstPlacements.OrderByDescending(id => tetrahedralParts[id].Visualization.FaceCount)
+                                                 .ToArray();
+            MeshTypeEnum[] tetrahedralMeshTypes = new MeshTypeEnum[tetrahedralParts.Length];
+            ParallelOptions options = new ParallelOptions();
+            options.CancellationToken = cancellationToken;
+            options.MaxDegreeOfParallelism = maxDegreeOfParallelism;
+            Parallel.ForEach(Partitioner.Create(partIdsBySize, EnumerablePartitionerOptions.NoBuffering), options, id =>
+            {
+                SweepDetectionData detection = GetCellSweepDetection(tetrahedralParts[id], cancellationToken);
+                if (detection.Error != null) tetrahedralMeshTypes[id] = MeshTypeEnum.Tetrahedral;
+                else tetrahedralMeshTypes[id] = detection.IsRevolved ? MeshTypeEnum.Revolve : MeshTypeEnum.Sweep;
             });
+            for (int i = 0; i < tetrahedralParts.Length; i++)
+                meshTypes[tetrahedralPartIds[i]] = tetrahedralMeshTypes[firstPlacementIds[i]];
+            //
+            cancellationToken.ThrowIfCancellationRequested();
+            for (int i = 0; i < parts.Count; i++) parts[i].MeshType = meshTypes[i];
         }
         /// <summary>
         /// What the automatic detection finds for one part alone - a single part, or one cell of a compound taken
         /// without its neighbours - detected the first time it is asked for and kept on the part until its
         /// geometry changes. For a single part it is the detection its sweep uses.
         /// </summary>
-        private SweepDetectionData GetCellSweepDetection(GeometryPart part)
+        private SweepDetectionData GetCellSweepDetection(GeometryPart part,
+                                                         CancellationToken cancellationToken = default(CancellationToken))
         {
             GeometryPart[] cell = new GeometryPart[] { part };
             string stamp = SweepDetectionData.GetStamp(cell);
@@ -3089,7 +3121,7 @@ namespace CaeModel
             SweepDetectionData detection = part.SweepDetection;
             if (detection != null && detection.Stamp == stamp) return detection;
             //
-            detection = DetectSweepSources(cell, stamp);
+            detection = DetectSweepSources(cell, stamp, cancellationToken);
             part.SweepDetection = detection;
             //
             return detection;
@@ -4160,10 +4192,12 @@ namespace CaeModel
         /// Finds the source surfaces of a sweep, weighing every way every part can be swept against the ways of the
         /// parts it touches. A single part no way sweeps between two ends may still be revolved.
         /// </summary>
-        private SweepDetectionData DetectSweepSources(GeometryPart[] sweptParts, string stamp)
+        private SweepDetectionData DetectSweepSources(GeometryPart[] sweptParts, string stamp,
+                                                      CancellationToken cancellationToken = default(CancellationToken))
         {
-            SweepDetectionData detection = DetectPrismSweepSources(sweptParts, stamp);
+            SweepDetectionData detection = DetectPrismSweepSources(sweptParts, stamp, cancellationToken);
             if (detection.Error == null || sweptParts.Length != 1) return detection;
+            cancellationToken.ThrowIfCancellationRequested();
             // A part the sweep between two ends cannot mesh may still be revolved about an axis it touches, or about one
             // it stands clear of - a bend whose inner and outer sides differ in length too much for one layer count
             // to suit both, which a revolution turns through equal angles instead
@@ -4256,7 +4290,8 @@ namespace CaeModel
         /// is named in the error, with the blocks of the cells that are swept and what keeps every other cell out of
         /// the sweep.
         /// </summary>
-        private SweepDetectionData DetectPrismSweepSources(GeometryPart[] sweptParts, string stamp)
+        private SweepDetectionData DetectPrismSweepSources(GeometryPart[] sweptParts, string stamp,
+                                                           CancellationToken cancellationToken)
         {
             int numOfCells = sweptParts.Length;
             string groupName = GetSweepGroupPart(sweptParts).Name;
@@ -4294,11 +4329,12 @@ namespace CaeModel
                 candidates[i] = new List<SweepCellCandidate>();
                 lastResortSources[i] = new List<Tuple<int, HashSet<int>, bool>>();
                 seedErrors[i] = new List<KeyValuePair<HashSet<int>, string>>();
-                foreach (var seedSurfaceIds in GetSeedSurfaceIds(sweptParts[i]))
+                foreach (var seedSurfaceIds in GetSeedSurfaceIds(sweptParts[i], maps))
                     pendingSources.Enqueue(new Tuple<int, HashSet<int>, bool>(i, seedSurfaceIds, false));
             }
             while (pendingSources.Count > 0)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Tuple<int, HashSet<int>, bool> pending = pendingSources.Dequeue();
                 int cell = pending.Item1;
                 GeometryPart part = sweptParts[cell];
@@ -4357,6 +4393,7 @@ namespace CaeModel
                 if (candidates[i].Count > 0) continue;
                 foreach (var pending in lastResortSources[i])
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     SweepCellCandidate candidate = CreateSweepCellCandidate(sweptParts[i], pending.Item2, pending.Item3,
                                                                             twinSurfaceIds, maps, faceTypes, true,
                                                                             out error, out reachedTarget, out _);
@@ -4859,7 +4896,7 @@ namespace CaeModel
         /// runs into joining with it, and a chamfer that leans more towards the bore than towards the end
         /// face reaches no source at all.
         /// </summary>
-        private List<HashSet<int>> GetSeedSurfaceIds(GeometryPart part)
+        private List<HashSet<int>> GetSeedSurfaceIds(GeometryPart part, SweepPartMaps maps)
         {
             List<HashSet<int>> seedSurfaceIds = new List<HashSet<int>>();
             for (int surfaceId = 0; surfaceId < part.Visualization.FaceEdgeIds.Length; surfaceId++)
@@ -4870,8 +4907,10 @@ namespace CaeModel
                 if (group.Count > 1) seedSurfaceIds.Add(group);
             }
             //
+            HashSet<string> seedKeys = new HashSet<string>();
+            foreach (var ids in seedSurfaceIds) seedKeys.Add(GetSurfaceIdsKey(ids));
             Dictionary<int, HashSet<int>> leaningSurfaceIds = new Dictionary<int, HashSet<int>>();
-            foreach (var entry in _geometry.GetSurfaceIdPairAngles(part))
+            foreach (var entry in maps.GetSurfaceIdPairAngles(_geometry, part))
             {
                 if (entry.Value[0] > Globals.SweepSourceAngle) continue;
                 AddLeaningSurfaceId(leaningSurfaceIds, entry.Key[0], entry.Key[1]);
@@ -4880,9 +4919,13 @@ namespace CaeModel
             foreach (var entry in leaningSurfaceIds)
             {
                 entry.Value.Add(entry.Key);
-                if (!seedSurfaceIds.Any(ids => ids.SetEquals(entry.Value))) seedSurfaceIds.Add(entry.Value);
+                if (seedKeys.Add(GetSurfaceIdsKey(entry.Value))) seedSurfaceIds.Add(entry.Value);
             }
             return seedSurfaceIds;
+        }
+        private static string GetSurfaceIdsKey(IEnumerable<int> surfaceIds)
+        {
+            return string.Join(",", surfaceIds.OrderBy(id => id));
         }
         private static void AddLeaningSurfaceId(Dictionary<int, HashSet<int>> leaningSurfaceIds, int surfaceId,
                                                 int neighbourId)
@@ -4929,7 +4972,7 @@ namespace CaeModel
                 //
                 sourceEdgeIds = vis.GetEdgeIdsForSurfaceIds(sourceSurfaceIds);
                 score += sourceEdgeIds.Count;
-                score += 3 * Math.Max(0, vis.GetFreeEdgeLoops(sourceSurfaceIds, maps.GetVertexIdEdgeIds(part)).Length - 1);
+                score += 3 * Math.Max(0, maps.GetFreeEdgeLoops(part, sourceSurfaceIds).Length - 1);
                 //
                 bool planarSource = true;
                 foreach (var surfaceId in blocks.SourceSurfaceIds[i])
@@ -4965,7 +5008,7 @@ namespace CaeModel
             VisualizationData vis = part.Visualization;
             Dictionary<int, HashSet<int>> vertexIdEdgeIds = maps.GetVertexIdEdgeIds(part);
             HashSet<int> chainEdgeIds = new HashSet<int>();
-            foreach (var vertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()).OrderBy(id => id))
+            foreach (var vertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds).OrderBy(id => id))
             {
                 foreach (var edgeId in vertexIdEdgeIds[vertexId].OrderBy(id => id))
                 {
@@ -5660,7 +5703,7 @@ namespace CaeModel
                 return "The source surfaces (" + GetSweepSurfaceNames(part, sourceSurfaceIdsArray) + ") are not connected.";
             }
             // Are there any free edge loops with a single edge that no periodic wall with a single seam continues
-            HashSet<int>[] freeEdgeLoops = vis.GetFreeEdgeLoops(sourceSurfaceIdsArray, maps.GetVertexIdEdgeIds(part));
+            HashSet<int>[] freeEdgeLoops = maps.GetFreeEdgeLoops(part, sourceSurfaceIdsArray);
             for (int i = 0; i < freeEdgeLoops.Length; i++)
             {
                 if (freeEdgeLoops[i].Count == 1 &&
@@ -5676,8 +5719,8 @@ namespace CaeModel
                 }
             }
             //
-            string error = ValidateSweepRings(part, sourceSurfaceIds, maps, twinSurfaceIds, out sideSurfaceIds,
-                                              out targetSurfaceIds, out layerSideSurfaceIds);
+            string error = ValidateSweepRings(part, sourceSurfaceIds, freeEdgeLoops.Length, maps, twinSurfaceIds,
+                                              out sideSurfaceIds, out targetSurfaceIds, out layerSideSurfaceIds);
             reachedTarget = sideSurfaceIds != null && sideSurfaceIds.Length > 0 && targetSurfaceIds != null &&
                             targetSurfaceIds.Length > 0;
             if (error == null)
@@ -5717,7 +5760,8 @@ namespace CaeModel
             int[] chainEdgeIds;
             double chainCosine = error == _swallowedWallError
                                ? Math.Cos(Globals.SweepSwallowedWallAngle * Math.PI / 180) : _sweepChainCosine;
-            if (ValidateSweepChains(part, sourceSurfaceIds, maps, chainCosine, out chainSideSurfaceIds,
+            if (HasSweepChainWallWithHole(part, sourceSurfaceIds, maps) ||
+                ValidateSweepChains(part, sourceSurfaceIds, maps, chainCosine, out chainSideSurfaceIds,
                                     out chainTargetSurfaceIds, out chainEdgeIds) != null) return error;
             reachedTarget = true;
             error = ValidateSweepBlockGeometry(part, sourceSurfaceIds, chainTargetSurfaceIds,
@@ -6023,11 +6067,11 @@ namespace CaeModel
             Dictionary<int, double> vertexIdChainLength = new Dictionary<int, double>();
             List<int[]> chainStartEdgeVertexIds = new List<int[]>();
             BoundingBox sourceBox = new BoundingBox();
-            foreach (var vertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()))
+            foreach (var vertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds))
                 sourceBox.IncludeCoor(_geometry.Nodes[vertexId].Coor);
             double sourceDiagonal = sourceBox.GetDiagonal();
             HashSet<int> targetVertexIds = vis.GetVertexNodeIdsForSurfaceIds(targetSurfaceIds);
-            foreach (var vertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()).OrderBy(id => id))
+            foreach (var vertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds).OrderBy(id => id))
             {
                 foreach (var edgeId in vertexIdEdgeIds[vertexId].OrderBy(id => id))
                 {
@@ -6535,16 +6579,17 @@ namespace CaeModel
         private static readonly double _wallChainsCosine = Math.Cos(45 * Math.PI / 180);
         private const double _wallChainsLengthTolerance = 0.05;
         private const string _swallowedWallError = "A sweep side surface was taken for a target surface.";
-        private string ValidateSweepRings(GeometryPart part, HashSet<int> sourceSurfaceIds, SweepPartMaps maps,
-                                          Dictionary<int, int> twinSurfaceIds,
+        private string ValidateSweepRings(GeometryPart part, HashSet<int> sourceSurfaceIds, int numOfSourceFreeEdgeLoops,
+                                          SweepPartMaps maps, Dictionary<int, int> twinSurfaceIds,
                                           out int[] sideSurfaceIds, out int[] targetSurfaceIds,
                                           out List<int[]> layerSideSurfaceIds)
         {
             VisualizationData vis = part.Visualization;
             int[] sourceSurfaceIdsArray = sourceSurfaceIds.ToArray();
             // Is it possible to determine the side and target surfaces
-            if (!vis.IsBodySweepable(sourceSurfaceIds, out sideSurfaceIds, out targetSurfaceIds, out layerSideSurfaceIds,
-                                     maps.GetSurfaceIdSurfaceNeighbourIds(part), maps.GetVertexIdEdgeIds(part)))
+            if (!vis.IsBodySweepable(sourceSurfaceIds, numOfSourceFreeEdgeLoops, out sideSurfaceIds, out targetSurfaceIds,
+                                     out layerSideSurfaceIds, maps.GetSurfaceIdSurfaceNeighbourIds(part),
+                                     maps.GetVertexIdEdgeIds(part)))
                 return "It is not possible to determine the side and target surfaces of a sweep from the source " +
                        "surface/s (" + GetSweepSurfaceNames(part, sourceSurfaceIdsArray) + ").";
             if (sideSurfaceIds.Length == 0)
@@ -6580,7 +6625,7 @@ namespace CaeModel
                 // the body as a ring, one of its two loops on the source and the other on the target - the end of a
                 // tube swept through its wall - is no such wall: the mesher splits it into walls of four sides, when
                 // straight edges across it can be found to split it along
-                int numOfEdgeLoops = CountEdgeLoops(vis, vis.FaceEdgeIds[surfaceId], vertexIdEdgeIds);
+                int numOfEdgeLoops = GetNumOfSurfaceEdgeLoops(part, surfaceId, maps);
                 if (numOfEdgeLoops == 2 && IsRingWall(vis.FaceEdgeIds[surfaceId], sourceEdgeIds, targetEdgeIdSet))
                 {
                     string ringWallError = GetRingWallSplitError(part, surfaceId, sourceEdgeIds, targetEdgeIdSet);
@@ -6588,7 +6633,7 @@ namespace CaeModel
                     continue;
                 }
                 if (numOfEdgeLoops != 1) return GetSweepSideHoleError(part, surfaceId);
-                if (vis.IsSurfaceACylinderLike(surfaceId, out _)) continue;
+                if (maps.IsSurfaceACylinderLike(part, surfaceId)) continue;
                 //
                 int numDirectionEdges = 0;
                 int numCrossEdges = 0;
@@ -6749,9 +6794,9 @@ namespace CaeModel
             HashSet<int> sourceEdgeIds = vis.GetEdgeIdsForSurfaceIds(sourceSurfaceIds.ToArray());
             Dictionary<int, HashSet<int>> vertexIdEdgeIds = maps.GetVertexIdEdgeIds(part);
             HashSet<int> chainEdgeIdSet = new HashSet<int>();
-            foreach (var vertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()).OrderBy(id => id))
+            foreach (var vertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds).OrderBy(id => id))
             {
-                foreach (var edgeId in vertexIdEdgeIds[vertexId].OrderBy(id => id))
+                foreach (var edgeId in maps.GetOrderedVertexEdgeIds(part, vertexId))
                 {
                     if (sourceEdgeIds.Contains(edgeId) || chainEdgeIdSet.Contains(edgeId)) continue;
                     FollowSweepChain(part, maps, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, chainCosine,
@@ -6762,12 +6807,18 @@ namespace CaeModel
                 return "No edges follow the sweep direction from the source surfaces (" +
                        GetSweepSurfaceNames(part, sourceSurfaceIds) + ").";
             //
+            int[][] edgeIdSurfaceIds = maps.GetEdgeIdSurfaceIds(part);
+            bool[] chainSurfaces = new bool[vis.FaceEdgeIds.Length];
+            foreach (var edgeId in chainEdgeIdSet)
+            {
+                foreach (var surfaceId in edgeIdSurfaceIds[edgeId]) chainSurfaces[surfaceId] = true;
+            }
             List<int> wallSurfaceIds = new List<int>();
             List<int> otherSurfaceIds = new List<int>();
             for (int surfaceId = 0; surfaceId < vis.FaceEdgeIds.Length; surfaceId++)
             {
                 if (sourceSurfaceIds.Contains(surfaceId)) continue;
-                if (vis.FaceEdgeIds[surfaceId].Any(id => chainEdgeIdSet.Contains(id))) wallSurfaceIds.Add(surfaceId);
+                if (chainSurfaces[surfaceId]) wallSurfaceIds.Add(surfaceId);
                 else otherSurfaceIds.Add(surfaceId);
             }
             if (otherSurfaceIds.Count == 0)
@@ -6776,9 +6827,8 @@ namespace CaeModel
             //
             foreach (var surfaceId in wallSurfaceIds)
             {
-                if (CountEdgeLoops(vis, vis.FaceEdgeIds[surfaceId], vertexIdEdgeIds) != 1)
-                    return GetSweepSideHoleError(part, surfaceId);
-                if (vis.IsSurfaceACylinderLike(surfaceId, out _)) continue;
+                if (GetNumOfSurfaceEdgeLoops(part, surfaceId, maps) != 1) return GetSweepSideHoleError(part, surfaceId);
+                if (maps.IsSurfaceACylinderLike(part, surfaceId)) continue;
                 //
                 int[] directionEdgeIds = vis.FaceEdgeIds[surfaceId].Where(id => chainEdgeIdSet.Contains(id)).ToArray();
                 int numCrossEdges = vis.FaceEdgeIds[surfaceId].Length - directionEdgeIds.Length;
@@ -6811,15 +6861,15 @@ namespace CaeModel
                 lastVertexId = nextVertexId;
                 if (nextVertexId == vertexId) return;
                 // The direction of travel into the vertex, against the direction the edge leaves the vertex in
-                Vec3D incoming = -1 * GetSweepEdgeTangent(vis, edgeId, nextVertexId);
+                Vec3D incoming = -1 * GetSweepEdgeTangent(part, maps, edgeId, nextVertexId);
                 if (incoming.Len == 0) return;
                 int bestEdgeId = -1;
                 double bestCosine = chainCosine;
-                foreach (var candidateId in vertexIdEdgeIds[nextVertexId].OrderBy(id => id))
+                foreach (var candidateId in maps.GetOrderedVertexEdgeIds(part, nextVertexId))
                 {
                     if (candidateId == edgeId || sourceEdgeIds.Contains(candidateId) || chainEdgeIds.Contains(candidateId))
                         continue;
-                    Vec3D outgoing = GetSweepEdgeTangent(vis, candidateId, nextVertexId);
+                    Vec3D outgoing = GetSweepEdgeTangent(part, maps, candidateId, nextVertexId);
                     if (outgoing.Len == 0) continue;
                     double cosine = Vec3D.DotProduct(incoming, outgoing) / (incoming.Len * outgoing.Len);
                     if (cosine > bestCosine)
@@ -6832,6 +6882,19 @@ namespace CaeModel
                 edgeId = bestEdgeId;
                 vertexId = nextVertexId;
             }
+        }
+        /// <summary>
+        /// GetSweepEdgeTangent read once per detection. The vector is the kept one and must not be changed.
+        /// </summary>
+        private Vec3D GetSweepEdgeTangent(GeometryPart part, SweepPartMaps maps, int edgeId, int vertexNodeId)
+        {
+            Vec3D tangent;
+            if (!maps.TryGetEdgeTangent(part, edgeId, vertexNodeId, out tangent))
+            {
+                tangent = GetSweepEdgeTangent(part.Visualization, edgeId, vertexNodeId);
+                maps.AddEdgeTangent(part, edgeId, vertexNodeId, tangent);
+            }
+            return tangent;
         }
         /// <summary>
         /// The direction an edge leaves one of its vertices in, read off the edge cell at that vertex.
@@ -6873,7 +6936,7 @@ namespace CaeModel
             double minCosine = Math.Cos(_layerEdgeChainAngle * Math.PI / 180);
             //
             HashSet<int> reachedEdgeIds = new HashSet<int>();
-            foreach (var startVertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()).OrderBy(id => id))
+            foreach (var startVertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds).OrderBy(id => id))
             {
                 foreach (var startEdgeId in vertexIdEdgeIds[startVertexId].OrderBy(id => id))
                 {
@@ -7218,6 +7281,40 @@ namespace CaeModel
             double denominator = va + vb + vc;
             if (denominator == 0) return ap.Len;
             return (p - (a + (vb / denominator) * ab + (vc / denominator) * ac)).Len;
+        }
+        /// <summary>
+        /// The number of closed edge loops a surface of the part is bounded by, counted once per detection.
+        /// </summary>
+        private static int GetNumOfSurfaceEdgeLoops(GeometryPart part, int surfaceId, SweepPartMaps maps)
+        {
+            return maps.GetNumOfEdgeLoops(part, surfaceId, () => CountEdgeLoops(part.Visualization,
+                                                                                part.Visualization.FaceEdgeIds[surfaceId],
+                                                                                maps.GetVertexIdEdgeIds(part)));
+        }
+        /// <summary>
+        /// Whether a surface the chains of the source are sure to take for a wall has a hole, which ValidateSweepChains
+        /// refuses in a wall: a chain starts along every edge leaving a vertex of the source, so every other surface
+        /// along such an edge is a wall. It is found without following a chain.
+        /// </summary>
+        private static bool HasSweepChainWallWithHole(GeometryPart part, HashSet<int> sourceSurfaceIds, SweepPartMaps maps)
+        {
+            VisualizationData vis = part.Visualization;
+            HashSet<int> sourceEdgeIds = vis.GetEdgeIdsForSurfaceIds(sourceSurfaceIds.ToArray());
+            Dictionary<int, HashSet<int>> vertexIdEdgeIds = maps.GetVertexIdEdgeIds(part);
+            int[][] edgeIdSurfaceIds = maps.GetEdgeIdSurfaceIds(part);
+            foreach (var vertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds))
+            {
+                foreach (var edgeId in vertexIdEdgeIds[vertexId])
+                {
+                    if (sourceEdgeIds.Contains(edgeId)) continue;
+                    foreach (var surfaceId in edgeIdSurfaceIds[edgeId])
+                    {
+                        if (!sourceSurfaceIds.Contains(surfaceId) && GetNumOfSurfaceEdgeLoops(part, surfaceId, maps) != 1)
+                            return true;
+                    }
+                }
+            }
+            return false;
         }
         /// <summary>
         /// The number of closed edge loops the given edges form, edges being joined at their vertices.
