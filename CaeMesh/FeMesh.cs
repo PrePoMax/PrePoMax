@@ -2922,24 +2922,37 @@ namespace CaeMesh
                 }
             }
             else vertexNodeIds = part.NodeLabels.Intersect(vertexNodeIds).ToHashSet();  // only part nodes can be vertices
-            // Find edge neighbours
-            HashSet<int>[] edgeNeighboursHash = new HashSet<int>[allEdgeCells.Length];  
+            // Find edge neighbours: the edge cells at the nodes of an edge cell, each once, in the order the nodes
+            // were first met; they are gathered in one array with room for every edge cell at its nodes
+            int[] firstNeighbourIds = new int[allEdgeCells.Length + 1];
+            foreach (var entry in nodeEdgeCellIds)
+            {
+                foreach (var edge1Id in entry.Value) firstNeighbourIds[edge1Id + 1] += entry.Value.Count;
+            }
+            for (int i = 0; i < allEdgeCells.Length; i++) firstNeighbourIds[i + 1] += firstNeighbourIds[i];
+            //
+            int[] numOfNeighbours = new int[allEdgeCells.Length];
+            int[] allNeighbourIds = new int[firstNeighbourIds[allEdgeCells.Length]];
             foreach (var entry in nodeEdgeCellIds)
             {
                 foreach (var edge1Id in entry.Value)
                 {
-                    if (edgeNeighboursHash[edge1Id] == null) edgeNeighboursHash[edge1Id] = new HashSet<int>();
-                    //
                     foreach (var edge2Id in entry.Value)
                     {
                         if (edge1Id == edge2Id) continue;
-                        else edgeNeighboursHash[edge1Id].Add(edge2Id);
+                        else if (Array.IndexOf(allNeighbourIds, edge2Id, firstNeighbourIds[edge1Id],
+                                               numOfNeighbours[edge1Id]) < 0)
+                            allNeighbourIds[firstNeighbourIds[edge1Id] + numOfNeighbours[edge1Id]++] = edge2Id;
                     }
                 }
             }
             // Speed up
             int[][] edgeNeighbours = new int[allEdgeCells.Length][];
-            for (int i = 0; i < edgeNeighbours.Length; i++) edgeNeighbours[i] = edgeNeighboursHash[i].ToArray();
+            for (int i = 0; i < edgeNeighbours.Length; i++)
+            {
+                edgeNeighbours[i] = new int[numOfNeighbours[i]];
+                Array.Copy(allNeighbourIds, firstNeighbourIds[i], edgeNeighbours[i], 0, numOfNeighbours[i]);
+            }
             // Spread
             int[] oneEdgeCells;
             List<int[]> edges = new List<int[]>();
