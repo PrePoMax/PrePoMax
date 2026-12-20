@@ -166,7 +166,9 @@ namespace CaeMesh
             //
             UpdateMaxNodeAndElementIds();
             //
-            UpdateNodeIdElementIds();
+            // The map of the elements at every node is made when it is first asked for: a mesh read part by part
+            // is added to another one and never asks for it
+            _nodeIdElementIds = null;
             // Bounding box
             ComputeBoundingBox();
             //
@@ -10191,13 +10193,14 @@ namespace CaeMesh
         public HashSet<int> RemoveUnreferencedNodes(HashSet<int> possiblyUnrefNodeIds, bool removeEmptyNodeSets,
                                                      bool removeForRemeshing, HashSet<int> removedPartIds = null)
         {
-            UpdateNodeIdElementIds();
             // Get unreferenced nodes
-            HashSet<int> unreferenced = new HashSet<int>();
-            foreach (var nodeId in possiblyUnrefNodeIds)
+            HashSet<int> unreferenced = new HashSet<int>(possiblyUnrefNodeIds);
+            foreach (var entry in _elements)
             {
-                if (!_nodeIdElementIds.ContainsKey(nodeId)) unreferenced.Add(nodeId);
+                foreach (var nodeId in entry.Value.NodeIds) unreferenced.Remove(nodeId);
             }
+            // The elements changed, so the map of the elements at every node is made again when it is asked for
+            _nodeIdElementIds = null;
             if (unreferenced.Count > 0)
             {
                 // Remove unreferenced nodes

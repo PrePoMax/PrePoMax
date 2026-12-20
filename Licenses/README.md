@@ -1,12 +1,13 @@
 # Third-party licenses
 
 PrePoMax is distributed under the GNU General Public License v3 (see [LICENSE](../LICENSE) in the
-repository root). It ships several third-party mesher binaries that are not built from this
-repository. This folder holds the license texts that must be distributed alongside them.
+repository root). It ships third-party binaries that are not built from this repository: mesher binaries,
+native libraries and the assemblies of NuGet packages. This folder holds the license texts that must be distributed
+alongside them.
 
 The `AfterBuild` post-build event in `PrePoMax/PrePoMax.csproj` copies these into the build output,
-so a release built from this repository carries them automatically. Each mesher's license is copied
-only when that mesher's binary is actually present in the base folder.
+so a release built from this repository carries them automatically. The license of a binary from the base folder is
+copied only when that binary is actually present; the licenses of the NuGet assemblies are always copied.
 
 ## Inventory
 
@@ -25,6 +26,16 @@ only when that mesher's binary is actually present in the base folder.
 | zlib 1.2.11 | `Meshers\Netgen\zlib.dll` | zlib License | license notice in the vendored `zlib.h` |
 | HiGHS 1.16.0 | `lib\highs.dll`, vendored in `ThirdParty/highs/` | MIT, with pdqsort under the zlib License compiled in | `share/doc/HIGHS/LICENSE.txt` and `highs.exe --notice` of the release archive at github.com/ERGO-Code/HiGHS, see [highs/NOTICE.md](highs/NOTICE.md) |
 | FastColoredTextBox 2.16.26 | `lib\FastColoredTextBox.dll`, the NuGet package `FastColoredTextBox.NET10` 2.16.26.9180 | LGPL-3.0 | `license.txt` of the package and of github.com/vurdalakov/FastColoredTextBox.NET10, a fork of github.com/PavelTorgashov/FastColoredTextBox; see [fastcoloredtextbox/NOTICE.md](fastcoloredtextbox/NOTICE.md) |
+| ZedGraph 5.2.1 | `lib\ZedGraph.dll`, the NuGet package `ZedGraph` | LGPL-2.1 | `content/License-LGPL.txt` of the package, the same as `License-LGPL.txt` at the tag `v5.2.1` of github.com/ZedGraph/ZedGraph; see [zedgraph/NOTICE.md](zedgraph/NOTICE.md) |
+| CommandLineParser 2.9.1 | `lib\CommandLine.dll`, the NuGet package `CommandLineParser` | MIT | `License.md` of the package |
+| Python.NET 3.1.0 | `lib\Python.Runtime.dll`, the NuGet package `pythonnet` | MIT | `LICENSE` of the package |
+| NCalc 1.3.8 | `lib\NCalc.dll`, the NuGet package `ncalc`, with the ANTLR 3.1.3 C# runtime merged into it | MIT; the ANTLR runtime BSD | `LICENSE` of github.com/ncalc/ncalc as copied from the CodePlex page the package names, and `runtime/CSharp2` of github.com/antlr/antlr3 at `antlr-3.4`; see [ncalc/NOTICE.md](ncalc/NOTICE.md) |
+| UnitsNet 4.89.1 | `lib\UnitsNet.dll`, the NuGet package `UnitsNet` | MIT No Attribution | `LICENSE` at the tag `UnitsNet/4.89.1` of github.com/angularsen/UnitsNet |
+| MessagePack for C# 3.1.12 | `lib\MessagePack.dll`, `lib\MessagePack.Annotations.dll`, the NuGet packages `MessagePack` and `MessagePack.Annotations` | MIT, with parts under BSD-2-Clause and Apache-2.0 | `LICENSE` at the tag `v3.1.12` of github.com/MessagePack-CSharp/MessagePack-CSharp; see [messagepack/NOTICE.md](messagepack/NOTICE.md) |
+| ZstdSharp 0.8.5 | `lib\ZstdSharp.dll`, the NuGet package `ZstdSharp.Port` | MIT, a port of zstd 1.5.6 under BSD-3-Clause | `LICENSE` at the tag `0.8.5` of github.com/oleg-st/ZstdSharp and at `v1.5.6` of github.com/facebook/zstd; see [zstdsharp/NOTICE.md](zstdsharp/NOTICE.md) |
+| Microsoft.NET.StringTools 17.11.4 | `lib\Microsoft.NET.StringTools.dll`, the NuGet package of the same name, which MessagePack depends on | MIT | `LICENSE` at the tag `v17.11.4` of github.com/dotnet/msbuild and `notices/THIRDPARTYNOTICES.txt` of the package |
+| System.Management 10.0.12 | `lib\System.Management.dll`, `lib\runtimes\win\lib\net10.0\System.Management.dll`, the NuGet package of the same name | MIT | `LICENSE.TXT` of github.com/dotnet/dotnet at the commit the package names, and `THIRD-PARTY-NOTICES.TXT` of the package |
+| lib3mf 2.4.1 | `lib\lib3mf.dll`, called through `3MF/Lib3MF.cs` | BSD-2-Clause, with zlib, libzip, cpp-base64 and fast_float compiled in | `LICENSE` at the tag `v2.4.1` of github.com/3MFConsortium/lib3mf; see [lib3mf/NOTICE.md](lib3mf/NOTICE.md) |
 | VTK 9.7.1, patched | `lib\vtk*-9.7.dll`, built from vtk.org sources; `lib\vtkNative.dll` is built from `vtkNative/` in this repository | BSD-3-Clause; the libraries bundled in VTK under their own permissive licenses | `Copyright.txt` and `ThirdParty/*/vtk*/` licenses of the VTK 9.7.1 sources; see [vtk/NOTICE.md](vtk/NOTICE.md) |
 
 Gmsh, Mmg and QuadWild are all GPL/LGPL v3-compatible with PrePoMax's own GPL-3.0, so bundling them

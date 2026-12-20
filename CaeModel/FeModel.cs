@@ -7371,8 +7371,8 @@ namespace CaeModel
         /// The axis, the angle and the middle radius of the revolution of the given source surfaces, read from the
         /// edges that leave their vertices. The axis center is in the coordinates of the geometry nodes.
         /// </summary>
-        private string GetRevolveAxisData(GeometryPart part, HashSet<int> surfaceIds, out double r, out double arcAngleDeg,
-                                          out double[] axisCenter, out double[] axisDirection)
+        private string GetRevolveAxisData(GeometryPart part, HashSet<int> surfaceIds, SweepPartMaps maps, out double r,
+                                          out double arcAngleDeg, out double[] axisCenter, out double[] axisDirection)
         {
             r = -1;
             arcAngleDeg = -1;
@@ -7383,7 +7383,7 @@ namespace CaeModel
             // Do selected surfaces form a connected surface
             if (!vis.AreSurfacesConnected(surfaceIds.ToArray())) return "The selected surfaces are not connected.";
             //
-            Dictionary<int, HashSet<int>> vertexIdEdgeId = vis.GetVertexIdEdgeIds();
+            Dictionary<int, HashSet<int>> vertexIdEdgeId = maps.GetVertexIdEdgeIds(part);
             HashSet<int> surfaceVertices = vis.GetVertexNodeIdsForSurfaceIds(surfaceIds.ToArray());
             HashSet<int> surfaceEdgeIds = vis.GetEdgeIdsForSurfaceIds(surfaceIds.ToArray());
             //
@@ -7591,10 +7591,12 @@ namespace CaeModel
             //
             string error;
             string revolutionError = null;
+            // The maps of the part, which every group asks for again
+            SweepPartMaps maps = new SweepPartMaps();
             foreach (var surfaceIds in GetCoplanarSurfaceGroups(part))
             {
-                if (GetRevolveAxisData(part, surfaceIds, out r, out angleDeg, out axisCenter, out axisDirection) != null)
-                    continue;
+                if (GetRevolveAxisData(part, surfaceIds, maps, out r, out angleDeg, out axisCenter,
+                                       out axisDirection) != null) continue;
                 //
                 error = IsPartRevolvedFromSurfaces(part, surfaceIds, angleDeg, axisCenter, axisDirection,
                                                    out targetSurfaceIds, out reversed, clearOfAxis);
