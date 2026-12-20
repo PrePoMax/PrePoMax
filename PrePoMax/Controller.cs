@@ -3072,12 +3072,13 @@ namespace PrePoMax
             else if (extension == ".pmp")
                 ImportParametersFromFile(fileName);
             else throw new NotSupportedException();
-            //
-            UpdateAfterImport(extension);
+            // The recognition of the mesh types is needed only by the mesh type colors and by meshing, so an imported
+            // geometry is shown without waiting for it
+            UpdateAfterImport(extension, true);
         }
-        internal void UpdateAfterImport(string extension)
+        internal void UpdateAfterImport(string extension, bool deferMeshTypesDetection = false)
         {
-            UpdateAfterPartsChanged(); // must be here before any drawing
+            UpdateAfterPartsChanged(deferMeshTypesDetection); // must be here before any drawing
             // Exploded view
             UpdateExplodedView(false);
             // Visualization
@@ -4365,6 +4366,8 @@ namespace PrePoMax
                 string tmpFileName = Tools.GetNonExistentRandomFileName(Path.GetDirectoryName(fileName), ".tmp");
                 //
                 SuppressExplodedView();
+                // The file keeps the mesh types, so a recognition left for its first reader is made before it is written
+                if (_meshTypesDetectionDeferred) DetectMeshTypes();
                 //
                 List<KeyValuePair<string, byte[]>> chunks = new List<KeyValuePair<string, byte[]>>();
                 ResultsCollection allResults = _allResults;
@@ -28868,7 +28871,8 @@ namespace PrePoMax
                             ApplyModelUnitSystem();
                             unitSystemInForce = PutModelUnitSystemInForce();
                             //
-                            DetectMeshTypes();
+                            // A recognition left for its first reader is made by the mesh type colors when they are drawn
+                            if (!_meshTypesDetectionDeferred) DetectMeshTypes();
                             //
                             DrawGeomParts();
                             AnnotateWithColorLegend();
