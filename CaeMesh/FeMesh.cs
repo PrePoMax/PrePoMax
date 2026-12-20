@@ -9713,11 +9713,8 @@ namespace CaeMesh
         {
             return AddMesh(mesh, reservedPartNames, reservedPartIds, forceRenameParts, renumberNodesAndElements, true);
         }
-        // A mesh made only to be added gives its parts over with its nodes and elements; the parts of any other mesh
-        // are copied
         public string[] AddMesh(FeMesh mesh, ICollection<string> reservedPartNames, HashSet<int> reservedPartIds,
-                                bool forceRenameParts, bool renumberNodesAndElements, bool updateNodeIdElementIds,
-                                bool copyParts = true)
+                                bool forceRenameParts, bool renumberNodesAndElements, bool updateNodeIdElementIds)
         {
             int numOfNodes = mesh.Nodes.Count;
             int numOfElements = mesh.Elements.Count;
@@ -9797,7 +9794,7 @@ namespace CaeMesh
             BasePart newPart;
             foreach (var entry in mesh.Parts)
             {
-                newPart = copyParts ? entry.Value.DeepCopy() : entry.Value;
+                newPart = entry.Value.DeepCopy();
                 // Set color after renumbering
                 SetPartColorFromColorTable(newPart);
                 //
