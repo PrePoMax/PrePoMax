@@ -6,6 +6,7 @@
     <OutputType>WinExe</OutputType>
     <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
     <ApplicationIcon>main.ico</ApplicationIcon>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
     <!-- PmxTool and GmshCaller are built before by the solution; they are not references, so their
          outputs are not copied beside PrePoMax.exe -->
     <AddSyntheticProjectReferencesForSolutionDependencies>false</AddSyntheticProjectReferencesForSolutionDependencies>
