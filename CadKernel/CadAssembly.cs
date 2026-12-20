@@ -8,7 +8,9 @@
 // Contributors:
 
 using System;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace CadKernel
 {
@@ -23,6 +25,7 @@ namespace CadKernel
         // Variables                                                                                                                
         private readonly CadAssemblyHandle _handle;
         private readonly object _lock = new object();
+        private byte[][] _visTopologyKeys;
 
 
         // Constructor                                                                                                              
@@ -193,24 +196,51 @@ namespace CadKernel
             return parts;
         }
         // Loads and unloads every part, which reads and checks the block of every part of a package: null when all
-        // of them are sound, else why the first one that is not failed
+        // of them are sound, else why the first one that is not failed. The topology key of every visualization is
+        // taken meanwhile. The parts are loaded on several threads, and what failed is answered in the order of the
+        // parts, as if they were loaded one after the other
         public string VerifyParts()
         {
             int count = GetPartCount();
-            for (int i = 0; i < count; i++)
+            byte[][] visTopologyKeys = new byte[count][];
+            Exception[] exceptions = new Exception[count];
+            ParallelOptions options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) };
+            Parallel.For(0, count, options, i =>
             {
                 try
                 {
-                    Use(() => CadMarshal.Check(CadNativeMethods.cadn_assembly_load_part(_handle, i)));
+                    Use(() =>
+                    {
+                        CadMarshal.Check(CadNativeMethods.cadn_assembly_load_part(_handle, i));
+                        CadNativeMethods.cadn_part_info part;
+                        CadMarshal.Check(CadNativeMethods.cadn_assembly_get_part(_handle, i, out part));
+                        if (part.vis != IntPtr.Zero) visTopologyKeys[i] = CadVis.ComputeTopologyKey(part.vis);
+                    });
                     UnloadPart(i);
                 }
-                catch (CadKernelException ex)
+                catch (Exception ex)
                 {
-                    if (ex.Status == CadStatusEnum.Faulted || ex.Status == CadStatusEnum.AccessViolation) throw;
-                    return "part " + (i + 1) + " of " + count + ": " + ex.Message;
+                    exceptions[i] = ex;
                 }
+            });
+            for (int i = 0; i < count; i++)
+            {
+                if (exceptions[i] == null) continue;
+                CadKernelException kernelException = exceptions[i] as CadKernelException;
+                if (kernelException == null || kernelException.Status == CadStatusEnum.Faulted ||
+                    kernelException.Status == CadStatusEnum.AccessViolation)
+                    ExceptionDispatchInfo.Capture(exceptions[i]).Throw();
+                return "part " + (i + 1) + " of " + count + ": " + kernelException.Message;
             }
+            _visTopologyKeys = visTopologyKeys;
             return null;
+        }
+        // The topology key of the visualization of a part when VerifyParts found all parts sound, else null: parts
+        // with equal keys are placements of the same visualization, which may differ only in their coordinates and
+        // in their geometry texts
+        public byte[] GetVisTopologyKey(int index)
+        {
+            return _visTopologyKeys != null ? _visTopologyKeys[index] : null;
         }
         public void Dispose()
         {

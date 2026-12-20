@@ -139,7 +139,7 @@ namespace PrePoMax
             return new CadPartArray(parts);
         }
         // The split processes name a file <stem>_<legacy name>.brep, and the stem of a random file name has no '_'
-        private static string GetLegacyName(string fileName)
+        internal static string GetLegacyName(string fileName)
         {
             string name = Path.GetFileNameWithoutExtension(fileName);
             int index = name.IndexOf('_');

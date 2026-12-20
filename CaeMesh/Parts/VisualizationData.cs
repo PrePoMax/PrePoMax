@@ -1452,6 +1452,35 @@ namespace CaeMesh
         }
         public HashSet<int>[] GetFreeEdgeLoops(int[] surfaceIds, Dictionary<int, HashSet<int>> vertexIdEdgeIds = null)
         {
+            HashSet<int> outerEdgeIds = GetOuterEdgeIds(surfaceIds);
+            //
+            if (vertexIdEdgeIds == null) vertexIdEdgeIds = GetVertexIdEdgeIds();
+            //
+            return GetFreeEdgeLoops(outerEdgeIds, vertexIdEdgeIds.Values);
+        }
+        /// <summary>
+        /// GetFreeEdgeLoops with the edges of every vertex given as the values of GetVertexIdEdgeIds in their order, and
+        /// the positions in that order of the vertices of every edge, so that only the vertices of the free edges are
+        /// visited.
+        /// </summary>
+        public HashSet<int>[] GetFreeEdgeLoops(int[] surfaceIds, HashSet<int>[] vertexEdgeIds, int[][] edgeIdVertexPositions)
+        {
+            HashSet<int> outerEdgeIds = GetOuterEdgeIds(surfaceIds);
+            //
+            List<int> vertexPositions = new List<int>();
+            foreach (var outerEdgeId in outerEdgeIds) vertexPositions.AddRange(edgeIdVertexPositions[outerEdgeId]);
+            vertexPositions.Sort();
+            List<HashSet<int>> outerEdgeVertexEdgeIds = new List<HashSet<int>>();
+            for (int i = 0; i < vertexPositions.Count; i++)
+            {
+                if (i == 0 || vertexPositions[i] != vertexPositions[i - 1])
+                    outerEdgeVertexEdgeIds.Add(vertexEdgeIds[vertexPositions[i]]);
+            }
+            //
+            return GetFreeEdgeLoops(outerEdgeIds, outerEdgeVertexEdgeIds);
+        }
+        private HashSet<int> GetOuterEdgeIds(int[] surfaceIds)
+        {
             int edgeId;
             int surfaceId;
             Dictionary<int, int> allEdgeIdCount = new Dictionary<int, int>();
@@ -1471,8 +1500,10 @@ namespace CaeMesh
             {
                 if (entry.Value == 1) outerEdgeIds.Add(entry.Key);
             }
-            //
-            if (vertexIdEdgeIds == null) vertexIdEdgeIds = GetVertexIdEdgeIds();
+            return outerEdgeIds;
+        }
+        private static HashSet<int>[] GetFreeEdgeLoops(HashSet<int> outerEdgeIds, IEnumerable<HashSet<int>> vertexEdgeIds)
+        {
             // Split edges into connected groups
             Node<int> node;
             Graph<int> connections = new Graph<int>();
@@ -1486,10 +1517,10 @@ namespace CaeMesh
             }
             // Only the outer edges at a vertex are connected, in the order the vertex lists its edges
             List<int> vertexOuterEdgeIds = new List<int>();
-            foreach (var entry in vertexIdEdgeIds)
+            foreach (var edgeIds in vertexEdgeIds)
             {
                 vertexOuterEdgeIds.Clear();
-                foreach (var vertexEdgeId in entry.Value)
+                foreach (var vertexEdgeId in edgeIds)
                 {
                     if (outerEdgeIds.Contains(vertexEdgeId)) vertexOuterEdgeIds.Add(vertexEdgeId);
                 }
@@ -2126,8 +2157,24 @@ namespace CaeMesh
             // If there are free edge loops with a single edge return false
             if (singleEdgeLoops != 0) return false;
             //
+            return IsBodySweepable(sourceSurfaceIds, freeEdgeLoops.Length, out sideSurfaceIds, out targetSurfaceIds,
+                                   out layerSideSurfaceIds, surfaceIdSurfaceNeighbourIds, vertexIdEdgeIds);
+        }
+        /// <summary>
+        /// IsBodySweepable for a source the caller found connected and free of the edge loops of a single edge that no
+        /// periodic wall with a single seam continues, with the number of its free edge loops.
+        /// </summary>
+        public bool IsBodySweepable(HashSet<int> sourceSurfaceIds, int numOfSourceFreeEdgeLoops, out int[] sideSurfaceIds,
+                                    out int[] targetSurfaceIds, out List<int[]> layerSideSurfaceIds,
+                                    Dictionary<int, HashSet<int>> surfaceIdSurfaceNeighbourIds,
+                                    Dictionary<int, HashSet<int>> vertexIdEdgeIds)
+        {
+            sideSurfaceIds = null;
+            targetSurfaceIds = null;
+            layerSideSurfaceIds = new List<int[]>();
+            //
             bool loop = true;
-            HashSet<int> neighbours;
+            int numOfNeighboursInLoop;
             HashSet<int> neighbourSurfaceIds;
             HashSet<int> visitedSurfaceIds = new HashSet<int>(sourceSurfaceIds);
             //
@@ -2147,7 +2194,7 @@ namespace CaeMesh
                 }
                 neighbourSurfaceIds.ExceptWith(visitedSurfaceIds);
                 // Are the neighbouring faces the last faces of the part
-                if (surfaceIdSurfaceNeighbourIds.Keys.Count == visitedSurfaceIds.Union(neighbourSurfaceIds).Count())
+                if (surfaceIdSurfaceNeighbourIds.Keys.Count == visitedSurfaceIds.Count + neighbourSurfaceIds.Count)
                     loop = false;
                 // A source without free edges has no walls beside it, and surfaces it cannot reach are no target
                 else if (neighbourSurfaceIds.Count == 0)
@@ -2178,7 +2225,7 @@ namespace CaeMesh
                     }
                     surfaceLoops = connections.GetConnectedSubgraphs();
                     //
-                    if (surfaceLoops.Count() != freeEdgeLoops.Count()) loop = false;
+                    if (surfaceLoops.Count != numOfSourceFreeEdgeLoops) loop = false;
                     else
                     {
                         // Each face in a surface loop should have exactly 2 neighbours in the loop
@@ -2198,19 +2245,19 @@ namespace CaeMesh
                             {
                                 foreach (var id in surfaceLoop.GetValues())
                                 {
-                                    neighbours =
-                                        surfaceIdSurfaceNeighbourIds[id].Intersect(neighbourSurfaceIds).ToHashSet();
-                                    if (neighbours.Count() != 1) { loop = false; break; }
+                                    numOfNeighboursInLoop = CountContained(surfaceIdSurfaceNeighbourIds[id],
+                                                                           neighbourSurfaceIds);
+                                    if (numOfNeighboursInLoop != 1) { loop = false; break; }
                                 }
                             }
                             else
                             {
                                 foreach (var id in surfaceLoop.GetValues())
                                 {
-                                    neighbours =
-                                        surfaceIdSurfaceNeighbourIds[id].Intersect(neighbourSurfaceIds).ToHashSet();
+                                    numOfNeighboursInLoop = CountContained(surfaceIdSurfaceNeighbourIds[id],
+                                                                           neighbourSurfaceIds);
                                     //
-                                    if (neighbours.Count() != 2) { loop = false; break; }
+                                    if (numOfNeighboursInLoop != 2) { loop = false; break; }
                                 }
                             }
                         }
@@ -2227,6 +2274,15 @@ namespace CaeMesh
             sideSurfaceIds = visitedSurfaceIds.Except(sourceSurfaceIds).ToArray();
             //
             return true;
+        }
+        private static int CountContained(HashSet<int> ids, HashSet<int> containingIds)
+        {
+            int count = 0;
+            foreach (var id in ids)
+            {
+                if (containingIds.Contains(id)) count++;
+            }
+            return count;
         }
     }
 }

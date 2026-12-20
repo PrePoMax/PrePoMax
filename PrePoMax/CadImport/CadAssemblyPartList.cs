@@ -49,6 +49,10 @@ namespace PrePoMax
             CadShapeCache.MarkQualifiedIfRead(data);
             return data;
         }
+        public byte[] GetVisTopologyKey(int index)
+        {
+            return _assembly.GetVisTopologyKey(index);
+        }
         public void Dispose()
         {
             _assembly.Dispose();

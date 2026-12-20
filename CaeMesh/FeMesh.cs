@@ -220,6 +220,44 @@ namespace CaeMesh
             //
             ComputeBoundingBox();
         }
+        // The nodes, elements and parts in the order of the mesh, every node at the coordinates its id indexes
+        private FeMesh(FeMesh mesh, double[] nodeCoordinates)
+        {
+            StringComparer sc = StringComparer.OrdinalIgnoreCase;
+            //
+            int index;
+            _nodes = new Dictionary<int, FeNode>(mesh._nodes.Count);
+            foreach (var entry in mesh._nodes)
+            {
+                index = 3 * entry.Key;
+                _nodes.Add(entry.Key, new FeNode(entry.Key, nodeCoordinates[index], nodeCoordinates[index + 1],
+                                                 nodeCoordinates[index + 2]));
+            }
+            _elements = new Dictionary<int, FeElement>(mesh._elements.Count);
+            foreach (var entry in mesh._elements) _elements.Add(entry.Key, entry.Value.DeepCopy());
+            //
+            _meshRepresentation = mesh._meshRepresentation;
+            _meshSetupItems = new CaeGlobals.OrderedDictionary<string, MeshSetupItem>("Mesh Setup Items", sc);
+            _nodeSets = new CaeGlobals.OrderedDictionary<string, FeNodeSet>("Node Sets", sc);
+            _elementSets = new CaeGlobals.OrderedDictionary<string, FeElementSet>("Element Sets", sc);
+            _surfaces = new CaeGlobals.OrderedDictionary<string, FeSurface>("Surfaces", sc);
+            _referencePoints = new CaeGlobals.OrderedDictionary<string, FeReferencePoint>("Reference Points", sc);
+            _coordinateSystems = new CaeGlobals.OrderedDictionary<string, CoordinateSystem>("Coordinate Systems", sc);
+            _parts = new CaeGlobals.OrderedDictionary<string, BasePart>("Base Parts", sc);
+            foreach (var entry in mesh._parts) _parts.Add(entry.Key, entry.Value.DeepCopy());
+            //
+            _maxNodeId = mesh._maxNodeId;
+            _maxElementId = mesh._maxElementId;
+            _nodeIdElementIds = null;
+            //
+            foreach (var entry in _parts)
+            {
+                if (entry.Value.Visualization.FaceAreas != null) ComputeFaceAreas(entry.Value);
+                if (entry.Value.Visualization.EdgeLengths != null) ComputeEdgeLengths(entry.Value);
+            }
+            ComputeBoundingBox();
+            ComputeVolumeArea();
+        }
         public FeMesh(SerializationInfo info, StreamingContext context)
         {
             StringComparer sc = StringComparer.OrdinalIgnoreCase;
@@ -14174,6 +14212,17 @@ namespace CaeMesh
             return elementIdSize;
         }
         // Clone
+        /// <summary>
+        /// A copy of the mesh of a visualization with its nodes where another placement of the same shape puts them:
+        /// node id at 3 * id of nodeCoordinates, its lengths, areas, boxes and volumes computed there. Null for a mesh
+        /// with sets, reference points or coordinate systems, which are not copied.
+        /// </summary>
+        public FeMesh CopyWithNodeCoordinates(double[] nodeCoordinates)
+        {
+            if (_meshSetupItems.Count + _nodeSets.Count + _elementSets.Count + _surfaces.Count + _referencePoints.Count +
+                _coordinateSystems.Count > 0) return null;
+            return new FeMesh(this, nodeCoordinates);
+        }
         public FeMesh DeepCopy()
         {
             try

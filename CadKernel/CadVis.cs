@@ -8,6 +8,7 @@
 // Contributors:
 
 using System;
+using System.Security.Cryptography;
 
 namespace CadKernel
 {
@@ -76,6 +77,52 @@ namespace CadKernel
             long length;
             CadMarshal.Check(CadNativeMethods.cadn_vis_get_geometry_text(vis, out text, out length));
             return CadMarshal.FromUtf8(text, length);
+        }
+        // A SHA-256 of what the visualization is made of apart from its coordinates and its geometry text: the numbers
+        // of vertices and nodes, the face blocks, the triangles and the polylines. Two placements of the same shape
+        // meshed once have the same one
+        internal static unsafe byte[] ComputeTopologyKey(IntPtr vis)
+        {
+            CadNativeMethods.cadn_vis_triangulation triangulation;
+            CadMarshal.Check(CadNativeMethods.cadn_vis_get_triangulation(vis, out triangulation));
+            using (IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            {
+                AppendNumbers(hash, triangulation.num_of_vertices, triangulation.num_of_nodes, triangulation.num_of_face_blocks,
+                              triangulation.num_of_triangles, triangulation.num_of_polylines,
+                              triangulation.num_of_polyline_indices);
+                CadNativeMethods.cadn_vis_face_block* faceBlocks =
+                    (CadNativeMethods.cadn_vis_face_block*)triangulation.face_blocks;
+                for (int i = 0; i < triangulation.num_of_face_blocks; i++)
+                {
+                    AppendNumbers(hash, faceBlocks[i].face_id, faceBlocks[i].num_of_edges, faceBlocks[i].first_node,
+                                  faceBlocks[i].num_of_nodes, faceBlocks[i].triangulated, faceBlocks[i].first_triangle,
+                                  faceBlocks[i].num_of_triangles, faceBlocks[i].first_polyline,
+                                  faceBlocks[i].num_of_polylines);
+                }
+                CadNativeMethods.cadn_vis_polyline* polylines = (CadNativeMethods.cadn_vis_polyline*)triangulation.polylines;
+                for (int i = 0; i < triangulation.num_of_polylines; i++)
+                {
+                    AppendNumbers(hash, polylines[i].edge_id, polylines[i].first_index, polylines[i].num_of_indices);
+                }
+                AppendBytes(hash, triangulation.triangle_nodes, 3L * sizeof(int) * triangulation.num_of_triangles);
+                AppendBytes(hash, triangulation.polyline_nodes, sizeof(int) * triangulation.num_of_polyline_indices);
+                return hash.GetHashAndReset();
+            }
+        }
+        private static void AppendNumbers(IncrementalHash hash, params long[] numbers)
+        {
+            byte[] bytes = new byte[sizeof(long) * numbers.Length];
+            for (int i = 0; i < numbers.Length; i++)
+                BitConverter.TryWriteBytes(new Span<byte>(bytes, sizeof(long) * i, sizeof(long)), numbers[i]);
+            hash.AppendData(bytes);
+        }
+        private static unsafe void AppendBytes(IncrementalHash hash, IntPtr data, long length)
+        {
+            if (length <= 0) return;
+            byte* pointer = (byte*)CadMarshal.CheckPointer(data, "visualization");
+            const int chunk = 1 << 30;
+            for (long done = 0; done < length; done += chunk)
+                hash.AppendData(new ReadOnlySpan<byte>(pointer + done, (int)Math.Min(chunk, length - done)));
         }
         internal static unsafe CadVisData ReadVisData(IntPtr vis)
         {

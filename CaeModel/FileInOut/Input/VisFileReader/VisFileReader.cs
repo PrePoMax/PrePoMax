@@ -61,8 +61,36 @@ namespace FileInOut.Input
         // The same mesh from what the geometry kernel returns for a shape instead of the text of its .vis file
         public static FeMesh ReadFromVisData(CadVisData visData)
         {
+            VisMeshTemplate template;
+            return ReadFromVisData(visData, false, out template);
+        }
+        // With the template the visualization of another placement of the same shape is copied from
+        public static FeMesh ReadFromVisData(CadVisData visData, out VisMeshTemplate template)
+        {
+            return ReadFromVisData(visData, true, out template);
+        }
+        // Copied from the template of another placement of the same shape when this visualization is one, else read
+        public static FeMesh ReadFromVisData(CadVisData visData, VisMeshTemplate template)
+        {
             if (visData == null) throw new ArgumentNullException(nameof(visData));
             //
+            if (template != null)
+            {
+                GeometryMetadata geometryMetadata = GeometryMetadataReader.ReadGeometryText(visData.GeometryText);
+                if (geometryMetadata != null)
+                {
+                    FeMesh mesh = template.CreateMesh(geometryMetadata, GetMetadataSignature(geometryMetadata, visData),
+                                                      GetNodeCoordinates(visData));
+                    if (mesh != null) return mesh;
+                }
+            }
+            return ReadFromVisData(visData);
+        }
+        private static FeMesh ReadFromVisData(CadVisData visData, bool createTemplate, out VisMeshTemplate template)
+        {
+            if (visData == null) throw new ArgumentNullException(nameof(visData));
+            //
+            template = null;
             GeometryMetadata sourceGeometryMetadata = GeometryMetadataReader.ReadGeometryText(visData.GeometryText);
             VisMeshBuilder builder = new VisMeshBuilder(sourceGeometryMetadata, visData.NumOfVertices + visData.NumOfNodes,
                                                         visData.NumOfTriangles + visData.PolylineNodes.Length);
@@ -112,7 +140,71 @@ namespace FileInOut.Input
                 builder.EndFace();
             }
             //
-            return builder.CreateMesh();
+            if (!createTemplate) return builder.CreateMesh();
+            //
+            Dictionary<string, Dictionary<int, int>> partLocalFaceIdSourceFaceId;
+            Dictionary<string, Dictionary<int, int>> partLocalEdgeIdSourceEdgeId;
+            FeMesh visualizationMesh = builder.CreateVisualizationMesh(out partLocalFaceIdSourceFaceId,
+                                                                       out partLocalEdgeIdSourceEdgeId);
+            double[] nodeCoordinates = GetNodeCoordinates(visData);
+            FeMesh templateMesh = visualizationMesh.CopyWithNodeCoordinates(nodeCoordinates);
+            if (templateMesh != null)
+            {
+                template = new VisMeshTemplate(templateMesh, partLocalFaceIdSourceFaceId, partLocalEdgeIdSourceEdgeId,
+                                               GetMetadataSignature(sourceGeometryMetadata, visData), nodeCoordinates,
+                                               builder.MergeTolerance);
+            }
+            VisMeshBuilder.ApplyGeometryMetadata(visualizationMesh, sourceGeometryMetadata, partLocalFaceIdSourceFaceId,
+                                                 partLocalEdgeIdSourceEdgeId);
+            return visualizationMesh;
+        }
+        // The coordinates of the nodes by the ids the mesh builder gives them: the vertices first, then the nodes of
+        // the face blocks in their order
+        private static double[] GetNodeCoordinates(CadVisData visData)
+        {
+            double[] coordinates = new double[3 * (visData.NumOfVertices + visData.NumOfNodes + 1)];
+            Array.Copy(visData.VertexCoordinates, 0, coordinates, 3, 3 * visData.NumOfVertices);
+            int offset = visData.NumOfVertices;
+            foreach (CadVisFaceBlock faceBlock in visData.FaceBlocks)
+            {
+                Array.Copy(visData.NodeCoordinates, 3 * faceBlock.FirstNode, coordinates, 3 * (offset + 1),
+                           3 * faceBlock.NumOfNodes);
+                offset += faceBlock.NumOfNodes;
+            }
+            return coordinates;
+        }
+        // What the mesh builder reads from the geometry metadata: the orientation and type of the face of every face
+        // block, the type and orientation of the edge of every polyline, and whether there are solids, shells and
+        // faces; null when an entity is missing
+        private static string GetMetadataSignature(GeometryMetadata geometryMetadata, CadVisData visData)
+        {
+            StringBuilder signature = new StringBuilder();
+            string[] values;
+            foreach (CadVisFaceBlock faceBlock in visData.FaceBlocks)
+            {
+                GeometryMetadataEntity face = geometryMetadata.GetEntity("face", faceBlock.FaceId);
+                if (face == null) return null;
+                signature.Append('F').Append(faceBlock.FaceId);
+                if (face.TryGetText("orientation", out values)) signature.Append(' ').Append(string.Join(" ", values));
+                signature.Append('|');
+                if (face.TryGetCanonicalText("type", out values)) signature.Append(string.Join(" ", values));
+                signature.Append('\n');
+                for (int i = 0; i < faceBlock.NumOfPolylines; i++)
+                {
+                    int edgeId = visData.Polylines[faceBlock.FirstPolyline + i].EdgeId;
+                    GeometryMetadataEntity edge = geometryMetadata.GetEntity("edge", edgeId);
+                    if (edge == null) return null;
+                    signature.Append('E').Append(edgeId);
+                    if (edge.TryGetText("orientation", out values)) signature.Append(' ').Append(string.Join(" ", values));
+                    signature.Append('|');
+                    if (edge.TryGetCanonicalText("type", out values)) signature.Append(string.Join(" ", values));
+                    signature.Append('\n');
+                }
+            }
+            signature.Append(geometryMetadata.GetEntities("solid").Length > 0 ? 'S' : 's');
+            signature.Append(geometryMetadata.GetEntities("shell").Length > 0 ? 'H' : 'h');
+            signature.Append(geometryMetadata.GetEntities("face").Length > 0 ? 'F' : 'f');
+            return signature.ToString();
         }
         // The text of a .vis file as the geometry kernel returns it; it serves to compare the two ways to the mesh
         public static CadVisData ReadVisData(string fileName)
