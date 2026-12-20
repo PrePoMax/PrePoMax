@@ -19,8 +19,10 @@ namespace CadKernel
         // Static methods
         // BREP_SPLIT or BREP_SPLIT_PREVIEW with the text of the split tool file. Its "Source file" lines name the files the
         // tool sources are written to, which are given in their order, each with the part id it was taken from as its key
+        // and, by that part id, the exact path its "Source file" line names as its name
         public static CadOperationRequest CreateSplit(string jobName, string brepText, string toolDefinition,
-                                                      IEnumerable<KeyValuePair<int, string>> toolSources, bool preview,
+                                                      IEnumerable<KeyValuePair<int, string>> toolSources,
+                                                      IDictionary<int, string> toolSourceNames, bool preview,
                                                       CadImportFormEnum importForm, int numOfAutomaticSplitFaces,
                                                       CadVisParameters visParameters)
         {
@@ -32,7 +34,11 @@ namespace CadKernel
             if (toolSources != null)
             {
                 foreach (var toolSource in toolSources)
-                    request.AddInput(CadOperationInputRoleEnum.ToolSource, toolSource.Key, toolSource.Value);
+                {
+                    string name = null;
+                    if (toolSourceNames != null) toolSourceNames.TryGetValue(toolSource.Key, out name);
+                    request.AddInput(CadOperationInputRoleEnum.ToolSource, toolSource.Key, toolSource.Value, name);
+                }
             }
             request.SetText(SplitToolDefinitionKey, toolDefinition);
             request.Preview = preview;

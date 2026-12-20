@@ -19,8 +19,9 @@ namespace CadKernel
     // that each format has one implementation. A request is turned into the native one through the tables below - the
     // kind, the input roles, the parameter keys, the import form - for every kind alike, so a request of any kind is
     // sent once it carries what its command needs. A request the worker cannot be given as it is (a key it does not
-    // know, a division by another count than the split count, a tool source without the name its definition gives it)
-    // is refused with an exception, and the caller makes the operation another way. A result is copied whole into
+    // know, a division by another count than the split count, a "Source file" line of a split tool definition that
+    // names no tool source input exactly) is refused with an exception, and the caller makes the operation another way.
+    // The history of an operation is asked for in one place, RequestsHistory. A result is copied whole into
     // managed objects before the native result is released, and the block of every part of every output is read and
     // checked before the first part is copied, so a damaged result is refused before anything of it is used
     public static class CadOperationPackage
@@ -29,6 +30,7 @@ namespace CadKernel
         private const string VersionFunctionName = "cadn_op_get_api_version";
         private const string InPlaceBrepFileName = "geometry.brep";
         private const string ToolSourceBrepFileName = "splitSource";
+        private const string SourceFileLinePrefix = "Source file:";
         private static readonly Dictionary<CadOperationKindEnum, int> _operations =
             new Dictionary<CadOperationKindEnum, int>
             {
@@ -303,7 +305,9 @@ namespace CadKernel
             {
                 if (input.Role != CadOperationInputRoleEnum.ToolSource) numOfShapes++;
             }
-            bool hasToolDefinition = request.GetParameter(CadOperationRequest.SplitToolDefinitionKey) != null;
+            CadOperationParameter toolDefinition = request.GetParameter(CadOperationRequest.SplitToolDefinitionKey);
+            bool hasToolDefinition = toolDefinition != null;
+            HashSet<string> toolSourceNames = new HashSet<string>(StringComparer.Ordinal);
             int numOfToolSources = 0;
             int numOfShapeInputs = 0;
             foreach (CadOperationInput input in request.Inputs)
@@ -332,11 +336,28 @@ namespace CadKernel
                     name = Path.Combine(workDirectory, ToolSourceBrepFileName + numOfToolSources + ".brep");
                 if (name == null && role == CadNativeMethods.CADN_INPUT_TOOL_SOURCE && hasToolDefinition)
                     throw Refused(request, "a source of the split tool has no name for the tool definition to find");
+                if (name != null && role == CadNativeMethods.CADN_INPUT_TOOL_SOURCE) toolSourceNames.Add(name);
                 //
                 byte[] brepText = CadMarshal.ToUtf8(input.BrepText);
                 CadMarshal.Check(CadNativeMethods.cadn_op_request_add_input(handle, role, input.Key,
                                                                             name == null ? null : CadMarshal.ToUtf8(name),
                                                                             brepText, brepText.Length - 1, null, 0));
+            }
+            if (hasToolDefinition) CheckToolSourceNames(request, toolDefinition.Text, toolSourceNames);
+        }
+        // The worker finds a source of the split tool by exactly the path its "Source file" line names
+        private static void CheckToolSourceNames(CadOperationRequest request, string toolDefinition,
+                                                 HashSet<string> toolSourceNames)
+        {
+            if (toolDefinition == null) return;
+            foreach (string line in toolDefinition.Split('\n'))
+            {
+                string trimmed = line.TrimEnd('\r');
+                if (!trimmed.StartsWith(SourceFileLinePrefix, StringComparison.Ordinal)) continue;
+                string fileName = trimmed.Substring(SourceFileLinePrefix.Length).Trim();
+                if (!toolSourceNames.Contains(fileName))
+                    throw Refused(request, "the source file " + fileName + " of the split tool is no input of the " +
+                                           "request");
             }
         }
         // The transform travels as the structure (its doubles bit exact); its definition text is the same transform

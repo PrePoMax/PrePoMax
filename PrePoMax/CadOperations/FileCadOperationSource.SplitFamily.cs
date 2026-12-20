@@ -99,7 +99,8 @@ namespace PrePoMax
                 }
             }
         }
-        // The k-th tool source is splitSource<k>.brep, the name its "Source file" line in the tool text gives it
+        // A tool source is written to its name, the path its "Source file" line in the tool text gives it; one without
+        // a name is splitSource<k>.brep, as WriteSplitGeometrySourceBreps names the k-th
         private static List<string> WriteSplitSourceBreps(CadOperationRequest request, string workDirectory)
         {
             string baseName = Path.GetFileNameWithoutExtension(Globals.SplitSourceBrepFileName);
@@ -109,8 +110,8 @@ namespace PrePoMax
             {
                 if (input.Role != CadOperationInputRoleEnum.ToolSource) continue;
                 //
-                string sourceBrepFileName = Path.Combine(workDirectory, baseName + (sourceBrepFileNames.Count + 1) +
-                                                                        extension);
+                string sourceBrepFileName = input.Name ?? Path.Combine(workDirectory, baseName +
+                                                                       (sourceBrepFileNames.Count + 1) + extension);
                 if (File.Exists(sourceBrepFileName)) File.Delete(sourceBrepFileName);
                 File.WriteAllText(sourceBrepFileName, input.BrepText);
                 sourceBrepFileNames.Add(sourceBrepFileName);

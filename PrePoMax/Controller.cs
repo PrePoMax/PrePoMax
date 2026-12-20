@@ -11371,7 +11371,8 @@ namespace PrePoMax
             List<KeyValuePair<int, string>> toolSources = new List<KeyValuePair<int, string>>();
             foreach (int partId in sourceBrepFileNames.Keys)
                 toolSources.Add(new KeyValuePair<int, string>(partId, sourceBrepTexts[partId]));
-            return CadOperationRequest.CreateSplit(part.Name, part.CADFileData, toolDefinition, toolSources, preview,
+            return CadOperationRequest.CreateSplit(part.Name, part.CADFileData, toolDefinition, toolSources,
+                                                   sourceBrepFileNames, preview,
                                                    preview ? CadImportFormEnum.None : CadImportFormEnum.BySolidCount,
                                                    NumOfAutomaticSplitFaces, GetCadVisParameters());
         }
