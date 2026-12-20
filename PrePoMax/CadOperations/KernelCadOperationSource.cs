@@ -13,6 +13,7 @@ using System.Text;
 using CadKernel;
 using CaeGlobals;
 using CaeJob;
+using CaeMesh;
 
 namespace PrePoMax
 {
@@ -91,7 +92,8 @@ namespace PrePoMax
                 fallbackReason = "the request could not be written: " + ex.Message;
                 return null;
             }
-            // The worker writes a STEP target itself; the processes delete it first, so a failed write leaves no old file
+            // The processes delete the target of an export first, so a failed export leaves no old file: the worker
+            // writes a STEP target itself, the caller writes a brep assembly from the output
             DeleteTargetFile(request);
             //
             string argument = Command + " \"" + requestFileName.ToUTF8() + "\" \"" + resultFileName.ToUTF8() + "\" " +
@@ -123,7 +125,11 @@ namespace PrePoMax
                 return null;
             }
             WriteLog(result);
-            if (result.Succeeded) return result;
+            if (result.Succeeded)
+            {
+                MarkQualified(result);
+                return result;
+            }
             return CadOperationResult.Failed(GetFailureError(request, JobStatus.Failed), false);
         }
         // The job runner says only that the worker failed; a fatal fault in it is told by the line it wrote to its error
@@ -150,9 +156,22 @@ namespace PrePoMax
         }
         private static void DeleteTargetFile(CadOperationRequest request)
         {
-            if (request.Kind != CadOperationKindEnum.SaveAsStep && request.Kind != CadOperationKindEnum.StepAssembly) return;
+            if (request.Kind != CadOperationKindEnum.SaveAsStep && request.Kind != CadOperationKindEnum.StepAssembly &&
+                request.Kind != CadOperationKindEnum.BrepAssembly) return;
             CadOperationParameter target = request.GetParameter(CadOperationRequest.TargetFileKey);
             if (target != null && !string.IsNullOrEmpty(target.Text) && File.Exists(target.Text)) File.Delete(target.Text);
+        }
+        // The worker read every text of its result back, as it reads the texts of an import package
+        private static void MarkQualified(CadOperationResult result)
+        {
+            foreach (CadOperationOutput output in result.Outputs)
+            {
+                foreach (CadPartData part in output.Parts)
+                {
+                    if (part.Status == CadStatusEnum.Ok && !string.IsNullOrEmpty(part.BrepText))
+                        CadShapeCache.MarkQualified(part.BrepText);
+                }
+            }
         }
         // The text of the commands as they printed it, each piece with its own line ends, in one write
         private void WriteLog(CadOperationResult result)
