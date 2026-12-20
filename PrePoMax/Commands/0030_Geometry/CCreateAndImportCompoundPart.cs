@@ -49,7 +49,7 @@ namespace PrePoMax.Commands
         {
             receiver.CreateAndImportCompoundPart(_partNames, _extractSubPartsAndGroupBaseParts, _mergeShellSubParts,
                                                  out string compoundPartName, out string[] importedFileNames);
-            return true;
+            return compoundPartName != null || importedFileNames != null;
         }
 
         public override void ToPython(PythonJournalWriter writer)

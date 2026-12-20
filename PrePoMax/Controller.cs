@@ -3497,15 +3497,18 @@ namespace PrePoMax
             else if (cadPartTypes.Count > 0)
             {
                 CadResultGeometry[] results = CreateBrepCompoundPart(GetCadOperationSource(), partNames);
-                // Without a work directory the user was told so already; a compound that could not be made is said
-                if (results == null)
+                // When no compound is made the parts extracted for it are taken back, so the model is as it was and the
+                // command, which made nothing, is not recorded. Without a work directory the user was told so already;
+                // a compound that could not be made is said
+                if (results == null || results.Length != 1)
                 {
+                    RemoveAddedGeometryParts(partNamesBefore);
                     string workDirectory = _settings.GetWorkDirectory();
-                    if (workDirectory == null || !Directory.Exists(workDirectory)) return;
+                    if (results != null || workDirectory == null || !Directory.Exists(workDirectory)) return;
                     throw new CaeException("The compound part of the parts " + string.Join(", ", partNames) +
                                            " could not be created. See the output window for the details.");
                 }
-                if (results.Length == 1)
+                else
                 {
                     CadResultGeometry result = results[0];
                     HideGeometryParts(partNames);
@@ -3517,6 +3520,12 @@ namespace PrePoMax
                 }
             }
             else throw new NotSupportedException();
+        }
+        private void RemoveAddedGeometryParts(HashSet<string> partNamesBefore)
+        {
+            string[] addedPartNames = _model.Geometry.Parts.Keys.Where(name => !partNamesBefore.Contains(name))
+                                                                .ToArray();
+            if (addedPartNames.Length > 0) RemoveGeometryParts(addedPartNames, false);
         }
         private void MergeShellSubPartsOfAddedParts(HashSet<string> partNamesBefore)
         {
