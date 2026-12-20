@@ -80,7 +80,7 @@ namespace PrePoMax
             return controller.CheckSplitGeometryOrigins(_result.GetArray(CadOperationArrayEnum.SplitOrigins), numOfSolids,
                                                         numOfSourceSolids);
         }
-        public override string GetImportError(bool asCompound)
+        public override string GetImportError(bool asCompound, int numOfSubParts)
         {
             CadPartData[] parts = _output.Parts;
             if (!asCompound)
@@ -92,11 +92,19 @@ namespace PrePoMax
             }
             if (parts.Length == 0 || parts[0].Kind != CadPartKindEnum.Compound) return "it is not a compound";
             if (parts[0].Failed || parts.Length == 1) return parts[0].Error ?? "it has no sub parts";
+            if (numOfSubParts >= 0 && parts.Length - 1 != numOfSubParts)
+                return "it has " + (parts.Length - 1) + " sub parts instead of " + numOfSubParts;
+            for (int i = 1; i < parts.Length; i++)
+            {
+                if (parts[i].Failed || parts[i].VisData == null)
+                    return "its sub part " + parts[i].LegacyName + " could not be visualized" +
+                           (parts[i].Error != null ? ": " + parts[i].Error : "");
+            }
             return null;
         }
         public override string GetSplitReplaceImportError()
         {
-            return GetImportError(GetNumberOfSolids(null) > 1);
+            return GetImportError(GetNumberOfSolids(null) > 1, -1);
         }
         public override int[][] ReadCompoundOrigins(Controller controller, int numOfSolids, int numOfSourceSolids)
         {

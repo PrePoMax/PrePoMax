@@ -3511,6 +3511,13 @@ namespace PrePoMax
                 else
                 {
                     CadResultGeometry result = results[0];
+                    string importError = result.GetImportError(true);
+                    if (importError != null)
+                    {
+                        RemoveAddedGeometryParts(partNamesBefore);
+                        throw new CaeException("The compound part of the parts " + string.Join(", ", partNames) +
+                                               " could not be created (" + importError + ").");
+                    }
                     HideGeometryParts(partNames);
                     if (extractSubPartsAndGroupBaseParts) MoveToBaseCompoundPartsGroup(partNames);
                     result.ImportAsCompound(this, partNames, targetGroupId, out compoundPartName, out importedPartNames,
@@ -6902,9 +6909,11 @@ namespace PrePoMax
         /// id, and each of those sub parts keeps its name, part id and color. The ids held besides are kept free for
         /// parts that are imported once the compound is replaced.
         /// </summary>
-        private static void CheckCadResultImport(CadResultGeometry geometry, bool asCompound, string failureText)
+        private static void CheckCadResultImport(CadResultGeometry geometry, bool asCompound, string failureText,
+                                                 int numOfSubParts = -1)
         {
-            CheckCadResultImportError(geometry == null ? "there is none" : geometry.GetImportError(asCompound),
+            CheckCadResultImportError(geometry == null ? "there is none" :
+                                                         geometry.GetImportError(asCompound, numOfSubParts),
                                       failureText);
         }
         private static void CheckCadResultImportError(string error, string failureText)
@@ -6923,7 +6932,7 @@ namespace PrePoMax
                                                        IEnumerable<int> heldPartIds)
         {
             CheckCadResultImport(geometry, true, operation + ": the compound part " + compoundPart.Name +
-                                                 " could not be replaced");
+                                                 " could not be replaced", keptSolidNumbers.Length);
             List<string> subPartNames = new List<string>();
             List<int> subPartIds = new List<int>();
             List<Color> subPartColors = new List<Color>();
@@ -7184,6 +7193,10 @@ namespace PrePoMax
                         //
                         if (results != null)
                         {
+                            foreach (var result in results)
+                                CheckCadResultImport(result, true, "The transform of the compound part " +
+                                                                   compoundPart.Name + " could not be imported",
+                                                     compoundPart.SubPartNames.Length);
                             foreach (var result in results)
                             {
                                 result.ImportAsCompound(this, compoundPart.SubPartNames, targetGroupId,
@@ -8923,6 +8936,8 @@ namespace PrePoMax
                 //
                 if (result != null)
                 {
+                    CheckCadResultImport(result, true, "The conversion of the compound part " + compoundPart.Name +
+                                                       " could not be imported");
                     result.ImportAsCompound(this, compoundPart.SubPartNames, targetGroupId, out _, out _, null, -1);
                     count++;
                 }
@@ -10756,6 +10771,8 @@ namespace PrePoMax
             if (part is CompoundGeometryPart compoundPart)
             {
                 if (numOfSolids != compoundPart.SubPartNames.Length) return false;
+                CheckCadResultImport(geometry, true, "The split compound part " + compoundPart.Name +
+                                                     " could not be replaced");
                 //
                 Guid? targetGroupId =
                     GetLastOrderedDictionaryItemParentGroupId(_model.Geometry.Parts,
@@ -13816,7 +13833,9 @@ namespace PrePoMax
                 CheckCadResultImportError(keptGeometry == null ? "there is none" :
                                                                  keptGeometry.GetSplitReplaceImportError(),
                                           failureText);
-            else if (numOfKeptSolids >= 1) CheckCadResultImport(keptGeometry, numOfKeptSolids > 1, failureText);
+            else if (numOfKeptSolids >= 1)
+                CheckCadResultImport(keptGeometry, numOfKeptSolids > 1, failureText,
+                                     numOfKeptSolids > 1 ? numOfKeptSolids : -1);
             for (int i = 0; i < openedFiles.Length; i++)
                 CheckCadResultImport(openedFiles[i], false, "Delete cad part faces: file " + (i + 1) + " of the " +
                                                             "opened solids of the compound part " + compoundPart.Name +

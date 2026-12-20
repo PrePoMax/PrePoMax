@@ -53,9 +53,14 @@ namespace PrePoMax
         public abstract int[] ReadSplitOrigins(Controller controller, int numOfSolids, int numOfSourceSolids);
         // Per solid of a compound the solids of the parts it lies in
         public abstract int[][] ReadCompoundOrigins(Controller controller, int numOfSolids, int numOfSourceSolids);
-        // Null when the geometry can be taken in as one part, or as a compound, else why not; checked before the model
-        // is changed. A file the processes wrote is read only when it is taken in, as before
-        public virtual string GetImportError(bool asCompound)
+        // Null when the geometry can be taken in as one part, or as a compound whose every sub part can be taken in,
+        // numOfSubParts of them unless it is negative, else why not; checked before the model is changed. A file the
+        // processes wrote is read only when it is taken in, as before
+        public string GetImportError(bool asCompound)
+        {
+            return GetImportError(asCompound, -1);
+        }
+        public virtual string GetImportError(bool asCompound, int numOfSubParts)
         {
             return null;
         }
