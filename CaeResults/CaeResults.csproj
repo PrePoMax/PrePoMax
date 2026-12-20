@@ -6,9 +6,6 @@
     <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="OptimizedPriorityQueue" Version="5.1.0" PrivateAssets="all" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="..\CaeGlobals\CaeGlobals.csproj" />
     <ProjectReference Include="..\CaeMesh\CaeMesh.csproj" />
     <ProjectReference Include="..\vtkControl\vtkControl.csproj" />
