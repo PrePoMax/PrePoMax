@@ -155,7 +155,8 @@ namespace PrePoMax
             }
             if (form == CadImportFormEnum.SurfaceReplace)
             {
-                // As ReplaceSplitSurfacePart: the counts of the result, then a compound for a compound and a part else
+                // As ReplaceSplitSurfacePart: the counts of the result, then a compound for a compound and a part else.
+                // A visualization that failed refuses the replace, so it is not tried again
                 CadVisData visData = Visualize(fileName, 1);
                 int numOfSolids;
                 int numOfShells;
@@ -163,7 +164,7 @@ namespace PrePoMax
                 if (request.InputIsCompound)
                     return new CadOperationOutput[] { CreateCompoundOutput(request, fileName, role, index, numOfSolids,
                                                                            numOfShells) };
-                CadOperationOutput output = CreatePartOutput(request, fileName, role, index, visData);
+                CadOperationOutput output = CreatePartOutputOfVis(fileName, role, index, visData);
                 return new CadOperationOutput[] { new CadOperationOutput(role, index, 0, -1, output.BrepText, numOfSolids,
                                                                          numOfShells, output.Parts) };
             }
@@ -187,6 +188,11 @@ namespace PrePoMax
                                                     CadOperationOutputRoleEnum role, int index, CadVisData visData)
         {
             if (visData == null) visData = Visualize(fileName, request.NumOfVisualizationAttempts);
+            return CreatePartOutputOfVis(fileName, role, index, visData);
+        }
+        private static CadOperationOutput CreatePartOutputOfVis(string fileName, CadOperationOutputRoleEnum role,
+                                                                int index, CadVisData visData)
+        {
             int numOfSolids;
             int numOfShells;
             CountBodies(visData, out numOfSolids, out numOfShells);
