@@ -2,18 +2,20 @@
 
 PrePoMax is distributed under the GNU General Public License v3 (see [LICENSE](../LICENSE) in the
 repository root). It ships third-party binaries that are not built from this repository: mesher binaries,
-native libraries and the assemblies of NuGet packages. This folder holds the license texts that must be distributed
-alongside them.
+native libraries and the assemblies of NuGet packages, and it compiles third-party source into its own assemblies. This
+folder holds the license texts that must be distributed alongside them.
 
 The `AfterBuild` post-build event in `PrePoMax/PrePoMax.csproj` copies these into the build output,
 so a release built from this repository carries them automatically. The license of a binary from the base folder is
-copied only when that binary is actually present; the licenses of the NuGet assemblies are always copied.
+copied only when that binary is actually present; the licenses of the NuGet assemblies and of the source compiled into
+PrePoMax's assemblies are always copied.
 
 ## Inventory
 
 | Component | Shipped as | License | Verified from |
 |---|---|---|---|
 | PrePoMax | `PrePoMax.exe` | GPL-3.0 | `LICENSE` in this repository |
+| NetOctree, modified | compiled into `lib\CaeGlobals.dll` from `CaeGlobals/Octree/` | BSD-2-Clause | `LICENSE` at the commit `125cf67a5850dd2f0e61eb2a83e893577f338b17` of github.com/mcserep/NetOctree, a port of github.com/Nition/UnityOctree; see [octree/NOTICE.md](octree/NOTICE.md) |
 | Gmsh 4.13, patched | `lib\gmsh-4.13.dll`, vendored in `ThirdParty/gmsh-4.13.0-Windows64-sdk/` | GPL-2.0-or-later, with an exception permitting combination with Netgen, METIS, OpenCASCADE and ParaView | `share/doc/gmsh/LICENSE.txt` in the vendored SDK under `ThirdParty/` |
 | OpenCASCADE 7.7.0 | statically linked into `lib\gmsh-4.13.dll` | LGPL-2.1 with the Open CASCADE exception | github.com/Open-Cascade-SAS/OCCT |
 | Mmg | `Meshers\Mmg\mmgs.exe` (5.5.2), `Meshers\Mmg\mmg3d.exe` (5.7.0), vendored in `ThirdParty/mmg/` | LGPL-3.0-or-later | `LICENSE` at github.com/MmgTools/mmg |
