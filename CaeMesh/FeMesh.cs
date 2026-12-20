@@ -2022,8 +2022,14 @@ namespace CaeMesh
             //
             GeometryPart geometryPart;
             List<string> partsToRename = new List<string>();
-            // Extract visualization for all parts
-            foreach (var entry in _parts) ExtractPartVisualization(entry.Value, isCADPart, edgeAngle);
+            // Extract visualization for all parts. The model edges of a CAD part are its edge elements, from which
+            // ConvertLineFeElementsToEdges makes the edges and the faces of the part, so the faces of a CAD shell part
+            // bounded by its free edges are not made here first
+            foreach (var entry in _parts)
+            {
+                if (isCADPart && entry.Value.PartType == PartType.Shell) ExtractCADShellPartCells(entry.Value);
+                else ExtractPartVisualization(entry.Value, isCADPart, edgeAngle);
+            }
             // Collect shell parts to be converted to solidAsShell
             foreach (var entry in _parts)
             {
@@ -2132,6 +2138,12 @@ namespace CaeMesh
                     }
                 }
             }
+        }
+        private void ExtractCADShellPartCells(BasePart part)
+        {
+            part.Visualization.ExtractVisualizationCellsFromElements2D(_elements, part.Labels);
+            // Finds the neighbours of the cells, which the faces are made from
+            ExtractEdgesFromShellByAngle(part, -1);
         }
         private void ExtractWirePartVisualization(BasePart part, double edgeAngle)
         {
