@@ -3026,78 +3026,94 @@ namespace CaeModel
         /// </summary>
         public void DetectMeshTypes()
         {
+            DetectMeshTypes(CancellationToken.None, -1);
+        }
+        /// <summary>
+        /// DetectMeshTypes on at most the given number of threads, -1 for every processor, which stops with an
+        /// OperationCanceledException when it is cancelled. The mesh types are written to the parts only once all of them
+        /// are recognized, so a cancelled recognition leaves the parts as they were, and a recognition during which the
+        /// parts changed is not taken for a recognition of the parts they are now.
+        /// </summary>
+        public void DetectMeshTypes(CancellationToken cancellationToken, int maxDegreeOfParallelism)
+        {
             if (_geometry == null || _geometry.Parts == null) return;
             //
             string stamp = GetMeshTypesStamp();
-            DetectMeshTypesOfParts();
+            DetectMeshTypesOfParts(cancellationToken, maxDegreeOfParallelism);
+            if (cancellationToken.CanBeCanceled && GetMeshTypesStamp() != stamp) return;
             _meshTypesStamp = stamp;
         }
-        private void DetectMeshTypesOfParts()
+        private void DetectMeshTypesOfParts(CancellationToken cancellationToken, int maxDegreeOfParallelism)
         {
             GeometryPart part;
-            HashSet<int> solidPartIds = new HashSet<int>();
+            List<GeometryPart> parts = new List<GeometryPart>();
+            List<MeshTypeEnum> meshTypes = new List<MeshTypeEnum>();
+            List<int> tetrahedralPartIds = new List<int>();
             foreach (var entry in _geometry.Parts)
             {
                 part = entry.Value as GeometryPart;
                 if (part == null || part is CompoundGeometryPart) continue;
+                //
+                parts.Add(part);
                 // A CAD shell is meshed by the shell gmsh mesher, which lays a structured grid face by face, so
                 // which of its faces are structured is told by the faces and not by the part
-                if (part.IsCADPart && part.PartType == PartType.Shell)
-                {
-                    part.MeshType = MeshTypeEnum.Free;
-                    continue;
-                }
+                if (part.IsCADPart && part.PartType == PartType.Shell) meshTypes.Add(MeshTypeEnum.Free);
                 // An stl part is meshed by the stl meshers: a closed one is filled by tetrahedra and an open one
                 // is meshed as a shell without a structured grid
-                if (!part.IsCADPart)
+                else if (!part.IsCADPart)
                 {
-                    if (part.PartType == PartType.SolidAsShell) part.MeshType = MeshTypeEnum.Tetrahedral;
-                    else if (part.PartType == PartType.Shell) part.MeshType = MeshTypeEnum.Free;
-                    else part.MeshType = MeshTypeEnum.Other;
-                    continue;
+                    if (part.PartType == PartType.SolidAsShell) meshTypes.Add(MeshTypeEnum.Tetrahedral);
+                    else if (part.PartType == PartType.Shell) meshTypes.Add(MeshTypeEnum.Free);
+                    else meshTypes.Add(MeshTypeEnum.Other);
                 }
-                if (part.PartType != PartType.Solid && part.PartType != PartType.SolidAsShell)
+                else if (part.PartType != PartType.Solid && part.PartType != PartType.SolidAsShell)
+                    meshTypes.Add(MeshTypeEnum.Other);
+                else if (IsPartTransfinite(part, false) == null) meshTypes.Add(MeshTypeEnum.Transfinite);
+                else
                 {
-                    part.MeshType = MeshTypeEnum.Other;
-                    continue;
+                    meshTypes.Add(MeshTypeEnum.Tetrahedral);
+                    tetrahedralPartIds.Add(parts.Count - 1);
                 }
-                part.MeshType = IsPartTransfinite(part, false) == null ? MeshTypeEnum.Transfinite
-                                                                      : MeshTypeEnum.Tetrahedral;
-                solidPartIds.Add(part.PartId);
+                cancellationToken.ThrowIfCancellationRequested();
             }
-            if (solidPartIds.Count == 0) return;
             //
-            GeometryPart[] tetrahedralParts = solidPartIds.Select(id => (GeometryPart)_geometry.GetPartFromId(id))
-                                                          .Where(solidPart => solidPart.MeshType == MeshTypeEnum.Tetrahedral)
-                                                          .ToArray();
+            GeometryPart[] tetrahedralParts = tetrahedralPartIds.Select(id => parts[id]).ToArray();
             // An assembly places one shape many times, and the shape is recognized on its first placement. The other
             // placements are given its mesh type and detect their sweep when it is asked for
             int[] firstPlacementIds = GeometryPartPlacements.GetFirstPlacementIds(tetrahedralParts, _geometry,
-                                                                             CancellationToken.None);
-            List<GeometryPart> firstPlacements = new List<GeometryPart>();
+                                                                                 cancellationToken);
+            List<int> firstPlacements = new List<int>();
             for (int i = 0; i < tetrahedralParts.Length; i++)
             {
-                if (firstPlacementIds[i] == i) firstPlacements.Add(tetrahedralParts[i]);
+                if (firstPlacementIds[i] == i) firstPlacements.Add(i);
             }
             // The largest parts are started first and every thread takes one part at a time, so that no thread is
             // left with a large part at the end
-            GeometryPart[] partsBySize = firstPlacements.OrderByDescending(part => part.Visualization.FaceCount)
-                                                        .ToArray();
-            Parallel.ForEach(Partitioner.Create(partsBySize, EnumerablePartitionerOptions.NoBuffering), tetrahedralPart =>
+            int[] partIdsBySize = firstPlacements.OrderByDescending(id => tetrahedralParts[id].Visualization.FaceCount)
+                                                 .ToArray();
+            MeshTypeEnum[] tetrahedralMeshTypes = new MeshTypeEnum[tetrahedralParts.Length];
+            ParallelOptions options = new ParallelOptions();
+            options.CancellationToken = cancellationToken;
+            options.MaxDegreeOfParallelism = maxDegreeOfParallelism;
+            Parallel.ForEach(Partitioner.Create(partIdsBySize, EnumerablePartitionerOptions.NoBuffering), options, id =>
             {
-                SweepDetectionData detection = GetCellSweepDetection(tetrahedralPart);
-                if (detection.Error == null)
-                    tetrahedralPart.MeshType = detection.IsRevolved ? MeshTypeEnum.Revolve : MeshTypeEnum.Sweep;
+                SweepDetectionData detection = GetCellSweepDetection(tetrahedralParts[id], cancellationToken);
+                if (detection.Error != null) tetrahedralMeshTypes[id] = MeshTypeEnum.Tetrahedral;
+                else tetrahedralMeshTypes[id] = detection.IsRevolved ? MeshTypeEnum.Revolve : MeshTypeEnum.Sweep;
             });
             for (int i = 0; i < tetrahedralParts.Length; i++)
-                tetrahedralParts[i].MeshType = tetrahedralParts[firstPlacementIds[i]].MeshType;
+                meshTypes[tetrahedralPartIds[i]] = tetrahedralMeshTypes[firstPlacementIds[i]];
+            //
+            cancellationToken.ThrowIfCancellationRequested();
+            for (int i = 0; i < parts.Count; i++) parts[i].MeshType = meshTypes[i];
         }
         /// <summary>
         /// What the automatic detection finds for one part alone - a single part, or one cell of a compound taken
         /// without its neighbours - detected the first time it is asked for and kept on the part until its
         /// geometry changes. For a single part it is the detection its sweep uses.
         /// </summary>
-        private SweepDetectionData GetCellSweepDetection(GeometryPart part)
+        private SweepDetectionData GetCellSweepDetection(GeometryPart part,
+                                                         CancellationToken cancellationToken = default(CancellationToken))
         {
             GeometryPart[] cell = new GeometryPart[] { part };
             string stamp = SweepDetectionData.GetStamp(cell);
@@ -3105,7 +3121,7 @@ namespace CaeModel
             SweepDetectionData detection = part.SweepDetection;
             if (detection != null && detection.Stamp == stamp) return detection;
             //
-            detection = DetectSweepSources(cell, stamp);
+            detection = DetectSweepSources(cell, stamp, cancellationToken);
             part.SweepDetection = detection;
             //
             return detection;
@@ -4176,10 +4192,12 @@ namespace CaeModel
         /// Finds the source surfaces of a sweep, weighing every way every part can be swept against the ways of the
         /// parts it touches. A single part no way sweeps between two ends may still be revolved.
         /// </summary>
-        private SweepDetectionData DetectSweepSources(GeometryPart[] sweptParts, string stamp)
+        private SweepDetectionData DetectSweepSources(GeometryPart[] sweptParts, string stamp,
+                                                      CancellationToken cancellationToken = default(CancellationToken))
         {
-            SweepDetectionData detection = DetectPrismSweepSources(sweptParts, stamp);
+            SweepDetectionData detection = DetectPrismSweepSources(sweptParts, stamp, cancellationToken);
             if (detection.Error == null || sweptParts.Length != 1) return detection;
+            cancellationToken.ThrowIfCancellationRequested();
             // A part the sweep between two ends cannot mesh may still be revolved about an axis it touches, or about one
             // it stands clear of - a bend whose inner and outer sides differ in length too much for one layer count
             // to suit both, which a revolution turns through equal angles instead
@@ -4272,7 +4290,8 @@ namespace CaeModel
         /// is named in the error, with the blocks of the cells that are swept and what keeps every other cell out of
         /// the sweep.
         /// </summary>
-        private SweepDetectionData DetectPrismSweepSources(GeometryPart[] sweptParts, string stamp)
+        private SweepDetectionData DetectPrismSweepSources(GeometryPart[] sweptParts, string stamp,
+                                                           CancellationToken cancellationToken)
         {
             int numOfCells = sweptParts.Length;
             string groupName = GetSweepGroupPart(sweptParts).Name;
@@ -4315,6 +4334,7 @@ namespace CaeModel
             }
             while (pendingSources.Count > 0)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Tuple<int, HashSet<int>, bool> pending = pendingSources.Dequeue();
                 int cell = pending.Item1;
                 GeometryPart part = sweptParts[cell];
@@ -4373,6 +4393,7 @@ namespace CaeModel
                 if (candidates[i].Count > 0) continue;
                 foreach (var pending in lastResortSources[i])
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     SweepCellCandidate candidate = CreateSweepCellCandidate(sweptParts[i], pending.Item2, pending.Item3,
                                                                             twinSurfaceIds, maps, faceTypes, true,
                                                                             out error, out reachedTarget, out _);
