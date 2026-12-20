@@ -160,16 +160,12 @@ namespace PrePoMax
             CadOperationParameter target = request.GetParameter(CadOperationRequest.TargetFileKey);
             if (target != null && !string.IsNullOrEmpty(target.Text) && File.Exists(target.Text)) File.Delete(target.Text);
         }
-        // The worker read every text of its result back, as it reads the texts of an import package
+        // A text of the result the worker read and visualized, as in an import package, is qualified
         private static void MarkQualified(CadOperationResult result)
         {
             foreach (CadOperationOutput output in result.Outputs)
             {
-                foreach (CadPartData part in output.Parts)
-                {
-                    if (part.Status == CadStatusEnum.Ok && !string.IsNullOrEmpty(part.BrepText))
-                        CadShapeCache.MarkQualified(part.BrepText);
-                }
+                foreach (CadPartData part in output.Parts) CadShapeCache.MarkQualifiedIfRead(part);
             }
         }
         private void WriteFallback(CadOperationRequest request, string reason)

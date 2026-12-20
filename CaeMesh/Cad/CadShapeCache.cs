@@ -24,8 +24,8 @@ namespace CaeMesh
     // recently used go. The cache is keyed by the hash of the text, so a shape is never stale nor another part's: a
     // part dropped without passing through a release only keeps its shape until it is evicted. Nothing here is stored
     // or copied with a part: a part only remembers the hash of its text.
-    // A text is read in process only when it is qualified: it came out of a worker package in this session, or the
-    // worker read it with the same reader (ICadTextQualifier). What the worker answered about a text is remembered for
+    // A text is read in process only when it is qualified: the worker read and visualized it in a package or an
+    // operation result of this session, or the worker read it with the same reader (ICadTextQualifier). What the worker answered about a text is remembered for
     // the session by the hash of the text and the version of the kernel; a part whose text failed gets no shape. A
     // qualifier run that could not be made (no work directory, a file that could not be written, a cancel, a worker
     // that does not answer) says nothing about the texts: it is remembered until the model is cleared or for
@@ -82,6 +82,15 @@ namespace CaeMesh
                 _qualifiedKeys.Add(key);
                 _qualificationErrors.Remove(key);
             }
+        }
+        // A part of a worker package or result whose text the worker read: only a part it also visualized, which it
+        // did from a fresh read of exactly that text, is evidence; a part with an error or without a visualization
+        // is not, and its text is qualified by the worker when a query needs it
+        public static void MarkQualifiedIfRead(CadPartData part)
+        {
+            if (part == null || part.Failed || part.Error != null || part.VisData == null ||
+                string.IsNullOrEmpty(part.BrepText)) return;
+            MarkQualified(part.BrepText);
         }
         public static bool IsQualified(GeometryPart part)
         {

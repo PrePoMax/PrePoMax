@@ -46,7 +46,7 @@ namespace PrePoMax
         public CadPartData GetData(int index)
         {
             CadPartData data = _assembly.GetPartAndUnload(index);
-            if (!data.Failed && !string.IsNullOrEmpty(data.BrepText)) CadShapeCache.MarkQualified(data.BrepText);
+            CadShapeCache.MarkQualifiedIfRead(data);
             return data;
         }
         public void Dispose()
