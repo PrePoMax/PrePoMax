@@ -2148,7 +2148,187 @@ namespace CaeMesh
         {
             part.Visualization.ExtractVisualizationCellsFromElements2D(_elements, part.Labels);
             // Finds the neighbours of the cells, which the faces are made from
-            ExtractEdgesFromShellByAngle(part, -1);
+            if (part.Visualization.Cells.All(cell => cell.Length == 3)) ExtractTriangleShellPartCellNeighbours(part);
+            else ExtractEdgesFromShellByAngle(part, -1);
+        }
+        // ExtractEdgesFromShellByAngle without an angle for a part of linear triangles: the cell edges are found by a
+        // key of their two node ids and kept in arrays in the order they are first met, so the edges, the neighbours
+        // and the free and error edges come out in the same order
+        private void ExtractTriangleShellPartCellNeighbours(BasePart part)
+        {
+            HashSet<int> sharedNodes = new HashSet<int>();
+            if (part.PartType == PartType.Shell)
+            {
+                foreach (var entry in _parts)
+                {
+                    if (entry.Value.Name != part.Name)
+                        sharedNodes.UnionWith(entry.Value.Visualization.GetNodeIdsForAllEdges());
+                }
+            }
+            //
+            int[][] cells = part.Visualization.Cells;
+            int maxNumOfEdges = 3 * cells.Length;
+            int[][] edgeNodeIds = new int[maxNumOfEdges][];
+            int[] edgeFirstCellIds = new int[maxNumOfEdges];
+            int[] edgeSecondCellIds = new int[maxNumOfEdges];
+            int[] edgeNumOfCells = new int[maxNumOfEdges];
+            Dictionary<int, List<int>> edgeIdMoreCellIds = new Dictionary<int, List<int>>();
+            Dictionary<(int, int), int> edgeKeyEdgeId = new Dictionary<(int, int), int>(maxNumOfEdges / 2 + 1);
+            //
+            int n1;
+            int n2;
+            int edgeId;
+            int numOfEdges = 0;
+            int[] cell;
+            (int, int) key;
+            List<int> moreCellIds;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                cell = cells[i];
+                for (int j = 0; j < 3; j++)
+                {
+                    n1 = cell[j];
+                    n2 = cell[j == 2 ? 0 : j + 1];
+                    if (n1 == n2) continue;
+                    //
+                    key = n1 < n2 ? (n1, n2) : (n2, n1);
+                    if (edgeKeyEdgeId.TryGetValue(key, out edgeId))
+                    {
+                        if (edgeNumOfCells[edgeId] == 1) edgeSecondCellIds[edgeId] = i;
+                        else
+                        {
+                            if (!edgeIdMoreCellIds.TryGetValue(edgeId, out moreCellIds))
+                            {
+                                moreCellIds = new List<int>();
+                                edgeIdMoreCellIds.Add(edgeId, moreCellIds);
+                            }
+                            moreCellIds.Add(i);
+                        }
+                        edgeNumOfCells[edgeId]++;
+                    }
+                    else
+                    {
+                        edgeId = numOfEdges++;
+                        edgeKeyEdgeId.Add(key, edgeId);
+                        edgeNodeIds[edgeId] = new int[] { n1, n2 };
+                        edgeFirstCellIds[edgeId] = i;
+                        edgeNumOfCells[edgeId] = 1;
+                    }
+                }
+            }
+            // Free and error edges
+            bool sharedEdge;
+            List<int[]> edgeCells = new List<int[]>();
+            GeometryPart geometryPart = part as GeometryPart;
+            List<int> freeEdgeCellIds = new List<int>();
+            HashSet<int> freeNodeIds = new HashSet<int>();
+            List<int> errorEdgeCellIds = new List<int>();
+            HashSet<int> errorNodeIds = new HashSet<int>();
+            for (int i = 0; i < numOfEdges; i++)
+            {
+                if (edgeNumOfCells[i] != 2)
+                {
+                    edgeCells.Add(edgeNodeIds[i]);
+                    //
+                    if (geometryPart != null)
+                    {
+                        if (edgeNumOfCells[i] == 1)
+                        {
+                            freeEdgeCellIds.Add(edgeCells.Count - 1);
+                            freeNodeIds.UnionWith(edgeNodeIds[i]);
+                        }
+                        else
+                        {
+                            errorEdgeCellIds.Add(edgeCells.Count - 1);
+                            errorNodeIds.UnionWith(edgeNodeIds[i]);
+                        }
+                    }
+                }
+                else if (sharedNodes.Count > 0)
+                {
+                    sharedEdge = sharedNodes.Contains(edgeNodeIds[i][0]) && sharedNodes.Contains(edgeNodeIds[i][1]);
+                    if (sharedEdge) edgeCells.Add(edgeNodeIds[i]);
+                }
+            }
+            //
+            part.Visualization.EdgeCells = RemoveInvalidEdgesFromEdgeCells(edgeCells, out int[] newEdgeCellIdByOld);
+            freeEdgeCellIds = RenumberEdgeCellIds(freeEdgeCellIds, newEdgeCellIdByOld);
+            errorEdgeCellIds = RenumberEdgeCellIds(errorEdgeCellIds, newEdgeCellIdByOld);
+            //
+            if (geometryPart != null)
+            {
+                if (freeEdgeCellIds.Count > 0) geometryPart.FreeEdgeCellIds = freeEdgeCellIds.ToArray();
+                else geometryPart.FreeEdgeCellIds = null;
+                if (freeNodeIds.Count > 0) geometryPart.FreeNodeIds = freeNodeIds.ToArray();
+                else geometryPart.ErrorNodeIds = null;
+                //
+                if (errorEdgeCellIds.Count > 0) geometryPart.ErrorEdgeCellIds = errorEdgeCellIds.ToArray();
+                else geometryPart.ErrorEdgeCellIds = null;
+                if (errorNodeIds.Count > 0) geometryPart.ErrorNodeIds = errorNodeIds.ToArray();
+                else geometryPart.ErrorNodeIds = null;
+            }
+            // Cell neighbours: a free edge gives the neighbour -1, an edge of more cells every pair of its cells
+            int[] numOfNeighbours = new int[cells.Length];
+            for (int i = 0; i < numOfEdges; i++)
+            {
+                if (edgeNumOfCells[i] == 1) numOfNeighbours[edgeFirstCellIds[i]]++;
+                else
+                {
+                    numOfNeighbours[edgeFirstCellIds[i]] += edgeNumOfCells[i] - 1;
+                    numOfNeighbours[edgeSecondCellIds[i]] += edgeNumOfCells[i] - 1;
+                    if (edgeNumOfCells[i] > 2)
+                    {
+                        foreach (int cellId in edgeIdMoreCellIds[i]) numOfNeighbours[cellId] += edgeNumOfCells[i] - 1;
+                    }
+                }
+            }
+            int[][] cellNeighbours = new int[cells.Length][];
+            int[][][] cellIdCellIdEdgeNodeIds = new int[cells.Length][][];
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (numOfNeighbours[i] > 0)
+                {
+                    cellNeighbours[i] = new int[numOfNeighbours[i]];
+                    cellIdCellIdEdgeNodeIds[i] = new int[numOfNeighbours[i]][];
+                }
+            }
+            //
+            int cell1Id;
+            int cell2Id;
+            int[] numOfCellEdges = new int[cells.Length];
+            int[] numOfCellNeighbours = new int[cells.Length];
+            int[] edgeCellIds = new int[4];
+            for (int i = 0; i < numOfEdges; i++)
+            {
+                if (edgeNumOfCells[i] == 1)
+                {
+                    cell1Id = edgeFirstCellIds[i];
+                    cellIdCellIdEdgeNodeIds[cell1Id][numOfCellEdges[cell1Id]++] = edgeNodeIds[i];
+                    cellNeighbours[cell1Id][numOfCellNeighbours[cell1Id]++] = -1;
+                }
+                else
+                {
+                    if (edgeCellIds.Length < edgeNumOfCells[i]) edgeCellIds = new int[edgeNumOfCells[i]];
+                    edgeCellIds[0] = edgeFirstCellIds[i];
+                    edgeCellIds[1] = edgeSecondCellIds[i];
+                    if (edgeNumOfCells[i] > 2) edgeIdMoreCellIds[i].CopyTo(edgeCellIds, 2);
+                    //
+                    for (int j = 0; j < edgeNumOfCells[i] - 1; j++)
+                    {
+                        for (int k = j + 1; k < edgeNumOfCells[i]; k++)
+                        {
+                            cell1Id = edgeCellIds[j];
+                            cell2Id = edgeCellIds[k];
+                            cellIdCellIdEdgeNodeIds[cell1Id][numOfCellEdges[cell1Id]++] = edgeNodeIds[i];
+                            cellIdCellIdEdgeNodeIds[cell2Id][numOfCellEdges[cell2Id]++] = edgeNodeIds[i];
+                            cellNeighbours[cell1Id][numOfCellNeighbours[cell1Id]++] = cell2Id;
+                            cellNeighbours[cell2Id][numOfCellNeighbours[cell2Id]++] = cell1Id;
+                        }
+                    }
+                }
+            }
+            part.Visualization.CellIdCellIdEdgeNodeIds = cellIdCellIdEdgeNodeIds;
+            part.Visualization.CellNeighboursOverCellEdge = cellNeighbours;
         }
         private void ExtractWirePartVisualization(BasePart part, double edgeAngle)
         {
