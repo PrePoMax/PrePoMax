@@ -28908,12 +28908,17 @@ namespace PrePoMax
             vtkRendererLayer layer = vtkRendererLayer.Base;
             List<string> hiddenActors = new List<string>();
             PrepareEdgeConnectivity(_model.Geometry);
+            // The data of the actors is built over the parts in parallel and handed to the view in the order of the parts
+            vtkMaxActorData[] partsData = GetGeometryPartsActorData(_model.Geometry, layer);
+            int partIndex = 0;
+            List<vtkMaxActorData> actorsData = new List<vtkMaxActorData>();
             //
             foreach (var entry in _model.Geometry.Parts)
             {
                 if (entry.Value is CompoundGeometryPart) continue;
                 //
-                DrawGeomPart(_model.Geometry, entry.Value, layer, true, true);
+                actorsData.AddRange(GetGeomPartActorsData(_model.Geometry, entry.Value, partsData[partIndex++], layer,
+                                                          true, true));
                 //
                 if (HasShellSubPartActors(entry.Value))
                 {
@@ -28924,27 +28929,57 @@ namespace PrePoMax
                 }
                 else if (!entry.Value.Visible) hiddenActors.Add(entry.Key);
             }
+            // The view builds the actors of many parts on several threads and adds them in this order
+            if (actorsData.Count > 0) _form.Add3DCells(actorsData.ToArray());
             DrawEdgeConnectivity();
             if (hiddenActors.Count > 0) _form.HideActors(hiddenActors.ToArray(), false);
             //
             _form.AdjustCameraDistanceAndClipping();
         }
+        // The actor data of the parts that are not compounds, in the order of the parts. What the data reads lazily and
+        // keeps - the face colors of the mesh types and the shared edges of the compounds - is made first, on this thread
+        private vtkMaxActorData[] GetGeometryPartsActorData(FeMesh mesh, vtkRendererLayer layer)
+        {
+            List<BasePart> parts = new List<BasePart>();
+            foreach (var entry in mesh.Parts)
+            {
+                if (entry.Value is CompoundGeometryPart compoundPart) compoundPart.GetSharedEdges(mesh);
+                else parts.Add(entry.Value);
+            }
+            if (parts.Count > 0 && parts[0] is GeometryPart && AreMeshTypeFaceColorsDrawn(mesh, parts[0]))
+                GetEffectiveFaceMeshTypes(parts[0].Name);
+            //
+            vtkMaxActorData[] partsData = new vtkMaxActorData[parts.Count];
+            Parallel.For(0, parts.Count, i =>
+            {
+                partsData[i] = GetGeometryPartActorData(mesh, parts[i], layer, true, true);
+            });
+            return partsData;
+        }
         private void DrawGeomPart(FeMesh mesh, BasePart part, vtkRendererLayer layer, bool canHaveElementEdges,
                                   bool pickable)
         {
             vtkMaxActorData partData = GetGeometryPartActorData(mesh, part, layer, canHaveElementEdges, pickable);
-            if (partData == null) return;
+            DrawGeomPart(mesh, part, partData, layer, canHaveElementEdges, pickable);
+        }
+        private void DrawGeomPart(FeMesh mesh, BasePart part, vtkMaxActorData partData, vtkRendererLayer layer,
+                                  bool canHaveElementEdges, bool pickable)
+        {
+            foreach (vtkMaxActorData data in GetGeomPartActorsData(mesh, part, partData, layer, canHaveElementEdges, pickable))
+                _form.Add3DCells(data);
+        }
+        private vtkMaxActorData[] GetGeomPartActorsData(FeMesh mesh, BasePart part, vtkMaxActorData partData,
+                                                        vtkRendererLayer layer, bool canHaveElementEdges, bool pickable)
+        {
+            if (partData == null) return new vtkMaxActorData[0];
             //
             vtkMaxActorData[] allData;
             if (_model != null && mesh == _model.Geometry && HasShellSubPartActors(part))
                 allData = GetShellSubPartActorData(partData, mesh, (GeometryPart)part, layer, canHaveElementEdges, pickable);
             else allData = new vtkMaxActorData[] { partData };
             //
-            foreach (vtkMaxActorData data in allData)
-            {
-                ApplyLighting(data);
-                _form.Add3DCells(data);
-            }
+            foreach (vtkMaxActorData data in allData) ApplyLighting(data);
+            return allData;
         }
         private PartExchangeData GetModelEdgesToDraw(FeMesh mesh, BasePart part)
         {
