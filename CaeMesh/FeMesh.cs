@@ -6351,7 +6351,8 @@ namespace CaeMesh
             }
             _visibilityCache = null;    // the part labels were renumbered in place
             // Renumber node-element map - renumbering only nodes does not work when this is called after merge coincident nodes
-            UpdateNodeIdElementIds();
+            // A mesh that has no map yet makes it when it is first asked for, from the renumbered elements
+            if (_nodeIdElementIds != null) UpdateNodeIdElementIds();
         }
         public void RenumberElements(int startId = 0)
         {
