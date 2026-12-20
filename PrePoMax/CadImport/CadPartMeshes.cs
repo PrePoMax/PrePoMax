@@ -21,8 +21,10 @@ namespace PrePoMax
     // mesh is built and dropped when the part is taken, so only the window is in memory. Take must be called in the
     // adding order; a part that is never taken (a compound that failed drops its sub parts) is skipped. A part whose
     // visualization has the topology of an earlier one in the adding order, another placement of the same shape, is
-    // copied from the template of the first such part, which is kept until the last of them is built, so which mesh
-    // a part gets does not depend on the threads
+    // copied from the template of the first such part, which is kept until the last of them is built; a copy is the
+    // mesh a full build gives, so which parts are copied does not change any mesh. The meshes are built by at most
+    // one worker per processor, the one needed first first, and a part not started when it is taken is built by the
+    // adding thread itself
     internal sealed class CadPartMeshes : IDisposable
     {
         // Variables                                                                                                                
@@ -30,10 +32,16 @@ namespace PrePoMax
         private readonly ICadPartList _parts;
         private readonly int[] _order;
         private readonly int _windowSize;
-        private readonly Dictionary<int, Task<CadPartMesh>> _tasks;
+        private readonly int _maxNumOfWorkers;
+        private readonly object _lock;
+        private readonly TaskCompletionSource<CadPartMesh>[] _meshes;
+        private readonly PriorityQueue<int, int> _readyPositions;
+        private readonly bool[] _claimed;
         private readonly int[] _templatePositions;
         private readonly int[] _numOfTemplateUsers;
-        private readonly Dictionary<int, TaskCompletionSource<VisMeshTemplate>> _templates;
+        private readonly Dictionary<int, VisMeshTemplate> _templates;
+        private readonly Dictionary<int, List<int>> _positionsWaitingForTemplate;
+        private int _numOfWorkers;
         private int _nextPosition;
         private int _nextToStart;
         private double _waitSeconds;
@@ -50,10 +58,16 @@ namespace PrePoMax
             _parts = parts;
             _order = order;
             _windowSize = Math.Max(1, windowSize);
-            _tasks = new Dictionary<int, Task<CadPartMesh>>();
+            _maxNumOfWorkers = Math.Max(1, Environment.ProcessorCount);
+            _lock = new object();
+            _meshes = new TaskCompletionSource<CadPartMesh>[order.Length];
+            _readyPositions = new PriorityQueue<int, int>();
+            _claimed = new bool[order.Length];
             _templatePositions = new int[order.Length];
             _numOfTemplateUsers = new int[order.Length];
-            _templates = new Dictionary<int, TaskCompletionSource<VisMeshTemplate>>();
+            _templates = new Dictionary<int, VisMeshTemplate>();
+            _positionsWaitingForTemplate = new Dictionary<int, List<int>>();
+            _numOfWorkers = 0;
             _nextPosition = 0;
             _nextToStart = 0;
             FindTemplatePositions();
@@ -68,10 +82,14 @@ namespace PrePoMax
             for (int i = _nextPosition; i < position; i++) Forget(i);
             _nextPosition = position + 1;
             StartWindow(position);
-            Task<CadPartMesh> task = _tasks[position];
-            _tasks.Remove(position);
             System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
-            CadPartMesh partMesh = task.GetAwaiter().GetResult();
+            TaskCompletionSource<CadPartMesh> mesh = _meshes[position];
+            if (TryClaim(position)) Build(position, mesh);
+            CadPartMesh partMesh = mesh.Task.GetAwaiter().GetResult();
+            lock (_lock)
+            {
+                _meshes[position] = null;
+            }
             _waitSeconds += watch.Elapsed.TotalSeconds;
             return partMesh;
         }
@@ -82,20 +100,32 @@ namespace PrePoMax
         }
         public void Dispose()
         {
-            foreach (var entry in _tasks)
+            List<TaskCompletionSource<CadPartMesh>> builtMeshes = new List<TaskCompletionSource<CadPartMesh>>();
+            List<TaskCompletionSource<CadPartMesh>> unbuiltMeshes = new List<TaskCompletionSource<CadPartMesh>>();
+            lock (_lock)
+            {
+                for (int i = 0; i < _meshes.Length; i++)
+                {
+                    if (_meshes[i] == null) continue;
+                    if (_claimed[i]) builtMeshes.Add(_meshes[i]);
+                    else unbuiltMeshes.Add(_meshes[i]);
+                    _claimed[i] = true;
+                    _meshes[i] = null;
+                }
+                _readyPositions.Clear();
+                _templates.Clear();
+                _positionsWaitingForTemplate.Clear();
+            }
+            foreach (var mesh in unbuiltMeshes) mesh.TrySetResult(new CadPartMesh(null, null, null));
+            foreach (var mesh in builtMeshes)
             {
                 try
                 {
-                    entry.Value.Wait();
+                    mesh.Task.Wait();
                 }
                 catch
                 {
                 }
-            }
-            _tasks.Clear();
-            lock (_templates)
-            {
-                _templates.Clear();
             }
         }
         private void FindTemplatePositions()
@@ -129,87 +159,156 @@ namespace PrePoMax
             {
                 if (_templatePositions[i] < 0) numOfFullBuilds++;
             }
-            while (_nextToStart < _order.Length && numOfFullBuilds < _windowSize &&
-                   _nextToStart < position + MaxCopiesPerWindowPart * _windowSize)
+            lock (_lock)
             {
-                int partIndex = _order[_nextToStart];
-                int templatePosition = _templatePositions[_nextToStart];
-                if (templatePosition < 0) numOfFullBuilds++;
-                if (templatePosition >= 0)
+                while (_nextToStart < _order.Length && numOfFullBuilds < _windowSize &&
+                       _nextToStart < position + MaxCopiesPerWindowPart * _windowSize)
                 {
-                    _tasks[_nextToStart] = GetTemplate(templatePosition).Task.ContinueWith(template =>
+                    int templatePosition = _templatePositions[_nextToStart];
+                    _meshes[_nextToStart] =
+                        new TaskCompletionSource<CadPartMesh>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    if (templatePosition < 0)
                     {
-                        try
+                        numOfFullBuilds++;
+                        _readyPositions.Enqueue(_nextToStart, _nextToStart);
+                    }
+                    else if (_templates.ContainsKey(templatePosition))
+                        _readyPositions.Enqueue(_nextToStart, _nextToStart);
+                    else
+                    {
+                        List<int> waitingPositions;
+                        if (!_positionsWaitingForTemplate.TryGetValue(templatePosition, out waitingPositions))
                         {
-                            return Build(partIndex, template.Result, false, -1);
+                            waitingPositions = new List<int>();
+                            _positionsWaitingForTemplate.Add(templatePosition, waitingPositions);
                         }
-                        finally
-                        {
-                            ReleaseTemplate(templatePosition);
-                        }
-                    }, TaskScheduler.Default);
+                        waitingPositions.Add(_nextToStart);
+                    }
+                    _nextToStart++;
                 }
-                else
-                {
-                    int startPosition = _nextToStart;
-                    bool createTemplate = _numOfTemplateUsers[startPosition] > 0;
-                    _tasks[_nextToStart] = Task.Run(() => Build(partIndex, null, createTemplate, startPosition));
-                }
-                _nextToStart++;
+                StartWorkers();
             }
         }
+        // A part taken over before it was built gives no mesh and no template; its copies are then built in full
         private void Forget(int position)
         {
-            Task<CadPartMesh> task;
-            if (_tasks.TryGetValue(position, out task))
+            TaskCompletionSource<CadPartMesh> mesh;
+            lock (_lock)
             {
-                _tasks.Remove(position);
-                try
-                {
-                    task.Wait();
-                }
-                catch
-                {
-                }
+                mesh = _meshes[position];
+                _meshes[position] = null;
+            }
+            if (mesh == null) return;
+            if (TryClaimUnbuilt(position))
+            {
+                SetTemplate(position, null);
+                if (_templatePositions[position] >= 0) ReleaseTemplate(_templatePositions[position]);
+                mesh.TrySetResult(new CadPartMesh(null, null, null));
+                return;
+            }
+            try
+            {
+                mesh.Task.Wait();
+            }
+            catch
+            {
             }
         }
         // A part skipped before its mesh was started gives no template, and uses none
         private void SkipUnstarted(int position)
         {
+            _claimed[position] = true;
             SetTemplate(position, null);
             if (_templatePositions[position] >= 0) ReleaseTemplate(_templatePositions[position]);
         }
-        private void SetTemplate(int position, VisMeshTemplate template)
+        private bool TryClaimUnbuilt(int position)
         {
-            lock (_templates)
+            lock (_lock)
             {
-                if (_numOfTemplateUsers[position] > 0) GetTemplate(position).TrySetResult(template);
+                if (_claimed[position]) return false;
+                _claimed[position] = true;
+                return true;
             }
         }
-        private TaskCompletionSource<VisMeshTemplate> GetTemplate(int position)
+        private bool TryClaim(int position)
         {
-            lock (_templates)
+            lock (_lock)
             {
-                TaskCompletionSource<VisMeshTemplate> template;
-                if (!_templates.TryGetValue(position, out template))
+                if (_claimed[position]) return false;
+                if (_templatePositions[position] >= 0 && !_templates.ContainsKey(_templatePositions[position]))
+                    return false;
+                _claimed[position] = true;
+                return true;
+            }
+        }
+        private void StartWorkers()
+        {
+            while (_numOfWorkers < _maxNumOfWorkers && _numOfWorkers < _readyPositions.Count)
+            {
+                _numOfWorkers++;
+                Task.Run(Work);
+            }
+        }
+        private void Work()
+        {
+            int position;
+            TaskCompletionSource<CadPartMesh> mesh;
+            while (true)
+            {
+                lock (_lock)
                 {
-                    template = new TaskCompletionSource<VisMeshTemplate>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    _templates.Add(position, template);
+                    do
+                    {
+                        if (!_readyPositions.TryDequeue(out position, out _))
+                        {
+                            _numOfWorkers--;
+                            return;
+                        }
+                    }
+                    while (_claimed[position]);
+                    _claimed[position] = true;
+                    mesh = _meshes[position];
                 }
-                return template;
+                Build(position, mesh);
+            }
+        }
+        private void SetTemplate(int position, VisMeshTemplate template)
+        {
+            lock (_lock)
+            {
+                if (_numOfTemplateUsers[position] == 0 || _templates.ContainsKey(position)) return;
+                _templates.Add(position, template);
+                List<int> waitingPositions;
+                if (_positionsWaitingForTemplate.TryGetValue(position, out waitingPositions))
+                {
+                    _positionsWaitingForTemplate.Remove(position);
+                    foreach (int waitingPosition in waitingPositions) _readyPositions.Enqueue(waitingPosition, waitingPosition);
+                    StartWorkers();
+                }
             }
         }
         private void ReleaseTemplate(int position)
         {
-            lock (_templates)
+            lock (_lock)
             {
                 if (--_numOfTemplateUsers[position] == 0) _templates.Remove(position);
             }
         }
-        private CadPartMesh Build(int partIndex, VisMeshTemplate template, bool createTemplate, int position)
+        private void Build(int position, TaskCompletionSource<CadPartMesh> mesh)
         {
+            int partIndex = _order[position];
+            int templatePosition = _templatePositions[position];
+            bool createTemplate = templatePosition < 0 && _numOfTemplateUsers[position] > 0;
+            VisMeshTemplate template = null;
+            if (templatePosition >= 0)
+            {
+                lock (_lock)
+                {
+                    template = _templates[templatePosition];
+                }
+            }
             CadPartData data = null;
-            FeMesh mesh = null;
+            FeMesh partMesh = null;
             VisMeshTemplate createdTemplate = null;
             Exception exception = null;
             try
@@ -217,10 +316,10 @@ namespace PrePoMax
                 data = _parts.GetData(partIndex);
                 if (data.VisData != null)
                 {
-                    if (createTemplate) mesh = VisFileReader.ReadFromVisData(data.VisData, out createdTemplate);
-                    else mesh = VisFileReader.ReadFromVisData(data.VisData, template);
+                    if (createTemplate) partMesh = VisFileReader.ReadFromVisData(data.VisData, out createdTemplate);
+                    else partMesh = VisFileReader.ReadFromVisData(data.VisData, template);
                 }
-                if (mesh != null && mesh.Parts.Count > 0 && mesh.Parts.GetValueByIndex(0) is GeometryPart part)
+                if (partMesh != null && partMesh.Parts.Count > 0 && partMesh.Parts.GetValueByIndex(0) is GeometryPart part)
                     part.CADFileData = data.BrepText;
             }
             catch (Exception ex)
@@ -230,8 +329,9 @@ namespace PrePoMax
             finally
             {
                 if (createTemplate) SetTemplate(position, createdTemplate);
+                if (templatePosition >= 0) ReleaseTemplate(templatePosition);
             }
-            return new CadPartMesh(mesh, data?.BrepText, exception);
+            mesh?.TrySetResult(new CadPartMesh(partMesh, data?.BrepText, exception));
         }
     }
 }
