@@ -6763,6 +6763,8 @@ namespace PrePoMax
             //
             _lastFusedSplitCellName = null;
             int numOfSolids = geometry.GetNumberOfSolids(this);
+            CheckCadResultImport(geometry, numOfSolids > 1, "Fuse bodies: the compound part " + compoundPartName +
+                                                            " could not be replaced");
             // One cell belongs to one sub part, so cells of several are grouped under one before the compound is
             // replaced. The kernel has fused them by then, so a fuse it refuses leaves the sub parts as they were.
             if (compoundPart.HasCellSubParts)
@@ -6900,6 +6902,15 @@ namespace PrePoMax
         /// id, and each of those sub parts keeps its name, part id and color. The ids held besides are kept free for
         /// parts that are imported once the compound is replaced.
         /// </summary>
+        private static void CheckCadResultImport(CadResultGeometry geometry, bool asCompound, string failureText)
+        {
+            CheckCadResultImportError(geometry == null ? "there is none" : geometry.GetImportError(asCompound),
+                                      failureText);
+        }
+        private static void CheckCadResultImportError(string error, string failureText)
+        {
+            if (error != null) throw new CaeException(failureText + " (" + error + ").");
+        }
         private string ReplaceCompoundKeepingSubParts(CompoundGeometryPart compoundPart, string brepFileName,
                                                       int[] keptSolidNumbers, string operation,
                                                       IEnumerable<int> heldPartIds)
@@ -6911,6 +6922,8 @@ namespace PrePoMax
                                                        int[] keptSolidNumbers, string operation,
                                                        IEnumerable<int> heldPartIds)
         {
+            CheckCadResultImport(geometry, true, operation + ": the compound part " + compoundPart.Name +
+                                                 " could not be replaced");
             List<string> subPartNames = new List<string>();
             List<int> subPartIds = new List<int>();
             List<Color> subPartColors = new List<Color>();
@@ -6980,6 +6993,8 @@ namespace PrePoMax
                                                 string subPartName, int subPartId, Color color, string operation,
                                                 IEnumerable<int> heldPartIds)
         {
+            CheckCadResultImport(geometry, false, operation + ": the solid left of the compound part " +
+                                                  compoundPart.Name + " could not be imported as one part");
             Dictionary<MeshSetupItem, string[]> coveredSubPartNames;
             Dictionary<MeshSetupItem, int[]> meshSetupItems = GetMeshSetupItemsCoveringCompound(compoundPart,
                                                                   out coveredSubPartNames);
@@ -10324,6 +10339,8 @@ namespace PrePoMax
                                          out sourceVisibilities);
             int[] origins = geometry.ReadSplitOrigins(this, numOfSolids, sourceSubPartNames.Length);
             if (origins == null) return null;
+            CheckCadResultImport(geometry, true, "The part " + partName + " could not be replaced by the compound of " +
+                                                 "its pieces");
             // The pieces are imported from a brep file, so nothing of the part is needed once it is
             // written; the command history is what rebuilds the compound on a regenerate, so the
             // compound does not have to remember where it came from. The part is gone for good and its
@@ -13597,6 +13614,9 @@ namespace PrePoMax
                 CadResultGeometry geometry = DeleteCadPartFaces(operationSource, geometryPart,
                                                                 kernelFaceIdsByPartId[partId].ToArray(), 5, out pieces);
                 if (geometry == null) continue;
+                foreach (CadResultGeometry piece in pieces)
+                    CheckCadResultImport(piece, false, "Delete cad part faces: a piece of the part " + partName +
+                                                       " could not be imported as a shell part");
                 //
                 ReplacePartGeometry(geometryPart, geometry, true);
                 BasePart changedPart;
@@ -13675,6 +13695,9 @@ namespace PrePoMax
                                    compoundName + " was deleted with its last face.");
             }
             int[] openedPartIds = openedSolidNumbers.Select(i => subParts[i - 1].PartId).ToArray();
+            CadResultGeometry[] openedFiles = Enumerable.Range(1, openedFileCounts.Sum()).Select(getOpenedFile)
+                                                        .ToArray();
+            CheckDeleteCompoundFacesImports(compoundPart, keptGeometry, keptSolidNumbers.Length, openedFiles);
             //
             Guid? targetGroupId = GetLastOrderedDictionaryItemParentGroupId(_model.Geometry.Parts,
                                                                             new string[] { compoundName });
@@ -13733,14 +13756,14 @@ namespace PrePoMax
                     int fileNumber = 1;
                     for (int i = 0; i < openedSolidNumbers.Length; i++)
                     {
-                        string[] names = getOpenedFile(fileNumber).ImportAsPart(this, true);
+                        string[] names = openedFiles[fileNumber - 1].ImportAsPart(this, true);
                         if (names == null || names.Length != 1)
                             throw new CaeException("Delete cad part faces: the part " +
                                                    subParts[openedSolidNumbers[i] - 1].Name + " of the compound part " +
                                                    compoundName + " could not be imported as a shell part.");
                         importedPartNames[i] = names[0];
-                        pieces[i] = Enumerable.Range(fileNumber + 1, openedFileCounts[i] - 1).Select(getOpenedFile)
-                                              .ToArray();
+                        pieces[i] = Enumerable.Range(fileNumber, openedFileCounts[i] - 1)
+                                              .Select(index => openedFiles[index]).ToArray();
                         fileNumber += openedFileCounts[i];
                     }
                 }
@@ -13779,6 +13802,25 @@ namespace PrePoMax
                 if (screenUpdating) _form.RegenerateTree();
                 _form.RenderingOn = rendering;
             }
+        }
+        // The kept solids are taken in as the branches below take them: more than one of a split compound as
+        // ReplaceSplitGeometryPart does, by the solids the result counts; more than one of another compound as a
+        // compound; one as a part; none not at all. Every file of an opened solid is a part
+        private static void CheckDeleteCompoundFacesImports(CompoundGeometryPart compoundPart,
+                                                            CadResultGeometry keptGeometry, int numOfKeptSolids,
+                                                            CadResultGeometry[] openedFiles)
+        {
+            string failureText = "Delete cad part faces: the compound part " + compoundPart.Name +
+                                 " could not be replaced";
+            if (numOfKeptSolids > 1 && compoundPart.HasCellSubParts)
+                CheckCadResultImportError(keptGeometry == null ? "there is none" :
+                                                                 keptGeometry.GetSplitReplaceImportError(),
+                                          failureText);
+            else if (numOfKeptSolids >= 1) CheckCadResultImport(keptGeometry, numOfKeptSolids > 1, failureText);
+            for (int i = 0; i < openedFiles.Length; i++)
+                CheckCadResultImport(openedFiles[i], false, "Delete cad part faces: file " + (i + 1) + " of the " +
+                                                            "opened solids of the compound part " + compoundPart.Name +
+                                                            " could not be imported as a shell part");
         }
         /// <summary>
         /// Deletes the faces of a compound by the operation source: the compound of the solids that kept their faces,
@@ -13834,7 +13876,12 @@ namespace PrePoMax
             {
                 if (output.Role == CadOperationOutputRoleEnum.OpenedSolid) openedFiles[output.Index] = output;
             }
-            getOpenedFile = fileNumber => CadResultGeometry.FromOutput(result, openedFiles[fileNumber]);
+            getOpenedFile = fileNumber =>
+            {
+                CadOperationOutput openedFile;
+                if (!openedFiles.TryGetValue(fileNumber, out openedFile)) return null;
+                return CadResultGeometry.FromOutput(result, openedFile);
+            };
             return true;
         }
         /// <summary>

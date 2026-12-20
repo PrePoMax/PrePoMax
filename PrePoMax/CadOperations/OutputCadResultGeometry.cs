@@ -80,6 +80,24 @@ namespace PrePoMax
             return controller.CheckSplitGeometryOrigins(_result.GetArray(CadOperationArrayEnum.SplitOrigins), numOfSolids,
                                                         numOfSourceSolids);
         }
+        public override string GetImportError(bool asCompound)
+        {
+            CadPartData[] parts = _output.Parts;
+            if (!asCompound)
+            {
+                if (parts.Length != 1 || parts[0].Kind == CadPartKindEnum.Compound) return "it is not one part";
+                if (parts[0].Failed || parts[0].VisData == null)
+                    return parts[0].Error ?? "it could not be visualized";
+                return null;
+            }
+            if (parts.Length == 0 || parts[0].Kind != CadPartKindEnum.Compound) return "it is not a compound";
+            if (parts[0].Failed || parts.Length == 1) return parts[0].Error ?? "it has no sub parts";
+            return null;
+        }
+        public override string GetSplitReplaceImportError()
+        {
+            return GetImportError(GetNumberOfSolids(null) > 1);
+        }
         public override int[][] ReadCompoundOrigins(Controller controller, int numOfSolids, int numOfSourceSolids)
         {
             return Controller.CheckCompoundGeometryOrigins(_result.GetArray(CadOperationArrayEnum.CompoundOriginOffsets),
