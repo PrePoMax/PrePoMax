@@ -279,12 +279,12 @@ namespace FileInOut.Input
                 TrySplitOffEdgeElements(out faceElements, out edgeElements))
             {
                 mesh = new FeMesh(_nodes, faceElements, MeshRepresentation.Geometry, importOptions);
-                mesh.ConvertLineFeElementsToEdges(edgeElements, mesh.Parts.Keys.ToArray(), _vertexNodeIds, true);
+                mesh.ConvertLineFeElementsToEdges(edgeElements, mesh.Parts.Keys.ToArray(), _vertexNodeIds, false);
             }
             else
             {
                 mesh = new FeMesh(_nodes, _elements, MeshRepresentation.Geometry, importOptions);
-                mesh.ConvertLineFeElementsToEdges(_vertexNodeIds, true);
+                mesh.ConvertLineFeElementsToEdges(_vertexNodeIds, false);
             }
             GroupVisualizationFacesByGeometryFace(mesh, _elementIdSurfaceId);
             //
