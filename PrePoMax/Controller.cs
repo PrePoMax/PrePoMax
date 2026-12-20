@@ -3163,8 +3163,8 @@ namespace PrePoMax
         {
             string[] addedPartNames;
             List<string> allAddedPartNames = new List<string>();
-            // Which elements share a node is found again over the whole geometry, so it is found once, after the
-            // parts are added, instead of once for every part
+            // Which elements share a node is found again over the whole geometry by the first reader after the parts
+            // are added, instead of once for every part
             bool nodeIdElementIdsOutdated = false;
             //
             for (int partIndex = 0; partIndex < numOfParts; partIndex++)
@@ -3173,7 +3173,7 @@ namespace PrePoMax
                 {
                     if (isCompoundPart(partIndex))
                     {
-                        if (nodeIdElementIdsOutdated) _model.Geometry.UpdateNodeIdElementIds();
+                        if (nodeIdElementIdsOutdated) _model.Geometry.ResetNodeIdElementIds();
                         nodeIdElementIdsOutdated = false;
                         addedPartNames = addCompoundPart(partIndex);
                     }
@@ -3192,7 +3192,7 @@ namespace PrePoMax
                 //
                 if (partDone != null) partDone(partIndex);
             }
-            if (nodeIdElementIdsOutdated) _model.Geometry?.UpdateNodeIdElementIds();
+            if (nodeIdElementIdsOutdated) _model.Geometry?.ResetNodeIdElementIds();
             //
             return allAddedPartNames.ToArray();
         }

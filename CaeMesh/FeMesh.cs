@@ -1120,6 +1120,11 @@ namespace CaeMesh
             // Published whole, since a reader on another thread may make the map at the same time
             _nodeIdElementIds = nodeIdElementIds;
         }
+        // The map of the elements at every node is made again when it is next asked for
+        public void ResetNodeIdElementIds()
+        {
+            _nodeIdElementIds = null;
+        }
         private Dictionary<int, HashSet<int>> GetNodeIdElementIds()
         {
             if (_nodeIdElementIds == null) UpdateNodeIdElementIds();
