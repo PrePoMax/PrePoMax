@@ -23,6 +23,7 @@ namespace CadKernel
         // Variables                                                                                                                
         private readonly CadAssemblyHandle _handle;
         private readonly object _lock = new object();
+        private byte[][] _visTopologyKeys;
 
 
         // Constructor                                                                                                              
@@ -193,15 +194,23 @@ namespace CadKernel
             return parts;
         }
         // Loads and unloads every part, which reads and checks the block of every part of a package: null when all
-        // of them are sound, else why the first one that is not failed
+        // of them are sound, else why the first one that is not failed. The topology key of every visualization is
+        // taken meanwhile
         public string VerifyParts()
         {
             int count = GetPartCount();
+            byte[][] visTopologyKeys = new byte[count][];
             for (int i = 0; i < count; i++)
             {
                 try
                 {
-                    Use(() => CadMarshal.Check(CadNativeMethods.cadn_assembly_load_part(_handle, i)));
+                    Use(() =>
+                    {
+                        CadMarshal.Check(CadNativeMethods.cadn_assembly_load_part(_handle, i));
+                        CadNativeMethods.cadn_part_info part;
+                        CadMarshal.Check(CadNativeMethods.cadn_assembly_get_part(_handle, i, out part));
+                        if (part.vis != IntPtr.Zero) visTopologyKeys[i] = CadVis.ComputeTopologyKey(part.vis);
+                    });
                     UnloadPart(i);
                 }
                 catch (CadKernelException ex)
@@ -210,7 +219,15 @@ namespace CadKernel
                     return "part " + (i + 1) + " of " + count + ": " + ex.Message;
                 }
             }
+            _visTopologyKeys = visTopologyKeys;
             return null;
+        }
+        // The topology key of the visualization of a part when VerifyParts found all parts sound, else null: parts
+        // with equal keys are placements of the same visualization, which may differ only in their coordinates and
+        // in their geometry texts
+        public byte[] GetVisTopologyKey(int index)
+        {
+            return _visTopologyKeys != null ? _visTopologyKeys[index] : null;
         }
         public void Dispose()
         {

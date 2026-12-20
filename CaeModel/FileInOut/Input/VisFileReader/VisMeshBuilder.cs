@@ -46,6 +46,8 @@ namespace FileInOut.Input
 
         // Properties
         public GeometryMetadata GeometryMetadata { get { return _geometryMetadata; } }
+        // Nodes closer than this are merged
+        public double MergeTolerance { get { return 1E-9 * _bBox.GetDiagonal(); } }
 
 
         // Constructor
@@ -250,6 +252,16 @@ namespace FileInOut.Input
         // Mesh
         public FeMesh CreateMesh()
         {
+            Dictionary<string, Dictionary<int, int>> partLocalFaceIdSourceFaceId;
+            Dictionary<string, Dictionary<int, int>> partLocalEdgeIdSourceEdgeId;
+            FeMesh mesh = CreateVisualizationMesh(out partLocalFaceIdSourceFaceId, out partLocalEdgeIdSourceEdgeId);
+            ApplyGeometryMetadata(mesh, _geometryMetadata, partLocalFaceIdSourceFaceId, partLocalEdgeIdSourceEdgeId);
+            return mesh;
+        }
+        // The mesh before the geometry metadata is given to its parts, with the maps of the local face and edge ids
+        public FeMesh CreateVisualizationMesh(out Dictionary<string, Dictionary<int, int>> partLocalFaceIdSourceFaceId,
+                                              out Dictionary<string, Dictionary<int, int>> partLocalEdgeIdSourceEdgeId)
+        {
             ImportOptions importOptions = ImportOptions.DetectEdges;
             // Import solid geometry
             if (_geometryMetadata != null && _geometryMetadata.GetEntities("solid").Length > 0)
@@ -264,9 +276,7 @@ namespace FileInOut.Input
                 importOptions = ImportOptions.ImportCADShellParts;
             }
             //
-            double epsilon = 1E-9;
-            double max = _bBox.GetDiagonal();
-            MergeNodes(_nodes, _elements, _surfaceIdNodeIds, _edgeIdNodeIds, epsilon * max, out _);
+            MergeNodes(_nodes, _elements, _surfaceIdNodeIds, _edgeIdNodeIds, MergeTolerance, out _);
             MergeEdgeElements(_elements);
             //
             FeMesh mesh;
@@ -285,35 +295,37 @@ namespace FileInOut.Input
             }
             GroupVisualizationFacesByGeometryFace(mesh, _elementIdSurfaceId);
             //
-            Dictionary<string, Dictionary<int, int>> partLocalFaceIdSourceFaceId =
-                new Dictionary<string, Dictionary<int, int>>();
-            Dictionary<string, Dictionary<int, int>> partLocalEdgeIdSourceEdgeId =
-                new Dictionary<string, Dictionary<int, int>>();
+            partLocalFaceIdSourceFaceId = new Dictionary<string, Dictionary<int, int>>();
+            partLocalEdgeIdSourceEdgeId = new Dictionary<string, Dictionary<int, int>>();
             mesh.RenumberVisualizationSurfaces(_surfaceIdNodeIds, _faceTypes, partLocalFaceIdSourceFaceId);
             mesh.RenumberVisualizationEdges(_edgeIdNodeIds, _edgeTypes, partLocalEdgeIdSourceEdgeId);
             //
             mesh.RemoveElementsByType<FeElement1D>();
             mesh.RemoveElementsByType<FeElement3D>();
-            // The metadata entity IDs are converted from OCC IDs to the same local, 1-based IDs
-            // used by PrePoMax selections. Exact CAD measurements become the canonical values of
-            // geometry parts; later mesh transfer only fills values that the mesh does not have.
-            if (_geometryMetadata != null)
-            {
-                foreach (var entry in mesh.Parts)
-                {
-                    Dictionary<int, int> localFaceIdSourceFaceId;
-                    Dictionary<int, int> localEdgeIdSourceEdgeId;
-                    partLocalFaceIdSourceFaceId.TryGetValue(entry.Key, out localFaceIdSourceFaceId);
-                    partLocalEdgeIdSourceEdgeId.TryGetValue(entry.Key, out localEdgeIdSourceEdgeId);
-                    entry.Value.GeometryMetadata =
-                        GeometryMetadataReader.CreatePartMetadata(_geometryMetadata,
-                                                                  localFaceIdSourceFaceId,
-                                                                  localEdgeIdSourceEdgeId);
-                    GeometryMetadataReader.ApplyCanonicalMeasurements(entry.Value);
-                    entry.Value.CADColor = GeometryMetadataReader.GetCADColor(entry.Value.GeometryMetadata);
-                }
-            }
             return mesh;
+        }
+        // The metadata entity IDs are converted from OCC IDs to the same local, 1-based IDs
+        // used by PrePoMax selections. Exact CAD measurements become the canonical values of
+        // geometry parts; later mesh transfer only fills values that the mesh does not have.
+        public static void ApplyGeometryMetadata(FeMesh mesh, GeometryMetadata geometryMetadata,
+                                                 Dictionary<string, Dictionary<int, int>> partLocalFaceIdSourceFaceId,
+                                                 Dictionary<string, Dictionary<int, int>> partLocalEdgeIdSourceEdgeId)
+        {
+            if (geometryMetadata == null) return;
+            //
+            foreach (var entry in mesh.Parts)
+            {
+                Dictionary<int, int> localFaceIdSourceFaceId;
+                Dictionary<int, int> localEdgeIdSourceEdgeId;
+                partLocalFaceIdSourceFaceId.TryGetValue(entry.Key, out localFaceIdSourceFaceId);
+                partLocalEdgeIdSourceEdgeId.TryGetValue(entry.Key, out localEdgeIdSourceEdgeId);
+                entry.Value.GeometryMetadata =
+                    GeometryMetadataReader.CreatePartMetadata(geometryMetadata,
+                                                              localFaceIdSourceFaceId,
+                                                              localEdgeIdSourceEdgeId);
+                GeometryMetadataReader.ApplyCanonicalMeasurements(entry.Value);
+                entry.Value.CADColor = GeometryMetadataReader.GetCADColor(entry.Value.GeometryMetadata);
+            }
         }
         // The edge elements only give the model edges of the face part: as a wire part of their own they would be
         // visualized, renumbered and removed again. The nodes that only they use are left out, as their removal does.

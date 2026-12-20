@@ -48,6 +48,10 @@ namespace PrePoMax
         {
             return _parts[index];
         }
+        public byte[] GetVisTopologyKey(int index)
+        {
+            return null;
+        }
         public void Dispose()
         {
         }

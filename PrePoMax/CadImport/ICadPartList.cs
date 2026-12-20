@@ -24,5 +24,7 @@ namespace PrePoMax
         CadPartInfo GetInfo(int index);
         // May be called from several threads at once
         CadPartData GetData(int index);
+        // Equal for parts whose visualizations differ only in their coordinates and geometry texts; null when unknown
+        byte[] GetVisTopologyKey(int index);
     }
 }
