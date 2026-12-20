@@ -434,7 +434,15 @@ namespace CaeMesh
         {
             // The edge cells and the cell edge node ids share arrays when the edges are extracted, so every array is
             // renumbered once
-            HashSet<int[]> renumberedArrays = new HashSet<int[]>();
+            int numOfArrays = (_cells != null ? _cells.Length : 0) + (_edgeCells != null ? _edgeCells.Length : 0);
+            if (_cellIdCellIdEdgeNodeIds != null)
+            {
+                for (int i = 0; i < _cellIdCellIdEdgeNodeIds.Length; i++)
+                {
+                    if (_cellIdCellIdEdgeNodeIds[i] != null) numOfArrays += _cellIdCellIdEdgeNodeIds[i].Length;
+                }
+            }
+            HashSet<int[]> renumberedArrays = new HashSet<int[]>(numOfArrays);
             // Cells
             if (_cells != null)
             {

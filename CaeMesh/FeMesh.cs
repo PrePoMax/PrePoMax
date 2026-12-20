@@ -1865,7 +1865,7 @@ namespace CaeMesh
             Dictionary<int, HashSet<int>> existingPartNodeIds = new Dictionary<int, HashSet<int>>();
             Dictionary<int, List<int>> existingPartElementIds = new Dictionary<int, List<int>>();
             Dictionary<int, HashSet<Type>> existingPartElementTypes = new Dictionary<int, HashSet<Type>>();
-            Dictionary<int, List<FeElement>> nodeElements = new Dictionary<int, List<FeElement>>();
+            Dictionary<int, List<FeElement>> nodeElements = new Dictionary<int, List<FeElement>>(_nodes.Count);
             //
             foreach (var entry in _elements)
             {
