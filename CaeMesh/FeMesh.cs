@@ -6523,8 +6523,8 @@ namespace CaeMesh
         #region Renumber  ##########################################################################################################
         public void RenumberNodes(int startId = 0)
         {
-            Dictionary<int, int> oldIdNewId = new Dictionary<int, int>();
-            Dictionary<int, FeNode> renNodes = new Dictionary<int, FeNode>();
+            Dictionary<int, int> oldIdNewId = new Dictionary<int, int>(_nodes.Count);
+            Dictionary<int, FeNode> renNodes = new Dictionary<int, FeNode>(_nodes.Count);
             int oldId;
             int newId = startId;
             FeNode newNode;
@@ -6614,7 +6614,7 @@ namespace CaeMesh
         }
         public void RenumberElements(int startId = 0)
         {
-            Dictionary<int, int> oldIdNewId = new Dictionary<int, int>();
+            Dictionary<int, int> oldIdNewId = new Dictionary<int, int>(_elements.Count);
             int newId = startId;
             foreach (var entry in _elements)
             {
@@ -6641,7 +6641,7 @@ namespace CaeMesh
                 GetRenumberedSelectionIds(vtkSelectItem.Element, oldIdNewId, false, false);
             selectionIds.AddRange(GetRenumberedSelectionIds(vtkSelectItem.Surface, oldIdNewId, true, false));
             //
-            Dictionary<int, FeElement> renumberedElements = new Dictionary<int, FeElement>();
+            Dictionary<int, FeElement> renumberedElements = new Dictionary<int, FeElement>(_elements.Count);
             foreach (var entry in _elements)
             {
                 newId = oldIdNewId[entry.Key];
