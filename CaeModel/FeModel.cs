@@ -4294,7 +4294,7 @@ namespace CaeModel
                 candidates[i] = new List<SweepCellCandidate>();
                 lastResortSources[i] = new List<Tuple<int, HashSet<int>, bool>>();
                 seedErrors[i] = new List<KeyValuePair<HashSet<int>, string>>();
-                foreach (var seedSurfaceIds in GetSeedSurfaceIds(sweptParts[i]))
+                foreach (var seedSurfaceIds in GetSeedSurfaceIds(sweptParts[i], maps))
                     pendingSources.Enqueue(new Tuple<int, HashSet<int>, bool>(i, seedSurfaceIds, false));
             }
             while (pendingSources.Count > 0)
@@ -4859,7 +4859,7 @@ namespace CaeModel
         /// runs into joining with it, and a chamfer that leans more towards the bore than towards the end
         /// face reaches no source at all.
         /// </summary>
-        private List<HashSet<int>> GetSeedSurfaceIds(GeometryPart part)
+        private List<HashSet<int>> GetSeedSurfaceIds(GeometryPart part, SweepPartMaps maps)
         {
             List<HashSet<int>> seedSurfaceIds = new List<HashSet<int>>();
             for (int surfaceId = 0; surfaceId < part.Visualization.FaceEdgeIds.Length; surfaceId++)
@@ -4870,8 +4870,10 @@ namespace CaeModel
                 if (group.Count > 1) seedSurfaceIds.Add(group);
             }
             //
+            HashSet<string> seedKeys = new HashSet<string>();
+            foreach (var ids in seedSurfaceIds) seedKeys.Add(GetSurfaceIdsKey(ids));
             Dictionary<int, HashSet<int>> leaningSurfaceIds = new Dictionary<int, HashSet<int>>();
-            foreach (var entry in _geometry.GetSurfaceIdPairAngles(part))
+            foreach (var entry in maps.GetSurfaceIdPairAngles(_geometry, part))
             {
                 if (entry.Value[0] > Globals.SweepSourceAngle) continue;
                 AddLeaningSurfaceId(leaningSurfaceIds, entry.Key[0], entry.Key[1]);
@@ -4880,9 +4882,13 @@ namespace CaeModel
             foreach (var entry in leaningSurfaceIds)
             {
                 entry.Value.Add(entry.Key);
-                if (!seedSurfaceIds.Any(ids => ids.SetEquals(entry.Value))) seedSurfaceIds.Add(entry.Value);
+                if (seedKeys.Add(GetSurfaceIdsKey(entry.Value))) seedSurfaceIds.Add(entry.Value);
             }
             return seedSurfaceIds;
+        }
+        private static string GetSurfaceIdsKey(IEnumerable<int> surfaceIds)
+        {
+            return string.Join(",", surfaceIds.OrderBy(id => id));
         }
         private static void AddLeaningSurfaceId(Dictionary<int, HashSet<int>> leaningSurfaceIds, int surfaceId,
                                                 int neighbourId)
@@ -4929,7 +4935,7 @@ namespace CaeModel
                 //
                 sourceEdgeIds = vis.GetEdgeIdsForSurfaceIds(sourceSurfaceIds);
                 score += sourceEdgeIds.Count;
-                score += 3 * Math.Max(0, vis.GetFreeEdgeLoops(sourceSurfaceIds, maps.GetVertexIdEdgeIds(part)).Length - 1);
+                score += 3 * Math.Max(0, maps.GetFreeEdgeLoops(part, sourceSurfaceIds).Length - 1);
                 //
                 bool planarSource = true;
                 foreach (var surfaceId in blocks.SourceSurfaceIds[i])
@@ -5660,7 +5666,7 @@ namespace CaeModel
                 return "The source surfaces (" + GetSweepSurfaceNames(part, sourceSurfaceIdsArray) + ") are not connected.";
             }
             // Are there any free edge loops with a single edge that no periodic wall with a single seam continues
-            HashSet<int>[] freeEdgeLoops = vis.GetFreeEdgeLoops(sourceSurfaceIdsArray, maps.GetVertexIdEdgeIds(part));
+            HashSet<int>[] freeEdgeLoops = maps.GetFreeEdgeLoops(part, sourceSurfaceIdsArray);
             for (int i = 0; i < freeEdgeLoops.Length; i++)
             {
                 if (freeEdgeLoops[i].Count == 1 &&
@@ -5676,8 +5682,8 @@ namespace CaeModel
                 }
             }
             //
-            string error = ValidateSweepRings(part, sourceSurfaceIds, maps, twinSurfaceIds, out sideSurfaceIds,
-                                              out targetSurfaceIds, out layerSideSurfaceIds);
+            string error = ValidateSweepRings(part, sourceSurfaceIds, freeEdgeLoops.Length, maps, twinSurfaceIds,
+                                              out sideSurfaceIds, out targetSurfaceIds, out layerSideSurfaceIds);
             reachedTarget = sideSurfaceIds != null && sideSurfaceIds.Length > 0 && targetSurfaceIds != null &&
                             targetSurfaceIds.Length > 0;
             if (error == null)
@@ -5717,7 +5723,8 @@ namespace CaeModel
             int[] chainEdgeIds;
             double chainCosine = error == _swallowedWallError
                                ? Math.Cos(Globals.SweepSwallowedWallAngle * Math.PI / 180) : _sweepChainCosine;
-            if (ValidateSweepChains(part, sourceSurfaceIds, maps, chainCosine, out chainSideSurfaceIds,
+            if (HasSweepChainWallWithHole(part, sourceSurfaceIds, maps) ||
+                ValidateSweepChains(part, sourceSurfaceIds, maps, chainCosine, out chainSideSurfaceIds,
                                     out chainTargetSurfaceIds, out chainEdgeIds) != null) return error;
             reachedTarget = true;
             error = ValidateSweepBlockGeometry(part, sourceSurfaceIds, chainTargetSurfaceIds,
@@ -6535,16 +6542,17 @@ namespace CaeModel
         private static readonly double _wallChainsCosine = Math.Cos(45 * Math.PI / 180);
         private const double _wallChainsLengthTolerance = 0.05;
         private const string _swallowedWallError = "A sweep side surface was taken for a target surface.";
-        private string ValidateSweepRings(GeometryPart part, HashSet<int> sourceSurfaceIds, SweepPartMaps maps,
-                                          Dictionary<int, int> twinSurfaceIds,
+        private string ValidateSweepRings(GeometryPart part, HashSet<int> sourceSurfaceIds, int numOfSourceFreeEdgeLoops,
+                                          SweepPartMaps maps, Dictionary<int, int> twinSurfaceIds,
                                           out int[] sideSurfaceIds, out int[] targetSurfaceIds,
                                           out List<int[]> layerSideSurfaceIds)
         {
             VisualizationData vis = part.Visualization;
             int[] sourceSurfaceIdsArray = sourceSurfaceIds.ToArray();
             // Is it possible to determine the side and target surfaces
-            if (!vis.IsBodySweepable(sourceSurfaceIds, out sideSurfaceIds, out targetSurfaceIds, out layerSideSurfaceIds,
-                                     maps.GetSurfaceIdSurfaceNeighbourIds(part), maps.GetVertexIdEdgeIds(part)))
+            if (!vis.IsBodySweepable(sourceSurfaceIds, numOfSourceFreeEdgeLoops, out sideSurfaceIds, out targetSurfaceIds,
+                                     out layerSideSurfaceIds, maps.GetSurfaceIdSurfaceNeighbourIds(part),
+                                     maps.GetVertexIdEdgeIds(part)))
                 return "It is not possible to determine the side and target surfaces of a sweep from the source " +
                        "surface/s (" + GetSweepSurfaceNames(part, sourceSurfaceIdsArray) + ").";
             if (sideSurfaceIds.Length == 0)
@@ -6580,7 +6588,7 @@ namespace CaeModel
                 // the body as a ring, one of its two loops on the source and the other on the target - the end of a
                 // tube swept through its wall - is no such wall: the mesher splits it into walls of four sides, when
                 // straight edges across it can be found to split it along
-                int numOfEdgeLoops = CountEdgeLoops(vis, vis.FaceEdgeIds[surfaceId], vertexIdEdgeIds);
+                int numOfEdgeLoops = GetNumOfSurfaceEdgeLoops(part, surfaceId, maps);
                 if (numOfEdgeLoops == 2 && IsRingWall(vis.FaceEdgeIds[surfaceId], sourceEdgeIds, targetEdgeIdSet))
                 {
                     string ringWallError = GetRingWallSplitError(part, surfaceId, sourceEdgeIds, targetEdgeIdSet);
@@ -6588,7 +6596,7 @@ namespace CaeModel
                     continue;
                 }
                 if (numOfEdgeLoops != 1) return GetSweepSideHoleError(part, surfaceId);
-                if (vis.IsSurfaceACylinderLike(surfaceId, out _)) continue;
+                if (maps.IsSurfaceACylinderLike(part, surfaceId)) continue;
                 //
                 int numDirectionEdges = 0;
                 int numCrossEdges = 0;
@@ -6751,7 +6759,7 @@ namespace CaeModel
             HashSet<int> chainEdgeIdSet = new HashSet<int>();
             foreach (var vertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()).OrderBy(id => id))
             {
-                foreach (var edgeId in vertexIdEdgeIds[vertexId].OrderBy(id => id))
+                foreach (var edgeId in maps.GetOrderedVertexEdgeIds(part, vertexId))
                 {
                     if (sourceEdgeIds.Contains(edgeId) || chainEdgeIdSet.Contains(edgeId)) continue;
                     FollowSweepChain(part, maps, edgeId, vertexId, sourceEdgeIds, vertexIdEdgeIds, chainCosine,
@@ -6762,12 +6770,18 @@ namespace CaeModel
                 return "No edges follow the sweep direction from the source surfaces (" +
                        GetSweepSurfaceNames(part, sourceSurfaceIds) + ").";
             //
+            int[][] edgeIdSurfaceIds = maps.GetEdgeIdSurfaceIds(part);
+            bool[] chainSurfaces = new bool[vis.FaceEdgeIds.Length];
+            foreach (var edgeId in chainEdgeIdSet)
+            {
+                foreach (var surfaceId in edgeIdSurfaceIds[edgeId]) chainSurfaces[surfaceId] = true;
+            }
             List<int> wallSurfaceIds = new List<int>();
             List<int> otherSurfaceIds = new List<int>();
             for (int surfaceId = 0; surfaceId < vis.FaceEdgeIds.Length; surfaceId++)
             {
                 if (sourceSurfaceIds.Contains(surfaceId)) continue;
-                if (vis.FaceEdgeIds[surfaceId].Any(id => chainEdgeIdSet.Contains(id))) wallSurfaceIds.Add(surfaceId);
+                if (chainSurfaces[surfaceId]) wallSurfaceIds.Add(surfaceId);
                 else otherSurfaceIds.Add(surfaceId);
             }
             if (otherSurfaceIds.Count == 0)
@@ -6776,9 +6790,8 @@ namespace CaeModel
             //
             foreach (var surfaceId in wallSurfaceIds)
             {
-                if (CountEdgeLoops(vis, vis.FaceEdgeIds[surfaceId], vertexIdEdgeIds) != 1)
-                    return GetSweepSideHoleError(part, surfaceId);
-                if (vis.IsSurfaceACylinderLike(surfaceId, out _)) continue;
+                if (GetNumOfSurfaceEdgeLoops(part, surfaceId, maps) != 1) return GetSweepSideHoleError(part, surfaceId);
+                if (maps.IsSurfaceACylinderLike(part, surfaceId)) continue;
                 //
                 int[] directionEdgeIds = vis.FaceEdgeIds[surfaceId].Where(id => chainEdgeIdSet.Contains(id)).ToArray();
                 int numCrossEdges = vis.FaceEdgeIds[surfaceId].Length - directionEdgeIds.Length;
@@ -6811,15 +6824,15 @@ namespace CaeModel
                 lastVertexId = nextVertexId;
                 if (nextVertexId == vertexId) return;
                 // The direction of travel into the vertex, against the direction the edge leaves the vertex in
-                Vec3D incoming = -1 * GetSweepEdgeTangent(vis, edgeId, nextVertexId);
+                Vec3D incoming = -1 * GetSweepEdgeTangent(part, maps, edgeId, nextVertexId);
                 if (incoming.Len == 0) return;
                 int bestEdgeId = -1;
                 double bestCosine = chainCosine;
-                foreach (var candidateId in vertexIdEdgeIds[nextVertexId].OrderBy(id => id))
+                foreach (var candidateId in maps.GetOrderedVertexEdgeIds(part, nextVertexId))
                 {
                     if (candidateId == edgeId || sourceEdgeIds.Contains(candidateId) || chainEdgeIds.Contains(candidateId))
                         continue;
-                    Vec3D outgoing = GetSweepEdgeTangent(vis, candidateId, nextVertexId);
+                    Vec3D outgoing = GetSweepEdgeTangent(part, maps, candidateId, nextVertexId);
                     if (outgoing.Len == 0) continue;
                     double cosine = Vec3D.DotProduct(incoming, outgoing) / (incoming.Len * outgoing.Len);
                     if (cosine > bestCosine)
@@ -6832,6 +6845,19 @@ namespace CaeModel
                 edgeId = bestEdgeId;
                 vertexId = nextVertexId;
             }
+        }
+        /// <summary>
+        /// GetSweepEdgeTangent read once per detection. The vector is the kept one and must not be changed.
+        /// </summary>
+        private Vec3D GetSweepEdgeTangent(GeometryPart part, SweepPartMaps maps, int edgeId, int vertexNodeId)
+        {
+            Vec3D tangent;
+            if (!maps.TryGetEdgeTangent(part, edgeId, vertexNodeId, out tangent))
+            {
+                tangent = GetSweepEdgeTangent(part.Visualization, edgeId, vertexNodeId);
+                maps.AddEdgeTangent(part, edgeId, vertexNodeId, tangent);
+            }
+            return tangent;
         }
         /// <summary>
         /// The direction an edge leaves one of its vertices in, read off the edge cell at that vertex.
@@ -7218,6 +7244,40 @@ namespace CaeModel
             double denominator = va + vb + vc;
             if (denominator == 0) return ap.Len;
             return (p - (a + (vb / denominator) * ab + (vc / denominator) * ac)).Len;
+        }
+        /// <summary>
+        /// The number of closed edge loops a surface of the part is bounded by, counted once per detection.
+        /// </summary>
+        private static int GetNumOfSurfaceEdgeLoops(GeometryPart part, int surfaceId, SweepPartMaps maps)
+        {
+            return maps.GetNumOfEdgeLoops(part, surfaceId, () => CountEdgeLoops(part.Visualization,
+                                                                                part.Visualization.FaceEdgeIds[surfaceId],
+                                                                                maps.GetVertexIdEdgeIds(part)));
+        }
+        /// <summary>
+        /// Whether a surface the chains of the source are sure to take for a wall has a hole, which ValidateSweepChains
+        /// refuses in a wall: a chain starts along every edge leaving a vertex of the source, so every other surface
+        /// along such an edge is a wall. It is found without following a chain.
+        /// </summary>
+        private static bool HasSweepChainWallWithHole(GeometryPart part, HashSet<int> sourceSurfaceIds, SweepPartMaps maps)
+        {
+            VisualizationData vis = part.Visualization;
+            HashSet<int> sourceEdgeIds = vis.GetEdgeIdsForSurfaceIds(sourceSurfaceIds.ToArray());
+            Dictionary<int, HashSet<int>> vertexIdEdgeIds = maps.GetVertexIdEdgeIds(part);
+            int[][] edgeIdSurfaceIds = maps.GetEdgeIdSurfaceIds(part);
+            foreach (var vertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()))
+            {
+                foreach (var edgeId in vertexIdEdgeIds[vertexId])
+                {
+                    if (sourceEdgeIds.Contains(edgeId)) continue;
+                    foreach (var surfaceId in edgeIdSurfaceIds[edgeId])
+                    {
+                        if (!sourceSurfaceIds.Contains(surfaceId) && GetNumOfSurfaceEdgeLoops(part, surfaceId, maps) != 1)
+                            return true;
+                    }
+                }
+            }
+            return false;
         }
         /// <summary>
         /// The number of closed edge loops the given edges form, edges being joined at their vertices.

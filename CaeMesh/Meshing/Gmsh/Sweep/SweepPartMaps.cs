@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CaeGlobals;
 
 namespace CaeMesh
 {
@@ -31,6 +32,13 @@ namespace CaeMesh
         private Dictionary<int, Dictionary<int[], double[]>> _partIdSurfaceIdPairAngles;
         private Dictionary<int, Dictionary<string, SweepBlockValidation>> _partIdSourceValidations;
         private Dictionary<int, Dictionary<string, HashSet<int>>> _partIdSourceExtensions;
+        private Dictionary<int, int[]> _partIdSurfaceIdNumOfEdgeLoops;
+        private Dictionary<int, bool?[]> _partIdSurfaceIdIsCylinderLike;
+        private Dictionary<int, int[][]> _partIdEdgeIdSurfaceIds;
+        private Dictionary<int, Dictionary<int, int[]>> _partIdVertexIdOrderedEdgeIds;
+        private Dictionary<int, Dictionary<long, Vec3D>> _partIdEdgeVertexTangents;
+        private Dictionary<int, HashSet<int>[]> _partIdVertexEdgeIds;
+        private Dictionary<int, int[][]> _partIdEdgeIdVertexPositions;
 
 
         // Constructors
@@ -45,6 +53,13 @@ namespace CaeMesh
             _partIdSurfaceIdPairAngles = new Dictionary<int, Dictionary<int[], double[]>>();
             _partIdSourceValidations = new Dictionary<int, Dictionary<string, SweepBlockValidation>>();
             _partIdSourceExtensions = new Dictionary<int, Dictionary<string, HashSet<int>>>();
+            _partIdSurfaceIdNumOfEdgeLoops = new Dictionary<int, int[]>();
+            _partIdSurfaceIdIsCylinderLike = new Dictionary<int, bool?[]>();
+            _partIdEdgeIdSurfaceIds = new Dictionary<int, int[][]>();
+            _partIdVertexIdOrderedEdgeIds = new Dictionary<int, Dictionary<int, int[]>>();
+            _partIdEdgeVertexTangents = new Dictionary<int, Dictionary<long, Vec3D>>();
+            _partIdVertexEdgeIds = new Dictionary<int, HashSet<int>[]>();
+            _partIdEdgeIdVertexPositions = new Dictionary<int, int[][]>();
         }
 
 
@@ -69,6 +84,40 @@ namespace CaeMesh
             _partIdVertexIdEdgeIds.Add(part.PartId, vertexIdEdgeIds);
             //
             return vertexIdEdgeIds;
+        }
+        /// <summary>
+        /// The free edge loops of the given surfaces of the part, found as VisualizationData.GetFreeEdgeLoops finds them
+        /// with GetVertexIdEdgeIds but reading only the vertices of the free edges.
+        /// </summary>
+        public HashSet<int>[] GetFreeEdgeLoops(BasePart part, int[] surfaceIds)
+        {
+            HashSet<int>[] vertexEdgeIds;
+            int[][] edgeIdVertexPositions;
+            if (!_partIdVertexEdgeIds.TryGetValue(part.PartId, out vertexEdgeIds))
+            {
+                Dictionary<int, HashSet<int>> vertexIdEdgeIds = GetVertexIdEdgeIds(part);
+                vertexEdgeIds = vertexIdEdgeIds.Values.ToArray();
+                List<int>[] edgeIdVertexPositionList = new List<int>[part.Visualization.EdgeCellIdsByEdge.Length];
+                for (int i = 0; i < vertexEdgeIds.Length; i++)
+                {
+                    foreach (var edgeId in vertexEdgeIds[i])
+                    {
+                        if (edgeIdVertexPositionList[edgeId] == null) edgeIdVertexPositionList[edgeId] = new List<int>();
+                        edgeIdVertexPositionList[edgeId].Add(i);
+                    }
+                }
+                edgeIdVertexPositions = new int[edgeIdVertexPositionList.Length][];
+                for (int i = 0; i < edgeIdVertexPositions.Length; i++)
+                {
+                    edgeIdVertexPositions[i] = edgeIdVertexPositionList[i] != null ? edgeIdVertexPositionList[i].ToArray()
+                                                                                   : new int[0];
+                }
+                _partIdVertexEdgeIds.Add(part.PartId, vertexEdgeIds);
+                _partIdEdgeIdVertexPositions.Add(part.PartId, edgeIdVertexPositions);
+            }
+            else edgeIdVertexPositions = _partIdEdgeIdVertexPositions[part.PartId];
+            //
+            return part.Visualization.GetFreeEdgeLoops(surfaceIds, vertexEdgeIds, edgeIdVertexPositions);
         }
         /// <summary>
         /// The vertices of an edge, as the visualization gives them, found the first time the edge is asked for. The
@@ -180,6 +229,108 @@ namespace CaeMesh
             extensions.Add(key, extendedSourceSurfaceIds);
             //
             return extendedSourceSurfaceIds;
+        }
+        /// <summary>
+        /// The number of closed edge loops a surface of the part is bounded by, counted by the caller the first time the
+        /// surface is asked for.
+        /// </summary>
+        public int GetNumOfEdgeLoops(BasePart part, int surfaceId, Func<int> countEdgeLoops)
+        {
+            int[] surfaceIdNumOfEdgeLoops;
+            if (!_partIdSurfaceIdNumOfEdgeLoops.TryGetValue(part.PartId, out surfaceIdNumOfEdgeLoops))
+            {
+                surfaceIdNumOfEdgeLoops = Enumerable.Repeat(-1, part.Visualization.FaceEdgeIds.Length).ToArray();
+                _partIdSurfaceIdNumOfEdgeLoops.Add(part.PartId, surfaceIdNumOfEdgeLoops);
+            }
+            if (surfaceIdNumOfEdgeLoops[surfaceId] < 0) surfaceIdNumOfEdgeLoops[surfaceId] = countEdgeLoops();
+            //
+            return surfaceIdNumOfEdgeLoops[surfaceId];
+        }
+        public bool IsSurfaceACylinderLike(BasePart part, int surfaceId)
+        {
+            bool?[] surfaceIdIsCylinderLike;
+            if (!_partIdSurfaceIdIsCylinderLike.TryGetValue(part.PartId, out surfaceIdIsCylinderLike))
+            {
+                surfaceIdIsCylinderLike = new bool?[part.Visualization.FaceEdgeIds.Length];
+                _partIdSurfaceIdIsCylinderLike.Add(part.PartId, surfaceIdIsCylinderLike);
+            }
+            if (surfaceIdIsCylinderLike[surfaceId] == null)
+                surfaceIdIsCylinderLike[surfaceId] = part.Visualization.IsSurfaceACylinderLike(surfaceId, out _);
+            //
+            return surfaceIdIsCylinderLike[surfaceId].Value;
+        }
+        /// <summary>
+        /// The surfaces every edge of the part bounds, each surface once and in the order of the surface ids.
+        /// </summary>
+        public int[][] GetEdgeIdSurfaceIds(BasePart part)
+        {
+            int[][] edgeIdSurfaceIds;
+            if (_partIdEdgeIdSurfaceIds.TryGetValue(part.PartId, out edgeIdSurfaceIds)) return edgeIdSurfaceIds;
+            //
+            VisualizationData vis = part.Visualization;
+            List<int>[] edgeIdSurfaceIdList = new List<int>[vis.EdgeCellIdsByEdge.Length];
+            for (int surfaceId = 0; surfaceId < vis.FaceEdgeIds.Length; surfaceId++)
+            {
+                foreach (var edgeId in vis.FaceEdgeIds[surfaceId])
+                {
+                    if (edgeIdSurfaceIdList[edgeId] == null) edgeIdSurfaceIdList[edgeId] = new List<int>();
+                    if (!edgeIdSurfaceIdList[edgeId].Contains(surfaceId)) edgeIdSurfaceIdList[edgeId].Add(surfaceId);
+                }
+            }
+            edgeIdSurfaceIds = new int[edgeIdSurfaceIdList.Length][];
+            for (int i = 0; i < edgeIdSurfaceIds.Length; i++)
+                edgeIdSurfaceIds[i] = edgeIdSurfaceIdList[i] != null ? edgeIdSurfaceIdList[i].ToArray() : new int[0];
+            _partIdEdgeIdSurfaceIds.Add(part.PartId, edgeIdSurfaceIds);
+            //
+            return edgeIdSurfaceIds;
+        }
+        /// <summary>
+        /// The edges meeting at a vertex of the part in the order of their ids. The array is the kept one and must not be
+        /// changed.
+        /// </summary>
+        public int[] GetOrderedVertexEdgeIds(BasePart part, int vertexId)
+        {
+            Dictionary<int, int[]> vertexIdOrderedEdgeIds;
+            if (!_partIdVertexIdOrderedEdgeIds.TryGetValue(part.PartId, out vertexIdOrderedEdgeIds))
+            {
+                vertexIdOrderedEdgeIds = new Dictionary<int, int[]>();
+                _partIdVertexIdOrderedEdgeIds.Add(part.PartId, vertexIdOrderedEdgeIds);
+            }
+            int[] orderedEdgeIds;
+            if (!vertexIdOrderedEdgeIds.TryGetValue(vertexId, out orderedEdgeIds))
+            {
+                orderedEdgeIds = GetVertexIdEdgeIds(part)[vertexId].OrderBy(id => id).ToArray();
+                vertexIdOrderedEdgeIds.Add(vertexId, orderedEdgeIds);
+            }
+            return orderedEdgeIds;
+        }
+        /// <summary>
+        /// The direction an edge of the part leaves one of its vertices in, as AddEdgeTangent kept it. The vector is the
+        /// kept one and must not be changed.
+        /// </summary>
+        public bool TryGetEdgeTangent(BasePart part, int edgeId, int vertexId, out Vec3D tangent)
+        {
+            Dictionary<long, Vec3D> edgeVertexTangents;
+            if (!_partIdEdgeVertexTangents.TryGetValue(part.PartId, out edgeVertexTangents))
+            {
+                tangent = null;
+                return false;
+            }
+            return edgeVertexTangents.TryGetValue(GetEdgeVertexKey(edgeId, vertexId), out tangent);
+        }
+        public void AddEdgeTangent(BasePart part, int edgeId, int vertexId, Vec3D tangent)
+        {
+            Dictionary<long, Vec3D> edgeVertexTangents;
+            if (!_partIdEdgeVertexTangents.TryGetValue(part.PartId, out edgeVertexTangents))
+            {
+                edgeVertexTangents = new Dictionary<long, Vec3D>();
+                _partIdEdgeVertexTangents.Add(part.PartId, edgeVertexTangents);
+            }
+            edgeVertexTangents[GetEdgeVertexKey(edgeId, vertexId)] = tangent;
+        }
+        private static long GetEdgeVertexKey(int edgeId, int vertexId)
+        {
+            return ((long)edgeId << 32) | (uint)vertexId;
         }
     }
 }
