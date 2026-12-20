@@ -3613,13 +3613,12 @@ namespace CaeMesh
                                 //
                                 if (surfaceNodeIds.Count > 0)
                                 {
-                                    if (surfaceNodeIds.Count == faceNodeIds.Count &&
-                                        surfaceNodeIds.Except(faceNodeIds).Count() == 0)
+                                    if (surfaceNodeIds.Count == faceNodeIds.Count && surfaceNodeIds.SetEquals(faceNodeIds))
                                     {
                                         foundFirstKey = surfaceId;
                                         break;
                                     }
-                                    else if (surfaceNodeIds.Intersect(faceNodeIds).Count() == surfaceNodeIds.Count())
+                                    else if (surfaceNodeIds.IsSubsetOf(faceNodeIds))
                                     {
                                         foundSecondKey = surfaceId;
                                         // Do not break, search the rest of the faces for possible firstKey
@@ -3777,13 +3776,12 @@ namespace CaeMesh
                                 //
                                 if (netgenNodeIds.Count > 0)
                                 {
-                                    if (netgenNodeIds.Count == edgeNodeIds.Count &&
-                                        netgenNodeIds.Except(edgeNodeIds).Count() == 0)
+                                    if (netgenNodeIds.Count == edgeNodeIds.Count && netgenNodeIds.SetEquals(edgeNodeIds))
                                     {
                                         foundFirstKey = netgenEdgeId;
                                         break;
                                     }
-                                    else if (netgenNodeIds.Intersect(edgeNodeIds).Count() == netgenNodeIds.Count())
+                                    else if (netgenNodeIds.IsSubsetOf(edgeNodeIds))
                                     {
                                         foundSecondKey = netgenEdgeId;
                                         // Do not break, search the rest of the edges for possible firstKey
@@ -3881,14 +3879,13 @@ namespace CaeMesh
                             {
                                 targetEdgeNodeIds = targetEdgeIdNodeIds[targetEdgeId];
                                 // All nodes are the same
-                                if (targetEdgeNodeIds.Count == edgeNodeIds.Count &&
-                                    targetEdgeNodeIds.Except(edgeNodeIds).Count() == 0)
+                                if (targetEdgeNodeIds.Count == edgeNodeIds.Count && targetEdgeNodeIds.SetEquals(edgeNodeIds))
                                 {
                                     edgeFound = true;
                                     break;
                                 }
                                 // Next line is for when the mesh is converted to parabolic outside netgen
-                                if (parabolic & targetEdgeNodeIds.Intersect(edgeNodeIds).Count() == targetEdgeNodeIds.Count())
+                                if (parabolic && targetEdgeNodeIds.IsSubsetOf(edgeNodeIds))
                                 {
                                     edgeFound = true;
                                     break;
