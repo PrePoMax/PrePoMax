@@ -152,8 +152,10 @@ port, and the pipe the same server also keeps for a client that speaks its proto
 
 # Structure
 
-The PrePoMax is a solution which consists of 14 projects:
+The PrePoMax is a solution which consists of 15 projects:
 *  APIs: classes for interfacing with PrePoMax from other programs (Python, ...)
+*  CadKernel: C# wrapper of the C API of the geometry kernel, cadNative.dll, which PrePoMax loads to ask
+   the CAD geometry of a part questions and to read the package of the kernel's worker process
 *  CaeGlobals: global classes for all other projects to use
 *  CaeJob: classes for running the analysis
 *  CaeMesh: classes for FE mesh: nodes, elements, sets, ...
@@ -171,7 +173,8 @@ The PrePoMax is a solution which consists of 14 projects:
 PrePoMax is compiled in an exe file all the other projects are compiled in dll files.
 
 Alongside the projects, [ThirdParty/](ThirdParty/) holds the binaries that are not built here and
-are deployed by the build: `netgen/` (NetGenMesher and its OpenCASCADE runtime), `mmg/` (the Mmg
+are deployed by the build: `netgen/` (NetGenMesher, the geometry kernel cadNative.dll and their OpenCASCADE
+runtime), `mmg/` (the Mmg
 executables) and `gmsh-4.13.0-Windows64-sdk/` (the Gmsh sdk whose C API GmshCommon calls and whose
 dll is shipped).
 

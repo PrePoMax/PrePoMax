@@ -51,6 +51,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PrePoMax.LegacyImport", "Pr
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ThreeMF", "3MF\ThreeMF.csproj", "{31B90DB3-03CA-4CD5-92A9-8AEA71A21C5A}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CadKernel", "CadKernel\CadKernel.csproj", "{7C3B5E2A-41D8-4F6B-9A0E-3D2C8B6F1A47}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -117,6 +119,10 @@ Global
 		{31B90DB3-03CA-4CD5-92A9-8AEA71A21C5A}.Debug|x64.Build.0 = Debug|x64
 		{31B90DB3-03CA-4CD5-92A9-8AEA71A21C5A}.Release|x64.ActiveCfg = Release|x64
 		{31B90DB3-03CA-4CD5-92A9-8AEA71A21C5A}.Release|x64.Build.0 = Release|x64
+		{7C3B5E2A-41D8-4F6B-9A0E-3D2C8B6F1A47}.Debug|x64.ActiveCfg = Debug|x64
+		{7C3B5E2A-41D8-4F6B-9A0E-3D2C8B6F1A47}.Debug|x64.Build.0 = Debug|x64
+		{7C3B5E2A-41D8-4F6B-9A0E-3D2C8B6F1A47}.Release|x64.ActiveCfg = Release|x64
+		{7C3B5E2A-41D8-4F6B-9A0E-3D2C8B6F1A47}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

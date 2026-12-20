@@ -166,7 +166,9 @@ namespace CaeMesh
             //
             UpdateMaxNodeAndElementIds();
             //
-            UpdateNodeIdElementIds();
+            // The map of the elements at every node is made when it is first asked for: a mesh read part by part
+            // is added to another one and never asks for it
+            _nodeIdElementIds = null;
             // Bounding box
             ComputeBoundingBox();
             //
@@ -1118,6 +1120,11 @@ namespace CaeMesh
             // Published whole, since a reader on another thread may make the map at the same time
             _nodeIdElementIds = nodeIdElementIds;
         }
+        // The map of the elements at every node is made again when it is next asked for
+        public void ResetNodeIdElementIds()
+        {
+            _nodeIdElementIds = null;
+        }
         private Dictionary<int, HashSet<int>> GetNodeIdElementIds()
         {
             if (_nodeIdElementIds == null) UpdateNodeIdElementIds();
@@ -1858,7 +1865,7 @@ namespace CaeMesh
             Dictionary<int, HashSet<int>> existingPartNodeIds = new Dictionary<int, HashSet<int>>();
             Dictionary<int, List<int>> existingPartElementIds = new Dictionary<int, List<int>>();
             Dictionary<int, HashSet<Type>> existingPartElementTypes = new Dictionary<int, HashSet<Type>>();
-            Dictionary<int, List<FeElement>> nodeElements = new Dictionary<int, List<FeElement>>();
+            Dictionary<int, List<FeElement>> nodeElements = new Dictionary<int, List<FeElement>>(_nodes.Count);
             //
             foreach (var entry in _elements)
             {
@@ -2020,8 +2027,14 @@ namespace CaeMesh
             //
             GeometryPart geometryPart;
             List<string> partsToRename = new List<string>();
-            // Extract visualization for all parts
-            foreach (var entry in _parts) ExtractPartVisualization(entry.Value, isCADPart, edgeAngle);
+            // Extract visualization for all parts. The model edges of a CAD part are its edge elements, from which
+            // ConvertLineFeElementsToEdges makes the edges and the faces of the part, so the faces of a CAD shell part
+            // bounded by its free edges are not made here first
+            foreach (var entry in _parts)
+            {
+                if (isCADPart && entry.Value.PartType == PartType.Shell) ExtractCADShellPartCells(entry.Value);
+                else ExtractPartVisualization(entry.Value, isCADPart, edgeAngle);
+            }
             // Collect shell parts to be converted to solidAsShell
             foreach (var entry in _parts)
             {
@@ -2130,6 +2143,192 @@ namespace CaeMesh
                     }
                 }
             }
+        }
+        private void ExtractCADShellPartCells(BasePart part)
+        {
+            part.Visualization.ExtractVisualizationCellsFromElements2D(_elements, part.Labels);
+            // Finds the neighbours of the cells, which the faces are made from
+            if (part.Visualization.Cells.All(cell => cell.Length == 3)) ExtractTriangleShellPartCellNeighbours(part);
+            else ExtractEdgesFromShellByAngle(part, -1);
+        }
+        // ExtractEdgesFromShellByAngle without an angle for a part of linear triangles: the cell edges are found by a
+        // key of their two node ids and kept in arrays in the order they are first met, so the edges, the neighbours
+        // and the free and error edges come out in the same order
+        private void ExtractTriangleShellPartCellNeighbours(BasePart part)
+        {
+            HashSet<int> sharedNodes = new HashSet<int>();
+            if (part.PartType == PartType.Shell)
+            {
+                foreach (var entry in _parts)
+                {
+                    if (entry.Value.Name != part.Name)
+                        sharedNodes.UnionWith(entry.Value.Visualization.GetNodeIdsForAllEdges());
+                }
+            }
+            //
+            int[][] cells = part.Visualization.Cells;
+            int maxNumOfEdges = 3 * cells.Length;
+            int[][] edgeNodeIds = new int[maxNumOfEdges][];
+            int[] edgeFirstCellIds = new int[maxNumOfEdges];
+            int[] edgeSecondCellIds = new int[maxNumOfEdges];
+            int[] edgeNumOfCells = new int[maxNumOfEdges];
+            Dictionary<int, List<int>> edgeIdMoreCellIds = new Dictionary<int, List<int>>();
+            Dictionary<(int, int), int> edgeKeyEdgeId = new Dictionary<(int, int), int>(maxNumOfEdges / 2 + 1);
+            //
+            int n1;
+            int n2;
+            int edgeId;
+            int numOfEdges = 0;
+            int[] cell;
+            (int, int) key;
+            List<int> moreCellIds;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                cell = cells[i];
+                for (int j = 0; j < 3; j++)
+                {
+                    n1 = cell[j];
+                    n2 = cell[j == 2 ? 0 : j + 1];
+                    if (n1 == n2) continue;
+                    //
+                    key = n1 < n2 ? (n1, n2) : (n2, n1);
+                    if (edgeKeyEdgeId.TryGetValue(key, out edgeId))
+                    {
+                        if (edgeNumOfCells[edgeId] == 1) edgeSecondCellIds[edgeId] = i;
+                        else
+                        {
+                            if (!edgeIdMoreCellIds.TryGetValue(edgeId, out moreCellIds))
+                            {
+                                moreCellIds = new List<int>();
+                                edgeIdMoreCellIds.Add(edgeId, moreCellIds);
+                            }
+                            moreCellIds.Add(i);
+                        }
+                        edgeNumOfCells[edgeId]++;
+                    }
+                    else
+                    {
+                        edgeId = numOfEdges++;
+                        edgeKeyEdgeId.Add(key, edgeId);
+                        edgeNodeIds[edgeId] = new int[] { n1, n2 };
+                        edgeFirstCellIds[edgeId] = i;
+                        edgeNumOfCells[edgeId] = 1;
+                    }
+                }
+            }
+            // Free and error edges
+            bool sharedEdge;
+            List<int[]> edgeCells = new List<int[]>();
+            GeometryPart geometryPart = part as GeometryPart;
+            List<int> freeEdgeCellIds = new List<int>();
+            HashSet<int> freeNodeIds = new HashSet<int>();
+            List<int> errorEdgeCellIds = new List<int>();
+            HashSet<int> errorNodeIds = new HashSet<int>();
+            for (int i = 0; i < numOfEdges; i++)
+            {
+                if (edgeNumOfCells[i] != 2)
+                {
+                    edgeCells.Add(edgeNodeIds[i]);
+                    //
+                    if (geometryPart != null)
+                    {
+                        if (edgeNumOfCells[i] == 1)
+                        {
+                            freeEdgeCellIds.Add(edgeCells.Count - 1);
+                            freeNodeIds.UnionWith(edgeNodeIds[i]);
+                        }
+                        else
+                        {
+                            errorEdgeCellIds.Add(edgeCells.Count - 1);
+                            errorNodeIds.UnionWith(edgeNodeIds[i]);
+                        }
+                    }
+                }
+                else if (sharedNodes.Count > 0)
+                {
+                    sharedEdge = sharedNodes.Contains(edgeNodeIds[i][0]) && sharedNodes.Contains(edgeNodeIds[i][1]);
+                    if (sharedEdge) edgeCells.Add(edgeNodeIds[i]);
+                }
+            }
+            //
+            part.Visualization.EdgeCells = RemoveInvalidEdgesFromEdgeCells(edgeCells, out int[] newEdgeCellIdByOld);
+            freeEdgeCellIds = RenumberEdgeCellIds(freeEdgeCellIds, newEdgeCellIdByOld);
+            errorEdgeCellIds = RenumberEdgeCellIds(errorEdgeCellIds, newEdgeCellIdByOld);
+            //
+            if (geometryPart != null)
+            {
+                if (freeEdgeCellIds.Count > 0) geometryPart.FreeEdgeCellIds = freeEdgeCellIds.ToArray();
+                else geometryPart.FreeEdgeCellIds = null;
+                if (freeNodeIds.Count > 0) geometryPart.FreeNodeIds = freeNodeIds.ToArray();
+                else geometryPart.ErrorNodeIds = null;
+                //
+                if (errorEdgeCellIds.Count > 0) geometryPart.ErrorEdgeCellIds = errorEdgeCellIds.ToArray();
+                else geometryPart.ErrorEdgeCellIds = null;
+                if (errorNodeIds.Count > 0) geometryPart.ErrorNodeIds = errorNodeIds.ToArray();
+                else geometryPart.ErrorNodeIds = null;
+            }
+            // Cell neighbours: a free edge gives the neighbour -1, an edge of more cells every pair of its cells
+            int[] numOfNeighbours = new int[cells.Length];
+            for (int i = 0; i < numOfEdges; i++)
+            {
+                if (edgeNumOfCells[i] == 1) numOfNeighbours[edgeFirstCellIds[i]]++;
+                else
+                {
+                    numOfNeighbours[edgeFirstCellIds[i]] += edgeNumOfCells[i] - 1;
+                    numOfNeighbours[edgeSecondCellIds[i]] += edgeNumOfCells[i] - 1;
+                    if (edgeNumOfCells[i] > 2)
+                    {
+                        foreach (int cellId in edgeIdMoreCellIds[i]) numOfNeighbours[cellId] += edgeNumOfCells[i] - 1;
+                    }
+                }
+            }
+            int[][] cellNeighbours = new int[cells.Length][];
+            int[][][] cellIdCellIdEdgeNodeIds = new int[cells.Length][][];
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (numOfNeighbours[i] > 0)
+                {
+                    cellNeighbours[i] = new int[numOfNeighbours[i]];
+                    cellIdCellIdEdgeNodeIds[i] = new int[numOfNeighbours[i]][];
+                }
+            }
+            //
+            int cell1Id;
+            int cell2Id;
+            int[] numOfCellEdges = new int[cells.Length];
+            int[] numOfCellNeighbours = new int[cells.Length];
+            int[] edgeCellIds = new int[4];
+            for (int i = 0; i < numOfEdges; i++)
+            {
+                if (edgeNumOfCells[i] == 1)
+                {
+                    cell1Id = edgeFirstCellIds[i];
+                    cellIdCellIdEdgeNodeIds[cell1Id][numOfCellEdges[cell1Id]++] = edgeNodeIds[i];
+                    cellNeighbours[cell1Id][numOfCellNeighbours[cell1Id]++] = -1;
+                }
+                else
+                {
+                    if (edgeCellIds.Length < edgeNumOfCells[i]) edgeCellIds = new int[edgeNumOfCells[i]];
+                    edgeCellIds[0] = edgeFirstCellIds[i];
+                    edgeCellIds[1] = edgeSecondCellIds[i];
+                    if (edgeNumOfCells[i] > 2) edgeIdMoreCellIds[i].CopyTo(edgeCellIds, 2);
+                    //
+                    for (int j = 0; j < edgeNumOfCells[i] - 1; j++)
+                    {
+                        for (int k = j + 1; k < edgeNumOfCells[i]; k++)
+                        {
+                            cell1Id = edgeCellIds[j];
+                            cell2Id = edgeCellIds[k];
+                            cellIdCellIdEdgeNodeIds[cell1Id][numOfCellEdges[cell1Id]++] = edgeNodeIds[i];
+                            cellIdCellIdEdgeNodeIds[cell2Id][numOfCellEdges[cell2Id]++] = edgeNodeIds[i];
+                            cellNeighbours[cell1Id][numOfCellNeighbours[cell1Id]++] = cell2Id;
+                            cellNeighbours[cell2Id][numOfCellNeighbours[cell2Id]++] = cell1Id;
+                        }
+                    }
+                }
+            }
+            part.Visualization.CellIdCellIdEdgeNodeIds = cellIdCellIdEdgeNodeIds;
+            part.Visualization.CellNeighboursOverCellEdge = cellNeighbours;
         }
         private void ExtractWirePartVisualization(BasePart part, double edgeAngle)
         {
@@ -2723,24 +2922,37 @@ namespace CaeMesh
                 }
             }
             else vertexNodeIds = part.NodeLabels.Intersect(vertexNodeIds).ToHashSet();  // only part nodes can be vertices
-            // Find edge neighbours
-            HashSet<int>[] edgeNeighboursHash = new HashSet<int>[allEdgeCells.Length];  
+            // Find edge neighbours: the edge cells at the nodes of an edge cell, each once, in the order the nodes
+            // were first met; they are gathered in one array with room for every edge cell at its nodes
+            int[] firstNeighbourIds = new int[allEdgeCells.Length + 1];
+            foreach (var entry in nodeEdgeCellIds)
+            {
+                foreach (var edge1Id in entry.Value) firstNeighbourIds[edge1Id + 1] += entry.Value.Count;
+            }
+            for (int i = 0; i < allEdgeCells.Length; i++) firstNeighbourIds[i + 1] += firstNeighbourIds[i];
+            //
+            int[] numOfNeighbours = new int[allEdgeCells.Length];
+            int[] allNeighbourIds = new int[firstNeighbourIds[allEdgeCells.Length]];
             foreach (var entry in nodeEdgeCellIds)
             {
                 foreach (var edge1Id in entry.Value)
                 {
-                    if (edgeNeighboursHash[edge1Id] == null) edgeNeighboursHash[edge1Id] = new HashSet<int>();
-                    //
                     foreach (var edge2Id in entry.Value)
                     {
                         if (edge1Id == edge2Id) continue;
-                        else edgeNeighboursHash[edge1Id].Add(edge2Id);
+                        else if (Array.IndexOf(allNeighbourIds, edge2Id, firstNeighbourIds[edge1Id],
+                                               numOfNeighbours[edge1Id]) < 0)
+                            allNeighbourIds[firstNeighbourIds[edge1Id] + numOfNeighbours[edge1Id]++] = edge2Id;
                     }
                 }
             }
             // Speed up
             int[][] edgeNeighbours = new int[allEdgeCells.Length][];
-            for (int i = 0; i < edgeNeighbours.Length; i++) edgeNeighbours[i] = edgeNeighboursHash[i].ToArray();
+            for (int i = 0; i < edgeNeighbours.Length; i++)
+            {
+                edgeNeighbours[i] = new int[numOfNeighbours[i]];
+                Array.Copy(allNeighbourIds, firstNeighbourIds[i], edgeNeighbours[i], 0, numOfNeighbours[i]);
+            }
             // Spread
             int[] oneEdgeCells;
             List<int[]> edges = new List<int[]>();
@@ -3127,6 +3339,9 @@ namespace CaeMesh
             HashSet<int> freeEdgeIds = new HashSet<int>();
             //
             int neighbourId;
+            int[] cellEdgeNodes;
+            int[] sortedEdgeNodes2 = new int[2];
+            int[] sortedEdgeNodes3 = new int[3];
             surfaceCellIdsHash.Add(cellId);
             notVisitedCellIds.Add(cellId);
             //
@@ -3144,7 +3359,11 @@ namespace CaeMesh
                         for (int i = 0; i < allCellNeighbours[notVisitedCellId].Length; i++)
                         {
                             neighbourId = allCellNeighbours[notVisitedCellId][i];
-                            edgeNodes = cellIdCellIdEdgeNodeIds[notVisitedCellId][i].ToArray();
+                            cellEdgeNodes = cellIdCellIdEdgeNodeIds[notVisitedCellId][i];
+                            if (cellEdgeNodes.Length == 2) edgeNodes = sortedEdgeNodes2;
+                            else if (cellEdgeNodes.Length == 3) edgeNodes = sortedEdgeNodes3;
+                            else edgeNodes = new int[cellEdgeNodes.Length];
+                            Array.Copy(cellEdgeNodes, edgeNodes, cellEdgeNodes.Length);
                             Array.Sort(edgeNodes);
                             // -1 stands for a cell with no neighbour
                             if (neighbourId == -1)
@@ -3407,13 +3626,12 @@ namespace CaeMesh
                                 //
                                 if (surfaceNodeIds.Count > 0)
                                 {
-                                    if (surfaceNodeIds.Count == faceNodeIds.Count &&
-                                        surfaceNodeIds.Except(faceNodeIds).Count() == 0)
+                                    if (surfaceNodeIds.Count == faceNodeIds.Count && surfaceNodeIds.SetEquals(faceNodeIds))
                                     {
                                         foundFirstKey = surfaceId;
                                         break;
                                     }
-                                    else if (surfaceNodeIds.Intersect(faceNodeIds).Count() == surfaceNodeIds.Count())
+                                    else if (surfaceNodeIds.IsSubsetOf(faceNodeIds))
                                     {
                                         foundSecondKey = surfaceId;
                                         // Do not break, search the rest of the faces for possible firstKey
@@ -3571,13 +3789,12 @@ namespace CaeMesh
                                 //
                                 if (netgenNodeIds.Count > 0)
                                 {
-                                    if (netgenNodeIds.Count == edgeNodeIds.Count &&
-                                        netgenNodeIds.Except(edgeNodeIds).Count() == 0)
+                                    if (netgenNodeIds.Count == edgeNodeIds.Count && netgenNodeIds.SetEquals(edgeNodeIds))
                                     {
                                         foundFirstKey = netgenEdgeId;
                                         break;
                                     }
-                                    else if (netgenNodeIds.Intersect(edgeNodeIds).Count() == netgenNodeIds.Count())
+                                    else if (netgenNodeIds.IsSubsetOf(edgeNodeIds))
                                     {
                                         foundSecondKey = netgenEdgeId;
                                         // Do not break, search the rest of the edges for possible firstKey
@@ -3675,14 +3892,13 @@ namespace CaeMesh
                             {
                                 targetEdgeNodeIds = targetEdgeIdNodeIds[targetEdgeId];
                                 // All nodes are the same
-                                if (targetEdgeNodeIds.Count == edgeNodeIds.Count &&
-                                    targetEdgeNodeIds.Except(edgeNodeIds).Count() == 0)
+                                if (targetEdgeNodeIds.Count == edgeNodeIds.Count && targetEdgeNodeIds.SetEquals(edgeNodeIds))
                                 {
                                     edgeFound = true;
                                     break;
                                 }
                                 // Next line is for when the mesh is converted to parabolic outside netgen
-                                if (parabolic & targetEdgeNodeIds.Intersect(edgeNodeIds).Count() == targetEdgeNodeIds.Count())
+                                if (parabolic && targetEdgeNodeIds.IsSubsetOf(edgeNodeIds))
                                 {
                                     edgeFound = true;
                                     break;
@@ -3827,6 +4043,7 @@ namespace CaeMesh
                         allElementTypes.UnionWith(entry.Value.ElementTypes);
                     }
                 }
+                if (mergedPartNames.Count == 0) continue;
                 // Remove merged parts
                 foreach (var mergedPartName in mergedPartNames) _parts.Remove(mergedPartName);
                 // Add merged part
@@ -4658,8 +4875,17 @@ namespace CaeMesh
                     || part.PartType == PartType.SolidAsShell
                     || part.PartType == PartType.Shell)
                 {
-                    // Build a map of cellIds connected to each node
                     cells = part.Visualization.Cells;
+                    if (cells.All(cell => cell.Length == 3) &&
+                        edgeElements.All(element => element.NodeIds.Length == 2 &&
+                                                    element.NodeIds[0] != element.NodeIds[1]))
+                    {
+                        part.Visualization.EdgeCells = GetTriangleEdgeCellsOfEdgeElements(cells, edgeElements);
+                        SplitVisualizationEdgesAndFaces(part, vertexNodeIds);
+                        if (checkForErrors) CheckForFreeAndErrorElementsInCADPart(part);
+                        continue;
+                    }
+                    // Build a map of cellIds connected to each node
                     nodeCellIds.Clear();
                     for (int i = 0; i < cells.Length; i++)
                     {
@@ -4718,6 +4944,40 @@ namespace CaeMesh
                     SplitEdgesByVertices(part, vertexNodeIds);
                 }
             }
+        }
+        // The cell edges of linear triangles that the edge elements of two nodes lie on, in the order of the elements:
+        // each as the first cell that has it gives it
+        private static int[][] GetTriangleEdgeCellsOfEdgeElements(int[][] cells, List<FeElement1D> edgeElements)
+        {
+            int n1;
+            int n2;
+            int[] cell;
+            (int, int) key;
+            Dictionary<(int, int), int[]> keyCellEdge = new Dictionary<(int, int), int[]>(3 * cells.Length / 2 + 1);
+            for (int i = 0; i < cells.Length; i++)
+            {
+                cell = cells[i];
+                for (int j = 0; j < 3; j++)
+                {
+                    n1 = cell[j];
+                    n2 = cell[j == 2 ? 0 : j + 1];
+                    key = n1 < n2 ? (n1, n2) : (n2, n1);
+                    if (!keyCellEdge.ContainsKey(key)) keyCellEdge.Add(key, new int[] { n1, n2 });
+                }
+            }
+            //
+            int[] cellEdge;
+            List<int[]> edgeCells = new List<int[]>();
+            HashSet<(int, int)> addedKeys = new HashSet<(int, int)>();
+            foreach (var element in edgeElements)
+            {
+                n1 = element.NodeIds[0];
+                n2 = element.NodeIds[1];
+                key = n1 < n2 ? (n1, n2) : (n2, n1);
+                if (keyCellEdge.TryGetValue(key, out cellEdge) && addedKeys.Add(key))
+                    edgeCells.Add(new int[] { cellEdge[0], cellEdge[1] });
+            }
+            return edgeCells.ToArray();
         }
         public void SetPartVisualizationModelEdges(BasePart part,
                                                    Dictionary<int, List<int[]>> edgeIdEdgeCells)
@@ -6263,8 +6523,8 @@ namespace CaeMesh
         #region Renumber  ##########################################################################################################
         public void RenumberNodes(int startId = 0)
         {
-            Dictionary<int, int> oldIdNewId = new Dictionary<int, int>();
-            Dictionary<int, FeNode> renNodes = new Dictionary<int, FeNode>();
+            Dictionary<int, int> oldIdNewId = new Dictionary<int, int>(_nodes.Count);
+            Dictionary<int, FeNode> renNodes = new Dictionary<int, FeNode>(_nodes.Count);
             int oldId;
             int newId = startId;
             FeNode newNode;
@@ -6349,11 +6609,12 @@ namespace CaeMesh
             }
             _visibilityCache = null;    // the part labels were renumbered in place
             // Renumber node-element map - renumbering only nodes does not work when this is called after merge coincident nodes
-            UpdateNodeIdElementIds();
+            // A mesh that has no map yet makes it when it is first asked for, from the renumbered elements
+            if (_nodeIdElementIds != null) UpdateNodeIdElementIds();
         }
         public void RenumberElements(int startId = 0)
         {
-            Dictionary<int, int> oldIdNewId = new Dictionary<int, int>();
+            Dictionary<int, int> oldIdNewId = new Dictionary<int, int>(_elements.Count);
             int newId = startId;
             foreach (var entry in _elements)
             {
@@ -6380,7 +6641,7 @@ namespace CaeMesh
                 GetRenumberedSelectionIds(vtkSelectItem.Element, oldIdNewId, false, false);
             selectionIds.AddRange(GetRenumberedSelectionIds(vtkSelectItem.Surface, oldIdNewId, true, false));
             //
-            Dictionary<int, FeElement> renumberedElements = new Dictionary<int, FeElement>();
+            Dictionary<int, FeElement> renumberedElements = new Dictionary<int, FeElement>(_elements.Count);
             foreach (var entry in _elements)
             {
                 newId = oldIdNewId[entry.Key];
@@ -9693,8 +9954,11 @@ namespace CaeMesh
         {
             return AddMesh(mesh, reservedPartNames, reservedPartIds, forceRenameParts, renumberNodesAndElements, true);
         }
+        // A mesh made only to be added gives its parts over with its nodes and elements; the parts of any other mesh
+        // are copied
         public string[] AddMesh(FeMesh mesh, ICollection<string> reservedPartNames, HashSet<int> reservedPartIds,
-                                bool forceRenameParts, bool renumberNodesAndElements, bool updateNodeIdElementIds)
+                                bool forceRenameParts, bool renumberNodesAndElements, bool updateNodeIdElementIds,
+                                bool copyParts = true)
         {
             int numOfNodes = mesh.Nodes.Count;
             int numOfElements = mesh.Elements.Count;
@@ -9774,7 +10038,7 @@ namespace CaeMesh
             BasePart newPart;
             foreach (var entry in mesh.Parts)
             {
-                newPart = entry.Value.DeepCopy();
+                newPart = copyParts ? entry.Value.DeepCopy() : entry.Value;
                 // Set color after renumbering
                 SetPartColorFromColorTable(newPart);
                 //
@@ -10191,13 +10455,14 @@ namespace CaeMesh
         public HashSet<int> RemoveUnreferencedNodes(HashSet<int> possiblyUnrefNodeIds, bool removeEmptyNodeSets,
                                                      bool removeForRemeshing, HashSet<int> removedPartIds = null)
         {
-            UpdateNodeIdElementIds();
             // Get unreferenced nodes
-            HashSet<int> unreferenced = new HashSet<int>();
-            foreach (var nodeId in possiblyUnrefNodeIds)
+            HashSet<int> unreferenced = new HashSet<int>(possiblyUnrefNodeIds);
+            foreach (var entry in _elements)
             {
-                if (!_nodeIdElementIds.ContainsKey(nodeId)) unreferenced.Add(nodeId);
+                foreach (var nodeId in entry.Value.NodeIds) unreferenced.Remove(nodeId);
             }
+            // The elements changed, so the map of the elements at every node is made again when it is asked for
+            _nodeIdElementIds = null;
             if (unreferenced.Count > 0)
             {
                 // Remove unreferenced nodes
@@ -10388,6 +10653,7 @@ namespace CaeMesh
                         _elements.Remove(elementId);
                     }
                     // Remove parts
+                    if (_parts[name] is GeometryPart geometryPart) geometryPart.ReleaseLiveShape();
                     _parts.Remove(name);
                     removedPartNamesList.Add(name);
                 }

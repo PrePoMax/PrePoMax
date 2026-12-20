@@ -434,7 +434,15 @@ namespace CaeMesh
         {
             // The edge cells and the cell edge node ids share arrays when the edges are extracted, so every array is
             // renumbered once
-            HashSet<int[]> renumberedArrays = new HashSet<int[]>();
+            int numOfArrays = (_cells != null ? _cells.Length : 0) + (_edgeCells != null ? _edgeCells.Length : 0);
+            if (_cellIdCellIdEdgeNodeIds != null)
+            {
+                for (int i = 0; i < _cellIdCellIdEdgeNodeIds.Length; i++)
+                {
+                    if (_cellIdCellIdEdgeNodeIds[i] != null) numOfArrays += _cellIdCellIdEdgeNodeIds[i].Length;
+                }
+            }
+            HashSet<int[]> renumberedArrays = new HashSet<int[]>(numOfArrays);
             // Cells
             if (_cells != null)
             {
@@ -1242,25 +1250,45 @@ namespace CaeMesh
         }
         public int[] GetFreeEdgeCellIds(Func<int[], ElementFaceType, int[][]> GetVisualizationEdgeCells)
         {
-            Dictionary<int[], CellEdgeData> allEdges = GetCellEdgeData3(GetVisualizationEdgeCells);
-            //
-            int[] key;
-            int edgeCellId = 0;
-            CompareIntArray comparer = new CompareIntArray();
-            Dictionary<int[], int> edgeCellEdgeCellId = new Dictionary<int[], int>(comparer);
-            foreach (var edgeCell in _edgeCells)
+            if (_cells.All(cell => cell.Length == 3) && _edgeCells.All(edgeCell => edgeCell.Length == 2))
+                return GetTriangleFreeEdgeCellIds();
+            // Only how many cells share an edge is needed, so an edge is counted by its sorted node ids alone. The
+            // free edges are taken in the order the cells first give them, as the cell edge data lists them
+            (int, int, int, int)[][] cellEdgeKeys = new (int, int, int, int)[_cells.Length][];
+            Parallel.For(0, _cells.Length, i =>
             {
-                key = edgeCell.ToArray();
-                Array.Sort(key);
-                edgeCellEdgeCellId.Add(key, edgeCellId++);
+                int[][] cellEdges = GetVisualizationEdgeCells(_cells[i], ElementFaceType.Face);
+                (int, int, int, int)[] keys = new (int, int, int, int)[cellEdges.Length];
+                for (int j = 0; j < cellEdges.Length; j++) keys[j] = GetSortedEdgeKey(cellEdges[j]);
+                cellEdgeKeys[i] = keys;
+            });
+            //
+            int count;
+            (int, int, int, int) key;
+            Dictionary<(int, int, int, int), int> edgeCellCount = new Dictionary<(int, int, int, int), int>();
+            for (int i = 0; i < cellEdgeKeys.Length; i++)
+            {
+                for (int j = 0; j < cellEdgeKeys[i].Length; j++)
+                {
+                    key = cellEdgeKeys[i][j];
+                    // Manifold geometry
+                    if (key.Item2 == key.Item3 || (key.Item1 == 3 && key.Item3 == key.Item4)) continue;
+                    //
+                    if (edgeCellCount.TryGetValue(key, out count)) edgeCellCount[key] = count + 1;
+                    else edgeCellCount.Add(key, 1);
+                }
             }
+            //
+            int edgeCellId = 0;
+            Dictionary<(int, int, int, int), int> edgeCellEdgeCellId = new Dictionary<(int, int, int, int), int>();
+            foreach (var edgeCell in _edgeCells) edgeCellEdgeCellId.Add(GetSortedEdgeKey(edgeCell), edgeCellId++);
             //
             int freeEdgeCellId;
             List<int> freeEdgeCellIds = new List<int>();
-            foreach (var entry in allEdges)
+            foreach (var entry in edgeCellCount)
             {
                 // Free edges
-                if (entry.Value.CellIds.Count == 1)
+                if (entry.Value == 1)
                 {
                     if (edgeCellEdgeCellId.TryGetValue(entry.Key, out freeEdgeCellId)) freeEdgeCellIds.Add(freeEdgeCellId);
                     //else if (Debugger.IsAttached) Debugger.Break();
@@ -1268,6 +1296,61 @@ namespace CaeMesh
             }
             //
             return freeEdgeCellIds.ToArray();
+        }
+        // GetFreeEdgeCellIds for linear triangles and edge cells of two nodes, without the arrays of the cell edges
+        private int[] GetTriangleFreeEdgeCellIds()
+        {
+            int n1;
+            int n2;
+            int count;
+            int[] cell;
+            (int, int) key;
+            Dictionary<(int, int), int> edgeCellCount = new Dictionary<(int, int), int>(3 * _cells.Length / 2 + 1);
+            for (int i = 0; i < _cells.Length; i++)
+            {
+                cell = _cells[i];
+                for (int j = 0; j < 3; j++)
+                {
+                    n1 = cell[j];
+                    n2 = cell[j == 2 ? 0 : j + 1];
+                    if (n1 == n2) continue;
+                    //
+                    key = n1 < n2 ? (n1, n2) : (n2, n1);
+                    if (edgeCellCount.TryGetValue(key, out count)) edgeCellCount[key] = count + 1;
+                    else edgeCellCount.Add(key, 1);
+                }
+            }
+            //
+            Dictionary<(int, int), int> edgeCellEdgeCellId = new Dictionary<(int, int), int>(_edgeCells.Length);
+            for (int i = 0; i < _edgeCells.Length; i++)
+            {
+                n1 = _edgeCells[i][0];
+                n2 = _edgeCells[i][1];
+                edgeCellEdgeCellId.Add(n1 < n2 ? (n1, n2) : (n2, n1), i);
+            }
+            //
+            int freeEdgeCellId;
+            List<int> freeEdgeCellIds = new List<int>();
+            foreach (var entry in edgeCellCount)
+            {
+                if (entry.Value == 1 && edgeCellEdgeCellId.TryGetValue(entry.Key, out freeEdgeCellId))
+                    freeEdgeCellIds.Add(freeEdgeCellId);
+            }
+            return freeEdgeCellIds.ToArray();
+        }
+        private static (int, int, int, int) GetSortedEdgeKey(int[] edgeNodeIds)
+        {
+            int a = Math.Min(edgeNodeIds[0], edgeNodeIds[1]);
+            int b = Math.Max(edgeNodeIds[0], edgeNodeIds[1]);
+            if (edgeNodeIds.Length == 2) return (2, a, b, 0);
+            else if (edgeNodeIds.Length == 3)
+            {
+                int c = edgeNodeIds[2];
+                if (c < a) return (3, c, a, b);
+                else if (c < b) return (3, a, c, b);
+                else return (3, a, b, c);
+            }
+            else throw new NotSupportedException();
         }
         public int[] GetFreeVertexNodeIds(int[] freeEdgeCellIds)
         {
@@ -1401,16 +1484,21 @@ namespace CaeMesh
                 connections.AddNode(node);
                 outerEdgeIdNode.Add(outerEdgeId, node);
             }
-            int[] edgeIds;
+            // Only the outer edges at a vertex are connected, in the order the vertex lists its edges
+            List<int> vertexOuterEdgeIds = new List<int>();
             foreach (var entry in vertexIdEdgeIds)
             {
-                edgeIds = entry.Value.ToArray();
-                for (int i = 0; i < edgeIds.Length - 1; i++)
+                vertexOuterEdgeIds.Clear();
+                foreach (var vertexEdgeId in entry.Value)
                 {
-                    for (int j = i + 1; j < edgeIds.Length; j++)
+                    if (outerEdgeIds.Contains(vertexEdgeId)) vertexOuterEdgeIds.Add(vertexEdgeId);
+                }
+                for (int i = 0; i < vertexOuterEdgeIds.Count - 1; i++)
+                {
+                    for (int j = i + 1; j < vertexOuterEdgeIds.Count; j++)
                     {
-                        if (outerEdgeIds.Contains(edgeIds[i]) && outerEdgeIds.Contains(edgeIds[j]))
-                            connections.AddUndirectedEdge(outerEdgeIdNode[edgeIds[i]], outerEdgeIdNode[edgeIds[j]]);
+                        connections.AddUndirectedEdge(outerEdgeIdNode[vertexOuterEdgeIds[i]],
+                                                      outerEdgeIdNode[vertexOuterEdgeIds[j]]);
                     }
                 }
             }

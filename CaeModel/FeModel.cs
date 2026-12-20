@@ -2169,13 +2169,24 @@ namespace CaeModel
         }
         public string[] ImportGeometryFromBrepFile(FeMesh mesh, string brepFileName, bool updateNodeIdElementIds = true)
         {
-            if (mesh.Parts.GetValueByIndex(0) is GeometryPart gp)
-            {
-                gp.CADFileDataFromFile(brepFileName);
-                gp.SmoothShaded = true;
-            }
+            if (mesh.Parts.GetValueByIndex(0) is GeometryPart gp) gp.CADFileDataFromFile(brepFileName);
             //
-            string[] addedPartNames = ImportGeometry(mesh, GetReservedPartNames(), updateNodeIdElementIds);
+            return ImportCADGeometry(mesh, updateNodeIdElementIds);
+        }
+        // The same as from the .brep file, with the text the file would hold
+        public string[] ImportGeometryFromCADFileData(FeMesh mesh, string cadFileData, bool updateNodeIdElementIds = true)
+        {
+            if (mesh.Parts.GetValueByIndex(0) is GeometryPart gp) gp.CADFileData = cadFileData;
+            //
+            return ImportCADGeometry(mesh, updateNodeIdElementIds);
+        }
+        // A mesh whose part already holds its CAD text
+        public string[] ImportCADGeometry(FeMesh mesh, bool updateNodeIdElementIds)
+        {
+            if (mesh.Parts.GetValueByIndex(0) is GeometryPart gp) gp.SmoothShaded = true;
+            //
+            // The mesh of a CAD part is read for this import alone
+            string[] addedPartNames = ImportGeometry(mesh, GetReservedPartNames(), updateNodeIdElementIds, false);
             //
             return addedPartNames;
         }
@@ -2792,7 +2803,7 @@ namespace CaeModel
         }
         //
         private string[] ImportGeometry(FeMesh mesh, ICollection<string> reservedPartNames,
-                                        bool updateNodeIdElementIds = true)
+                                        bool updateNodeIdElementIds = true, bool copyParts = true)
         {
             Check2D(mesh);
             //
@@ -2803,7 +2814,7 @@ namespace CaeModel
             }
             //
             string[] addedPartNames = _geometry.AddMesh(mesh, reservedPartNames, GetReservedPartIds(), true, true,
-                                                        updateNodeIdElementIds);
+                                                        updateNodeIdElementIds, copyParts);
             return addedPartNames;
         }
         public void ImportMesh(FeMesh mesh, ICollection<string> reservedPartNames, bool forceRenameParts = true,
@@ -2851,8 +2862,11 @@ namespace CaeModel
         // Update                                                                                   
         public void UpdateGeometryPartMassPropertiesFromVisFile(string visFileName, string partName)
         {
-            FeMesh mesh = VisFileReader.Read(visFileName);
-            //
+            UpdateGeometryPartMassPropertiesFromVisualization(VisFileReader.Read(visFileName), partName);
+        }
+        // The same from the mesh of the part's visualization
+        public void UpdateGeometryPartMassPropertiesFromVisualization(FeMesh mesh, string partName)
+        {
             if (mesh != null && mesh.Parts.Count == 1)
             {
                 BasePart part = _geometry.Parts[partName];
@@ -7359,8 +7373,8 @@ namespace CaeModel
         /// The axis, the angle and the middle radius of the revolution of the given source surfaces, read from the
         /// edges that leave their vertices. The axis center is in the coordinates of the geometry nodes.
         /// </summary>
-        private string GetRevolveAxisData(GeometryPart part, HashSet<int> surfaceIds, out double r, out double arcAngleDeg,
-                                          out double[] axisCenter, out double[] axisDirection)
+        private string GetRevolveAxisData(GeometryPart part, HashSet<int> surfaceIds, SweepPartMaps maps, out double r,
+                                          out double arcAngleDeg, out double[] axisCenter, out double[] axisDirection)
         {
             r = -1;
             arcAngleDeg = -1;
@@ -7371,7 +7385,7 @@ namespace CaeModel
             // Do selected surfaces form a connected surface
             if (!vis.AreSurfacesConnected(surfaceIds.ToArray())) return "The selected surfaces are not connected.";
             //
-            Dictionary<int, HashSet<int>> vertexIdEdgeId = vis.GetVertexIdEdgeIds();
+            Dictionary<int, HashSet<int>> vertexIdEdgeId = maps.GetVertexIdEdgeIds(part);
             HashSet<int> surfaceVertices = vis.GetVertexNodeIdsForSurfaceIds(surfaceIds.ToArray());
             HashSet<int> surfaceEdgeIds = vis.GetEdgeIdsForSurfaceIds(surfaceIds.ToArray());
             //
@@ -7579,10 +7593,12 @@ namespace CaeModel
             //
             string error;
             string revolutionError = null;
+            // The maps of the part, which every group asks for again
+            SweepPartMaps maps = new SweepPartMaps();
             foreach (var surfaceIds in GetCoplanarSurfaceGroups(part))
             {
-                if (GetRevolveAxisData(part, surfaceIds, out r, out angleDeg, out axisCenter, out axisDirection) != null)
-                    continue;
+                if (GetRevolveAxisData(part, surfaceIds, maps, out r, out angleDeg, out axisCenter,
+                                       out axisDirection) != null) continue;
                 //
                 error = IsPartRevolvedFromSurfaces(part, surfaceIds, angleDeg, axisCenter, axisDirection,
                                                    out targetSurfaceIds, out reversed, clearOfAxis);

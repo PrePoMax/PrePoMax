@@ -12,33 +12,55 @@ namespace FileInOut.Input
 {
     internal static class GeometryMetadataReader
     {
+        // Variables
+        private static readonly string[] _entityLabels = new string[] { "Solid", "Shell", "Face", "Edge", "Vertex" };
+        private static readonly string[] _entityKinds = new string[] { "solid", "shell", "face", "edge", "vertex" };
+
+
         // Methods
         public static GeometryMetadata Read(string data)
         {
+            return Read(data, false);
+        }
+        // The text from "VIS file format" to the visualization section, which ends after the last entity
+        public static GeometryMetadata ReadGeometryText(string geometryText)
+        {
+            return Read(geometryText, true);
+        }
+        // The lines are read as spans of the text, so only the property names and values are made into strings
+        private static GeometryMetadata Read(string data, bool addEntityAtEnd)
+        {
             if (String.IsNullOrEmpty(data)) return null;
-            string[] lines = data.Split(new string[] { "\r\n", "\n", "\r" },
-                                        StringSplitOptions.None);
             int version = 0;
             string coordinateSystem = null;
             string lengthUnit = null;
             GeometryMetadataEntity current = null;
             string currentLabel = null;
             List<GeometryMetadataEntity> entities = new List<GeometryMetadataEntity>();
+            Dictionary<string, string> propertyNames = new Dictionary<string, string>();
+            Dictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> propertyNameLookup =
+                propertyNames.GetAlternateLookup<ReadOnlySpan<char>>();
             bool inGeometry = false;
-            for (int i = 0; i < lines.Length; i++)
+            int lineEnd;
+            ReadOnlySpan<char> text = data.AsSpan();
+            for (int lineStart = 0; lineStart < text.Length; lineStart = lineEnd + 1)
             {
-                string line = lines[i].Trim();
+                lineEnd = text.Slice(lineStart).IndexOfAny('\r', '\n');
+                lineEnd = lineEnd < 0 ? text.Length : lineStart + lineEnd;
+                ReadOnlySpan<char> line = text.Slice(lineStart, lineEnd - lineStart).Trim();
+                if (line.Length == 0) continue;
+                //
                 if (line.StartsWith("VIS file format:", StringComparison.Ordinal))
                 {
-                    string value = line.Substring("VIS file format:".Length).Trim();
+                    ReadOnlySpan<char> value = line.Slice("VIS file format:".Length).Trim();
                     Int32.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out version);
                 }
                 else if (line.StartsWith("Coordinate system:", StringComparison.Ordinal))
-                    coordinateSystem = line.Substring("Coordinate system:".Length).Trim();
+                    coordinateSystem = line.Slice("Coordinate system:".Length).Trim().ToString();
                 else if (line.StartsWith("Length unit:", StringComparison.Ordinal))
-                    lengthUnit = line.Substring("Length unit:".Length).Trim();
-                else if (line == "Geometry") inGeometry = true;
-                else if (line == "Visualization")
+                    lengthUnit = line.Slice("Length unit:".Length).Trim().ToString();
+                else if (line.SequenceEqual("Geometry")) inGeometry = true;
+                else if (line.SequenceEqual("Visualization"))
                 {
                     if (current != null) entities.Add(current);
                     current = null;
@@ -55,40 +77,70 @@ namespace FileInOut.Input
                         current = new GeometryMetadataEntity(kind, id);
                         currentLabel = label;
                     }
-                    else if (current != null && line.StartsWith(currentLabel + " ", StringComparison.Ordinal))
+                    else if (current != null && line.Length > currentLabel.Length && line[currentLabel.Length] == ' ' &&
+                             line.StartsWith(currentLabel, StringComparison.Ordinal))
                     {
                         int colon = line.IndexOf(':');
                         if (colon < 0) continue;
-                        string propertyName = line.Substring(currentLabel.Length + 1,
-                                                             colon - currentLabel.Length - 1).Trim();
-                        string valueText = line.Substring(colon + 1).Trim();
-                        string[] values = valueText.Split(new char[] { ' ', '\t' },
-                                                          StringSplitOptions.RemoveEmptyEntries);
-                        double[] numbers;
-                        GeometryMetadataProperty property = TryParseNumbers(values, out numbers)
-                                                          ? new GeometryMetadataProperty(numbers)
-                                                          : new GeometryMetadataProperty(values);
-                        current.Properties[propertyName] = property;
+                        ReadOnlySpan<char> nameText = line.Slice(currentLabel.Length + 1,
+                                                                 colon - currentLabel.Length - 1).Trim();
+                        string propertyName;
+                        if (!propertyNameLookup.TryGetValue(nameText, out propertyName))
+                        {
+                            propertyName = nameText.ToString();
+                            propertyNames.Add(propertyName, propertyName);
+                        }
+                        current.Properties[propertyName] = ReadProperty(line.Slice(colon + 1).Trim());
                     }
                 }
             }
+            if (addEntityAtEnd && current != null) entities.Add(current);
             if (version != 2 || entities.Count == 0) return null;
             //
             GeometryMetadata metadata = new GeometryMetadata(version, coordinateSystem, lengthUnit);
             foreach (GeometryMetadataEntity entity in entities) metadata.AddEntity(entity);
             return metadata;
         }
-        private static bool TryReadEntityHeader(string line, out string kind, out string label, out int id)
+        // The values split at spaces and tabs: numbers when every one of them is a number, else texts
+        private static GeometryMetadataProperty ReadProperty(ReadOnlySpan<char> valueText)
         {
-            string[] labels = new string[] { "Solid", "Shell", "Face", "Edge", "Vertex" };
-            foreach (string oneLabel in labels)
+            int count = 0;
+            for (int i = 0; i < valueText.Length; i++)
             {
-                string prefix = oneLabel + " number:";
-                if (!line.StartsWith(prefix, StringComparison.Ordinal)) continue;
-                string value = line.Substring(prefix.Length).Trim();
+                if (valueText[i] != ' ' && valueText[i] != '\t' &&
+                    (i == 0 || valueText[i - 1] == ' ' || valueText[i - 1] == '\t')) count++;
+            }
+            //
+            int start;
+            int end = 0;
+            double[] numbers = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                start = end;
+                while (valueText[start] == ' ' || valueText[start] == '\t') start++;
+                end = start;
+                while (end < valueText.Length && valueText[end] != ' ' && valueText[end] != '\t') end++;
+                if (!Double.TryParse(valueText.Slice(start, end - start), NumberStyles.Float,
+                                     CultureInfo.InvariantCulture, out numbers[i]))
+                {
+                    string[] values = valueText.ToString().Split(new char[] { ' ', '\t' },
+                                                                 StringSplitOptions.RemoveEmptyEntries);
+                    return new GeometryMetadataProperty(values);
+                }
+            }
+            return new GeometryMetadataProperty(numbers);
+        }
+        private static bool TryReadEntityHeader(ReadOnlySpan<char> line, out string kind, out string label, out int id)
+        {
+            for (int i = 0; i < _entityLabels.Length; i++)
+            {
+                string oneLabel = _entityLabels[i];
+                if (line.Length < oneLabel.Length + 8 || !line.StartsWith(oneLabel, StringComparison.Ordinal) ||
+                    !line.Slice(oneLabel.Length).StartsWith(" number:", StringComparison.Ordinal)) continue;
+                ReadOnlySpan<char> value = line.Slice(oneLabel.Length + 8).Trim();
                 if (Int32.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out id))
                 {
-                    kind = oneLabel.ToLowerInvariant();
+                    kind = _entityKinds[i];
                     label = oneLabel;
                     return true;
                 }

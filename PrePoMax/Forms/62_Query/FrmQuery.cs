@@ -18,6 +18,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using CadKernel;
 using CaeGlobals;
 using CaeMesh;
 
@@ -360,6 +361,11 @@ namespace PrePoMax.Forms
             int numVertices = part.Visualization.GetVertexNodeIdsForSurfaceId(surfaceId).Length;
             double area1 = _controller.DisplayedMesh.GetSurfaceArea(geometryId);
             string areaUnit = "[" + _controller.GetAreaUnit() + "]";
+            // A face of a CAD part is measured by the geometry kernel, which also gives the radius of a curved face
+            CadSurfaceInfo cadSurface = null;
+            if (_controller.CurrentView == ViewGeometryModelResults.Geometry &&
+                _controller.TryGetCadSurface(geometryId, out cadSurface, out double cadArea, out string reason))
+                area1 = cadArea;
             //
             Form_WriteDataToOutput("");
             string data = string.Format("Surface on part: {0}", part.Name);
@@ -390,6 +396,7 @@ namespace PrePoMax.Forms
                                      FormatQueryValue(area2 - area1));
                 Form_WriteDataToOutput(data);
             }
+            if (cadSurface != null) OutputCadSurfaceRadii(cadSurface);
             data = string.Format("{0,16}{1,8}{2,16}{3,16}", "Edges".PadRight(16), "[/]", "#:", numEdges);
             Form_WriteDataToOutput(data);
             data = string.Format("{0,16}{1,8}{2,16}{3,16}", "Vertices".PadRight(16), "[/]", "#:", numVertices);
@@ -402,6 +409,24 @@ namespace PrePoMax.Forms
             _controller.HighlightItemsBySurfaceIds(new int[] { geometryId }, false);
             //
             _controller.Annotations.AddSurfaceAnnotation(geometryId);
+        }
+        private void OutputCadSurfaceRadii(CadSurfaceInfo surface)
+        {
+            string lenUnitInBrackets = string.Format("[{0}]", _controller.GetLengthUnit());
+            string data;
+            if (surface.Type == CadSurfaceTypeEnum.Cylinder ||
+                surface.Type == CadSurfaceTypeEnum.Sphere || surface.Type == CadSurfaceTypeEnum.Torus)
+            {
+                data = string.Format("{0,16}{1,8}{2,16}{3,16}", "Radius".PadRight(16), lenUnitInBrackets, "R:",
+                                     FormatQueryValue(surface.Radius));
+                Form_WriteDataToOutput(data);
+            }
+            if (surface.Type == CadSurfaceTypeEnum.Torus)
+            {
+                data = string.Format("{0,16}{1,8}{2,16}{3,16}", "Minor radius".PadRight(16), lenUnitInBrackets, "r:",
+                                     FormatQueryValue(surface.MinorRadius));
+                Form_WriteDataToOutput(data);
+            }
         }
         public void OnePartPicked(int partId)
         {

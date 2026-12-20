@@ -21,6 +21,7 @@ PrePoMax's assemblies are always copied.
 | Mmg | `Meshers\Mmg\mmgs.exe` (5.5.2), `Meshers\Mmg\mmg3d.exe` (5.7.0), vendored in `ThirdParty/mmg/` | LGPL-3.0-or-later | `LICENSE` at github.com/MmgTools/mmg |
 | QuadWild-BiMDF 0.0.2, modified | `Meshers\QuadWild\quadwild.exe`, `Meshers\QuadWild\quad_from_patches.exe`, vendored in `ThirdParty/quadwild-bimdf/` | GPL-3.0 | `LICENSE` at github.com/cgg-bern/quadwild-bimdf; source of the modified build at github.com/PrePoMax/QuadWild |
 | NetGenMesher | `Meshers\Netgen\NetGenMesher.exe`, vendored in `ThirdParty/netgen/` | LGPL-2.1 (own build, published with its Netgen port) | `LICENSE` at github.com/PrePoMax/NetgenMesher |
+| cadNative | `Meshers\Netgen\cadNative.dll`, vendored in `ThirdParty/netgen/` | LGPL-2.1 (own build from the NetgenMesher repository, a replaceable library loaded by PrePoMax) | `LICENSE` at github.com/PrePoMax/NetgenMesher |
 | Netgen 5.3.1, ported to OpenCASCADE 8.0.1 | `Meshers\Netgen\nglib.dll` | LGPL-2.1 | `LICENSE` at github.com/NGSolve/netgen |
 | OpenCASCADE 8.0.1 | `Meshers\Netgen\TK*.dll` | LGPL-2.1 with the Open CASCADE exception | github.com/Open-Cascade-SAS/OCCT |
 | pthreads-win32 2.9.1 | `Meshers\Netgen\pthreadVC2.dll` | LGPL-2.1 | `COPYING.LIB` in the prebuilt package used for the build |

@@ -7,6 +7,13 @@ NetGenMesher and its port of Netgen 5.3.1 to OpenCASCADE 8.0.1, and licensed und
 **GNU Lesser General Public License v2.1**, the license of Netgen. The license text is
 `LGPL-2.1.txt` beside this notice.
 
+## cadNative.dll
+
+The C API of the CAD library of NetGenMesher, built from the same repository and under the same
+**GNU Lesser General Public License v2.1** (`LGPL-2.1.txt`). PrePoMax loads it into its own process by its
+full path; it is a separate library that can be replaced by another build of the same API, as `nglib.dll` can.
+It links the OpenCASCADE libraries listed below.
+
 ## Libraries it links
 
 | Component | Shipped as | License | Text |

@@ -53,6 +53,9 @@ namespace CaeMesh
         private double _smallFeatureSize;
         [NonSerialized]
         private int[] _smallFeatureEdgeIds;
+        // Names the live shape of the geometry kernel made from the CAD text; the shape is never stored or copied
+        [NonSerialized]
+        private string _cadFileDataHash;
 
 
         // Properties
@@ -98,11 +101,30 @@ namespace CaeMesh
             }
             set
             {
+                ReleaseLiveShape();
                 if (value == null) _cadFileData = null;
                 else _cadFileData = StringCompressor.CompressString(value);
+                _cadFileDataHash = null;
             }
         }
         public bool IsCADPart { get { return _cadFileData != null; } }
+        /// <summary>
+        /// The hash of the CAD text, which names the live shape of the geometry kernel made from it.
+        /// </summary>
+        public string CADFileDataHash
+        {
+            get
+            {
+                string cadFileDataHash = _cadFileDataHash;
+                string cadFileData = _cadFileData;
+                if (cadFileDataHash == null && cadFileData != null)
+                {
+                    cadFileDataHash = CadShapeCache.GetTextHash(StringCompressor.DecompressString(cadFileData));
+                    if (ReferenceEquals(cadFileData, _cadFileData)) _cadFileDataHash = cadFileDataHash;
+                }
+                return cadFileDataHash;
+            }
+        }
         /// <summary>
         /// The groups of faces of a shell part that are meshed with it but become mesh parts of their own. The faces
         /// of no group stay in the mesh part named after the part.
@@ -276,6 +298,13 @@ namespace CaeMesh
         {
             if (_shellSubParts == null) return new string[0];
             return _shellSubParts.Select(shellSubPart => shellSubPart.Name).ToArray();
+        }
+        /// <summary>
+        /// Releases the live shape of the geometry kernel made from the CAD text, if one was made.
+        /// </summary>
+        public void ReleaseLiveShape()
+        {
+            if (_cadFileDataHash != null) CadShapeCache.Release(_cadFileDataHash);
         }
         //
         public void CADFileDataFromFile(string brepFileName)
