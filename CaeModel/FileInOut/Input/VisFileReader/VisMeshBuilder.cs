@@ -272,9 +272,20 @@ namespace FileInOut.Input
             MergeNodes(_nodes, _elements, _surfaceIdNodeIds, _edgeIdNodeIds, epsilon * max, out _);
             MergeEdgeElements(_elements);
             //
-            FeMesh mesh = new FeMesh(_nodes, _elements, MeshRepresentation.Geometry, importOptions);
-            //
-            mesh.ConvertLineFeElementsToEdges(_vertexNodeIds, true);
+            FeMesh mesh;
+            List<FeElement1D> edgeElements;
+            Dictionary<int, FeElement> faceElements;
+            if (importOptions == ImportOptions.ImportOneCADSolidPart &&
+                TrySplitOffEdgeElements(out faceElements, out edgeElements))
+            {
+                mesh = new FeMesh(_nodes, faceElements, MeshRepresentation.Geometry, importOptions);
+                mesh.ConvertLineFeElementsToEdges(edgeElements, mesh.Parts.Keys.ToArray(), _vertexNodeIds, true);
+            }
+            else
+            {
+                mesh = new FeMesh(_nodes, _elements, MeshRepresentation.Geometry, importOptions);
+                mesh.ConvertLineFeElementsToEdges(_vertexNodeIds, true);
+            }
             GroupVisualizationFacesByGeometryFace(mesh, _elementIdSurfaceId);
             //
             Dictionary<string, Dictionary<int, int>> partLocalFaceIdSourceFaceId =
@@ -306,6 +317,45 @@ namespace FileInOut.Input
                 }
             }
             return mesh;
+        }
+        // The edge elements only give the model edges of the face part: as a wire part of their own they would be
+        // visualized, renumbered and removed again. The nodes that only they use are left out, as their removal does.
+        // Not when an edge element comes first, since the parts are named and numbered from the first element
+        private bool TrySplitOffEdgeElements(out Dictionary<int, FeElement> faceElements,
+                                             out List<FeElement1D> edgeElements)
+        {
+            faceElements = null;
+            edgeElements = null;
+            int firstElementId = int.MaxValue;
+            foreach (var entry in _elements)
+            {
+                if (entry.Key < firstElementId) firstElementId = entry.Key;
+                if (entry.Value is FeElement3D) return false;
+            }
+            if (_elements.Count == 0 || _elements[firstElementId] is FeElement1D) return false;
+            //
+            faceElements = new Dictionary<int, FeElement>(_elements.Count);
+            edgeElements = new List<FeElement1D>();
+            HashSet<int> faceNodeIds = new HashSet<int>();
+            foreach (var entry in _elements)
+            {
+                if (entry.Value is FeElement1D edgeElement) edgeElements.Add(edgeElement);
+                else
+                {
+                    faceElements.Add(entry.Key, entry.Value);
+                    faceNodeIds.UnionWith(entry.Value.NodeIds);
+                }
+            }
+            edgeElements.Sort((element1, element2) => element1.Id.CompareTo(element2.Id));
+            //
+            foreach (var edgeElement in edgeElements)
+            {
+                foreach (int nodeId in edgeElement.NodeIds)
+                {
+                    if (!faceNodeIds.Contains(nodeId)) _nodes.Remove(nodeId);
+                }
+            }
+            return true;
         }
         private void AddNode(int id, double x, double y, double z, Dictionary<int, FeNode> nodes)
         {

@@ -3846,6 +3846,7 @@ namespace CaeMesh
                         allElementTypes.UnionWith(entry.Value.ElementTypes);
                     }
                 }
+                if (mergedPartNames.Count == 0) continue;
                 // Remove merged parts
                 foreach (var mergedPartName in mergedPartNames) _parts.Remove(mergedPartName);
                 // Add merged part
