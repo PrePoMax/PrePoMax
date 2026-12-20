@@ -178,6 +178,11 @@ namespace CadKernel
                 CadMarshal.Check(CadNativeMethods.cadn_op_request_create(operation, out handle));
                 AddInputs(handle, request, workDirectory);
                 SetParameters(handle, request);
+                // The worker prints the text of the commands the moment it is made, as the processes did, so it is
+                // shown while the worker runs and up to a fault; the text kept in the result is not shown again
+                int[] streamLog = new int[] { 1 };
+                CadMarshal.Check(CadNativeMethods.cadn_op_request_set_ints(handle, CadNativeMethods.CADN_KEY_STREAM_LOG,
+                                                                           streamLog, streamLog.Length));
                 if (request.Transform != null)
                 {
                     CadNativeMethods.cadn_transform transform = CadShape.ToNative(request.Transform);
@@ -270,7 +275,7 @@ namespace CadKernel
             followUp.count_bodies = request.CountBodies || importForm == CadImportFormEnum.SurfaceReplace ||
                                     importForm == CadImportFormEnum.BySolidCount ? 1 : 0;
             followUp.count_input_bodies = request.CountInputBodies ? 1 : 0;
-            followUp.no_history = RequestsHistory(request) ? 0 : 1;
+            followUp.want_history = RequestsHistory(request) ? CadNativeMethods.CADN_OP_WANT_HISTORY : 0;
             followUp.vis = CadShape.ToNative(request.VisParameters);
             return followUp;
         }

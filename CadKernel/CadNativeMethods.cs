@@ -99,6 +99,8 @@ namespace CadKernel
         public const int CADN_KEY_DIVIDED_NAME = 51;
         public const int CADN_KEY_TARGET_FILE = 52;
         public const int CADN_KEY_COMMAND_LINE = 60;
+        public const int CADN_KEY_STREAM_LOG = 61;
+        public const int CADN_OP_WANT_HISTORY = 2;
         //
         public const int CADN_IMPORT_NONE = 0;
         public const int CADN_IMPORT_PART = 1;
@@ -340,7 +342,7 @@ namespace CadKernel
             public int secondary_import_form;
             public int count_bodies;
             public int count_input_bodies;
-            public int no_history;
+            public int want_history;
             public cadn_vis_parameters vis;
         }
         [StructLayout(LayoutKind.Sequential)]
@@ -655,7 +657,7 @@ namespace CadKernel
             CheckOffset<cadn_op_follow_up>("secondary_import_form", 16);
             CheckOffset<cadn_op_follow_up>("count_bodies", 20);
             CheckOffset<cadn_op_follow_up>("count_input_bodies", 24);
-            CheckOffset<cadn_op_follow_up>("no_history", 28);
+            CheckOffset<cadn_op_follow_up>("want_history", 28);
             CheckOffset<cadn_op_follow_up>("vis", 32);
             CheckSize<cadn_op_result_info>(40);
             CheckOffset<cadn_op_result_info>("exit_code", 8);

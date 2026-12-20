@@ -9,7 +9,6 @@
 
 using System;
 using System.IO;
-using System.Text;
 using CadKernel;
 using CaeGlobals;
 using CaeJob;
@@ -19,7 +18,8 @@ namespace PrePoMax
 {
     // A geometry operation made by the geometry kernel worker: the request is written through cadNative, the worker runs
     // NetGenMesher.exe CAD_OPERATION <request> <result> <threads> through the job runner, and the result is read through
-    // cadNative, the text the commands printed written to the output window in its order. Both files are deleted on
+    // cadNative. The worker prints the text of the commands as it is made (CADN_KEY_STREAM_LOG), which the job runner
+    // writes to the output window; the copy of that text in the result is not written again. Both files are deleted on
     // every path. As the import does it, an operation is made by the processes instead, with a message, when the request
     // cannot be written, the worker fails - a fatal fault in it included (exit code 4) - or its result cannot be read;
     // quietly when this build of cadNative has no operations. A cancel by the user and a time-out are not followed by
@@ -124,7 +124,6 @@ namespace PrePoMax
                 fallbackReason = "the result of the geometry kernel worker could not be read: " + ex.Message;
                 return null;
             }
-            WriteLog(result);
             if (result.Succeeded)
             {
                 MarkQualified(result);
@@ -172,16 +171,6 @@ namespace PrePoMax
                         CadShapeCache.MarkQualified(part.BrepText);
                 }
             }
-        }
-        // The text of the commands as they printed it, each piece with its own line ends, in one write
-        private void WriteLog(CadOperationResult result)
-        {
-            if (_writeOutput == null || result.Log.Length == 0) return;
-            StringBuilder sb = new StringBuilder();
-            foreach (string text in result.Log) sb.Append(text);
-            string log = sb.ToString();
-            if (log.EndsWith("\n")) log = log.Substring(0, log.Length - 1);
-            if (log.Length > 0) _writeOutput(log);
         }
         private void WriteFallback(CadOperationRequest request, string reason)
         {
