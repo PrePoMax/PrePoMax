@@ -102,9 +102,9 @@ namespace CaeMesh
             set
             {
                 ReleaseLiveShape();
-                _cadFileDataHash = null;
                 if (value == null) _cadFileData = null;
                 else _cadFileData = StringCompressor.CompressString(value);
+                _cadFileDataHash = null;
             }
         }
         public bool IsCADPart { get { return _cadFileData != null; } }
@@ -115,9 +115,14 @@ namespace CaeMesh
         {
             get
             {
-                if (_cadFileDataHash == null && _cadFileData != null)
-                    _cadFileDataHash = CadShapeCache.GetTextHash(CADFileData);
-                return _cadFileDataHash;
+                string cadFileDataHash = _cadFileDataHash;
+                string cadFileData = _cadFileData;
+                if (cadFileDataHash == null && cadFileData != null)
+                {
+                    cadFileDataHash = CadShapeCache.GetTextHash(StringCompressor.DecompressString(cadFileData));
+                    if (ReferenceEquals(cadFileData, _cadFileData)) _cadFileDataHash = cadFileDataHash;
+                }
+                return cadFileDataHash;
             }
         }
         /// <summary>

@@ -25,15 +25,18 @@ namespace CaeMesh
     // part dropped without passing through a release only keeps its shape until it is evicted. Nothing here is stored
     // or copied with a part: a part only remembers the hash of its text.
     // A text is read in process only when it is qualified: it came out of a worker package in this session, or the
-    // worker read it with the same reader (ICadTextQualifier). What the worker answered - and a qualifier run that
-    // failed as a whole - is remembered for the session by the hash of the text and the version of the kernel. A
-    // part whose text failed gets no shape. Use never runs the worker: Qualify does, and QualifyInBackground off the
-    // calling thread
+    // worker read it with the same reader (ICadTextQualifier). What the worker answered about a text is remembered for
+    // the session by the hash of the text and the version of the kernel; a part whose text failed gets no shape. A
+    // qualifier run that could not be made (no work directory, a file that could not be written, a cancel, a worker
+    // that does not answer) says nothing about the texts: it is remembered until the model is cleared or for
+    // RunRetryDelayS, during which QualifyInBackground starts no run. Use never runs the worker: Qualify does, and
+    // QualifyInBackground off the calling thread
     public static class CadShapeCache
     {
         // Variables
         public const int MaxNumOfLiveShapes = 64;
         public const long MaxLiveTextLength = 256L * 1024 * 1024;
+        public const int RunRetryDelayS = 30;
         private static readonly object _lock = new object();
         private static readonly Dictionary<string, Entry> _entries = new Dictionary<string, Entry>();
         private static readonly LinkedList<string> _recentlyUsed = new LinkedList<string>();
@@ -41,6 +44,8 @@ namespace CaeMesh
         private static readonly HashSet<string> _qualifiedKeys = new HashSet<string>();
         private static ICadTextQualifier _qualifier;
         private static Task _backgroundQualification;
+        private static string _runError;
+        private static DateTime _runRetryTimeUtc;
         private static long _liveTextLength;
 
 
@@ -56,6 +61,8 @@ namespace CaeMesh
         {
             get { lock (_lock) return _backgroundQualification != null && !_backgroundQualification.IsCompleted; }
         }
+        // Why the last qualifier run could not be made, null after a run that answered
+        public static string RunError { get { lock (_lock) return _runError; } }
 
 
         // Methods
@@ -99,7 +106,7 @@ namespace CaeMesh
             }
         }
         // Asks the worker about every text of the parts it was not asked about yet, in one run, on the calling thread.
-        // A run that fails as a whole is the answer for each of its texts
+        // A run that fails as a whole answers for none of its texts; it is remembered as the run error
         public static void Qualify(IEnumerable<GeometryPart> parts)
         {
             Dictionary<string, string> hashText = new Dictionary<string, string>();
@@ -127,10 +134,16 @@ namespace CaeMesh
             }
             catch (Exception ex)
             {
-                errors = Enumerable.Repeat(ex.Message, texts.Length).ToArray();
+                lock (_lock)
+                {
+                    _runError = ex.Message;
+                    _runRetryTimeUtc = DateTime.UtcNow.AddSeconds(RunRetryDelayS);
+                }
+                return;
             }
             lock (_lock)
             {
+                _runError = null;
                 for (int i = 0; i < textHashes.Length; i++)
                 {
                     string key = GetQualificationKey(textHashes[i]);
@@ -139,28 +152,28 @@ namespace CaeMesh
                 }
             }
         }
-        // Qualify on a thread of the pool; a call while a run is going on starts nothing
+        // Qualify on a thread of the pool; a call while a run is going on, or within RunRetryDelayS of a run that could
+        // not be made, starts nothing
         public static void QualifyInBackground(IEnumerable<GeometryPart> parts)
         {
             GeometryPart[] partArray = parts.ToArray();
             lock (_lock)
             {
                 if (_backgroundQualification != null && !_backgroundQualification.IsCompleted) return;
+                if (_runError != null && DateTime.UtcNow < _runRetryTimeUtc) return;
                 _backgroundQualification = Task.Run(() => Qualify(partArray));
             }
         }
         // Runs the function on the live shape of the part, made first when there is none; the shape is not released
-        // while the function runs. The text is read once, and its hash both decides the qualification and names the
-        // shape, so a text that changes meanwhile is never parsed unqualified
+        // while the function runs. The hash the part keeps decides the qualification and names the shape, so a live
+        // shape is used without reading the text; a text that has to be parsed is read and checked against that hash
+        // first, so a text that changes meanwhile is never parsed unqualified
         public static T Use<T>(GeometryPart part, Func<CadShape, T> function)
         {
             if (part == null) throw new ArgumentNullException(nameof(part));
             if (!part.IsCADPart) throw new CaeException("The part " + part.Name + " has no CAD geometry.");
             //
-            // The part remembers the hash it releases its shape by
-            _ = part.CADFileDataHash;
-            string text = part.CADFileData;
-            string textHash = GetTextHash(text);
+            string textHash = part.CADFileDataHash;
             string error;
             if (!TryGetQualification(textHash, out error))
                 throw new CaeException("The CAD geometry of the part " + part.Name + " is not checked by the geometry " +
@@ -169,7 +182,14 @@ namespace CaeMesh
                 throw new CaeException("The CAD geometry of the part " + part.Name + " cannot be queried: the geometry " +
                                        "kernel worker could not read it (" + error + ").");
             //
-            Entry entry = Acquire(textHash, text);
+            Entry entry = Acquire(textHash, () =>
+            {
+                string text = part.CADFileData;
+                if (text == null || GetTextHash(text) != textHash)
+                    throw new CaeException("The CAD geometry of the part " + part.Name + " changed while it was " +
+                                           "queried.");
+                return text;
+            });
             try
             {
                 return function(entry.Shape);
@@ -191,12 +211,14 @@ namespace CaeMesh
             }
             entry.Shape.Dispose();
         }
-        // The live shapes go; what the worker answered stays for the session
+        // The live shapes go, and a run that could not be made is tried again; what the worker answered about the texts
+        // stays for the session
         public static void Clear()
         {
             List<Entry> released = new List<Entry>();
             lock (_lock)
             {
+                _runError = null;
                 foreach (Entry entry in _entries.Values.ToArray())
                 {
                     Remove(entry);
@@ -205,7 +227,7 @@ namespace CaeMesh
             }
             foreach (Entry entry in released) entry.Shape.Dispose();
         }
-        private static Entry Acquire(string textHash, string text)
+        private static Entry Acquire(string textHash, Func<string> getText)
         {
             Entry entry;
             lock (_lock)
@@ -219,6 +241,7 @@ namespace CaeMesh
                 }
             }
             // Read outside the lock, so queries on other shapes go on meanwhile
+            string text = getText();
             CadShape shape = CadShape.FromBrepText(text);
             List<Entry> evicted = new List<Entry>();
             lock (_lock)

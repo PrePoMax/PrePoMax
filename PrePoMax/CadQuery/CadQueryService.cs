@@ -198,6 +198,10 @@ namespace PrePoMax
             if (!CadShapeCache.TryGetQualification(part, out error))
             {
                 CadShapeCache.QualifyInBackground(GetUnqualifiedParts());
+                string runError = CadShapeCache.RunError;
+                if (runError != null && !CadShapeCache.IsQualifying)
+                    throw new CaeException("The CAD geometry of the part " + part.Name + " could not be checked by " +
+                                           "the geometry kernel worker: " + runError);
                 throw new CaeException("The CAD geometry of the part " + part.Name + " is being checked by the " +
                                        "geometry kernel worker.");
             }
