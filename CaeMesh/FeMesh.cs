@@ -3326,6 +3326,9 @@ namespace CaeMesh
             HashSet<int> freeEdgeIds = new HashSet<int>();
             //
             int neighbourId;
+            int[] cellEdgeNodes;
+            int[] sortedEdgeNodes2 = new int[2];
+            int[] sortedEdgeNodes3 = new int[3];
             surfaceCellIdsHash.Add(cellId);
             notVisitedCellIds.Add(cellId);
             //
@@ -3343,7 +3346,11 @@ namespace CaeMesh
                         for (int i = 0; i < allCellNeighbours[notVisitedCellId].Length; i++)
                         {
                             neighbourId = allCellNeighbours[notVisitedCellId][i];
-                            edgeNodes = cellIdCellIdEdgeNodeIds[notVisitedCellId][i].ToArray();
+                            cellEdgeNodes = cellIdCellIdEdgeNodeIds[notVisitedCellId][i];
+                            if (cellEdgeNodes.Length == 2) edgeNodes = sortedEdgeNodes2;
+                            else if (cellEdgeNodes.Length == 3) edgeNodes = sortedEdgeNodes3;
+                            else edgeNodes = new int[cellEdgeNodes.Length];
+                            Array.Copy(cellEdgeNodes, edgeNodes, cellEdgeNodes.Length);
                             Array.Sort(edgeNodes);
                             // -1 stands for a cell with no neighbour
                             if (neighbourId == -1)
@@ -4858,8 +4865,17 @@ namespace CaeMesh
                     || part.PartType == PartType.SolidAsShell
                     || part.PartType == PartType.Shell)
                 {
-                    // Build a map of cellIds connected to each node
                     cells = part.Visualization.Cells;
+                    if (cells.All(cell => cell.Length == 3) &&
+                        edgeElements.All(element => element.NodeIds.Length == 2 &&
+                                                    element.NodeIds[0] != element.NodeIds[1]))
+                    {
+                        part.Visualization.EdgeCells = GetTriangleEdgeCellsOfEdgeElements(cells, edgeElements);
+                        SplitVisualizationEdgesAndFaces(part, vertexNodeIds);
+                        if (checkForErrors) CheckForFreeAndErrorElementsInCADPart(part);
+                        continue;
+                    }
+                    // Build a map of cellIds connected to each node
                     nodeCellIds.Clear();
                     for (int i = 0; i < cells.Length; i++)
                     {
@@ -4918,6 +4934,40 @@ namespace CaeMesh
                     SplitEdgesByVertices(part, vertexNodeIds);
                 }
             }
+        }
+        // The cell edges of linear triangles that the edge elements of two nodes lie on, in the order of the elements:
+        // each as the first cell that has it gives it
+        private static int[][] GetTriangleEdgeCellsOfEdgeElements(int[][] cells, List<FeElement1D> edgeElements)
+        {
+            int n1;
+            int n2;
+            int[] cell;
+            (int, int) key;
+            Dictionary<(int, int), int[]> keyCellEdge = new Dictionary<(int, int), int[]>(3 * cells.Length / 2 + 1);
+            for (int i = 0; i < cells.Length; i++)
+            {
+                cell = cells[i];
+                for (int j = 0; j < 3; j++)
+                {
+                    n1 = cell[j];
+                    n2 = cell[j == 2 ? 0 : j + 1];
+                    key = n1 < n2 ? (n1, n2) : (n2, n1);
+                    if (!keyCellEdge.ContainsKey(key)) keyCellEdge.Add(key, new int[] { n1, n2 });
+                }
+            }
+            //
+            int[] cellEdge;
+            List<int[]> edgeCells = new List<int[]>();
+            HashSet<(int, int)> addedKeys = new HashSet<(int, int)>();
+            foreach (var element in edgeElements)
+            {
+                n1 = element.NodeIds[0];
+                n2 = element.NodeIds[1];
+                key = n1 < n2 ? (n1, n2) : (n2, n1);
+                if (keyCellEdge.TryGetValue(key, out cellEdge) && addedKeys.Add(key))
+                    edgeCells.Add(new int[] { cellEdge[0], cellEdge[1] });
+            }
+            return edgeCells.ToArray();
         }
         public void SetPartVisualizationModelEdges(BasePart part,
                                                    Dictionary<int, List<int[]>> edgeIdEdgeCells)
