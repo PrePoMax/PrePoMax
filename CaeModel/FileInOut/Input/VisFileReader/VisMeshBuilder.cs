@@ -50,16 +50,21 @@ namespace FileInOut.Input
 
         // Constructor
         public VisMeshBuilder(GeometryMetadata geometryMetadata)
+            : this(geometryMetadata, 0, 0)
+        {
+        }
+        // The numbers of nodes and elements, when they are known, size the maps once
+        public VisMeshBuilder(GeometryMetadata geometryMetadata, int numOfNodes, int numOfElements)
         {
             _geometryMetadata = geometryMetadata;
             _surfaceIdNodeIds = new Dictionary<int, HashSet<int>>();
             _edgeIdNodeIds = new Dictionary<int, HashSet<int>>();
             _vertexNodeIds = new HashSet<int>();
-            _nodes = new Dictionary<int, FeNode>();
-            _elements = new Dictionary<int, FeElement>();
+            _nodes = new Dictionary<int, FeNode>(numOfNodes);
+            _elements = new Dictionary<int, FeElement>(numOfElements);
             _faceTypes = new Dictionary<int, GeomFaceType>();
             _edgeTypes = new Dictionary<int, GeomCurveType>();
-            _elementIdSurfaceId = new Dictionary<int, int>();
+            _elementIdSurfaceId = new Dictionary<int, int>(numOfElements);
             _edgeKeyCount = new Dictionary<(int, int), int>();
             _faceNodeIds = new List<int>();
             _bBox = new BoundingBox();

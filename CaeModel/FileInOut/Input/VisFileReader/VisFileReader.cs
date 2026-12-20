@@ -64,7 +64,8 @@ namespace FileInOut.Input
             if (visData == null) throw new ArgumentNullException(nameof(visData));
             //
             GeometryMetadata sourceGeometryMetadata = GeometryMetadataReader.ReadGeometryText(visData.GeometryText);
-            VisMeshBuilder builder = new VisMeshBuilder(sourceGeometryMetadata);
+            VisMeshBuilder builder = new VisMeshBuilder(sourceGeometryMetadata, visData.NumOfVertices + visData.NumOfNodes,
+                                                        visData.NumOfTriangles + visData.PolylineNodes.Length);
             //
             double[] coordinates = visData.VertexCoordinates;
             for (int i = 0; i < visData.NumOfVertices; i++)
