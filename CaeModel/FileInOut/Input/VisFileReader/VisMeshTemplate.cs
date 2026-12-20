@@ -19,7 +19,7 @@ namespace FileInOut.Input
     // It is only read, so the copies may be made on several threads at once
     public class VisMeshTemplate
     {
-        // Variables
+        // Variables                                                                                                                
         private readonly FeMesh _mesh;
         private readonly Dictionary<string, Dictionary<int, int>> _partLocalFaceIdSourceFaceId;
         private readonly Dictionary<string, Dictionary<int, int>> _partLocalEdgeIdSourceEdgeId;
@@ -28,7 +28,7 @@ namespace FileInOut.Input
         private readonly double _tolerance;
 
 
-        // Constructor
+        // Constructor                                                                                                              
         internal VisMeshTemplate(FeMesh mesh, Dictionary<string, Dictionary<int, int>> partLocalFaceIdSourceFaceId,
                                  Dictionary<string, Dictionary<int, int>> partLocalEdgeIdSourceEdgeId,
                                  string metadataSignature, double[] nodeCoordinates, double tolerance)
@@ -42,7 +42,7 @@ namespace FileInOut.Input
         }
 
 
-        // Methods
+        // Methods                                                                                                                  
         // The mesh of the placement whose metadata and nodes are given, or null when it is no placement of this one
         internal FeMesh CreateMesh(GeometryMetadata geometryMetadata, string metadataSignature, double[] nodeCoordinates)
         {

@@ -25,7 +25,7 @@ namespace PrePoMax
     // a part gets does not depend on the threads
     internal sealed class CadPartMeshes : IDisposable
     {
-        // Variables
+        // Variables                                                                                                                
         private readonly ICadPartList _parts;
         private readonly int[] _order;
         private readonly int _windowSize;
@@ -38,12 +38,12 @@ namespace PrePoMax
         private double _waitSeconds;
 
 
-        // Properties
+        // Properties                                                                                                               
         // The time the adding of the parts waited for meshes that were not built yet
         public double WaitSeconds { get { return _waitSeconds; } }
 
 
-        // Constructor
+        // Constructor                                                                                                              
         public CadPartMeshes(ICadPartList parts, int[] order, int windowSize)
         {
             _parts = parts;
@@ -59,7 +59,7 @@ namespace PrePoMax
         }
 
 
-        // Methods
+        // Methods                                                                                                                  
         public CadPartMesh Take(int partIndex)
         {
             int position = Array.IndexOf(_order, partIndex, _nextPosition);
