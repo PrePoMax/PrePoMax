@@ -116,6 +116,8 @@ namespace PrePoMax
             {
                 data = _parts.GetData(partIndex);
                 if (data.VisData != null) mesh = FileInOut.Input.VisFileReader.ReadFromVisData(data.VisData);
+                if (mesh != null && mesh.Parts.Count > 0 && mesh.Parts.GetValueByIndex(0) is GeometryPart part)
+                    part.CADFileData = data.BrepText;
             }
             catch (Exception ex)
             {

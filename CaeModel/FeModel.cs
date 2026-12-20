@@ -2180,7 +2180,8 @@ namespace CaeModel
             //
             return ImportCADGeometry(mesh, updateNodeIdElementIds);
         }
-        private string[] ImportCADGeometry(FeMesh mesh, bool updateNodeIdElementIds)
+        // A mesh whose part already holds its CAD text
+        public string[] ImportCADGeometry(FeMesh mesh, bool updateNodeIdElementIds)
         {
             if (mesh.Parts.GetValueByIndex(0) is GeometryPart gp) gp.SmoothShaded = true;
             //

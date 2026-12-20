@@ -3362,6 +3362,9 @@ namespace PrePoMax
                                       {
                                           CadPartMesh taken = partMesh;
                                           partMesh = null;
+                                          if (taken.Mesh != null && taken.Mesh.Parts.Count > 0)
+                                              return ImportCADPartVisualization(taken.Mesh,
+                                                  mesh => _model.ImportCADGeometry(mesh, false));
                                           return ImportCADPartVisualization(taken.Mesh, taken.BrepText);
                                       },
                                       null);
