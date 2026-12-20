@@ -30,7 +30,8 @@ namespace FileInOut.Input
         private readonly Dictionary<int, GeomFaceType> _faceTypes;
         private readonly Dictionary<int, GeomCurveType> _edgeTypes;
         private readonly Dictionary<int, int> _elementIdSurfaceId;
-        private readonly CompareIntArray _comparer;
+        private readonly Dictionary<(int, int), int> _edgeKeyCount;
+        private readonly List<int> _faceNodeIds;
         private BoundingBox _bBox;
         private int _offsetNodeId;
         private int _offsetElementId;
@@ -40,10 +41,6 @@ namespace FileInOut.Input
         private int _numOfFaceNodes;
         private int _internalEdgeId;
         private HashSet<int> _triangleNodeIds;
-        private Dictionary<int, FeNode> _surfaceNodes;
-        private HashSet<int[]> _freeEdgeKeys;
-        private HashSet<int[]> _triangleEdgeKeys;
-        private Dictionary<int[], int[]> _edgeKeyCount;
         private HashSet<int> _edgeNodeIds;
 
 
@@ -63,7 +60,8 @@ namespace FileInOut.Input
             _faceTypes = new Dictionary<int, GeomFaceType>();
             _edgeTypes = new Dictionary<int, GeomCurveType>();
             _elementIdSurfaceId = new Dictionary<int, int>();
-            _comparer = new CompareIntArray();
+            _edgeKeyCount = new Dictionary<(int, int), int>();
+            _faceNodeIds = new List<int>();
             _bBox = new BoundingBox();
             _offsetNodeId = 0;
             _offsetElementId = 0;
@@ -103,27 +101,23 @@ namespace FileInOut.Input
             _numOfFaceNodes = 0;
             // Some triangles might be missing - use only trinagle nodes for surface definition - fix geometry problems
             _triangleNodeIds = new HashSet<int>();
-            _surfaceNodes = new Dictionary<int, FeNode>();
-            _freeEdgeKeys = new HashSet<int[]>(_comparer);
-            _triangleEdgeKeys = new HashSet<int[]>(_comparer);
+            _faceNodeIds.Clear();
+            _edgeKeyCount.Clear();
         }
         public void AddFaceNode(int id, double x, double y, double z)
         {
-            AddNode(id + _offsetNodeId, x, y, z, _surfaceNodes);
+            AddNode(id + _offsetNodeId, x, y, z, _nodes);
+            _faceNodeIds.Add(id + _offsetNodeId);
         }
         public void EndFaceNodes(int numOfNodes)
         {
-            _nodes.AddRange(_surfaceNodes);
             _numOfFaceNodes = numOfNodes;
         }
         public void BeginTriangles()
         {
-            _edgeKeyCount = new Dictionary<int[], int[]>(_comparer);
         }
         public void AddTriangle(int id, int n1, int n2, int n3)
         {
-            int[] key;
-            int[] count;
             int[] nodeIds = new int[3];
             nodeIds[0] = n1 + _offsetNodeId;
             if (_reverse)
@@ -142,27 +136,22 @@ namespace FileInOut.Input
             //
             _elements.Add(element.Id, element);
             //
-            key = nodeIds[0] < nodeIds[1] ? new int[] { nodeIds[0], nodeIds[1] } : new int[] { nodeIds[1], nodeIds[0] };
-            if (_edgeKeyCount.TryGetValue(key, out count)) count[0]++;
-            else _edgeKeyCount[key] = new int[] { 1 };
-            //
-            key = nodeIds[1] < nodeIds[2] ? new int[] { nodeIds[1], nodeIds[2] } : new int[] { nodeIds[2], nodeIds[1] };
-            if (_edgeKeyCount.TryGetValue(key, out count)) count[0]++;
-            else _edgeKeyCount[key] = new int[] { 1 };
-            //
-            key = nodeIds[2] < nodeIds[0] ? new int[] { nodeIds[2], nodeIds[0] } : new int[] { nodeIds[0], nodeIds[2] };
-            if (_edgeKeyCount.TryGetValue(key, out count)) count[0]++;
-            else _edgeKeyCount[key] = new int[] { 1 };
+            CountEdgeKey(GetEdgeKey(nodeIds[0], nodeIds[1]));
+            CountEdgeKey(GetEdgeKey(nodeIds[1], nodeIds[2]));
+            CountEdgeKey(GetEdgeKey(nodeIds[2], nodeIds[0]));
+        }
+        private void CountEdgeKey((int, int) key)
+        {
+            int count;
+            if (_edgeKeyCount.TryGetValue(key, out count)) _edgeKeyCount[key] = count + 1;
+            else _edgeKeyCount.Add(key, 1);
+        }
+        private static (int, int) GetEdgeKey(int nodeId1, int nodeId2)
+        {
+            return nodeId1 < nodeId2 ? (nodeId1, nodeId2) : (nodeId2, nodeId1);
         }
         public void EndTriangles(int numOfTriangles)
         {
-            foreach (var entry in _edgeKeyCount)
-            {
-                if (entry.Value[0] == 1) _freeEdgeKeys.Add(entry.Key);
-                _triangleEdgeKeys.Add(entry.Key);
-            }
-            _edgeKeyCount = null;
-            //
             for (int j = 1; j <= numOfTriangles; j++) _elementIdSurfaceId[_offsetElementId + j] = _surfaceId;
             _offsetElementId += numOfTriangles;
         }
@@ -184,7 +173,7 @@ namespace FileInOut.Input
                                 values[0] == "Internal";
             //
             int id;
-            int[] key;
+            int edgeKeyCount;
             int[] segmentNodeIds;
             LinearBeamElement element;
             _edgeNodeIds.Clear();
@@ -199,14 +188,14 @@ namespace FileInOut.Input
                 // Only the segments of the polyline are edge elements. A face the kernel triangulated only in
                 // part has free triangle edges that join polyline nodes far apart, and as edge elements they
                 // close loops along the edge that split it into overlapping visualization edges
-                if (segmentNodeIds[0] != segmentNodeIds[1])
+                if (segmentNodeIds[0] != segmentNodeIds[1] &&
+                    _edgeKeyCount.TryGetValue(GetEdgeKey(segmentNodeIds[0], segmentNodeIds[1]), out edgeKeyCount))
                 {
-                    key = segmentNodeIds[0] < segmentNodeIds[1] ? new int[] { segmentNodeIds[0], segmentNodeIds[1] } :
-                          new int[] { segmentNodeIds[1], segmentNodeIds[0] };
-                    if (_freeEdgeKeys.Contains(key) || (internalEdge && _triangleEdgeKeys.Contains(key)))
+                    if (edgeKeyCount == 1 || internalEdge)
                     {
                         id = _internalEdgeId + _offsetElementId;
-                        element = new LinearBeamElement(id, key);
+                        element = new LinearBeamElement(id, new int[] { Math.Min(segmentNodeIds[0], segmentNodeIds[1]),
+                                                                        Math.Max(segmentNodeIds[0], segmentNodeIds[1]) });
                         _elements.Add(element.Id, element);
                         _internalEdgeId++;
                     }
@@ -232,7 +221,11 @@ namespace FileInOut.Input
         {
             _offsetNodeId += _numOfFaceNodes;
             // Remove missing nodes from edge node ids - fix geometry problems
-            HashSet<int> missingNodes = new HashSet<int>(_surfaceNodes.Keys.Except(_triangleNodeIds));
+            HashSet<int> missingNodes = new HashSet<int>();
+            foreach (int nodeId in _faceNodeIds)
+            {
+                if (!_triangleNodeIds.Contains(nodeId)) missingNodes.Add(nodeId);
+            }
             if (missingNodes.Count > 0)
             {
                 foreach (var entry in _edgeIdNodeIds) entry.Value.ExceptWith(missingNodes);
@@ -246,9 +239,8 @@ namespace FileInOut.Input
             }
             //
             _triangleNodeIds = null;
-            _surfaceNodes = null;
-            _freeEdgeKeys = null;
-            _triangleEdgeKeys = null;
+            _faceNodeIds.Clear();
+            _edgeKeyCount.Clear();
         }
         // Mesh
         public FeMesh CreateMesh()
