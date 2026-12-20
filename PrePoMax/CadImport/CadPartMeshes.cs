@@ -26,6 +26,7 @@ namespace PrePoMax
     internal sealed class CadPartMeshes : IDisposable
     {
         // Variables                                                                                                                
+        private const int MaxCopiesPerWindowPart = 4;
         private readonly ICadPartList _parts;
         private readonly int[] _order;
         private readonly int _windowSize;
@@ -123,10 +124,17 @@ namespace PrePoMax
                 for (int i = _nextToStart; i < position; i++) SkipUnstarted(i);
                 _nextToStart = position;
             }
-            while (_nextToStart < _order.Length && _nextToStart < position + _windowSize)
+            int numOfFullBuilds = 0;
+            for (int i = position; i < _nextToStart; i++)
+            {
+                if (_templatePositions[i] < 0) numOfFullBuilds++;
+            }
+            while (_nextToStart < _order.Length && numOfFullBuilds < _windowSize &&
+                   _nextToStart < position + MaxCopiesPerWindowPart * _windowSize)
             {
                 int partIndex = _order[_nextToStart];
                 int templatePosition = _templatePositions[_nextToStart];
+                if (templatePosition < 0) numOfFullBuilds++;
                 if (templatePosition >= 0)
                 {
                     _tasks[_nextToStart] = GetTemplate(templatePosition).Task.ContinueWith(template =>
