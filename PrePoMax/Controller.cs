@@ -3362,10 +3362,11 @@ namespace PrePoMax
                                       {
                                           CadPartMesh taken = partMesh;
                                           partMesh = null;
+                                          string partName = parts[partIndices[i]].LegacyName;
                                           if (taken.Mesh != null && taken.Mesh.Parts.Count > 0)
-                                              return ImportCADPartVisualization(taken.Mesh,
+                                              return ImportCADPartVisualization(taken.Mesh, partName,
                                                   mesh => _model.ImportCADGeometry(mesh, false));
-                                          return ImportCADPartVisualization(taken.Mesh, taken.BrepText);
+                                          return ImportCADPartVisualization(taken.Mesh, partName, taken.BrepText);
                                       },
                                       null);
         }
@@ -4120,21 +4121,27 @@ namespace PrePoMax
         }
         private string[] ImportBrepPartVisualization(string brepFileName, FeMesh visualizationMesh)
         {
-            return ImportCADPartVisualization(visualizationMesh,
+            return ImportCADPartVisualization(visualizationMesh, FileCadPartSource.GetLegacyName(brepFileName),
                                               mesh => _model.ImportGeometryFromBrepFile(mesh, brepFileName, false));
         }
-        private string[] ImportCADPartVisualization(FeMesh visualizationMesh, string cadFileData)
+        private string[] ImportCADPartVisualization(FeMesh visualizationMesh, string partName, string cadFileData)
         {
-            return ImportCADPartVisualization(visualizationMesh,
+            return ImportCADPartVisualization(visualizationMesh, partName,
                                               mesh => _model.ImportGeometryFromCADFileData(mesh, cadFileData, false));
         }
-        private string[] ImportCADPartVisualization(FeMesh visualizationMesh, Func<FeMesh, string[]> importGeometry)
+        private string[] ImportCADPartVisualization(FeMesh visualizationMesh, string partName,
+                                                    Func<FeMesh, string[]> importGeometry)
         {
             if (visualizationMesh == null)
             {
                 MessageBoxes.ShowError("Importing brep file failed.");
                 return null;
             }
+            // A shape none of whose faces could be triangulated, such as a face of no area bounded only by a
+            // degenerated edge, gives a visualization without a part
+            if (visualizationMesh.Parts.Count == 0)
+                throw new CaeException("The part " + partName + " could not be imported: none of its faces could be " +
+                                       "triangulated, so it has nothing to show.");
             //
             string[] addedPartNames = importGeometry(visualizationMesh);
             if (addedPartNames.Length == 0)
