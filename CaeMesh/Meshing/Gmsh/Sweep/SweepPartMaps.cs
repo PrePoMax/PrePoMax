@@ -39,6 +39,8 @@ namespace CaeMesh
         private Dictionary<int, Dictionary<long, Vec3D>> _partIdEdgeVertexTangents;
         private Dictionary<int, HashSet<int>[]> _partIdVertexEdgeIds;
         private Dictionary<int, int[][]> _partIdEdgeIdVertexPositions;
+        private Dictionary<int, HashSet<int>> _partIdVertexNodeIdSet;
+        private Dictionary<int, int[][]> _partIdEdgeIdVertexNodeIds;
 
 
         // Constructors
@@ -60,6 +62,8 @@ namespace CaeMesh
             _partIdEdgeVertexTangents = new Dictionary<int, Dictionary<long, Vec3D>>();
             _partIdVertexEdgeIds = new Dictionary<int, HashSet<int>[]>();
             _partIdEdgeIdVertexPositions = new Dictionary<int, int[][]>();
+            _partIdVertexNodeIdSet = new Dictionary<int, HashSet<int>>();
+            _partIdEdgeIdVertexNodeIds = new Dictionary<int, int[][]>();
         }
 
 
@@ -118,6 +122,36 @@ namespace CaeMesh
             else edgeIdVertexPositions = _partIdEdgeIdVertexPositions[part.PartId];
             //
             return part.Visualization.GetFreeEdgeLoops(surfaceIds, vertexEdgeIds, edgeIdVertexPositions);
+        }
+        /// <summary>
+        /// The vertices lying on the given edges of the part, the set VisualizationData.GetVertexNodeIdsForEdgeIds gives,
+        /// gathered from the vertices of every edge found the first time the edge is asked for.
+        /// </summary>
+        public HashSet<int> GetVertexNodeIdsForEdgeIds(BasePart part, IEnumerable<int> edgeIds)
+        {
+            VisualizationData vis = part.Visualization;
+            HashSet<int> vertexNodeIdSet;
+            int[][] edgeIdVertexNodeIds;
+            if (!_partIdVertexNodeIdSet.TryGetValue(part.PartId, out vertexNodeIdSet))
+            {
+                vertexNodeIdSet = new HashSet<int>(vis.VertexNodeIds);
+                _partIdVertexNodeIdSet.Add(part.PartId, vertexNodeIdSet);
+                _partIdEdgeIdVertexNodeIds.Add(part.PartId, new int[vis.EdgeCellIdsByEdge.Length][]);
+            }
+            edgeIdVertexNodeIds = _partIdEdgeIdVertexNodeIds[part.PartId];
+            //
+            HashSet<int> vertexNodeIds = new HashSet<int>();
+            foreach (var edgeId in edgeIds)
+            {
+                if (edgeIdVertexNodeIds[edgeId] == null)
+                {
+                    HashSet<int> edgeVertexNodeIds = vis.GetNodeIdsForEdgeId(edgeId);
+                    edgeVertexNodeIds.IntersectWith(vertexNodeIdSet);
+                    edgeIdVertexNodeIds[edgeId] = edgeVertexNodeIds.ToArray();
+                }
+                vertexNodeIds.UnionWith(edgeIdVertexNodeIds[edgeId]);
+            }
+            return vertexNodeIds;
         }
         /// <summary>
         /// The vertices of an edge, as the visualization gives them, found the first time the edge is asked for. The

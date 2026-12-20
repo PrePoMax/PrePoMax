@@ -4987,7 +4987,7 @@ namespace CaeModel
             VisualizationData vis = part.Visualization;
             Dictionary<int, HashSet<int>> vertexIdEdgeIds = maps.GetVertexIdEdgeIds(part);
             HashSet<int> chainEdgeIds = new HashSet<int>();
-            foreach (var vertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()).OrderBy(id => id))
+            foreach (var vertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds).OrderBy(id => id))
             {
                 foreach (var edgeId in vertexIdEdgeIds[vertexId].OrderBy(id => id))
                 {
@@ -6046,11 +6046,11 @@ namespace CaeModel
             Dictionary<int, double> vertexIdChainLength = new Dictionary<int, double>();
             List<int[]> chainStartEdgeVertexIds = new List<int[]>();
             BoundingBox sourceBox = new BoundingBox();
-            foreach (var vertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()))
+            foreach (var vertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds))
                 sourceBox.IncludeCoor(_geometry.Nodes[vertexId].Coor);
             double sourceDiagonal = sourceBox.GetDiagonal();
             HashSet<int> targetVertexIds = vis.GetVertexNodeIdsForSurfaceIds(targetSurfaceIds);
-            foreach (var vertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()).OrderBy(id => id))
+            foreach (var vertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds).OrderBy(id => id))
             {
                 foreach (var edgeId in vertexIdEdgeIds[vertexId].OrderBy(id => id))
                 {
@@ -6773,7 +6773,7 @@ namespace CaeModel
             HashSet<int> sourceEdgeIds = vis.GetEdgeIdsForSurfaceIds(sourceSurfaceIds.ToArray());
             Dictionary<int, HashSet<int>> vertexIdEdgeIds = maps.GetVertexIdEdgeIds(part);
             HashSet<int> chainEdgeIdSet = new HashSet<int>();
-            foreach (var vertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()).OrderBy(id => id))
+            foreach (var vertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds).OrderBy(id => id))
             {
                 foreach (var edgeId in maps.GetOrderedVertexEdgeIds(part, vertexId))
                 {
@@ -6915,7 +6915,7 @@ namespace CaeModel
             double minCosine = Math.Cos(_layerEdgeChainAngle * Math.PI / 180);
             //
             HashSet<int> reachedEdgeIds = new HashSet<int>();
-            foreach (var startVertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()).OrderBy(id => id))
+            foreach (var startVertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds).OrderBy(id => id))
             {
                 foreach (var startEdgeId in vertexIdEdgeIds[startVertexId].OrderBy(id => id))
                 {
@@ -7281,7 +7281,7 @@ namespace CaeModel
             HashSet<int> sourceEdgeIds = vis.GetEdgeIdsForSurfaceIds(sourceSurfaceIds.ToArray());
             Dictionary<int, HashSet<int>> vertexIdEdgeIds = maps.GetVertexIdEdgeIds(part);
             int[][] edgeIdSurfaceIds = maps.GetEdgeIdSurfaceIds(part);
-            foreach (var vertexId in vis.GetVertexNodeIdsForEdgeIds(sourceEdgeIds.ToArray()))
+            foreach (var vertexId in maps.GetVertexNodeIdsForEdgeIds(part, sourceEdgeIds))
             {
                 foreach (var edgeId in vertexIdEdgeIds[vertexId])
                 {
