@@ -23,7 +23,8 @@ Frame of both files
 Request payload
   follow-up block
     i32 num_of_split_faces    i32 divide_after    i32 import_form    i32 secondary_import_form
-    i32 count_bodies          i32 count_input_bodies    i32 no_history
+    i32 count_bodies          i32 count_input_bodies    i32 want_history (2 the history; 0 or 1 none - it was
+                                                        no_history, 0 history, 1 none, before it was turned round)
     f64 linear deflection     i32 relative        f64 angular deflection
   u32 number of inputs, then per input
     i32 role (cadn_op_input_role)   i32 key (the caller's, a part id)
@@ -52,10 +53,16 @@ Result payload
     i32 input   i32 output   i32 entity kind (cadn_entity_kind)   i32 completeness (0 none, 1 partial, 2 complete)
     vec<i32> offsets (number of old ids + 1, from 0, not decreasing, the last = the number of new ids)
     vec<i32> new ids   vec<i32> states (one per old id)   vec<i32> generated ids
+  u32 number of files, then per file (the files the command wrote, CADN_KEY_COMMAND_LINE only; 0 otherwise)
+    str32 name (as the command was given it)   u8 text mode (0 the bytes as they are, 1 written in text mode)
+    str64 bytes
 
 Checks of the readers, before anything is exposed: the magic, the version, the payload length against the file
 size, the checksum, every count and length against the bytes left, the enumerations (input roles, parameter types,
 output roles, divided flags, import forms, log levels, array ids, flags 0 or 1), every key and array id once, the
 follow-up block (as cadn_op_request_set_follow_up checks it), the preview point count against the polyline
-lengths, the shape of every history table and its output index, no byte left after the last field, and then each
-embedded package with all the checks of cadn_assembly_read_package. Any failure: CADN_ERROR_FILE, no object.
+lengths, the shape of every history table and its output index, the text mode flag of every file, no byte left
+after the last field (the files section is the last), and then each embedded package with all the checks of
+cadn_assembly_read_package. Any failure: CADN_ERROR_FILE, no object. Not checked: the input index of a history
+table and its new and generated ids against the entity counts of the input and the output texts, which the reader
+does not read - a reader checks them before it indexes with them.

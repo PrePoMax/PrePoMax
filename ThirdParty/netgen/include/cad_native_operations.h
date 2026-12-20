@@ -132,7 +132,11 @@ typedef enum cadn_op_key
        are found by the names the arguments give (a missing one is a missing file, as on disk), the files the
        command writes come back as the result's files (cadn_op_result_get_file) and nothing is written to disk but
        a STEP file. The result has outputs and side data as with typed keys */
-    CADN_KEY_COMMAND_LINE = 60
+    CADN_KEY_COMMAND_LINE = 60,
+    /* ints, 1: 1 hands every piece of the text the operation prints to the log callback as well, the moment it is
+       printed, on the calling thread (no lock of the library held); the result keeps it all the same. Used by the
+       commands of NetGenMesher.exe, which print it to stdout and stderr as the old exe did */
+    CADN_KEY_STREAM_LOG = 61
 } cadn_op_key;
 
 /* What PrePoMax does with an output once the command and the division after it are done */
@@ -144,11 +148,16 @@ typedef enum cadn_op_import_form
     CADN_IMPORT_AUTO = 3,                /* ReplaceSplitGeometryPart: PART when the vis counts at most one solid or
                                             fails, else COMPOUND (F4) */
     CADN_IMPORT_PARTS_OF_ASSEMBLY = 4,   /* SplitAssembly(BREP_ASSEMBLY_SPLIT_TO_PARTS, 1) and a vis per part (offset) */
-    CADN_IMPORT_KEPT_SOLIDS = 5          /* REMOVE_COMPOUND_FACES: COMPOUND for more than one kept solid, PART for
-                                            one, NONE for none (F6, F4, F7) */
+    CADN_IMPORT_KEPT_SOLIDS = 5          /* REMOVE_COMPOUND_FACES as DeleteCompoundPartFaces decides: the kept solids
+                                            are the solids of the input shape less the opened (CADN_OP_ARRAY_OPENED)
+                                            and the removed ones (CADN_OP_ARRAY_REMOVED); more than one: AUTO when
+                                            count_bodies is set (a compound with cell sub parts, F4: PART when the
+                                            vis counts one solid or fails), else COMPOUND (F6); one: PART (F7);
+                                            none: NONE. For another operation or output: by the solids of the text */
 } cadn_op_import_form;
 
 /* The follow-up block */
+#define CADN_OP_WANT_HISTORY 2
 typedef struct cadn_op_follow_up
 {
     int32_t struct_size;
@@ -161,9 +170,12 @@ typedef struct cadn_op_follow_up
     int32_t count_bodies;                /* 1: the solid and shell counts of the vis of every output's text, before its
                                             import, as TryGetSplitGeometryBodyCounts counts them (F4, F5) */
     int32_t count_input_bodies;          /* 1: the same counts of input 0 (TryGetSplitGeometryPartBodyCounts, F5) */
-    int32_t no_history;                  /* 0: the history of the operation (cadn_op_result_get_history); 1: none.
-                                            The history costs a reading of every input and output text and a
-                                            geometric comparison, about as long as the operation on large shapes */
+    int32_t want_history;                /* CADN_OP_WANT_HISTORY (2): the history of the operation
+                                            (cadn_op_result_get_history); 0 or 1: none (count 0). The history costs a
+                                            reading of every input and output text and a geometric comparison, about
+                                            as long as the operation on large shapes, so it is made only when asked.
+                                            The field was no_history (0 history, 1 none) in the first version: a
+                                            request of that version gets no history either way */
     cadn_vis_parameters vis;             /* the visualization of every import */
 } cadn_op_follow_up;
 
@@ -219,7 +231,9 @@ CADN_API cadn_status CADN_CALL cadn_op_request_read(const char* file_name, cadn_
    have crashed. By the rule of gate B this is for operations that neither triangulate, check, heal nor
    run a boolean (exports, remove solids, previews without booleans, a request without follow-ups); the worker is the
    default for the rest. progress is called with the stage of the follow-ups; a non-zero return cancels (no result,
-   CADN_ERROR_CANCELLED). The log text goes into the result and not to the log callback. */
+   CADN_ERROR_CANCELLED). The log text goes into the result and not to the log callback (CADN_KEY_STREAM_LOG sends
+   it to the callback as well); a call that gives no result (a fault, a cancel) hands the text printed until then
+   to the callback before it returns, so what ran last can be seen. */
 CADN_API cadn_status CADN_CALL cadn_op_run(cadn_op_request request, cadn_progress_callback progress, void* user_data,
                                            cadn_op_result* result);
 
@@ -227,8 +241,12 @@ CADN_API cadn_status CADN_CALL cadn_op_run(cadn_op_request request, cadn_progres
 typedef struct cadn_op_result_info
 {
     int32_t operation;                   /* cadn_operation */
-    int32_t status;                      /* CADN_OK, CADN_ERROR_OPERATION_FAILED (the command ended with exit code 1),
-                                            CADN_ERROR_ACCESS_VIOLATION, CADN_ERROR_OCCT, CADN_ERROR_INTERNAL */
+    int32_t status;                      /* CADN_OK; CADN_ERROR_OPERATION_FAILED (the command ended with exit code 1,
+                                            or a follow-up failed); CADN_ERROR_INVALID_ARGUMENT or CADN_ERROR_FILE (an
+                                            argument or a file the library checks on its own, as a parameter of the
+                                            wrong type or a STEP target without a name); CADN_ERROR_OCCT (a
+                                            Standard_Failure); CADN_ERROR_INTERNAL (another exception). Never
+                                            CADN_ERROR_ACCESS_VIOLATION: a fault gives no result */
     int32_t exit_code;                   /* the exit code the command would have ended with: 0 or 1 */
     int32_t num_of_outputs;
     int32_t num_of_log_entries;
@@ -285,15 +303,24 @@ CADN_API cadn_status CADN_CALL cadn_op_result_get_preview(cadn_op_result result,
    the BuildEntityMaps order of the input as read from its text) the ids it became in an output (ids in the order of
    that output's FINAL text read back) and its state; and the output entities no input entity became.
    state: 0 kept (one new id, the same entity), 1 modified (new ids, possibly several), 2 deleted (no new id),
-   3 unknown (the operation does not trace it). completeness: 0 none (the table is empty), 1 partial (an entity
-   without samples is unknown, or an offset: its patches lie off the faces they came from and come out generated),
+   3 unknown (not traced: an entity without samples has no new ids; one that cannot be told apart from another
+   old entity it lies on has the new ids it may have become). completeness: 0 none (the table is empty), 1 partial
+   (an entity is unknown, or an offset: its patches lie off the faces they came from and come out generated),
    2 complete.
    How: every step goes through text, so entities are matched by geometry over the whole chain - one lies on the
-   other (a point inside a face's boundary on the other face, same surface, parallel normal; a point of an edge on
-   the other edge; a point inside a solid in the other solid); kept = the only match both ways with the same type,
-   size, centre, box and orientation (a solid only when all its faces are kept); a transform maps by index, every
-   entity modified (moved), composed with the geometric history of its follow-ups. A table is per output: in a
-   table "deleted" means "not in this output" (a piece or a pattern copy is another output). */
+   other (a point inside a face's boundary on the other face, same surface, normal pointing the same way; a point
+   of an edge on the other edge; a point inside a solid in the other solid). The solids are matched first; the
+   faces and edges of solids that all have a match are matched only against the faces and edges of the solids
+   those became, so coincident faces and edges of two touching solids are not mixed. Kept = the only match both
+   ways with the same type, size, centre, box and orientation (a solid only when all its faces are kept); a face
+   turned inside out is modified to its look-alike; a transform maps by index, every entity modified (moved),
+   composed with the geometric history of its follow-ups. A table is per output: in a table "deleted" means "not
+   in this output" (a piece or a pattern copy is another output).
+   What complete guarantees: every old entity got a state by these rules and none of them was found ambiguous. It
+   does not prove the geometry: "kept" is decided by type, area, centre, box and the normal at the samples, so a
+   face changed inside its boundary in a way that keeps all of them (inner loops moved symmetrically) is reported
+   kept. The ids are not checked against the output's entity counts when a result is read: a reader indexes with
+   them only after checking them. */
 typedef enum cadn_history_state { CADN_HISTORY_KEPT = 0, CADN_HISTORY_MODIFIED = 1, CADN_HISTORY_DELETED = 2,
                                   CADN_HISTORY_UNKNOWN = 3 } cadn_history_state;
 typedef struct cadn_op_history

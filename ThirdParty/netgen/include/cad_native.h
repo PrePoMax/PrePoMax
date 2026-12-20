@@ -10,19 +10,27 @@
  * - Signals: every call installs OpenCASCADE's structured exception translator on the calling thread for the time of
  *   the call (OSD::SetThreadLocalSignal, floating point traps off) and restores the translator and the floating point
  *   control word of the thread when it returns, so an access violation becomes an exception instead of ending the
- *   process. Not contained: a stack overflow ends the process, and a truncated or NaN filled brep text can hang
- *   OpenCASCADE (gate B of Dev/Plans/Geometry/Kernel_Log.md); text that may be damaged is read in the worker process.
- * - Fatal faults: a vectored exception handler counts every access violation, in-page error, illegal or privileged
- *   instruction and stack overflow whose address lies in a TK*.dll, cadNative.dll, nglib.dll or NetGenMesher.exe, or
- *   in the C runtime while a call of the library runs - on any thread, the threads of OpenCASCADE's pool included,
- *   and whoever caught it afterwards (OpenCASCADE, PrePoMaxCad or the library itself). A call during which the count
- *   moved returns CADN_ERROR_ACCESS_VIOLATION whatever it would have returned, and an import keeps no assembly and
- *   no package: the process must be treated as damaged. A fault of a call on another thread at the same time fails
- *   this call too. cadn_get_fault_count reads the count.
- * - Process wide state the library changes: the vectored exception handler (installed at the first call), the
- *   printers of the default messenger of its OpenCASCADE (replaced at the first call, see cadn_set_log_callback),
- *   the log sink of PrePoMaxCad (set when the library is loaded), and the size of the default thread pool, only
- *   through cadn_init. The translator and the floating point control word are per thread and restored.
+ *   process. Not contained: a truncated or NaN filled brep text can hang OpenCASCADE (gate B of
+ *   Dev/Plans/Geometry/Kernel_Log.md); text that may be damaged is read in the worker process.
+ * - Fatal faults: a vectored exception handler counts every structured exception the legacy exe died of - access
+ *   violation, in-page error, illegal or privileged instruction, stack overflow, integer divide by zero, integer
+ *   overflow, array bounds, misalignment, a non-continuable exception or an invalid disposition - whose address lies
+ *   in a TK*.dll, cadNative.dll, nglib.dll, pthreadVC2.dll, zlib.dll or NetGenMesher.exe, or in the C runtime (and
+ *   OpenMP) while a call of the library runs - on any thread, the threads of OpenCASCADE's pool included, and
+ *   whoever caught it afterwards (OpenCASCADE, PrePoMaxCad or the library itself). The modules are taken at the first
+ *   call and every one loaded later is added by the loader's notification. A call during which the count moved
+ *   returns CADN_ERROR_ACCESS_VIOLATION whatever it would have returned: the handles it gave out are released and
+ *   its output variables set to null, the files it wrote are deleted, and an import keeps no assembly and no
+ *   package; the process must be treated as damaged. A fault of a call on another thread at the same time fails
+ *   this call too. When the list of the modules cannot be taken the counter is not installed and every call fails
+ *   with CADN_ERROR_INTERNAL until it is. A stack overflow is counted like the others when the thread survives it
+ *   (the call fails and the thread gets its guard page back); one on a thread without a guard of the library, or a
+ *   second one before the guard page is back, ends the process. cadn_get_fault_count reads the count.
+ * - Process wide state the library changes: the vectored exception handler and a loader notification (installed
+ *   at the first call, removed when the library is unloaded with FreeLibrary), the printers of the default messenger
+ *   of its OpenCASCADE (replaced at the first call, see cadn_set_log_callback), the log sink of PrePoMaxCad (set when
+ *   the library is loaded), and the size of the default thread pool, only through cadn_init. The translator and the
+ *   floating point control word are per thread and restored.
  * - Objects are opaque handles: a shape (cadn_shape), the result of an operation (cadn_result), and later a
  *   visualization (cadn_vis) and an assembly import (cadn_assembly). A handle is a number registered in the library,
  *   not a pointer: a released, never created or foreign handle, or one of another kind, gives
@@ -103,8 +111,10 @@ typedef struct cadn_assembly_s* cadn_assembly;
    made the call into the library, during that call, with no lock of the library held: calls on several threads may
    call it at the same time, so it must be thread safe. The text of an import comes part after part in order. The
    message is valid only during the call. The callback should not call the library; it may wait for other threads,
-   since nothing of the library is locked while it runs. Text OpenCASCADE sends from its pool threads through the
-   default messenger (none is known today) would come on such a thread. */
+   since nothing of the library is locked while it runs: the text printed under the lock of the data exchange (the
+   STEP and IGES readers, the STEP writer) is kept and handed to the callback after the lock is released. Text
+   OpenCASCADE sends from its pool threads through the default messenger (none is known today) would come on such a
+   thread. */
 typedef void (CADN_CALL* cadn_log_callback)(void* user_data, int32_t level, const char* message);
 /* Called on the thread that made the call into the library; total 0 when unknown. A non-zero return cancels: the
    call ends with CADN_ERROR_CANCELLED */
@@ -504,10 +514,25 @@ CADN_API cadn_status CADN_CALL cadn_vis_get_triangulation(cadn_vis vis, cadn_vis
    then shows "Importing brep file failed." as it does when a visualization process fails. A compound whose sub
    parts cannot be made keeps status CADN_OK with 0 sub parts and error set.
 
-   Test hooks (environment, read at each call): CADNATIVE_TEST_FAIL_PART=<legacy name> makes the text of that part
-   fail, CADNATIVE_TEST_FAIL_VIS=<legacy name> its visualization, CADNATIVE_TEST_SHUFFLE=<seed> makes the workers
-   take the visualizations in a random order; CADNATIVE_PACKAGE_COMPRESSION=0 or 1 writes packages uncompressed or
-   compressed (the reader handles both).
+   Environment: the shipped library reads one variable, the setting CADNATIVE_PACKAGE_COMPRESSION=0 or 1, which
+   writes packages uncompressed or compressed (the reader handles both; any other value, or none, compresses).
+   NetGenMesher.exe reads one more, the diagnostic CADNATIVE_FAULT_LOG (any value): every command loads
+   cadNative.dll, and the count of fatal faults is printed to stderr at the exit ("CADNATIVE_FAULT_LOG: n"; -1
+   with a note when the library has no counter).
+
+   Test builds: the test hooks are compiled only into a build with CADNATIVE_TEST_HOOKS defined (MSBuild
+   -p:CadTestHooks=true for PrePoMaxCad and cadNative); the shipped build reads none of these variables. Each is read
+   at each use:
+   - CADNATIVE_TEST_FAIL_PART=<legacy name>: the text of that part of an import fails;
+   - CADNATIVE_TEST_FAIL_VIS=<legacy name>: its visualization fails;
+   - CADNATIVE_TEST_SHUFFLE=<seed>: the workers take the visualizations in a random order;
+   - CADNATIVE_TEST_FAULT=text:<name>, job:<name>, pool:<name>: an access violation while that part's text is
+     made, in its visualization job, on a pool thread of its job; pack:<name>: a std::bad_alloc while it is packed;
+     operation:command, operation:swallowed: an access violation in every cadn_op_run, raised or caught there;
+     operation:late: one in TKTestLateFault.dll, loaded beside the library at that moment and caught; enumerate:
+     the list of the modules is taken as failed, so the fault counter is not installed;
+   - PMXCAD_TEST_FORCE_POLYLINE_FALLBACK=1 or 2 (PrePoMaxCad, the exe and the library): the node by node polyline
+     fallback for every edge, 2 as if the face had no nodes (node ids -1).
 
    Log: the text the commands print for these steps (the STEP and IGES colour lines, division warnings, the lines
    of the visualization, a face that could not be triangulated) goes to the log callback on the calling thread,
