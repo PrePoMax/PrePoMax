@@ -8,7 +8,8 @@
 #the import goes through the geometry kernel worker when cadNative.dll loads; with PREPOMAX_CAD_IMPORT=files
 #through the processes; both must give these values. Where the mode is the kernel, the parts must have come out of
 #the worker's package - their texts are then known as read back by the worker - so a fall back to the processes,
-#which gives the same values, does not pass as a kernel import.
+#which gives the same values, does not pass as a kernel import. A compound has no visualization of its own, so its
+#text is qualified only when a query needs it; its sub parts are checked instead.
 #
 #  PrePoMax.com --script Test_Model_Geometry_Cad_Import.py -g No -x Yes -w <dir>
 #
@@ -78,7 +79,7 @@ def get_member(instance, name):
 
 
 def check_kernel_import():
-    """Where the mode is the kernel, every CAD part must carry a text the worker read back."""
+    """Where the mode is the kernel, every CAD part but a compound must carry a text the worker read back."""
     assembly = [a for a in System.AppDomain.CurrentDomain.GetAssemblies() if a.GetName().Name == "PrePoMax"][0]
     mode = str(assembly.GetType("PrePoMax.CadImportMode").GetProperty("Current", FLAGS).GetValue(None))
     if mode != "Kernel":
@@ -89,7 +90,7 @@ def check_kernel_import():
     form = assembly.GetType("PrePoMax.Program").GetField("_mainForm", FLAGS).GetValue(None)
     geometry = get_member(get_member(form, "_controller"), "_model").Geometry
     for part in geometry.Parts.Values:
-        if isinstance(part, GeometryPart) and part.IsCADPart:
+        if isinstance(part, GeometryPart) and not isinstance(part, CompoundGeometryPart) and part.IsCADPart:
             check(CadShapeCache.IsQualified(part), "the part " + part.Name + " did not come out of the geometry " +
                   "kernel worker: the import fell back to the processes")
     print("import mode: Kernel, every part from the worker's package")
