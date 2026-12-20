@@ -268,16 +268,15 @@ namespace CadKernel
             followUp.count_bodies = request.CountBodies || importForm == CadImportFormEnum.SurfaceReplace ||
                                     importForm == CadImportFormEnum.BySolidCount ? 1 : 0;
             followUp.count_input_bodies = request.CountInputBodies ? 1 : 0;
-            // Nothing reads the history of an export or of a text imported alone, and it costs about as much as the
-            // operation on a large shape
-            followUp.no_history = IsWithoutHistory(request.Kind) ? 1 : 0;
+            followUp.no_history = RequestsHistory(request) ? 0 : 1;
             followUp.vis = CadShape.ToNative(request.VisParameters);
             return followUp;
         }
-        private static bool IsWithoutHistory(CadOperationKindEnum kind)
+        // Nothing in PrePoMax reads the history of an operation yet, and it costs about as much as the operation on a
+        // large shape, inside the one time limit of the worker
+        private static bool RequestsHistory(CadOperationRequest request)
         {
-            return kind == CadOperationKindEnum.SaveAsStep || kind == CadOperationKindEnum.StepAssembly ||
-                   kind == CadOperationKindEnum.BrepAssembly || kind == CadOperationKindEnum.Import;
+            return false;
         }
         private static int GetNativeImportForm(CadOperationRequest request)
         {
