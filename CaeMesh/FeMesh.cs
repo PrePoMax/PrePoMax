@@ -6239,7 +6239,8 @@ namespace CaeMesh
             double[] offset;
             BasePart part;
             FeNode node;
-            HashSet<int> movedNodes = new HashSet<int>();
+            bool[] movedNodes = new bool[_maxNodeId + 1];
+            bool nodesMoved = false;
             //
             foreach (var entry in partOffsets)
             {
@@ -6251,19 +6252,21 @@ namespace CaeMesh
                     {
                         part.BoundingBox.AddOffset(offset);
                         //
-                        foreach (var nodeId in part.NodeLabels.Except(movedNodes))
+                        foreach (int nodeId in part.NodeLabels)
                         {
+                            if (!MarkNodeAsMoved(ref movedNodes, nodeId)) continue;
+                            nodesMoved = true;
+                            //
                             node = _nodes[nodeId];
                             node.X += offset[0];
                             node.Y += offset[1];
                             node.Z += offset[2];
                             _nodes[nodeId] = node;
                         }
-                        movedNodes.UnionWith(part.NodeLabels);
                     }
                 }
             }
-            if (movedNodes.Count > 0)
+            if (nodesMoved)
             {
                 UpdateCompoundPartBoundingBoxes();
                 foreach (var entry in _nodeSets) UpdateNodeSetCenterOfGravity(entry.Value);
@@ -6314,7 +6317,8 @@ namespace CaeMesh
             double[] offset;
             BasePart part;
             FeNode node;
-            HashSet<int> movedNodes = new HashSet<int>();
+            bool[] movedNodes = new bool[_maxNodeId + 1];
+            bool nodesMoved = false;
             Dictionary<string, double[]> partOffsets = new Dictionary<string, double[]>();
             //
             if (partNames == null) partNames = _parts.Keys.ToArray();
@@ -6328,15 +6332,17 @@ namespace CaeMesh
                     //
                     if (offset != null && (offset[0] != 0 || offset[1] != 0 || offset[2] != 0))
                     {
-                        foreach (var nodeId in part.NodeLabels.Except(movedNodes))
+                        foreach (int nodeId in part.NodeLabels)
                         {
+                            if (!MarkNodeAsMoved(ref movedNodes, nodeId)) continue;
+                            nodesMoved = true;
+                            //
                             node = _nodes[nodeId];
                             node.X -= offset[0];
                             node.Y -= offset[1];
                             node.Z -= offset[2];
                             _nodes[nodeId] = node;
                         }
-                        movedNodes.UnionWith(part.NodeLabels);
                         //
                         _parts[partName].Offset = new double[3];
                         part.BoundingBox.RemoveOffset(offset);
@@ -6345,7 +6351,7 @@ namespace CaeMesh
                     }
                 }
             }
-            if (movedNodes.Count > 0)
+            if (nodesMoved)
             {
                 UpdateCompoundPartBoundingBoxes();
                 foreach (var entry in _nodeSets) UpdateNodeSetCenterOfGravity(entry.Value);
@@ -6374,6 +6380,14 @@ namespace CaeMesh
                 }
                 compoundPart.BoundingBox = boundingBox;
             }
+        }
+        private static bool MarkNodeAsMoved(ref bool[] movedNodes, int nodeId)
+        {
+            if (nodeId >= movedNodes.Length) Array.Resize(ref movedNodes, Math.Max(nodeId + 1, 2 * movedNodes.Length));
+            if (movedNodes[nodeId]) return false;
+            //
+            movedNodes[nodeId] = true;
+            return true;
         }
         private List<List<BasePart>> GetAllConnectedParts(string[] partNames)
         {
