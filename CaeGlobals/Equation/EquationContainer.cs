@@ -7,7 +7,6 @@
 // Author: Matej Borovinšek
 // Contributors:
 
-using NCalc.Domain;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
