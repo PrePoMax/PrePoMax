@@ -198,6 +198,15 @@ namespace CaeMesh
         {
             _visualization.RenumberElements(newIds);
         }
+        // The new id of old id at newIds[old id], or -1 for an id that is kept
+        public virtual void RenumberVisualizationNodes(int[] newIds)
+        {
+            _visualization.RenumberNodes(newIds);
+        }
+        public virtual void RenumberVisualizationElements(int[] newIds)
+        {
+            _visualization.RenumberElements(newIds);
+        }
         public virtual void RenumberVisualizationSurfaces(int[] orderedSurfaceIds)
         {
             _visualization.RenumberSurfaces(orderedSurfaceIds);
