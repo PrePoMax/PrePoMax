@@ -48,6 +48,8 @@ namespace CaeMesh
         [NonSerialized] private Dictionary<string, double[]> _partOffsets;          // Deep copy
         [NonSerialized] private Dictionary<int, HashSet<int>> _nodeIdElementIds;    // Deep copy
         [NonSerialized] private DisassemblyExplodedViewCache _disassemblyExplodedViewCache;
+        [NonSerialized] private Dictionary<int, FeNode> _nodesBeforeExplodedViewOffset;
+        [NonSerialized] private Dictionary<string, double[]> _boundingBoxesBeforeExplodedViewOffset;
         [NonSerialized] private MeshVisibilityCache _visibilityCache;
         //
         [PmxKey(0)] private MeshRepresentation _meshRepresentation;                             //ISerializable
@@ -6234,6 +6236,11 @@ namespace CaeMesh
             //
             return partOffsets;
         }
+        /// <summary>
+        /// Moves the nodes of the parts by their offsets. The coordinates and the bounding boxes the offsets were added
+        /// to are kept, so that removing the offsets puts the parts back exactly where they were instead of where a
+        /// subtraction rounds them to, which would also change the state the disassembly layout is cached by.
+        /// </summary>
         public void ApplyExplodedView(Dictionary<string, double[]> partOffsets)
         {
             double[] offset;
@@ -6241,6 +6248,10 @@ namespace CaeMesh
             FeNode node;
             bool[] movedNodes = new bool[_maxNodeId + 1];
             bool nodesMoved = false;
+            //
+            if (_nodesBeforeExplodedViewOffset == null) _nodesBeforeExplodedViewOffset = new Dictionary<int, FeNode>();
+            if (_boundingBoxesBeforeExplodedViewOffset == null)
+                _boundingBoxesBeforeExplodedViewOffset = new Dictionary<string, double[]>();
             //
             foreach (var entry in partOffsets)
             {
@@ -6250,6 +6261,7 @@ namespace CaeMesh
                     part.Offset = offset;
                     if (offset != null && (offset[0] != 0 || offset[1] != 0 || offset[2] != 0))
                     {
+                        _boundingBoxesBeforeExplodedViewOffset[entry.Key] = GetBoundingBoxBounds(part.BoundingBox);
                         part.BoundingBox.AddOffset(offset);
                         //
                         foreach (int nodeId in part.NodeLabels)
@@ -6258,6 +6270,7 @@ namespace CaeMesh
                             nodesMoved = true;
                             //
                             node = _nodes[nodeId];
+                            _nodesBeforeExplodedViewOffset[nodeId] = node;
                             node.X += offset[0];
                             node.Y += offset[1];
                             node.Z += offset[2];
@@ -6315,11 +6328,14 @@ namespace CaeMesh
         public Dictionary<string, double[]> RemoveExplodedView(string[] partNames = null)
         {
             double[] offset;
+            double[] bounds;
             BasePart part;
             FeNode node;
+            FeNode nodeBeforeOffset;
             bool[] movedNodes = new bool[_maxNodeId + 1];
             bool nodesMoved = false;
             Dictionary<string, double[]> partOffsets = new Dictionary<string, double[]>();
+            bool removeAll = partNames == null;
             //
             if (partNames == null) partNames = _parts.Keys.ToArray();
             //
@@ -6338,18 +6354,38 @@ namespace CaeMesh
                             nodesMoved = true;
                             //
                             node = _nodes[nodeId];
-                            node.X -= offset[0];
-                            node.Y -= offset[1];
-                            node.Z -= offset[2];
+                            if (_nodesBeforeExplodedViewOffset != null &&
+                                _nodesBeforeExplodedViewOffset.Remove(nodeId, out nodeBeforeOffset) &&
+                                IsNodeMovedByOffset(nodeBeforeOffset, node, offset))
+                            {
+                                node = nodeBeforeOffset;
+                            }
+                            else
+                            {
+                                node.X -= offset[0];
+                                node.Y -= offset[1];
+                                node.Z -= offset[2];
+                            }
                             _nodes[nodeId] = node;
                         }
                         //
                         _parts[partName].Offset = new double[3];
-                        part.BoundingBox.RemoveOffset(offset);
+                        if (_boundingBoxesBeforeExplodedViewOffset != null &&
+                            _boundingBoxesBeforeExplodedViewOffset.Remove(partName, out bounds) &&
+                            IsBoundingBoxMovedByOffset(bounds, part.BoundingBox, offset))
+                        {
+                            SetBoundingBoxBounds(part.BoundingBox, bounds);
+                        }
+                        else part.BoundingBox.RemoveOffset(offset);
                         //
                         partOffsets.Add(partName, offset); // only add non-zero offsets
                     }
                 }
+            }
+            if (removeAll && _nodesBeforeExplodedViewOffset != null)
+            {
+                _nodesBeforeExplodedViewOffset.Clear();
+                _boundingBoxesBeforeExplodedViewOffset.Clear();
             }
             if (nodesMoved)
             {
@@ -6388,6 +6424,35 @@ namespace CaeMesh
             //
             movedNodes[nodeId] = true;
             return true;
+        }
+        private static bool IsNodeMovedByOffset(FeNode nodeBeforeOffset, FeNode node, double[] offset)
+        {
+            return nodeBeforeOffset.Id == node.Id && nodeBeforeOffset.X + offset[0] == node.X &&
+                   nodeBeforeOffset.Y + offset[1] == node.Y && nodeBeforeOffset.Z + offset[2] == node.Z;
+        }
+        private static double[] GetBoundingBoxBounds(BoundingBox boundingBox)
+        {
+            return new double[] { boundingBox.MinX, boundingBox.MinY, boundingBox.MinZ,
+                                  boundingBox.MaxX, boundingBox.MaxY, boundingBox.MaxZ };
+        }
+        private static bool IsBoundingBoxMovedByOffset(double[] boundsBeforeOffset, BoundingBox boundingBox,
+                                                       double[] offset)
+        {
+            return boundsBeforeOffset[0] + offset[0] == boundingBox.MinX &&
+                   boundsBeforeOffset[1] + offset[1] == boundingBox.MinY &&
+                   boundsBeforeOffset[2] + offset[2] == boundingBox.MinZ &&
+                   boundsBeforeOffset[3] + offset[0] == boundingBox.MaxX &&
+                   boundsBeforeOffset[4] + offset[1] == boundingBox.MaxY &&
+                   boundsBeforeOffset[5] + offset[2] == boundingBox.MaxZ;
+        }
+        private static void SetBoundingBoxBounds(BoundingBox boundingBox, double[] bounds)
+        {
+            boundingBox.MinX = bounds[0];
+            boundingBox.MinY = bounds[1];
+            boundingBox.MinZ = bounds[2];
+            boundingBox.MaxX = bounds[3];
+            boundingBox.MaxY = bounds[4];
+            boundingBox.MaxZ = bounds[5];
         }
         private List<List<BasePart>> GetAllConnectedParts(string[] partNames)
         {
