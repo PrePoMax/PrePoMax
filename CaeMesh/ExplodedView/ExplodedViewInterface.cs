@@ -26,6 +26,8 @@ namespace CaeMesh
         private int _secondClusterId;
         private List<ExplodedViewFace> _firstFaces;
         private List<ExplodedViewFace> _secondFaces;
+        private HashSet<ExplodedViewFace> _firstFaceSet;
+        private HashSet<ExplodedViewFace> _secondFaceSet;
         private Vec3D _direction;
         private double _directionConfidence;
         private bool _isAxialDirection;
@@ -75,6 +77,8 @@ namespace CaeMesh
             _secondClusterId = secondClusterId;
             _firstFaces = new List<ExplodedViewFace>();
             _secondFaces = new List<ExplodedViewFace>();
+            _firstFaceSet = new HashSet<ExplodedViewFace>();
+            _secondFaceSet = new HashSet<ExplodedViewFace>();
             _direction = null;
             _directionConfidence = 0;
             _isAxialDirection = false;
@@ -85,8 +89,8 @@ namespace CaeMesh
         // Methods                                                                                                                  
         public void AddFacePair(ExplodedViewFace firstFace, ExplodedViewFace secondFace)
         {
-            if (!_firstFaces.Contains(firstFace)) _firstFaces.Add(firstFace);
-            if (!_secondFaces.Contains(secondFace)) _secondFaces.Add(secondFace);
+            if (_firstFaceSet.Add(firstFace)) _firstFaces.Add(firstFace);
+            if (_secondFaceSet.Add(secondFace)) _secondFaces.Add(secondFace);
         }
         public void SetDirection(Vec3D direction, double confidence, bool isAxialDirection, int shaftClusterId)
         {

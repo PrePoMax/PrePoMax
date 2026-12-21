@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using CaeGlobals;
 
 namespace CaeMesh
@@ -32,6 +33,7 @@ namespace CaeMesh
         private Vec3D _normal;
         private BoundingBox _toleranceBoundingBox;
         private BoundingBox[] _cellToleranceBoundingBoxes;
+        private ExplodedViewCellGrid _cellGrid;
 
 
         // Properties                                                                                                               
@@ -100,6 +102,14 @@ namespace CaeMesh
 
 
         // Methods                                                                                                                  
+        /// <summary>
+        /// The grid of the cell bounding boxes, made by the first thread that asks for it and kept with the face
+        /// </summary>
+        public ExplodedViewCellGrid GetCellGrid()
+        {
+            return LazyInitializer.EnsureInitialized(ref _cellGrid,
+                                                     () => new ExplodedViewCellGrid(_cellToleranceBoundingBoxes));
+        }
         private static int GetCornerCount(int[] cell)
         {
             if (cell.Length == 3 || cell.Length == 6) return 3;

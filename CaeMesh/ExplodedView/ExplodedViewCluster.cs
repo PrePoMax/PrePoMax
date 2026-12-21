@@ -28,6 +28,8 @@ namespace CaeMesh
         private BoundingBox _boundingBox;
         private BoundingBox _toleranceBoundingBox;
         private ExplodedViewFace[] _faces;
+        private BoundingBox _facesToleranceBoundingBox;
+        private ExplodedViewCellGrid _faceGrid;
 
 
         // Properties                                                                                                               
@@ -39,6 +41,14 @@ namespace CaeMesh
         /// </summary>
         public BoundingBox ToleranceBoundingBox { get { return _toleranceBoundingBox; } }
         public ExplodedViewFace[] Faces { get { return _faces; } }
+        /// <summary>
+        /// The bounding box of the tolerance bounding boxes of the faces
+        /// </summary>
+        public BoundingBox FacesToleranceBoundingBox { get { return _facesToleranceBoundingBox; } }
+        /// <summary>
+        /// The grid of the tolerance bounding boxes of the faces, whose box ids are the indices of the faces
+        /// </summary>
+        public ExplodedViewCellGrid FaceGrid { get { return _faceGrid; } }
         public double Volume { get { return _boundingBox.GetVolume(); } }
         public double[] Center { get { return _boundingBox.GetCenter(); } }
 
@@ -70,6 +80,15 @@ namespace CaeMesh
             }
             //
             _faces = faces.ToArray();
+            //
+            BoundingBox[] faceBoxes = new BoundingBox[_faces.Length];
+            _facesToleranceBoundingBox = new BoundingBox();
+            for (int i = 0; i < _faces.Length; i++)
+            {
+                faceBoxes[i] = _faces[i].ToleranceBoundingBox;
+                _facesToleranceBoundingBox.IncludeBox(faceBoxes[i]);
+            }
+            _faceGrid = new ExplodedViewCellGrid(faceBoxes);
             //
             _toleranceBoundingBox = new BoundingBox(_boundingBox);
             _toleranceBoundingBox.Inflate(0.5 * tolerance);
