@@ -209,6 +209,13 @@ namespace CaeMesh
             //
             HashSet<int> treeClusterIds = new HashSet<int>();
             treeClusterIds.Add(rootClusterId);
+            // The rounded volumes and areas every comparison of two interfaces takes
+            double[] roundedVolumes = new double[graph.Clusters.Length];
+            foreach (ExplodedViewCluster cluster in graph.Clusters)
+                roundedVolumes[cluster.Id] = Tools.RoundToSignificantDigits(cluster.Volume, 6);
+            Dictionary<ExplodedViewInterface, double> roundedAreas = new Dictionary<ExplodedViewInterface, double>();
+            foreach (ExplodedViewInterface contactInterface in graph.Interfaces)
+                roundedAreas[contactInterface] = Tools.RoundToSignificantDigits(contactInterface.Area, 6);
             //
             while (true)
             {
@@ -227,7 +234,8 @@ namespace CaeMesh
                             IsStrongerInterface(contactInterface, graph.Clusters[treeClusterId],
                                                 graph.Clusters[clusterId], isFastener[treeClusterId],
                                                 bestInterface, graph.Clusters[bestParentClusterId],
-                                                graph.Clusters[bestClusterId], isFastener[bestParentClusterId]))
+                                                graph.Clusters[bestClusterId], isFastener[bestParentClusterId],
+                                                roundedVolumes, roundedAreas))
                         {
                             bestInterface = contactInterface;
                             bestParentClusterId = treeClusterId;
@@ -249,18 +257,20 @@ namespace CaeMesh
                                                 bool parentIsFastener,
                                                 ExplodedViewInterface bestInterface,
                                                 ExplodedViewCluster bestParentCluster, ExplodedViewCluster bestCluster,
-                                                bool bestParentIsFastener)
+                                                bool bestParentIsFastener, double[] roundedVolumes,
+                                                Dictionary<ExplodedViewInterface, double> roundedAreas)
         {
-            int rank = GetInterfaceRank(contactInterface, parentCluster, cluster, parentIsFastener);
-            int bestRank = GetInterfaceRank(bestInterface, bestParentCluster, bestCluster, bestParentIsFastener);
+            int rank = GetInterfaceRank(contactInterface, parentCluster, cluster, parentIsFastener, roundedVolumes);
+            int bestRank = GetInterfaceRank(bestInterface, bestParentCluster, bestCluster, bestParentIsFastener,
+                                            roundedVolumes);
             if (rank != bestRank) return rank > bestRank;
             // Of two parts that could hold this one, the larger one is the casing it is mounted to
-            double parentVolume = Tools.RoundToSignificantDigits(parentCluster.Volume, 6);
-            double bestParentVolume = Tools.RoundToSignificantDigits(bestParentCluster.Volume, 6);
+            double parentVolume = roundedVolumes[parentCluster.Id];
+            double bestParentVolume = roundedVolumes[bestParentCluster.Id];
             if (parentVolume != bestParentVolume) return parentVolume > bestParentVolume;
             //
-            double area = Tools.RoundToSignificantDigits(contactInterface.Area, 6);
-            double bestArea = Tools.RoundToSignificantDigits(bestInterface.Area, 6);
+            double area = roundedAreas[contactInterface];
+            double bestArea = roundedAreas[bestInterface];
             if (area != bestArea) return area > bestArea;
             //
             return string.CompareOrdinal(cluster.GetName(), bestCluster.GetName()) < 0;
@@ -283,11 +293,9 @@ namespace CaeMesh
         /// when the casing cannot be reached any other way.
         /// </summary>
         private static int GetInterfaceRank(ExplodedViewInterface contactInterface, ExplodedViewCluster parentCluster,
-                                            ExplodedViewCluster cluster, bool parentIsFastener)
+                                            ExplodedViewCluster cluster, bool parentIsFastener, double[] roundedVolumes)
         {
-            if (parentIsFastener &&
-                Tools.RoundToSignificantDigits(cluster.Volume, 6) >
-                Tools.RoundToSignificantDigits(parentCluster.Volume, 6)) return 0;
+            if (parentIsFastener && roundedVolumes[cluster.Id] > roundedVolumes[parentCluster.Id]) return 0;
             //
             if (!contactInterface.HasDirection) return 1;
             else if (!contactInterface.IsAxialMount) return 2;

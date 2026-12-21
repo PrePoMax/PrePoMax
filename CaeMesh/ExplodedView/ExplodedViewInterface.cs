@@ -32,6 +32,8 @@ namespace CaeMesh
         private double _directionConfidence;
         private bool _isAxialDirection;
         private int _shaftClusterId;
+        private double _area;
+        private bool _isAreaComputed;
 
 
         // Properties                                                                                                               
@@ -66,7 +68,15 @@ namespace CaeMesh
         public bool IsAxialMount { get { return _isAxialDirection && _shaftClusterId >= 0; } }
         public double Area
         {
-            get { return 0.5 * (_firstFaces.Sum(face => face.Area) + _secondFaces.Sum(face => face.Area)); }
+            get
+            {
+                if (!_isAreaComputed)
+                {
+                    _area = 0.5 * (_firstFaces.Sum(face => face.Area) + _secondFaces.Sum(face => face.Area));
+                    _isAreaComputed = true;
+                }
+                return _area;
+            }
         }
 
 
@@ -83,6 +93,8 @@ namespace CaeMesh
             _directionConfidence = 0;
             _isAxialDirection = false;
             _shaftClusterId = -1;
+            _area = 0;
+            _isAreaComputed = false;
         }
 
 
@@ -91,6 +103,7 @@ namespace CaeMesh
         {
             if (_firstFaceSet.Add(firstFace)) _firstFaces.Add(firstFace);
             if (_secondFaceSet.Add(secondFace)) _secondFaces.Add(secondFace);
+            _isAreaComputed = false;
         }
         public void SetDirection(Vec3D direction, double confidence, bool isAxialDirection, int shaftClusterId)
         {

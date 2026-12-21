@@ -34,6 +34,7 @@ namespace CaeMesh
         private BoundingBox _toleranceBoundingBox;
         private BoundingBox[] _cellToleranceBoundingBoxes;
         private ExplodedViewCellGrid _cellGrid;
+        private GeomFaceData _faceData;
 
 
         // Properties                                                                                                               
@@ -109,6 +110,15 @@ namespace CaeMesh
         {
             return LazyInitializer.EnsureInitialized(ref _cellGrid,
                                                      () => new ExplodedViewCellGrid(_cellToleranceBoundingBoxes));
+        }
+        /// <summary>
+        /// The recognized shape of the face, made by the first thread that asks for it and kept with the face
+        /// </summary>
+        public GeomFaceData GetFaceData(FeMesh mesh)
+        {
+            return LazyInitializer.EnsureInitialized(ref _faceData,
+                                                     () => FaceTypeRecognition.GetFaceData(_part.Visualization,
+                                                                                           mesh.Nodes, _faceId));
         }
         private static int GetCornerCount(int[] cell)
         {
