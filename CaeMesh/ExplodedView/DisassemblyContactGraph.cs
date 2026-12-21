@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading.Tasks;
 using CaeGlobals;
 
 namespace CaeMesh
@@ -32,7 +33,6 @@ namespace CaeMesh
         public static double MinNormalCoherence = 0.7;
         public static double MaxNormalAngleDeg = 30;
         public static int MinGridCellCount = 64;
-        public static int MaxCachedGrids = 256;
         //
         private double _tolerance;
         private ExplodedViewCluster[] _clusters;
@@ -71,8 +71,10 @@ namespace CaeMesh
             if (mesh == null || connectedParts == null) return null;
             //
             ExplodedViewCluster[] clusters = new ExplodedViewCluster[connectedParts.Count];
-            for (int i = 0; i < connectedParts.Count; i++)
+            Parallel.For(0, connectedParts.Count, i =>
+            {
                 clusters[i] = new ExplodedViewCluster(mesh, connectedParts[i], i, tolerance);
+            });
             //
             ExplodedViewInterface[] interfaces = GetAllInterfaces(clusters);
             DisassemblyDirectionResolver.Resolve(mesh, clusters, interfaces);
@@ -88,43 +90,61 @@ namespace CaeMesh
             if (diagonal <= 0) return DefaultToleranceFactor;
             else return diagonal * DefaultToleranceFactor;
         }
+        /// <summary>
+        /// The interfaces of every pair of clusters, in the order of the pairs, which are searched on several threads
+        /// </summary>
         private static ExplodedViewInterface[] GetAllInterfaces(ExplodedViewCluster[] clusters)
         {
-            Dictionary<ExplodedViewFace, ExplodedViewCellGrid> gridByFace =
-                new Dictionary<ExplodedViewFace, ExplodedViewCellGrid>();
-            List<ExplodedViewInterface> interfaces = new List<ExplodedViewInterface>();
-            //
+            List<int[]> clusterPairs = new List<int[]>();
             for (int i = 0; i < clusters.Length; i++)
             {
                 for (int j = i + 1; j < clusters.Length; j++)
                 {
-                    if (!clusters[i].ToleranceBoundingBox.Intersects(clusters[j].ToleranceBoundingBox)) continue;
-                    //
-                    ExplodedViewInterface contactInterface = GetInterface(clusters[i], clusters[j], gridByFace);
-                    if (contactInterface != null) interfaces.Add(contactInterface);
+                    if (clusters[i].ToleranceBoundingBox.Intersects(clusters[j].ToleranceBoundingBox))
+                        clusterPairs.Add(new int[] { i, j });
                 }
+            }
+            //
+            ExplodedViewInterface[] pairInterfaces = new ExplodedViewInterface[clusterPairs.Count];
+            Parallel.For(0, clusterPairs.Count, pairId =>
+            {
+                int[] clusterPair = clusterPairs[pairId];
+                pairInterfaces[pairId] = GetInterface(clusters[clusterPair[0]], clusters[clusterPair[1]]);
+            });
+            //
+            List<ExplodedViewInterface> interfaces = new List<ExplodedViewInterface>();
+            foreach (ExplodedViewInterface contactInterface in pairInterfaces)
+            {
+                if (contactInterface != null) interfaces.Add(contactInterface);
             }
             //
             return interfaces.ToArray();
         }
+        /// <summary>
+        /// The faces of the two clusters in contact, taken pair by pair in the order of the faces. Only the pairs of
+        /// faces whose bounding boxes meet are taken, which the grid of the faces of the second cluster finds.
+        /// </summary>
         private static ExplodedViewInterface GetInterface(ExplodedViewCluster firstCluster,
-                                                          ExplodedViewCluster secondCluster,
-                                                          Dictionary<ExplodedViewFace, ExplodedViewCellGrid> gridByFace)
+                                                          ExplodedViewCluster secondCluster)
         {
             ExplodedViewInterface contactInterface = null;
             double maxNormalDotProduct = -Math.Cos(MaxNormalAngleDeg * Math.PI / 180);
+            List<int> secondFaceIds = new List<int>();
             //
             foreach (ExplodedViewFace firstFace in firstCluster.Faces)
             {
-                foreach (ExplodedViewFace secondFace in secondCluster.Faces)
+                if (!firstFace.ToleranceBoundingBox.Intersects(secondCluster.FacesToleranceBoundingBox)) continue;
+                //
+                secondCluster.FaceGrid.GetIntersectingBoxIds(firstFace.ToleranceBoundingBox, secondFaceIds);
+                foreach (int secondFaceId in secondFaceIds)
                 {
-                    if (!firstFace.ToleranceBoundingBox.Intersects(secondFace.ToleranceBoundingBox)) continue;
+                    ExplodedViewFace secondFace = secondCluster.Faces[secondFaceId];
                     //
                     if (firstFace.NormalCoherence >= MinNormalCoherence &&
                         secondFace.NormalCoherence >= MinNormalCoherence &&
                         Vec3D.DotProduct(firstFace.Normal, secondFace.Normal) > maxNormalDotProduct) continue;
                     //
-                    if (!AreFacesInContact(firstFace, secondFace, gridByFace)) continue;
+                    if (!AreFacesInContact(firstFace, secondFace)) continue;
                     //
                     if (contactInterface == null)
                         contactInterface = new ExplodedViewInterface(firstCluster.Id, secondCluster.Id);
@@ -134,8 +154,7 @@ namespace CaeMesh
             //
             return contactInterface;
         }
-        private static bool AreFacesInContact(ExplodedViewFace firstFace, ExplodedViewFace secondFace,
-                                              Dictionary<ExplodedViewFace, ExplodedViewCellGrid> gridByFace)
+        private static bool AreFacesInContact(ExplodedViewFace firstFace, ExplodedViewFace secondFace)
         {
             ExplodedViewFace gridFace;
             ExplodedViewFace queryFace;
@@ -144,11 +163,14 @@ namespace CaeMesh
             //
             BoundingBox[] gridBoxes = gridFace.CellToleranceBoundingBoxes;
             BoundingBox[] queryBoxes = queryFace.CellToleranceBoundingBoxes;
-            //
+            BoundingBox gridFaceBoundingBox = gridFace.ToleranceBoundingBox;
+            // A cell that does not reach the other face can touch none of its cells
             if (gridBoxes.Length < MinGridCellCount)
             {
                 for (int i = 0; i < queryBoxes.Length; i++)
                 {
+                    if (!queryBoxes[i].Intersects(gridFaceBoundingBox)) continue;
+                    //
                     for (int j = 0; j < gridBoxes.Length; j++)
                     {
                         if (queryBoxes[i].Intersects(gridBoxes[j])) return true;
@@ -157,18 +179,10 @@ namespace CaeMesh
                 return false;
             }
             //
-            ExplodedViewCellGrid grid;
-            if (!gridByFace.TryGetValue(gridFace, out grid))
-            {
-                if (gridByFace.Count >= MaxCachedGrids) gridByFace.Clear();
-                //
-                grid = new ExplodedViewCellGrid(gridBoxes);
-                gridByFace.Add(gridFace, grid);
-            }
-            //
+            ExplodedViewCellGrid grid = gridFace.GetCellGrid();
             for (int i = 0; i < queryBoxes.Length; i++)
             {
-                if (grid.Intersects(queryBoxes[i])) return true;
+                if (queryBoxes[i].Intersects(gridFaceBoundingBox) && grid.Intersects(queryBoxes[i])) return true;
             }
             //
             return false;

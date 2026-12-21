@@ -1643,6 +1643,7 @@ namespace vtkControl
             double[] offsetStart;
             //
             Dictionary<string, double[]> partOffsetsAnimation = new Dictionary<string, double[]>();
+            Dictionary<string, List<vtkMaxActor>> actorsByPart = GetActorsByPart();
             Dictionary<string, List<vtkMaxActor>> partActors = new Dictionary<string, List<vtkMaxActor>>();
             foreach (var partOffset in partOffsets)
             {
@@ -1653,10 +1654,7 @@ namespace vtkControl
                     partOffsetsAnimation.Add(partOffset.Key, new double[] { offsetFinal[0] - offsetStart[0],
                                                                             offsetFinal[1] - offsetStart[1],
                                                                             offsetFinal[2] - offsetStart[2]});
-                    partActors.Add(partOffset.Key,
-                                   _actors.Where(entry => entry.Key == partOffset.Key ||
-                                                          entry.Value.ParentName == partOffset.Key)
-                                          .Select(entry => entry.Value).ToList());
+                    partActors.Add(partOffset.Key, actorsByPart[partOffset.Key]);
                 }
             }
             //
@@ -1697,6 +1695,33 @@ namespace vtkControl
                 Application.DoEvents();
             }
             while (t < 1);
+        }
+        // Every actor under its own name and under the name of its parent, in the order of the actors
+        private Dictionary<string, List<vtkMaxActor>> GetActorsByPart()
+        {
+            List<vtkMaxActor> actors;
+            Dictionary<string, List<vtkMaxActor>> actorsByPart = new Dictionary<string, List<vtkMaxActor>>();
+            //
+            foreach (var entry in _actors)
+            {
+                if (!actorsByPart.TryGetValue(entry.Key, out actors))
+                {
+                    actors = new List<vtkMaxActor>();
+                    actorsByPart.Add(entry.Key, actors);
+                }
+                actors.Add(entry.Value);
+                //
+                string parentName = entry.Value.ParentName;
+                if (parentName == null || parentName == entry.Key) continue;
+                //
+                if (!actorsByPart.TryGetValue(parentName, out actors))
+                {
+                    actors = new List<vtkMaxActor>();
+                    actorsByPart.Add(parentName, actors);
+                }
+                actors.Add(entry.Value);
+            }
+            return actorsByPart;
         }
         public void RemovePreviewedExplodedView(string[] partNames)
         {

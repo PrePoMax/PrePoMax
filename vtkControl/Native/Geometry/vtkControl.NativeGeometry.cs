@@ -103,8 +103,11 @@ namespace vtkControl
             }
             try
             {
-                if (partIndices.Count > 0) builtParts[partIndices[0]] = TryBuildNativePart(actors[partIndices[0]]);
-                Parallel.For(1, partIndices.Count, i => builtParts[partIndices[i]] = TryBuildNativePart(actors[partIndices[i]]));
+                IntPtr viewHandle = _nativeMirror.Handle();
+                if (partIndices.Count > 0)
+                    builtParts[partIndices[0]] = TryBuildNativePart(viewHandle, actors[partIndices[0]]);
+                Parallel.For(1, partIndices.Count,
+                             i => builtParts[partIndices[i]] = TryBuildNativePart(viewHandle, actors[partIndices[i]]));
                 //
                 for (int i = 0; i < actors.Length; i++)
                 {
@@ -133,12 +136,13 @@ namespace vtkControl
                 }
             }
         }
-        private static IntPtr TryBuildNativePart(vtkMaxActor actor)
+        private static IntPtr TryBuildNativePart(IntPtr viewHandle, vtkMaxActor actor)
         {
             try
             {
                 vtkMaxActorData data = actor.Data;
-                return VtkNativeView.BuildPart(actor.GetNativeStyle(), VtkNativeMeshData.FromPartExchangeData(data.Geometry),
+                return VtkNativeView.BuildPart(viewHandle, actor.Name, actor.GetNativeStyle(),
+                                               VtkNativeMeshData.FromPartExchangeData(data.Geometry),
                                                VtkNativeMeshData.FromPartExchangeData(data.ModelEdges),
                                                VtkNativeMeshData.FromPartExchangeData(actor.ModelEdgesToDraw));
             }

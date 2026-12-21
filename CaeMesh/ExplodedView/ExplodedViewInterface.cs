@@ -26,10 +26,14 @@ namespace CaeMesh
         private int _secondClusterId;
         private List<ExplodedViewFace> _firstFaces;
         private List<ExplodedViewFace> _secondFaces;
+        private HashSet<ExplodedViewFace> _firstFaceSet;
+        private HashSet<ExplodedViewFace> _secondFaceSet;
         private Vec3D _direction;
         private double _directionConfidence;
         private bool _isAxialDirection;
         private int _shaftClusterId;
+        private double _area;
+        private bool _isAreaComputed;
 
 
         // Properties                                                                                                               
@@ -64,7 +68,15 @@ namespace CaeMesh
         public bool IsAxialMount { get { return _isAxialDirection && _shaftClusterId >= 0; } }
         public double Area
         {
-            get { return 0.5 * (_firstFaces.Sum(face => face.Area) + _secondFaces.Sum(face => face.Area)); }
+            get
+            {
+                if (!_isAreaComputed)
+                {
+                    _area = 0.5 * (_firstFaces.Sum(face => face.Area) + _secondFaces.Sum(face => face.Area));
+                    _isAreaComputed = true;
+                }
+                return _area;
+            }
         }
 
 
@@ -75,18 +87,23 @@ namespace CaeMesh
             _secondClusterId = secondClusterId;
             _firstFaces = new List<ExplodedViewFace>();
             _secondFaces = new List<ExplodedViewFace>();
+            _firstFaceSet = new HashSet<ExplodedViewFace>();
+            _secondFaceSet = new HashSet<ExplodedViewFace>();
             _direction = null;
             _directionConfidence = 0;
             _isAxialDirection = false;
             _shaftClusterId = -1;
+            _area = 0;
+            _isAreaComputed = false;
         }
 
 
         // Methods                                                                                                                  
         public void AddFacePair(ExplodedViewFace firstFace, ExplodedViewFace secondFace)
         {
-            if (!_firstFaces.Contains(firstFace)) _firstFaces.Add(firstFace);
-            if (!_secondFaces.Contains(secondFace)) _secondFaces.Add(secondFace);
+            if (_firstFaceSet.Add(firstFace)) _firstFaces.Add(firstFace);
+            if (_secondFaceSet.Add(secondFace)) _secondFaces.Add(secondFace);
+            _isAreaComputed = false;
         }
         public void SetDirection(Vec3D direction, double confidence, bool isAxialDirection, int shaftClusterId)
         {

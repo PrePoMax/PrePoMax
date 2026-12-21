@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using CaeGlobals;
 
 namespace CaeMesh
@@ -45,11 +46,12 @@ namespace CaeMesh
         // Methods                                                                                                                  
         public static void Resolve(FeMesh mesh, ExplodedViewCluster[] clusters, ExplodedViewInterface[] interfaces)
         {
-            foreach (ExplodedViewInterface contactInterface in interfaces)
+            Parallel.For(0, interfaces.Length, i =>
             {
+                ExplodedViewInterface contactInterface = interfaces[i];
                 Resolve(mesh, clusters[contactInterface.FirstClusterId], clusters[contactInterface.SecondClusterId],
                         contactInterface);
-            }
+            });
             //
             ApplySharedShaftDirections(clusters, interfaces);
         }
@@ -168,7 +170,7 @@ namespace CaeMesh
             else if (faceType == GeomFaceType.Plane) direction = new Vec3D(face.Normal);
             else
             {
-                GeomFaceData faceData = FaceTypeRecognition.GetFaceData(face.Part.Visualization, mesh.Nodes, face.FaceId);
+                GeomFaceData faceData = face.GetFaceData(mesh);
                 //
                 if (faceData != null && faceData.Type == GeomFaceType.Sphere) return;
                 else if (faceData != null && faceData.Type == GeomFaceType.Plane) direction = new Vec3D(face.Normal);

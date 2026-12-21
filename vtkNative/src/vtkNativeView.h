@@ -37,6 +37,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -70,6 +71,7 @@ namespace vtkn
         {
             View* view = FromHandleOfActors(handle);
             view->ClearedBaseActors.clear();
+            view->DropClearedParts();
             return view;
         }
 
@@ -182,8 +184,15 @@ namespace vtkn
         {
             ClearedActorReuse = enabled;
             if (!enabled) ClearedBaseActors.clear();
+            if (!enabled) DropClearedParts();
         }
         int GetReusedActorCount() const { return ReusedActorCount; }
+        // The parts ClearActors took out, until the next render: a part that is built again from the same source is
+        // put back instead. TakeClearedPart may be called on any thread
+        static PartActor::SourceKey GetPartSourceKey(const vtkn_part_style& style, const vtkn_mesh& geometry,
+                                                     const vtkn_mesh* modelEdges, const vtkn_mesh* modelEdgesToDraw);
+        std::unique_ptr<PartActor> TakeClearedPart(const std::string& name, const PartActor::SourceKey& key);
+        void DropClearedParts();
 
         // Picking (vtkNativeViewPick.cpp)
         bool PickPoint(int x, int y, int selectionDistance, bool limitDistance,
@@ -347,6 +356,8 @@ namespace vtkn
         std::vector<PartActor*> GetBaseActors();
         // The base layer actors a clear that keeps the parts took out, until the next render (AddActor)
         std::map<std::string, std::unique_ptr<PartActor>> ClearedBaseActors;
+        std::map<std::string, std::unique_ptr<PartActor>> ClearedParts;
+        std::mutex ClearedPartsMutex;
         bool ClearedActorReuse = true;
         int ReusedActorCount = 0;
         std::unique_ptr<PartActor> TakeClearedActor(const std::string& name, const PartActor::SourceKey& key,

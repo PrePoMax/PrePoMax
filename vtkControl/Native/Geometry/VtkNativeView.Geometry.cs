@@ -48,9 +48,10 @@ namespace vtkControl.Native
             }
         }
         // AddActor of a part in two steps: the part is built apart from any view, which several threads may do at
-        // once, and then added; the view owns an added part, and a part that is not added is destroyed
-        public static IntPtr BuildPart(VtkNativePartStyle style, VtkNativeMeshData geometry, VtkNativeMeshData modelEdges,
-                                       VtkNativeMeshData modelEdgesToDraw)
+        // once, and then added; the view owns an added part, and a part that is not added is destroyed. The part of
+        // that name the view took out at its last clear is taken instead, when it was built from the same data
+        public static IntPtr BuildPart(IntPtr viewHandle, string name, VtkNativePartStyle style, VtkNativeMeshData geometry,
+                                       VtkNativeMeshData modelEdges, VtkNativeMeshData modelEdgesToDraw)
         {
             if (geometry == null) throw new ArgumentNullException("geometry");
             //
@@ -66,6 +67,16 @@ namespace vtkControl.Native
                     if (pinnedModelEdges != null) modelEdgesPointer = ToUnmanaged(pinnedModelEdges.Mesh);
                     if (pinnedModelEdgesToDraw != null) modelEdgesToDrawPointer = ToUnmanaged(pinnedModelEdgesToDraw.Mesh);
                     IntPtr part;
+                    if (viewHandle != IntPtr.Zero && name != null)
+                    {
+                        VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_take_cleared_part(viewHandle,
+                                                                                            VtkNativeLibrary.ToUtf8(name),
+                                                                                            ref style, ref geometryMesh,
+                                                                                            modelEdgesPointer,
+                                                                                            modelEdgesToDrawPointer,
+                                                                                            out part));
+                        if (part != IntPtr.Zero) return part;
+                    }
                     VtkNativeLibrary.Check(VtkNativeMethods.vtkn_build_part(ref style, ref geometryMesh, modelEdgesPointer,
                                                                             modelEdgesToDrawPointer, out part));
                     return part;

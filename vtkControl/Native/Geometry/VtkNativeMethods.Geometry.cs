@@ -32,6 +32,10 @@ namespace vtkControl.Native
         public static extern VtkNativeStatus vtkn_build_part(ref VtkNativePartStyle style, ref VtkNativeMesh geometry,
                                                              IntPtr modelEdges, IntPtr modelEdgesToDraw, out IntPtr part);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_take_cleared_part(IntPtr view, byte[] name, ref VtkNativePartStyle style,
+                                                                         ref VtkNativeMesh geometry, IntPtr modelEdges,
+                                                                         IntPtr modelEdgesToDraw, out IntPtr part);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_add_built_part(IntPtr view, byte[] name, byte[] parentName, IntPtr part);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_built_part_destroy(IntPtr part);

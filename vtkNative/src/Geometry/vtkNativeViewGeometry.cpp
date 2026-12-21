@@ -195,6 +195,12 @@ namespace vtkn
         }
     }
 
+    PartActor::SourceKey View::GetPartSourceKey(const vtkn_part_style& style, const vtkn_mesh& geometry,
+                                                const vtkn_mesh* modelEdges, const vtkn_mesh* modelEdgesToDraw)
+    {
+        return GetSourceKey(style, geometry, modelEdges, modelEdgesToDraw);
+    }
+
     // The actor of that name a clear took out, when it is the actor that would be built now: built from the same
     // source, drawing what it drew when it was added, with the edges it would be given now
     std::unique_ptr<PartActor> View::TakeClearedActor(const std::string& name, const PartActor::SourceKey& key,
@@ -231,6 +237,16 @@ namespace vtkn
                 actor->SetSourceKey(key);
             }
         }
+        else if (style.layer == VTKN_LAYER_BASE)
+        {
+            PartActor::SourceKey key = GetSourceKey(style, geometry, modelEdges, modelEdgesToDraw);
+            actor = TakeClearedPart(name, key);
+            if (actor == nullptr)
+            {
+                actor.reset(new PartActor(style, geometry, modelEdges, modelEdgesToDraw));
+                actor->SetSourceKey(key);
+            }
+        }
         else actor.reset(new PartActor(style, geometry, modelEdges, modelEdgesToDraw));
         actor->SetParentName(parentName);
         // The surfaces drawn on the parts, such as those of the constraints and the loads, come in thousands. A
@@ -242,7 +258,7 @@ namespace vtkn
         }
         PartActor* added = actor.get();
         AddActor(name, std::move(actor), keyed ? &partsDrawElementEdges : nullptr);
-        if (keyed) added->MarkAsAdded();
+        if (added->HasSourceKey()) added->MarkAsAdded();
     }
 
     // Port of AddActor, AddActorGeometry and AddActorEdges: the actor goes to the renderer of its layer, the

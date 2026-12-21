@@ -228,6 +228,15 @@ VTKN_API vtkn_status VTKN_CALL vtkn_build_part(const vtkn_part_style* style, con
 VTKN_API vtkn_status VTKN_CALL vtkn_view_add_built_part(vtkn_view view, const char* name, const char* parent_name,
                                                          vtkn_built_part part);
 VTKN_API vtkn_status VTKN_CALL vtkn_built_part_destroy(vtkn_built_part part);
+/* The part of that name vtkn_view_clear_actors took out, when it is the part vtkn_build_part would build now - the
+   same style and meshes, and nothing changed on it since it was added - or null; another part of that name is
+   destroyed. The view keeps the parts it took out until its next render or a call that may change every actor.
+   Any thread may call it, as vtkn_build_part; the part goes to vtkn_view_add_built_part or vtkn_built_part_destroy */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_take_cleared_part(vtkn_view view, const char* name,
+                                                            const vtkn_part_style* style, const vtkn_mesh* geometry,
+                                                            const vtkn_mesh* model_edges,
+                                                            const vtkn_mesh* model_edges_to_draw,
+                                                            vtkn_built_part* part);
 /* The visibility of an existing actor of a layer, as setting vtkMaxActor.VtkMaxActorVisible */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_actor_visible(vtkn_view view, const char* name, int32_t layer,
                                                             int32_t visible);

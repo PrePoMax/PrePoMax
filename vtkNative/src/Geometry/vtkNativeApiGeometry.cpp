@@ -78,7 +78,25 @@ extern "C"
             Require(style != nullptr, "The argument 'style' must not be null.");
             Require(geometry != nullptr, "The argument 'geometry' must not be null.");
             Require(style->is_a_part != 0, "Only a part is built apart from the view.");
-            *part = reinterpret_cast<vtkn_built_part>(new PartActor(*style, *geometry, model_edges, model_edges_to_draw));
+            std::unique_ptr<PartActor> actor(new PartActor(*style, *geometry, model_edges, model_edges_to_draw));
+            actor->SetSourceKey(View::GetPartSourceKey(*style, *geometry, model_edges, model_edges_to_draw));
+            *part = reinterpret_cast<vtkn_built_part>(actor.release());
+            return VTKN_OK;
+        });
+    }
+
+    vtkn_status VTKN_CALL vtkn_view_take_cleared_part(vtkn_view view, const char* name, const vtkn_part_style* style,
+                                                      const vtkn_mesh* geometry, const vtkn_mesh* model_edges,
+                                                      const vtkn_mesh* model_edges_to_draw, vtkn_built_part* part)
+    {
+        return GuardVtk([&]() {
+            Require(part != nullptr, "The argument 'part' must not be null.");
+            *part = nullptr;
+            Require(style != nullptr, "The argument 'style' must not be null.");
+            Require(geometry != nullptr, "The argument 'geometry' must not be null.");
+            PartActor::SourceKey key = View::GetPartSourceKey(*style, *geometry, model_edges, model_edges_to_draw);
+            *part = reinterpret_cast<vtkn_built_part>(View::FromHandle(view)->TakeClearedPart(ToName(name, "name"), key)
+                                                          .release());
             return VTKN_OK;
         });
     }
@@ -90,7 +108,9 @@ extern "C"
         return GuardVtk([&]() {
             Require(actor != nullptr, "The argument 'part' must not be null.");
             actor->SetParentName(parent_name != nullptr ? parent_name : "");
+            PartActor* added = actor.get();
             View::FromHandleOfActors(view)->AddActor(ToName(name, "name"), std::move(actor));
+            if (added->HasSourceKey()) added->MarkAsAdded();
             return VTKN_OK;
         });
     }
