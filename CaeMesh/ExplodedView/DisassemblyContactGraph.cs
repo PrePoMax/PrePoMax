@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading.Tasks;
 using CaeGlobals;
 
 namespace CaeMesh
@@ -71,8 +72,10 @@ namespace CaeMesh
             if (mesh == null || connectedParts == null) return null;
             //
             ExplodedViewCluster[] clusters = new ExplodedViewCluster[connectedParts.Count];
-            for (int i = 0; i < connectedParts.Count; i++)
+            Parallel.For(0, connectedParts.Count, i =>
+            {
                 clusters[i] = new ExplodedViewCluster(mesh, connectedParts[i], i, tolerance);
+            });
             //
             ExplodedViewInterface[] interfaces = GetAllInterfaces(clusters);
             DisassemblyDirectionResolver.Resolve(mesh, clusters, interfaces);
@@ -88,21 +91,35 @@ namespace CaeMesh
             if (diagonal <= 0) return DefaultToleranceFactor;
             else return diagonal * DefaultToleranceFactor;
         }
+        /// <summary>
+        /// The interfaces of every pair of clusters, in the order of the pairs. The pairs are searched on several
+        /// threads, each with its own grids of the faces.
+        /// </summary>
         private static ExplodedViewInterface[] GetAllInterfaces(ExplodedViewCluster[] clusters)
         {
-            Dictionary<ExplodedViewFace, ExplodedViewCellGrid> gridByFace =
-                new Dictionary<ExplodedViewFace, ExplodedViewCellGrid>();
-            List<ExplodedViewInterface> interfaces = new List<ExplodedViewInterface>();
-            //
+            List<int[]> clusterPairs = new List<int[]>();
             for (int i = 0; i < clusters.Length; i++)
             {
                 for (int j = i + 1; j < clusters.Length; j++)
                 {
-                    if (!clusters[i].ToleranceBoundingBox.Intersects(clusters[j].ToleranceBoundingBox)) continue;
-                    //
-                    ExplodedViewInterface contactInterface = GetInterface(clusters[i], clusters[j], gridByFace);
-                    if (contactInterface != null) interfaces.Add(contactInterface);
+                    if (clusters[i].ToleranceBoundingBox.Intersects(clusters[j].ToleranceBoundingBox))
+                        clusterPairs.Add(new int[] { i, j });
                 }
+            }
+            //
+            ExplodedViewInterface[] pairInterfaces = new ExplodedViewInterface[clusterPairs.Count];
+            Parallel.For(0, clusterPairs.Count, () => new Dictionary<ExplodedViewFace, ExplodedViewCellGrid>(),
+                         (pairId, loopState, gridByFace) =>
+            {
+                int[] clusterPair = clusterPairs[pairId];
+                pairInterfaces[pairId] = GetInterface(clusters[clusterPair[0]], clusters[clusterPair[1]], gridByFace);
+                return gridByFace;
+            }, gridByFace => { });
+            //
+            List<ExplodedViewInterface> interfaces = new List<ExplodedViewInterface>();
+            foreach (ExplodedViewInterface contactInterface in pairInterfaces)
+            {
+                if (contactInterface != null) interfaces.Add(contactInterface);
             }
             //
             return interfaces.ToArray();
