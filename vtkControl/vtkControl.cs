@@ -1284,7 +1284,16 @@ namespace vtkControl
             for (int i = 0; i < data.Length; i++) actors[i] = new vtkMaxActor(data[i]);
             //
             foreach (var actor in actors) AddActorGeometry(actor, actor.Layer);
-            AddNativeActors(actors);
+            // The native view adjusts the camera once after the last actor instead of after each, measuring every actor
+            SuspendCameraAdjustment();
+            try
+            {
+                AddNativeActors(actors);
+            }
+            finally
+            {
+                ResumeCameraAdjustment();
+            }
             //
             AdjustCameraAfterAdd();
         }
