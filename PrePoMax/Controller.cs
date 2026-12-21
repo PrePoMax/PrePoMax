@@ -3341,7 +3341,11 @@ namespace PrePoMax
         }
         private CadPartMeshes CreateCadPartMeshes(ICadPartList parts, CadPartTree partTree, int[] partIndices)
         {
-            return new CadPartMeshes(parts, partTree.GetAddingOrder(partIndices), Math.Max(1, 4 * Environment.ProcessorCount));
+            int firstNodeId = 1;
+            int firstElementId = 1;
+            _model.Geometry?.GetFirstIdsOfAddedMesh(out firstNodeId, out firstElementId);
+            return new CadPartMeshes(parts, partTree.GetAddingOrder(partIndices), Math.Max(1, 4 * Environment.ProcessorCount),
+                                     firstNodeId, firstElementId);
         }
         private void WriteCadPartMeshesTime(CadPartMeshes meshes, int numOfParts)
         {
@@ -3358,6 +3362,7 @@ namespace PrePoMax
         {
             CadPartInfo[] parts = partTree.Parts;
             CadPartMesh partMesh = null;
+            bool capacityEnsured = false;
             return AddCADPartsInOrder(assemblyFileName, partIndices.Length,
                                       i => parts[partIndices[i]].Kind == CadPartKindEnum.Compound,
                                       i =>
@@ -3377,12 +3382,28 @@ namespace PrePoMax
                                           CadPartMesh taken = partMesh;
                                           partMesh = null;
                                           string partName = parts[partIndices[i]].LegacyName;
+                                          string[] addedPartNames;
                                           if (taken.Mesh != null && taken.Mesh.Parts.Count > 0)
-                                              return ImportCADPartVisualization(taken.Mesh, partName,
+                                              addedPartNames = ImportCADPartVisualization(taken.Mesh, partName,
                                                   mesh => _model.ImportCADGeometry(mesh, false));
-                                          return ImportCADPartVisualization(taken.Mesh, partName, taken.BrepText);
+                                          else addedPartNames = ImportCADPartVisualization(taken.Mesh, partName,
+                                                                                           taken.BrepText);
+                                          if (!capacityEnsured && _model.Geometry != null)
+                                          {
+                                              capacityEnsured = true;
+                                              EnsureGeometryCapacity(meshes.NumOfTrianglesToTake);
+                                          }
+                                          return addedPartNames;
                                       },
                                       null);
+        }
+        // A visualization has about half as many nodes as triangles, and as many elements
+        private void EnsureGeometryCapacity(long numOfTriangles)
+        {
+            long numOfNodes = _model.Geometry.Nodes.Count + numOfTriangles / 2 + numOfTriangles / 32;
+            long numOfElements = _model.Geometry.Elements.Count + numOfTriangles;
+            _model.Geometry.EnsureCapacity((int)Math.Min(numOfNodes, int.MaxValue / 2),
+                                           (int)Math.Min(numOfElements, int.MaxValue / 2));
         }
         private static void ThrowIfCADPartFailed(CadPartInfo part, Exception visualizationException)
         {

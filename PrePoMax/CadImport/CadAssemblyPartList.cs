@@ -53,6 +53,10 @@ namespace PrePoMax
         {
             return _assembly.GetVisTopologyKey(index);
         }
+        public long GetVisNumOfTriangles(int index)
+        {
+            return _assembly.GetVisNumOfTriangles(index);
+        }
         public void Dispose()
         {
             _assembly.Dispose();

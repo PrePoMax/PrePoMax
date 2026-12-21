@@ -1163,6 +1163,12 @@ namespace CaeMesh
         {
             _nodeIdElementIds = null;
         }
+        // Room for as many nodes and elements, so that meshes added one by one do not grow the maps step by step
+        public void EnsureCapacity(int numOfNodes, int numOfElements)
+        {
+            _nodes.EnsureCapacity(numOfNodes);
+            _elements.EnsureCapacity(numOfElements);
+        }
         private Dictionary<int, HashSet<int>> GetNodeIdElementIds()
         {
             if (_nodeIdElementIds == null) UpdateNodeIdElementIds();
@@ -6561,6 +6567,15 @@ namespace CaeMesh
         #region Renumber  ##########################################################################################################
         public void RenumberNodes(int startId = 0)
         {
+            if (HasPartsOnly() && GetReferencePointNodeIds().Count == 0 && AreIdsInOrderFrom(_nodes, startId))
+            {
+                _maxNodeId = startId + _nodes.Count - 1;
+                _visibilityCache = null;
+                if (_nodeIdElementIds != null) UpdateNodeIdElementIds();
+                return;
+            }
+            if (TryRenumberNodesByArray(startId)) return;
+            //
             Dictionary<int, int> oldIdNewId = new Dictionary<int, int>(_nodes.Count);
             Dictionary<int, FeNode> renNodes = new Dictionary<int, FeNode>(_nodes.Count);
             int oldId;
@@ -6652,6 +6667,14 @@ namespace CaeMesh
         }
         public void RenumberElements(int startId = 0)
         {
+            if (HasPartsOnly() && AreIdsInOrderFrom(_elements, startId))
+            {
+                _maxElementId = startId + _elements.Count - 1;
+                _visibilityCache = null;
+                return;
+            }
+            if (TryRenumberElementsByArray(startId)) return;
+            //
             Dictionary<int, int> oldIdNewId = new Dictionary<int, int>(_elements.Count);
             int newId = startId;
             foreach (var entry in _elements)
@@ -6708,6 +6731,121 @@ namespace CaeMesh
                 entry.Value.Clear();
                 entry.Value.UnionWith(newIds);
             }
+        }
+        // A mesh of parts alone, as a mesh read for an import, whose ids are already those a renumbering from the
+        // start id gives, as when it was renumbered ahead on another thread, keeps them
+        private bool HasPartsOnly()
+        {
+            return _meshSetupItems.Count + _nodeSets.Count + _elementSets.Count + _surfaces.Count + _referencePoints.Count +
+                   _coordinateSystems.Count == 0;
+        }
+        // Such a mesh, whose ids are not much larger than their number, is renumbered through an array of the new ids
+        // instead of a map: the ids, the order and the ids kept are those of the map
+        private static int[] GetNewIdsArray<T>(Dictionary<int, T> items, int startId)
+        {
+            int maxId = -1;
+            foreach (var entry in items)
+            {
+                if (entry.Key < 0) return null;
+                if (entry.Key > maxId) maxId = entry.Key;
+            }
+            if (maxId > 4 * items.Count + 1024) return null;
+            //
+            int[] newIds = new int[maxId + 1];
+            for (int i = 0; i < newIds.Length; i++) newIds[i] = -1;
+            int newId = startId;
+            foreach (var entry in items) newIds[entry.Key] = newId++;
+            return newIds;
+        }
+        private bool TryRenumberNodesByArray(int startId)
+        {
+            if (startId < 1 || !HasPartsOnly() || GetReferencePointNodeIds().Count > 0) return false;
+            int[] newIds = GetNewIdsArray(_nodes, startId);
+            if (newIds == null) return false;
+            //
+            FeNode node;
+            Dictionary<int, FeNode> renumberedNodes = new Dictionary<int, FeNode>(_nodes.Count);
+            foreach (var entry in _nodes)
+            {
+                node = entry.Value;
+                node.Id = newIds[entry.Key];
+                renumberedNodes.Add(node.Id, node);
+            }
+            _nodes = renumberedNodes;
+            _maxNodeId = startId + _nodes.Count - 1;
+            //
+            foreach (var entry in _elements) VisualizationData.RenumberIds(entry.Value.NodeIds, newIds);
+            foreach (var entry in _parts)
+            {
+                VisualizationData.RenumberIds(entry.Value.NodeLabels, newIds);
+                entry.Value.RenumberVisualizationNodes(newIds);
+            }
+            _visibilityCache = null;
+            if (_nodeIdElementIds != null) UpdateNodeIdElementIds();
+            return true;
+        }
+        private bool TryRenumberElementsByArray(int startId)
+        {
+            if (!HasPartsOnly() || _nodeIdElementIds != null) return false;
+            int[] newIds = GetNewIdsArray(_elements, startId);
+            if (newIds == null) return false;
+            //
+            int id;
+            int[] labels;
+            Dictionary<BasePart, int[]> partLabels = new Dictionary<BasePart, int[]>();
+            foreach (var entry in _parts)
+            {
+                labels = new int[entry.Value.Labels.Length];
+                for (int i = 0; i < labels.Length; i++)
+                {
+                    id = entry.Value.Labels[i];
+                    if (id < 0 || id >= newIds.Length || newIds[id] < 0) throw new KeyNotFoundException();
+                    labels[i] = newIds[id];
+                }
+                partLabels.Add(entry.Value, labels);
+            }
+            //
+            Dictionary<int, FeElement> renumberedElements = new Dictionary<int, FeElement>(_elements.Count);
+            foreach (var entry in _elements)
+            {
+                entry.Value.Id = newIds[entry.Key];
+                renumberedElements.Add(entry.Value.Id, entry.Value);
+            }
+            _elements = renumberedElements;
+            _maxElementId = startId + _elements.Count - 1;
+            //
+            foreach (var entry in partLabels)
+            {
+                entry.Key.Labels = entry.Value;
+                entry.Key.RenumberVisualizationElements(newIds);
+            }
+            _visibilityCache = null;
+            return true;
+        }
+        private static bool AreIdsInOrderFrom<T>(Dictionary<int, T> items, int startId)
+        {
+            int id = startId;
+            foreach (var entry in items)
+            {
+                if (entry.Key != id) return false;
+                id++;
+            }
+            return true;
+        }
+        /// <summary>
+        /// The first node id and the first element id AddMesh gives the mesh it adds when the ids of this mesh leave
+        /// no gap and no reference point holds a node id, so a mesh can be renumbered to them before it is added;
+        /// -1 for both otherwise.
+        /// </summary>
+        public void GetFirstIdsOfAddedMesh(out int firstNodeId, out int firstElementId)
+        {
+            firstNodeId = -1;
+            firstElementId = -1;
+            if (GetReferencePointNodeIds().Count > 0) return;
+            int maxNodeId = GetMaxNodeIdWithReferencePoints();
+            if (_nodes.Count != maxNodeId || _elements.Count != _maxElementId) return;
+            firstNodeId = maxNodeId + 1;
+            firstElementId = _maxElementId + 1;
         }
         private static int[] GetRenumberedNodeIds(int[] nodeIds, Dictionary<int, int> oldIdNewId)
         {

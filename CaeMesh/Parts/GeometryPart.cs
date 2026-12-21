@@ -364,5 +364,23 @@ namespace CaeMesh
                 for (int i = 0; i < _freeNodeIds.Length; i++) _freeNodeIds[i] = newIds[_freeNodeIds[i]];
             }
         }
+        public override void RenumberVisualizationNodes(int[] newIds)
+        {
+            base.RenumberVisualizationNodes(newIds);
+            //
+            if (_errorNodeIds != null)
+            {
+                for (int i = 0; i < _errorNodeIds.Length; i++) _errorNodeIds[i] = GetNewId(newIds, _errorNodeIds[i]);
+            }
+            if (_freeNodeIds != null)
+            {
+                for (int i = 0; i < _freeNodeIds.Length; i++) _freeNodeIds[i] = GetNewId(newIds, _freeNodeIds[i]);
+            }
+        }
+        private static int GetNewId(int[] newIds, int id)
+        {
+            if (id < 0 || id >= newIds.Length || newIds[id] < 0) throw new KeyNotFoundException();
+            return newIds[id];
+        }
     }
 }

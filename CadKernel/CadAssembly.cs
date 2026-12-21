@@ -26,6 +26,7 @@ namespace CadKernel
         private readonly CadAssemblyHandle _handle;
         private readonly object _lock = new object();
         private byte[][] _visTopologyKeys;
+        private long[] _visNumOfTriangles;
 
 
         // Constructor                                                                                                              
@@ -203,6 +204,7 @@ namespace CadKernel
         {
             int count = GetPartCount();
             byte[][] visTopologyKeys = new byte[count][];
+            long[] visNumOfTriangles = new long[count];
             Exception[] exceptions = new Exception[count];
             ParallelOptions options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) };
             Parallel.For(0, count, options, i =>
@@ -214,7 +216,11 @@ namespace CadKernel
                         CadMarshal.Check(CadNativeMethods.cadn_assembly_load_part(_handle, i));
                         CadNativeMethods.cadn_part_info part;
                         CadMarshal.Check(CadNativeMethods.cadn_assembly_get_part(_handle, i, out part));
-                        if (part.vis != IntPtr.Zero) visTopologyKeys[i] = CadVis.ComputeTopologyKey(part.vis);
+                        if (part.vis != IntPtr.Zero)
+                        {
+                            visTopologyKeys[i] = CadVis.ComputeTopologyKey(part.vis);
+                            visNumOfTriangles[i] = CadVis.GetNumOfTriangles(part.vis);
+                        }
                     });
                     UnloadPart(i);
                 }
@@ -233,6 +239,7 @@ namespace CadKernel
                 return "part " + (i + 1) + " of " + count + ": " + kernelException.Message;
             }
             _visTopologyKeys = visTopologyKeys;
+            _visNumOfTriangles = visNumOfTriangles;
             return null;
         }
         // The topology key of the visualization of a part when VerifyParts found all parts sound, else null: parts
@@ -241,6 +248,11 @@ namespace CadKernel
         public byte[] GetVisTopologyKey(int index)
         {
             return _visTopologyKeys != null ? _visTopologyKeys[index] : null;
+        }
+        // The number of triangles of the visualization of a part when VerifyParts found all parts sound, else -1
+        public long GetVisNumOfTriangles(int index)
+        {
+            return _visNumOfTriangles != null ? _visNumOfTriangles[index] : -1;
         }
         public void Dispose()
         {

@@ -473,6 +473,140 @@ namespace CaeMesh
                 }
             }
         }
+        // As RenumberNodes with the new id of old id at newIds[old id], or -1 for an id that is kept; every new id is
+        // positive. When every id is positive too, an array the edge cells and the cell edge node ids share is
+        // renumbered once by negating its ids as they are renumbered and turning them back after, else by a set
+        public void RenumberNodes(int[] newIds)
+        {
+            if (AreNodeIdArraysPositive())
+            {
+                RenumberNodeIdArraysNegated(newIds, false);
+                RenumberNodeIdArraysNegated(newIds, true);
+            }
+            else
+            {
+                int numOfArrays = (_cells != null ? _cells.Length : 0) + (_edgeCells != null ? _edgeCells.Length : 0);
+                if (_cellIdCellIdEdgeNodeIds != null)
+                {
+                    for (int i = 0; i < _cellIdCellIdEdgeNodeIds.Length; i++)
+                    {
+                        if (_cellIdCellIdEdgeNodeIds[i] != null) numOfArrays += _cellIdCellIdEdgeNodeIds[i].Length;
+                    }
+                }
+                HashSet<int[]> renumberedArrays = new HashSet<int[]>(numOfArrays);
+                if (_cells != null)
+                {
+                    for (int i = 0; i < _cells.Length; i++) RenumberNodeIdsOnce(_cells[i], newIds, renumberedArrays);
+                }
+                if (_edgeCells != null)
+                {
+                    for (int i = 0; i < _edgeCells.Length; i++)
+                        RenumberNodeIdsOnce(_edgeCells[i], newIds, renumberedArrays);
+                }
+                if (_cellIdCellIdEdgeNodeIds != null)
+                {
+                    for (int i = 0; i < _cellIdCellIdEdgeNodeIds.Length; i++)
+                    {
+                        if (_cellIdCellIdEdgeNodeIds[i] == null) continue;
+                        for (int j = 0; j < _cellIdCellIdEdgeNodeIds[i].Length; j++)
+                            RenumberNodeIdsOnce(_cellIdCellIdEdgeNodeIds[i][j], newIds, renumberedArrays);
+                    }
+                }
+            }
+            if (_vertexNodeIds != null) RenumberIds(_vertexNodeIds, newIds);
+        }
+        private bool AreNodeIdArraysPositive()
+        {
+            if (_cells != null)
+            {
+                for (int i = 0; i < _cells.Length; i++)
+                {
+                    if (!AreIdsPositive(_cells[i])) return false;
+                }
+            }
+            if (_edgeCells != null)
+            {
+                for (int i = 0; i < _edgeCells.Length; i++)
+                {
+                    if (!AreIdsPositive(_edgeCells[i])) return false;
+                }
+            }
+            if (_cellIdCellIdEdgeNodeIds != null)
+            {
+                for (int i = 0; i < _cellIdCellIdEdgeNodeIds.Length; i++)
+                {
+                    if (_cellIdCellIdEdgeNodeIds[i] == null) continue;
+                    for (int j = 0; j < _cellIdCellIdEdgeNodeIds[i].Length; j++)
+                    {
+                        if (!AreIdsPositive(_cellIdCellIdEdgeNodeIds[i][j])) return false;
+                    }
+                }
+            }
+            return true;
+        }
+        private static bool AreIdsPositive(int[] ids)
+        {
+            if (ids == null) return true;
+            for (int i = 0; i < ids.Length; i++)
+            {
+                if (ids[i] <= 0) return false;
+            }
+            return true;
+        }
+        private void RenumberNodeIdArraysNegated(int[] newIds, bool turnBack)
+        {
+            if (_cells != null)
+            {
+                for (int i = 0; i < _cells.Length; i++) RenumberNodeIdsNegated(_cells[i], newIds, turnBack);
+            }
+            if (_edgeCells != null)
+            {
+                for (int i = 0; i < _edgeCells.Length; i++) RenumberNodeIdsNegated(_edgeCells[i], newIds, turnBack);
+            }
+            if (_cellIdCellIdEdgeNodeIds != null)
+            {
+                for (int i = 0; i < _cellIdCellIdEdgeNodeIds.Length; i++)
+                {
+                    if (_cellIdCellIdEdgeNodeIds[i] == null) continue;
+                    for (int j = 0; j < _cellIdCellIdEdgeNodeIds[i].Length; j++)
+                        RenumberNodeIdsNegated(_cellIdCellIdEdgeNodeIds[i][j], newIds, turnBack);
+                }
+            }
+        }
+        private static void RenumberNodeIdsNegated(int[] nodeIds, int[] newIds, bool turnBack)
+        {
+            if (nodeIds == null || nodeIds.Length == 0) return;
+            if (turnBack)
+            {
+                if (nodeIds[0] < 0)
+                {
+                    for (int i = 0; i < nodeIds.Length; i++) nodeIds[i] = -nodeIds[i];
+                }
+                return;
+            }
+            if (nodeIds[0] < 0) return;
+            int id;
+            for (int i = 0; i < nodeIds.Length; i++)
+            {
+                id = nodeIds[i];
+                nodeIds[i] = id < newIds.Length && newIds[id] >= 0 ? -newIds[id] : -id;
+            }
+        }
+        private static void RenumberNodeIdsOnce(int[] nodeIds, int[] newIds, HashSet<int[]> renumberedArrays)
+        {
+            if (nodeIds == null || !renumberedArrays.Add(nodeIds)) return;
+            RenumberIds(nodeIds, newIds);
+        }
+        // Every id that has a new id at newIds[id] gets it; any other id is kept, as a map without it keeps it
+        public static void RenumberIds(int[] ids, int[] newIds)
+        {
+            int id;
+            for (int i = 0; i < ids.Length; i++)
+            {
+                id = ids[i];
+                if (id >= 0 && id < newIds.Length && newIds[id] >= 0) ids[i] = newIds[id];
+            }
+        }
         private static void RenumberNodeIdsOnce(int[] nodeIds, Dictionary<int, int> newIds, HashSet<int[]> renumberedArrays)
         {
             if (nodeIds == null || !renumberedArrays.Add(nodeIds)) return;
@@ -493,6 +627,11 @@ namespace CaeMesh
                     if (newIds.TryGetValue(_cellIds[i], out id)) _cellIds[i] = id;
                 }
             }
+        }
+        // As RenumberElements with the new id of old id at newIds[old id], or -1 for an id that is kept
+        public void RenumberElements(int[] newIds)
+        {
+            if (_cellIds != null) RenumberIds(_cellIds, newIds);
         }
         public void RenumberSurfaces(int[] orderedSurfaceIds)
         {

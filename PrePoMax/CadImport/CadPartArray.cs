@@ -52,6 +52,10 @@ namespace PrePoMax
         {
             return null;
         }
+        public long GetVisNumOfTriangles(int index)
+        {
+            return _parts[index]?.VisData != null ? _parts[index].VisData.NumOfTriangles : -1;
+        }
         public void Dispose()
         {
         }

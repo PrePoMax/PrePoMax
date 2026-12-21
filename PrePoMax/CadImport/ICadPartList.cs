@@ -26,5 +26,7 @@ namespace PrePoMax
         CadPartData GetData(int index);
         // Equal for parts whose visualizations differ only in their coordinates and geometry texts; null when unknown
         byte[] GetVisTopologyKey(int index);
+        // The number of triangles of the visualization, which tells how long building its mesh takes; -1 when unknown
+        long GetVisNumOfTriangles(int index);
     }
 }
