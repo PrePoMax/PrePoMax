@@ -1163,6 +1163,12 @@ namespace CaeMesh
         {
             _nodeIdElementIds = null;
         }
+        // Room for as many nodes and elements, so that meshes added one by one do not grow the maps step by step
+        public void EnsureCapacity(int numOfNodes, int numOfElements)
+        {
+            _nodes.EnsureCapacity(numOfNodes);
+            _elements.EnsureCapacity(numOfElements);
+        }
         private Dictionary<int, HashSet<int>> GetNodeIdElementIds()
         {
             if (_nodeIdElementIds == null) UpdateNodeIdElementIds();

@@ -70,6 +70,17 @@ namespace PrePoMax
         // Properties                                                                                                               
         // The time the adding of the parts waited for meshes that were not built yet
         public double WaitSeconds { get { return _waitSeconds; } }
+        // The number of triangles of the visualizations of the parts not taken yet
+        public long NumOfTrianglesToTake
+        {
+            get
+            {
+                long numOfTriangles = 0;
+                for (int i = _nextPosition; i < _order.Length; i++)
+                    numOfTriangles += Math.Max(0, _parts.GetVisNumOfTriangles(_order[i]));
+                return numOfTriangles;
+            }
+        }
 
 
         // Constructor                                                                                                              
