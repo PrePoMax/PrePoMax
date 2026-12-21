@@ -359,9 +359,19 @@ namespace vtkn
     void View::ClearActors()
     {
         for (const auto& entry : Actors) Renderer->RemoveActor(entry.second);
-        for (const auto& entry : Parts) entry.second->RemoveFrom(Renderer);
+        std::map<std::string, std::unique_ptr<PartActor>> cleared;
+        for (auto& entry : Parts)
+        {
+            bool asAdded = ClearedActorReuse && entry.second->HasSourceKey() && entry.second->IsAsAdded();
+            entry.second->RemoveFrom(Renderer);
+            if (asAdded) cleared[entry.first] = std::move(entry.second);
+        }
         Actors.clear();
         Parts.clear();
+        {
+            std::lock_guard<std::mutex> lock(ClearedPartsMutex);
+            ClearedParts.swap(cleared);
+        }
         for (const auto& entry : BaseActors) entry.second->RemoveFrom(Renderer);
         BaseActors.clear();
         for (const auto& entry : OverlayParts) entry.second->RemoveFrom(OverlayRenderer);
@@ -370,6 +380,30 @@ namespace vtkn
         OverlayParts.clear();
         SelectedParts.clear();
         SelectedSymbolNames.clear();
+    }
+
+    std::unique_ptr<PartActor> View::TakeClearedPart(const std::string& name, const PartActor::SourceKey& key)
+    {
+        std::unique_ptr<PartActor> actor;
+        {
+            std::lock_guard<std::mutex> lock(ClearedPartsMutex);
+            auto entry = ClearedParts.find(name);
+            if (entry == ClearedParts.end()) return nullptr;
+            actor = std::move(entry->second);
+            ClearedParts.erase(entry);
+            if (actor->GetSourceKey() == key) ReusedActorCount++;
+        }
+        if (actor->GetSourceKey() != key) actor.reset();
+        return actor;
+    }
+
+    void View::DropClearedParts()
+    {
+        std::map<std::string, std::unique_ptr<PartActor>> dropped;
+        {
+            std::lock_guard<std::mutex> lock(ClearedPartsMutex);
+            ClearedParts.swap(dropped);
+        }
     }
 
     std::string View::GetActorNames()
@@ -477,6 +511,7 @@ namespace vtkn
         if (eventId == vtkCommand::StartEvent)
         {
             view->ClearedBaseActors.clear();
+            view->DropClearedParts();
             view->Batches.Update();
             view->UpdateBasePass();
             return;
