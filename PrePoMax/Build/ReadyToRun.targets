@@ -16,7 +16,7 @@
     <PrePoMaxReadyToRunCoreFolder>$([MSBuild]::EnsureTrailingSlash('$(NetCoreRoot)'))shared\Microsoft.NETCore.App\$(BundledNETCoreAppPackageVersion)</PrePoMaxReadyToRunCoreFolder>
     <PrePoMaxReadyToRunDesktopFolder>$([MSBuild]::EnsureTrailingSlash('$(NetCoreRoot)'))shared\Microsoft.WindowsDesktop.App\$(BundledNETCoreAppPackageVersion)</PrePoMaxReadyToRunDesktopFolder>
     <_PrePoMaxReadyToRunAvailable Condition="Exists('$(PrePoMaxReadyToRunTool)') and Exists('$(PrePoMaxReadyToRunCoreFolder)') and Exists('$(PrePoMaxReadyToRunDesktopFolder)')">true</_PrePoMaxReadyToRunAvailable>
-    <PrePoMaxReadyToRunNames>$(AssemblyName);APIs;CaeGlobals;CaeJob;CaeMesh;CaeModel;CaeResults;GmshCommon;PrePoMax.LegacyImport;ThreeMF;UserControls;vtkControl;UnitsNet;FastColoredTextBox;ZedGraph;CommandLine;NCalc;Python.Runtime;MessagePack;MessagePack.Annotations;ZstdSharp;QuantumConcepts.Formats.StereoLithography;Microsoft.NET.StringTools</PrePoMaxReadyToRunNames>
+    <PrePoMaxReadyToRunNames>$(AssemblyName);APIs;CaeGlobals;CaeJob;CaeMesh;CaeModel;CaeResults;GmshCommon;PrePoMax.LegacyImport;ThreeMF;UserControls;vtkControl;UnitsNet;FastColoredTextBox;ZedGraph;CommandLine;NCalc;NCalc.Core;NCalc.Domain;NCalc.Parser;Microsoft.Extensions.Logging.Abstractions;Microsoft.Extensions.DependencyInjection.Abstractions;Python.Runtime;MessagePack;MessagePack.Annotations;ZstdSharp;QuantumConcepts.Formats.StereoLithography;Microsoft.NET.StringTools</PrePoMaxReadyToRunNames>
   </PropertyGroup>
 
   <!-- Selected before the incremental clean, so that the images and their stamps are files of the build that Clean deletes -->
