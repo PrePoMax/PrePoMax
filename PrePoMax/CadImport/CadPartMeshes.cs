@@ -24,7 +24,9 @@ namespace PrePoMax
     // copied from the template of the first such part, which is kept until the last of them is built; a copy is the
     // mesh a full build gives, so which parts are copied does not change any mesh. The meshes are built by at most
     // one worker per processor, the one needed first first, and a part not started when it is taken is built by the
-    // adding thread itself
+    // adding thread itself. Given the first node and element ids the first added part gets, each mesh is renumbered,
+    // in the adding order, to the ids the parts added before it leave, on a thread of the pool before it is taken, so
+    // adding it finds its ids already given; a mesh that ends up with other ids is renumbered when it is added
     internal sealed class CadPartMeshes : IDisposable
     {
         // Variables                                                                                                                
@@ -41,6 +43,18 @@ namespace PrePoMax
         private readonly int[] _numOfTemplateUsers;
         private readonly Dictionary<int, VisMeshTemplate> _templates;
         private readonly Dictionary<int, List<int>> _positionsWaitingForTemplate;
+        private readonly bool _numberAhead;
+        private readonly bool[] _ended;
+        private readonly CadPartMesh[] _endedMeshes;
+        private readonly TaskCompletionSource<CadPartMesh>[] _endedResults;
+        private readonly bool[] _renumberPending;
+        private readonly int[] _firstNodeIds;
+        private readonly int[] _firstElementIds;
+        private readonly Queue<int> _renumberPositions;
+        private int _nextToNumber;
+        private int _nextNodeId;
+        private int _nextElementId;
+        private bool _disposed;
         private int _numOfWorkers;
         private int _nextPosition;
         private int _nextToStart;
@@ -53,7 +67,7 @@ namespace PrePoMax
 
 
         // Constructor                                                                                                              
-        public CadPartMeshes(ICadPartList parts, int[] order, int windowSize)
+        public CadPartMeshes(ICadPartList parts, int[] order, int windowSize, int firstNodeId, int firstElementId)
         {
             _parts = parts;
             _order = order;
@@ -67,6 +81,18 @@ namespace PrePoMax
             _numOfTemplateUsers = new int[order.Length];
             _templates = new Dictionary<int, VisMeshTemplate>();
             _positionsWaitingForTemplate = new Dictionary<int, List<int>>();
+            _numberAhead = firstNodeId > 0 && firstElementId > 0;
+            _ended = new bool[order.Length];
+            _endedMeshes = new CadPartMesh[order.Length];
+            _endedResults = new TaskCompletionSource<CadPartMesh>[order.Length];
+            _renumberPending = new bool[order.Length];
+            _firstNodeIds = new int[order.Length];
+            _firstElementIds = new int[order.Length];
+            _renumberPositions = new Queue<int>();
+            _nextToNumber = 0;
+            _nextNodeId = firstNodeId;
+            _nextElementId = firstElementId;
+            _disposed = false;
             _numOfWorkers = 0;
             _nextPosition = 0;
             _nextToStart = 0;
@@ -85,6 +111,7 @@ namespace PrePoMax
             System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
             TaskCompletionSource<CadPartMesh> mesh = _meshes[position];
             if (TryClaim(position)) Build(position, mesh);
+            else Renumber(position);
             CadPartMesh partMesh = mesh.Task.GetAwaiter().GetResult();
             lock (_lock)
             {
@@ -102,8 +129,23 @@ namespace PrePoMax
         {
             List<TaskCompletionSource<CadPartMesh>> builtMeshes = new List<TaskCompletionSource<CadPartMesh>>();
             List<TaskCompletionSource<CadPartMesh>> unbuiltMeshes = new List<TaskCompletionSource<CadPartMesh>>();
+            List<TaskCompletionSource<CadPartMesh>> endedResults = new List<TaskCompletionSource<CadPartMesh>>();
+            List<CadPartMesh> endedMeshes = new List<CadPartMesh>();
             lock (_lock)
             {
+                _disposed = true;
+                for (int i = 0; i < _order.Length; i++)
+                {
+                    if (_endedResults[i] != null)
+                    {
+                        endedResults.Add(_endedResults[i]);
+                        endedMeshes.Add(_endedMeshes[i]);
+                    }
+                    _renumberPending[i] = false;
+                    _endedResults[i] = null;
+                    _endedMeshes[i] = null;
+                }
+                _renumberPositions.Clear();
                 for (int i = 0; i < _meshes.Length; i++)
                 {
                     if (_meshes[i] == null) continue;
@@ -117,6 +159,7 @@ namespace PrePoMax
                 _positionsWaitingForTemplate.Clear();
             }
             foreach (var mesh in unbuiltMeshes) mesh.TrySetResult(new CadPartMesh(null, null, null));
+            for (int i = 0; i < endedResults.Count; i++) endedResults[i].TrySetResult(endedMeshes[i]);
             foreach (var mesh in builtMeshes)
             {
                 try
@@ -203,7 +246,7 @@ namespace PrePoMax
             {
                 SetTemplate(position, null);
                 if (_templatePositions[position] >= 0) ReleaseTemplate(_templatePositions[position]);
-                mesh.TrySetResult(new CadPartMesh(null, null, null));
+                End(position, mesh, new CadPartMesh(null, null, null));
                 return;
             }
             try
@@ -218,6 +261,7 @@ namespace PrePoMax
         private void SkipUnstarted(int position)
         {
             _claimed[position] = true;
+            End(position, null, new CadPartMesh(null, null, null));
             SetTemplate(position, null);
             if (_templatePositions[position] >= 0) ReleaseTemplate(_templatePositions[position]);
         }
@@ -243,7 +287,7 @@ namespace PrePoMax
         }
         private void StartWorkers()
         {
-            while (_numOfWorkers < _maxNumOfWorkers && _numOfWorkers < _readyPositions.Count)
+            while (_numOfWorkers < _maxNumOfWorkers && _numOfWorkers < _readyPositions.Count + _renumberPositions.Count)
             {
                 _numOfWorkers++;
                 Task.Run(Work);
@@ -252,24 +296,38 @@ namespace PrePoMax
         private void Work()
         {
             int position;
+            bool renumber;
             TaskCompletionSource<CadPartMesh> mesh;
             while (true)
             {
+                position = -1;
+                renumber = false;
+                mesh = null;
                 lock (_lock)
                 {
-                    do
+                    while (position < 0 && _renumberPositions.Count > 0)
                     {
-                        if (!_readyPositions.TryDequeue(out position, out _))
-                        {
-                            _numOfWorkers--;
-                            return;
-                        }
+                        position = _renumberPositions.Dequeue();
+                        if (!_renumberPending[position]) position = -1;
                     }
-                    while (_claimed[position]);
-                    _claimed[position] = true;
-                    mesh = _meshes[position];
+                    if (position >= 0) renumber = true;
+                    else
+                    {
+                        do
+                        {
+                            if (!_readyPositions.TryDequeue(out position, out _))
+                            {
+                                _numOfWorkers--;
+                                return;
+                            }
+                        }
+                        while (_claimed[position]);
+                        _claimed[position] = true;
+                        mesh = _meshes[position];
+                    }
                 }
-                Build(position, mesh);
+                if (renumber) Renumber(position);
+                else Build(position, mesh);
             }
         }
         private void SetTemplate(int position, VisMeshTemplate template)
@@ -331,7 +389,81 @@ namespace PrePoMax
                 if (createTemplate) SetTemplate(position, createdTemplate);
                 if (templatePosition >= 0) ReleaseTemplate(templatePosition);
             }
-            mesh?.TrySetResult(new CadPartMesh(partMesh, data?.BrepText, exception));
+            End(position, mesh, new CadPartMesh(partMesh, data?.BrepText, exception));
+        }
+        // The meshes are renumbered in the adding order: a mesh that ends is given its ids once every mesh before it
+        // has ended, and the meshes that then follow it and have ended are given theirs too and are renumbered by the
+        // workers, before any mesh is built, or by the adding thread when it takes one first
+        private void End(int position, TaskCompletionSource<CadPartMesh> result, CadPartMesh partMesh)
+        {
+            if (!_numberAhead)
+            {
+                result?.TrySetResult(partMesh);
+                return;
+            }
+            lock (_lock)
+            {
+                if (_disposed)
+                {
+                    result?.TrySetResult(partMesh);
+                    return;
+                }
+                _ended[position] = true;
+                _endedMeshes[position] = partMesh;
+                _endedResults[position] = result;
+                while (_nextToNumber < _order.Length && _ended[_nextToNumber])
+                {
+                    FeMesh mesh = _endedMeshes[_nextToNumber].Mesh;
+                    if (_endedMeshes[_nextToNumber].Exception == null && mesh != null && mesh.Parts.Count > 0)
+                    {
+                        _firstNodeIds[_nextToNumber] = _nextNodeId;
+                        _firstElementIds[_nextToNumber] = _nextElementId;
+                        _nextNodeId += mesh.Nodes.Count;
+                        _nextElementId += mesh.Elements.Count;
+                    }
+                    else
+                    {
+                        _firstNodeIds[_nextToNumber] = -1;
+                        _firstElementIds[_nextToNumber] = -1;
+                    }
+                    _renumberPending[_nextToNumber] = true;
+                    if (_nextToNumber != position) _renumberPositions.Enqueue(_nextToNumber);
+                    _nextToNumber++;
+                }
+                StartWorkers();
+            }
+            Renumber(position);
+        }
+        private void Renumber(int position)
+        {
+            int firstNodeId;
+            int firstElementId;
+            CadPartMesh partMesh;
+            TaskCompletionSource<CadPartMesh> result;
+            lock (_lock)
+            {
+                if (!_renumberPending[position]) return;
+                _renumberPending[position] = false;
+                firstNodeId = _firstNodeIds[position];
+                firstElementId = _firstElementIds[position];
+                partMesh = _endedMeshes[position];
+                result = _endedResults[position];
+                _endedMeshes[position] = null;
+                _endedResults[position] = null;
+            }
+            if (firstNodeId > 0)
+            {
+                try
+                {
+                    partMesh.Mesh.RenumberNodes(firstNodeId);
+                    partMesh.Mesh.RenumberElements(firstElementId);
+                }
+                catch (Exception ex)
+                {
+                    partMesh = new CadPartMesh(null, partMesh.BrepText, ex);
+                }
+            }
+            result?.TrySetResult(partMesh);
         }
     }
 }

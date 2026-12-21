@@ -3341,7 +3341,11 @@ namespace PrePoMax
         }
         private CadPartMeshes CreateCadPartMeshes(ICadPartList parts, CadPartTree partTree, int[] partIndices)
         {
-            return new CadPartMeshes(parts, partTree.GetAddingOrder(partIndices), Math.Max(1, 4 * Environment.ProcessorCount));
+            int firstNodeId = 1;
+            int firstElementId = 1;
+            _model.Geometry?.GetFirstIdsOfAddedMesh(out firstNodeId, out firstElementId);
+            return new CadPartMeshes(parts, partTree.GetAddingOrder(partIndices), Math.Max(1, 4 * Environment.ProcessorCount),
+                                     firstNodeId, firstElementId);
         }
         private void WriteCadPartMeshesTime(CadPartMeshes meshes, int numOfParts)
         {

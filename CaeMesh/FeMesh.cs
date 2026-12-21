@@ -6561,6 +6561,14 @@ namespace CaeMesh
         #region Renumber  ##########################################################################################################
         public void RenumberNodes(int startId = 0)
         {
+            if (HasPartsOnly() && GetReferencePointNodeIds().Count == 0 && AreIdsInOrderFrom(_nodes, startId))
+            {
+                _maxNodeId = startId + _nodes.Count - 1;
+                _visibilityCache = null;
+                if (_nodeIdElementIds != null) UpdateNodeIdElementIds();
+                return;
+            }
+            //
             Dictionary<int, int> oldIdNewId = new Dictionary<int, int>(_nodes.Count);
             Dictionary<int, FeNode> renNodes = new Dictionary<int, FeNode>(_nodes.Count);
             int oldId;
@@ -6652,6 +6660,13 @@ namespace CaeMesh
         }
         public void RenumberElements(int startId = 0)
         {
+            if (HasPartsOnly() && AreIdsInOrderFrom(_elements, startId))
+            {
+                _maxElementId = startId + _elements.Count - 1;
+                _visibilityCache = null;
+                return;
+            }
+            //
             Dictionary<int, int> oldIdNewId = new Dictionary<int, int>(_elements.Count);
             int newId = startId;
             foreach (var entry in _elements)
@@ -6708,6 +6723,38 @@ namespace CaeMesh
                 entry.Value.Clear();
                 entry.Value.UnionWith(newIds);
             }
+        }
+        // A mesh of parts alone, as a mesh read for an import, whose ids are already those a renumbering from the
+        // start id gives, as when it was renumbered ahead on another thread, keeps them
+        private bool HasPartsOnly()
+        {
+            return _meshSetupItems.Count + _nodeSets.Count + _elementSets.Count + _surfaces.Count + _referencePoints.Count +
+                   _coordinateSystems.Count == 0;
+        }
+        private static bool AreIdsInOrderFrom<T>(Dictionary<int, T> items, int startId)
+        {
+            int id = startId;
+            foreach (var entry in items)
+            {
+                if (entry.Key != id) return false;
+                id++;
+            }
+            return true;
+        }
+        /// <summary>
+        /// The first node id and the first element id AddMesh gives the mesh it adds when the ids of this mesh leave
+        /// no gap and no reference point holds a node id, so a mesh can be renumbered to them before it is added;
+        /// -1 for both otherwise.
+        /// </summary>
+        public void GetFirstIdsOfAddedMesh(out int firstNodeId, out int firstElementId)
+        {
+            firstNodeId = -1;
+            firstElementId = -1;
+            if (GetReferencePointNodeIds().Count > 0) return;
+            int maxNodeId = GetMaxNodeIdWithReferencePoints();
+            if (_nodes.Count != maxNodeId || _elements.Count != _maxElementId) return;
+            firstNodeId = maxNodeId + 1;
+            firstElementId = _maxElementId + 1;
         }
         private static int[] GetRenumberedNodeIds(int[] nodeIds, Dictionary<int, int> oldIdNewId)
         {
