@@ -26,18 +26,24 @@ namespace PrePoMax
     // one worker per processor, the one needed first first, and a part not started when it is taken is built by the
     // adding thread itself. Given the first node and element ids the first added part gets, each mesh is renumbered,
     // in the adding order, to the ids the parts added before it leave, on a thread of the pool before it is taken, so
-    // adding it finds its ids already given; a mesh that ends up with other ids is renumbered when it is added
+    // adding it finds its ids already given; a mesh that ends up with other ids is renumbered when it is added. A
+    // mesh is built when the work of the meshes before it, spread over the workers, leaves just the time its own build
+    // takes, by its number of triangles, so a large part built in full is started early, even outside the window
     internal sealed class CadPartMeshes : IDisposable
     {
         // Variables                                                                                                                
         private const int MaxCopiesPerWindowPart = 4;
+        private const int NumOfTrianglesOfEarlyBuild = 20000;
+        private const int CopyCostDivisor = 5;
         private readonly ICadPartList _parts;
         private readonly int[] _order;
         private readonly int _windowSize;
         private readonly int _maxNumOfWorkers;
         private readonly object _lock;
         private readonly TaskCompletionSource<CadPartMesh>[] _meshes;
-        private readonly PriorityQueue<int, int> _readyPositions;
+        private readonly PriorityQueue<int, (long, int)> _readyPositions;
+        private readonly long[] _buildPriorities;
+        private readonly bool[] _started;
         private readonly bool[] _claimed;
         private readonly int[] _templatePositions;
         private readonly int[] _numOfTemplateUsers;
@@ -75,7 +81,9 @@ namespace PrePoMax
             _maxNumOfWorkers = Math.Max(1, Environment.ProcessorCount);
             _lock = new object();
             _meshes = new TaskCompletionSource<CadPartMesh>[order.Length];
-            _readyPositions = new PriorityQueue<int, int>();
+            _readyPositions = new PriorityQueue<int, (long, int)>();
+            _buildPriorities = new long[order.Length];
+            _started = new bool[order.Length];
             _claimed = new bool[order.Length];
             _templatePositions = new int[order.Length];
             _numOfTemplateUsers = new int[order.Length];
@@ -97,6 +105,8 @@ namespace PrePoMax
             _nextPosition = 0;
             _nextToStart = 0;
             FindTemplatePositions();
+            ComputeBuildPriorities();
+            StartEarlyBuilds();
         }
 
 
@@ -190,11 +200,49 @@ namespace PrePoMax
                 else keyPosition.Add(keyText, position);
             }
         }
+        // The cost of a build is its number of triangles, of a copy a part of it: a mesh is due when the workers have
+        // built the meshes before it, and is started its own cost, times the number of workers, before that
+        private void ComputeBuildPriorities()
+        {
+            long cost;
+            long numOfTriangles;
+            long cumulativeCost = 0;
+            for (int position = 0; position < _order.Length; position++)
+            {
+                numOfTriangles = Math.Max(0, _parts.GetVisNumOfTriangles(_order[position]));
+                cost = _templatePositions[position] < 0 ? numOfTriangles : numOfTriangles / CopyCostDivisor;
+                _buildPriorities[position] = cumulativeCost - _maxNumOfWorkers * cost;
+                cumulativeCost += cost;
+            }
+        }
+        private void StartEarlyBuilds()
+        {
+            lock (_lock)
+            {
+                for (int position = 0; position < _order.Length; position++)
+                {
+                    if (_templatePositions[position] >= 0 ||
+                        _parts.GetVisNumOfTriangles(_order[position]) < NumOfTrianglesOfEarlyBuild) continue;
+                    _started[position] = true;
+                    _meshes[position] =
+                        new TaskCompletionSource<CadPartMesh>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    EnqueueReady(position);
+                }
+                StartWorkers();
+            }
+        }
+        private void EnqueueReady(int position)
+        {
+            _readyPositions.Enqueue(position, (_buildPriorities[position], position));
+        }
         private void StartWindow(int position)
         {
             if (_nextToStart < position)
             {
-                for (int i = _nextToStart; i < position; i++) SkipUnstarted(i);
+                for (int i = _nextToStart; i < position; i++)
+                {
+                    if (!_started[i]) SkipUnstarted(i);
+                }
                 _nextToStart = position;
             }
             int numOfFullBuilds = 0;
@@ -208,15 +256,21 @@ namespace PrePoMax
                        _nextToStart < position + MaxCopiesPerWindowPart * _windowSize)
                 {
                     int templatePosition = _templatePositions[_nextToStart];
+                    if (_started[_nextToStart])
+                    {
+                        numOfFullBuilds++;
+                        _nextToStart++;
+                        continue;
+                    }
+                    _started[_nextToStart] = true;
                     _meshes[_nextToStart] =
                         new TaskCompletionSource<CadPartMesh>(TaskCreationOptions.RunContinuationsAsynchronously);
                     if (templatePosition < 0)
                     {
                         numOfFullBuilds++;
-                        _readyPositions.Enqueue(_nextToStart, _nextToStart);
+                        EnqueueReady(_nextToStart);
                     }
-                    else if (_templates.ContainsKey(templatePosition))
-                        _readyPositions.Enqueue(_nextToStart, _nextToStart);
+                    else if (_templates.ContainsKey(templatePosition)) EnqueueReady(_nextToStart);
                     else
                     {
                         List<int> waitingPositions;
@@ -340,7 +394,7 @@ namespace PrePoMax
                 if (_positionsWaitingForTemplate.TryGetValue(position, out waitingPositions))
                 {
                     _positionsWaitingForTemplate.Remove(position);
-                    foreach (int waitingPosition in waitingPositions) _readyPositions.Enqueue(waitingPosition, waitingPosition);
+                    foreach (int waitingPosition in waitingPositions) EnqueueReady(waitingPosition);
                     StartWorkers();
                 }
             }

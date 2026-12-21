@@ -109,6 +109,12 @@ namespace CadKernel
                 return hash.GetHashAndReset();
             }
         }
+        internal static long GetNumOfTriangles(IntPtr vis)
+        {
+            CadNativeMethods.cadn_vis_triangulation triangulation;
+            CadMarshal.Check(CadNativeMethods.cadn_vis_get_triangulation(vis, out triangulation));
+            return triangulation.num_of_triangles;
+        }
         private static void AppendNumbers(IncrementalHash hash, params long[] numbers)
         {
             byte[] bytes = new byte[sizeof(long) * numbers.Length];
