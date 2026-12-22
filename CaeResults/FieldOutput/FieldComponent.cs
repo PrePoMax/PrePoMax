@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Text;
 using System.Threading.Tasks;
 using CaeMesh;
@@ -39,6 +40,14 @@ namespace CaeResults
             Invariant = invariant;
             //
             UpdateMaxMin();
+        }
+        internal FieldComponent(FieldComponent component, float initialValue)
+            : base(component)
+        {
+            Invariant = component.Invariant;
+            Values = new float[component.Values.Length];
+            if (initialValue != 0) Array.Fill(Values, initialValue);
+            Max = Min = new IDValuePair { Id = 0, Value = initialValue };
         }
         public FieldComponent(FieldComponent component)
             : base(component)
@@ -80,17 +89,34 @@ namespace CaeResults
                 Max = new IDValuePair { Id = 0, Value = Values[0] };
                 Min = new IDValuePair { Id = 0, Value = Values[0] };
                 //
-                for (int i = 0; i < Values.Length; i++)
+                // Skip blocks that cannot improve either extremum. Scan candidates in order to keep first ties.
+                int width = Vector.IsHardwareAccelerated ? Vector<float>.Count : 1;
+                for (int start = 0; start < Values.Length;)
                 {
-                    if (Values[i] > Max.Value)
+                    int count = Math.Min(width, Values.Length - start);
+                    if (Vector.IsHardwareAccelerated && count == width)
                     {
-                        Max.Value = Values[i];
-                        Max.Id = i;
+                        Vector<float> block = new Vector<float>(Values, start);
+                        if (!Vector.GreaterThanAny(block, new Vector<float>(Max.Value)) &&
+                            !Vector.LessThanAny(block, new Vector<float>(Min.Value)))
+                        {
+                            start += width;
+                            continue;
+                        }
                     }
-                    else if (Values[i] < Min.Value)
+                    int end = start + count;
+                    for (; start < end; start++)
                     {
-                        Min.Value = Values[i];
-                        Min.Id = i;
+                        if (Values[start] > Max.Value)
+                        {
+                            Max.Value = Values[start];
+                            Max.Id = start;
+                        }
+                        else if (Values[start] < Min.Value)
+                        {
+                            Min.Value = Values[start];
+                            Min.Id = start;
+                        }
                     }
                 }
             }

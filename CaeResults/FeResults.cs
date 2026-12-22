@@ -1525,56 +1525,42 @@ namespace CaeResults
                             fieldDataMag = new FieldData(fieldDataR);
                             fieldDataMag.Name = complexFieldNames[3];
                             //
-                            fieldMag = new Field(fieldR);  // copy
-                            fieldMag.Name = fieldDataMag.Name;
-                            fieldMag.RemoveInvariants();
+                            fieldMag = field.CreateComplexOutput(fieldDataMag.Name, false);
                             // Phase                                            
                             fieldDataPha = new FieldData(fieldDataR);
                             fieldDataPha.Name = complexFieldNames[4];
                             //
-                            fieldPha = new Field(fieldR);  // copy
-                            fieldPha.Name = fieldDataPha.Name;
-                            fieldPha.RemoveInvariants();
+                            fieldPha = field.CreateComplexOutput(fieldDataPha.Name, false);
                             // Max                                              
                             fieldDataMax = new FieldData(fieldData); // copy
                             fieldDataMax.Name = complexFieldNames[5];
                             //
-                            fieldMax = new Field(field);  // copy
-                            fieldMax.Name = fieldDataMax.Name;
+                            fieldMax = field.CreateComplexOutput(fieldDataMax.Name, true, -float.MaxValue);
                             fieldMax.DataState = DataStateEnum.UpdateComplexMinMax;
-                            fieldMax.RemoveNonInvariants();
-                            fieldMax.SetComponentValuesTo(-float.MaxValue);
                             //
                             ReplaceOrAddField(fieldDataMax, fieldMax);
                             // Max angle                                        
                             fieldDataMaxAng = new FieldData(fieldDataMax); // copy
                             fieldDataMaxAng.Name = complexFieldNames[6];
                             //
-                            fieldMaxAng = new Field(fieldMax);  // copy
-                            fieldMaxAng.Name = fieldDataMaxAng.Name;
+                            fieldMaxAng = field.CreateComplexOutput(fieldDataMaxAng.Name, true);
                             fieldMaxAng.DataState = DataStateEnum.UpdateComplexMinMax;
-                            fieldMaxAng.SetComponentValuesToZero();
                             //
                             ReplaceOrAddField(fieldDataMaxAng, fieldMaxAng);
                             // Min                                              
                             fieldDataMin = new FieldData(fieldData); // copy
                             fieldDataMin.Name = complexFieldNames[7];
                             //
-                            fieldMin = new Field(field);  // copy
-                            fieldMin.Name = fieldDataMin.Name;
+                            fieldMin = field.CreateComplexOutput(fieldDataMin.Name, true, float.MaxValue);
                             fieldMin.DataState = DataStateEnum.UpdateComplexMinMax;
-                            fieldMin.RemoveNonInvariants();
-                            fieldMin.SetComponentValuesTo(float.MaxValue);
                             //
                             ReplaceOrAddField(fieldDataMin, fieldMin);
                             // Min angle                                        
                             fieldDataMinAng = new FieldData(fieldDataMin); // copy
                             fieldDataMinAng.Name = complexFieldNames[8];
                             //
-                            fieldMinAng = new Field(fieldMin);  // copy
-                            fieldMinAng.Name = fieldDataMinAng.Name;
+                            fieldMinAng = field.CreateComplexOutput(fieldDataMinAng.Name, true);
                             fieldMinAng.DataState = DataStateEnum.UpdateComplexMinMax;
-                            fieldMinAng.SetComponentValuesToZero();
                             //
                             ReplaceOrAddField(fieldDataMinAng, fieldMinAng);
                             // Compute magnitude and phase                      
@@ -1585,18 +1571,18 @@ namespace CaeResults
                                 {
                                     valuesR = fieldR.GetComponentValues(componentName);
                                     valuesI = fieldI.GetComponentValues(componentName);
-                                    valuesMag = new float[valuesR.Length];
-                                    valuesPha = new float[valuesR.Length];
+                                    valuesMag = fieldMag.GetComponentValues(componentName);
+                                    valuesPha = fieldPha.GetComponentValues(componentName);
                                     //
                                     for (int k = 0; k < valuesR.Length; k++)
                                     {
                                         valuesMag[k] = Tools.GetComplexMagnitude(valuesR[k], valuesI[k]);
                                         valuesPha[k] = Tools.GetComplexPhaseDeg(valuesR[k], valuesI[k]);
                                     }
-                                    fieldMag.ReplaceComponent(componentName, new FieldComponent(componentName, valuesMag));
-                                    fieldPha.ReplaceComponent(componentName, new FieldComponent(componentName, valuesPha));
                                 }
                             }
+                            fieldMag.UpdateComponentExtrema();
+                            fieldPha.UpdateComponentExtrema();
                             //
                             ReplaceOrAddField(fieldDataMag, fieldMag);
                             ReplaceOrAddField(fieldDataPha, fieldPha);
@@ -1711,8 +1697,7 @@ namespace CaeResults
                             fieldData = new FieldData(fieldDataMag);
                             fieldData.Name = complexFieldNames[0];
                             //
-                            field = new Field(fieldMag);
-                            field.Name = complexFieldNames[0];
+                            field = fieldMag.CreateComplexOutput(complexFieldNames[0], false);
                             field.Complex = true;
                             //
                             string[] componentNames = field.GetComponentNames();
@@ -1722,7 +1707,7 @@ namespace CaeResults
                                 {
                                     valuesMag = fieldMag.GetComponentValues(componentName);
                                     valuesPha = fieldPha.GetComponentValues(componentName);
-                                    valuesAngle = new float[valuesMag.Length];
+                                    valuesAngle = field.GetComponentValues(componentName);
                                     //
                                     Parallel.For(0, valuesMag.Length, k =>
                                     //for (int k = 0; k < valuesMag.Length; k++)
@@ -1731,9 +1716,9 @@ namespace CaeResults
                                             Tools.GetComplexRealAtAngleFromMagAndPha(valuesMag[k], valuesPha[k], _complexAngleDeg);
                                     }
                                     );
-                                    field.ReplaceComponent(componentName, new FieldComponent(componentName, valuesAngle));
                                 }
                             }
+                            field.UpdateComponentExtrema();
                             field.ComputeInvariants();
                             //
                             ReplaceOrAddField(fieldData, field);
@@ -1746,14 +1731,12 @@ namespace CaeResults
         {
             if (onlyThisField == null) throw new NotSupportedException();
             //
-            FieldData fieldData;
             FieldData fieldDataMag;
             FieldData fieldDataPha;
             FieldData fieldDataMax;
             FieldData fieldDataMaxAng;
             FieldData fieldDataMin;
             FieldData fieldDataMinAng;
-            Field field;
             Field fieldMag;
             Field fieldPha;
             Field fieldMax;
@@ -1787,52 +1770,7 @@ namespace CaeResults
                     if (fieldMag != null && fieldPha != null &&
                         fieldMax != null && fieldMaxAng != null && fieldMin != null && fieldMinAng != null)
                     {
-                        if (fieldMax.GetComponentNames().Length > 0)
-                        {
-                            // Use field date with all components!!!
-                            fieldData = GetFieldData(complexFieldNames[1], null, stepId, incrementId);  // take real
-                            field = new Field(GetField(fieldData, false));                              // copy real
-                            //
-                            object myLock = new object();
-                            int numOfAngles = 360;
-                            float delta = 360f / numOfAngles;       // skip the final anlge which is the same as the first angle
-                            Parallel.For(0, numOfAngles + 1, j =>
-                            //for (int j = 0; j < numOfAngles; j++)
-                            {
-                                float[] valuesMag;
-                                float[] valuesPha;
-                                float[] valuesAngle;
-                                //
-                                float angle = j * delta;
-                                Field fieldP = new Field(field);
-                                //
-                                string[] componentNames = fieldP.GetComponentNames();
-                                foreach (var componentName in componentNames)
-                                {
-                                    if (!fieldP.IsComponentInvariant(componentName))
-                                    {
-                                        valuesMag = fieldMag.GetComponentValues(componentName);
-                                        valuesPha = fieldPha.GetComponentValues(componentName);
-                                        valuesAngle = new float[valuesMag.Length];
-                                        //
-                                        for (int k = 0; k < valuesMag.Length; k++)
-                                        {
-                                            valuesAngle[k] = Tools.GetComplexRealAtAngleFromMagAndPha(valuesMag[k],
-                                                                                                      valuesPha[k], angle);
-                                        }
-                                        fieldP.ReplaceComponent(componentName, new FieldComponent(componentName, valuesAngle));
-                                    }
-                                }
-                                fieldP.ComputeInvariants();
-                                //
-                                lock (myLock)
-                                {
-                                    Field.FindMax(fieldMax, fieldMaxAng, fieldP, angle);
-                                    Field.FindMin(fieldMin, fieldMinAng, fieldP, angle);
-                                }
-                            }
-                            );
-                        }
+                        Field.ComputeComplexExtrema(fieldMag, fieldPha, fieldMax, fieldMaxAng, fieldMin, fieldMinAng);
                         //
                         fieldMax.DataState = DataStateEnum.OK;
                         fieldMaxAng.DataState = DataStateEnum.OK;
@@ -7152,7 +7090,6 @@ namespace CaeResults
             // All part nodes - the frame extremes are searched on the whole part
             int[] partNodeIds = part.NodeLabels;
             float[] partValues = null;
-            float[] partFlatCoor;
             // Values
             if (!fData.Valid)
             {
@@ -7165,35 +7102,30 @@ namespace CaeResults
                 modelResultData.ExtremeNodes = GetExtremeValues(part.Name, fData);
                 partValues = GetValues(fData, partNodeIds);
             }
-            // Aniumation
+            // Animation
             modelResultData.NodesAnimation = new NodesExchangeData[numFrames];
             modelResultData.ExtremeNodesAnimation = new NodesExchangeData[numFrames];
             if (modelEdges) modelEdgesResultData.NodesAnimation = new NodesExchangeData[numFrames];
             //
             float[] ratios = GetAnimationScaleRatios(fData, numFrames);
             //
-            float absoluteScale;
-            float relativeScale;
             bool invariant = IsComponentInvariant(fData);
-            //
+            float[][] deformations = scale == 0 || numFrames == 0 ? null : GetNodalMeshDeformations(fData.StepId,
+                                                                                                     fData.StepIncrementId);
             for (int i = 0; i < numFrames; i++)
             {
-                relativeScale = ratios[i];
-                absoluteScale = relativeScale * scale;
-                // Deform mesh
-                SetPartDeformation(part, absoluteScale, fData.StepId, fData.StepIncrementId);
-                // Get scaled model
+                float relativeScale = ratios[i];
+                float absoluteScale = relativeScale * scale;
+                // Only the visible nodes and edges need coordinates for each frame.
                 modelResultData.NodesAnimation[i] = new NodesExchangeData();
-                modelResultData.NodesAnimation[i].FlatCoor = _mesh.GetNodeSetFlatCoor(modelResultData.Nodes.Ids);
-                // Get scaled edges
+                modelResultData.NodesAnimation[i].FlatCoor =
+                    GetFrameCoordinates(part, modelResultData.Nodes.Ids, absoluteScale, deformations);
                 if (modelEdges)
                 {
                     modelEdgesResultData.NodesAnimation[i] = new NodesExchangeData();
                     modelEdgesResultData.NodesAnimation[i].FlatCoor =
-                        _mesh.GetNodeSetFlatCoor(modelEdgesResultData.Nodes.Ids);
+                        GetFrameCoordinates(part, modelEdgesResultData.Nodes.Ids, absoluteScale, deformations);
                 }
-                // Get scaled part nodes
-                partFlatCoor = _mesh.GetNodeSetFlatCoor(partNodeIds);
                 // Scale values
                 if (invariant) relativeScale = Math.Abs(relativeScale);
                 // Model
@@ -7202,9 +7134,11 @@ namespace CaeResults
                     modelResultData.NodesAnimation[i].ResultField =
                         modelResultData.Nodes.ResultField.WithScaleFactor(relativeScale);
                 // Extremes on the whole part
-                ScaleValuesAndGetExtreme(relativeScale, partNodeIds, partFlatCoor, partValues, out _,
-                                         out modelResultData.ExtremeNodesAnimation[i]);
+                modelResultData.ExtremeNodesAnimation[i] =
+                    GetFrameExtremes(part, partNodeIds, partValues, relativeScale, absoluteScale, deformations);
             }
+            // The controller builds the volume grid from the last frame.
+            if (numFrames > 0) SetPartDeformation(part, ratios[numFrames - 1] * scale, fData.StepId, fData.StepIncrementId);
         }
         public void GetTimeIncrementAnimationData(BasePart part, FieldData fData, float scale,
                                                   out PartExchangeData modelResultData,
@@ -7236,18 +7170,17 @@ namespace CaeResults
                 foreach (var incrementId in entry.Value)
                 {
                     tmpFieldData.StepIncrementId = incrementId;
-                    // Model
-                    modelResultData.NodesAnimation[count] =
-                        GetDeformedNodes(part, modelResultData.Nodes.Ids, tmpFieldData, scale);
+                    float[][] deformations = scale == 0 ? null : GetNodalMeshDeformations(entry.Key, incrementId);
+                    int[] ids = modelResultData.Nodes.Ids;
+                    float[] coordinates = GetFrameCoordinates(part, ids, scale, deformations);
+                    modelResultData.NodesAnimation[count] = GetAnimationFrameNodes(ids, tmpFieldData, coordinates);
                     modelResultData.ExtremeNodesAnimation[count] =
-                        GetDeformedExtremeValues(part, tmpFieldData, scale);
-                    // Edges
+                        GetDeformedExtremeValues(part, tmpFieldData, scale, deformations);
                     if (modelEdges)
                     {
                         modelEdgesResultData.NodesAnimation[count] = new NodesExchangeData();
                         modelEdgesResultData.NodesAnimation[count].FlatCoor =
-                            GetDeformedFlatCoor(part, modelEdgesResultData.Nodes.Ids, scale, tmpFieldData.StepId,
-                                                tmpFieldData.StepIncrementId);
+                            GetFrameCoordinates(part, modelEdgesResultData.Nodes.Ids, scale, deformations);
                     }
                     //
                     count++;
@@ -7425,49 +7358,40 @@ namespace CaeResults
                 }
             }
         }
-        private void ScaleValuesAndGetExtreme(float scale, int[] nodeIds, float[] flatCoordinates, float[] values,
-                                              out float[] scaledValues, out NodesExchangeData extremeNodes)
+        private NodesExchangeData GetFrameExtremes(BasePart part, int[] nodeIds, float[] values, float scale,
+                                                   float deformationScale, float[][] deformations)
         {
-            ScaleValues(scale, values, out scaledValues);
-            if (scaledValues == null || scaledValues.Length == 0)
-            {
-                extremeNodes = null;
-                return;
-            }
-
+            if (values == null || values.Length == 0) return null;
+            // Compare rounded products in label order. Even distinct values can tie after scaling.
             int minIndex = -1;
             int maxIndex = -1;
-            float minValue = float.MaxValue;
-            float maxValue = -float.MaxValue;
-            for (int i = 0; i < scaledValues.Length; i++)
+            float minValue = 0;
+            float maxValue = 0;
+            if (scale != 0)
             {
-                float value = scaledValues[i];
-                if (float.IsNaN(value)) continue;
-                if (minIndex < 0 || value < minValue)
+                for (int i = 0; i < values.Length; i++)
                 {
-                    minIndex = i;
-                    minValue = value;
-                }
-                if (maxIndex < 0 || value > maxValue)
-                {
-                    maxIndex = i;
-                    maxValue = value;
+                    float value = values[i] * scale;
+                    if (float.IsNaN(value)) continue;
+                    if (minIndex < 0 || value < minValue)
+                    {
+                        minIndex = i;
+                        minValue = value;
+                    }
+                    if (maxIndex < 0 || value > maxValue)
+                    {
+                        maxIndex = i;
+                        maxValue = value;
+                    }
                 }
             }
-
-            if (minIndex < 0)
+            if (minIndex < 0) minIndex = maxIndex = 0;
+            int[] ids = new int[] { nodeIds[minIndex], nodeIds[maxIndex] };
+            float[] coordinates = GetFrameCoordinates(part, ids, deformationScale, deformations);
+            return new NodesExchangeData
             {
-                minIndex = 0;
-                maxIndex = 0;
-                minValue = 0;
-                maxValue = 0;
-            }
-
-            extremeNodes = new NodesExchangeData
-            {
-                Ids = new int[] { nodeIds[minIndex], nodeIds[maxIndex] },
-                Coor = new double[][] { GetFlatCoordinate(flatCoordinates, minIndex),
-                                        GetFlatCoordinate(flatCoordinates, maxIndex) },
+                Ids = ids,
+                Coor = new double[][] { GetFlatCoordinate(coordinates, 0), GetFlatCoordinate(coordinates, 1) },
                 Values = new float[] { minValue, maxValue }
             };
         }
@@ -7501,7 +7425,12 @@ namespace CaeResults
         public float[] GetDeformedFlatCoor(BasePart part, int[] nodeIds, float scale, int stepId, int stepIncrementId)
         {
             float[][] deformations = scale != 0 ? GetNodalMeshDeformations(stepId, stepIncrementId) : null;
-            double[] offset = part.Offset;
+            return GetFrameCoordinates(part, nodeIds, scale, deformations);
+        }
+        private float[] GetFrameCoordinates(BasePart part, int[] nodeIds, float scale, float[][] deformations)
+        {
+            if (scale == 0) deformations = null;
+            double[] offset = part.Offset ?? new double[3];
             float[] coor = new float[3 * nodeIds.Length];
             int count = 0;
             int resultNodeId;
@@ -7535,14 +7464,14 @@ namespace CaeResults
             }
             return nodes;
         }
-        private NodesExchangeData GetDeformedExtremeValues(BasePart part, FieldData fData, float scale)
+        private NodesExchangeData GetDeformedExtremeValues(BasePart part, FieldData fData, float scale, float[][] deformations)
         {
             if (!fData.Valid) return null;
             //
             NodesExchangeData extremeNodes = GetScaledExtremeValues(part.Name, fData, 1);
             if (extremeNodes == null || extremeNodes.Ids == null || extremeNodes.Ids.Length != 2) return extremeNodes;
             // The mesh itself is no longer deformed for every frame
-            float[] flatCoor = GetDeformedFlatCoor(part, extremeNodes.Ids, scale, fData.StepId, fData.StepIncrementId);
+            float[] flatCoor = GetFrameCoordinates(part, extremeNodes.Ids, scale, deformations);
             extremeNodes.Coor = new double[][] { GetFlatCoordinate(flatCoor, 0), GetFlatCoordinate(flatCoor, 1) };
             return extremeNodes;
         }
