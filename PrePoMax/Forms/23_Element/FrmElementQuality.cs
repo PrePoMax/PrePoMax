@@ -80,27 +80,27 @@ namespace PrePoMax.Forms
             // gbProperties
             // 
             this.gbProperties.Location = new System.Drawing.Point(12, 126);
-            this.gbProperties.Size = new System.Drawing.Size(310, 342);
+            this.gbProperties.Size = new System.Drawing.Size(310, 402);
             // 
             // propertyGrid
             // 
-            this.propertyGrid.Size = new System.Drawing.Size(298, 314);
+            this.propertyGrid.Size = new System.Drawing.Size(298, 374);
             // 
             // btnOK
             // 
-            this.btnOK.Location = new System.Drawing.Point(160, 474);
+            this.btnOK.Location = new System.Drawing.Point(160, 534);
             // 
             // btnCancel
             // 
-            this.btnCancel.Location = new System.Drawing.Point(241, 474);
+            this.btnCancel.Location = new System.Drawing.Point(241, 534);
             // 
             // btnOkAddNew
             // 
-            this.btnOkAddNew.Location = new System.Drawing.Point(79, 474);
+            this.btnOkAddNew.Location = new System.Drawing.Point(79, 534);
             // 
             // FrmElementQuality
             // 
-            this.ClientSize = new System.Drawing.Size(334, 509);
+            this.ClientSize = new System.Drawing.Size(334, 569);
             this.Name = "FrmElementQuality";
             this.Text = "Element Quality";
             this.gbType.ResumeLayout(false);
@@ -123,12 +123,35 @@ namespace PrePoMax.Forms
             else if (property == nameof(_viewElementQuality.ColorElements))
             {
                 ShowElementQualityAnnotation();
+                propertyGrid.Refresh();
+                HighlightElements();
+            }
+            else if (property == nameof(_viewElementQuality.ColorRangeType) ||
+                     property == nameof(_viewElementQuality.ColorRangeMin) ||
+                     property == nameof(_viewElementQuality.ColorRangeMax))
+            {
+                ElementQualityMetricEnum metric = _viewElementQuality.ElementQualityMetric;
+                if (_viewElementQuality.IsColorRangeManual)
+                {
+                    _controller.SetElementQualityColorRange(metric, _viewElementQuality.ColorRangeMin,
+                                                            _viewElementQuality.ColorRangeMax);
+                }
+                else _controller.RemoveElementQualityColorRange(metric);
+                //
+                UpdateColorRange();
+                propertyGrid.Refresh();
                 HighlightElements();
             }
             else if (property == nameof(_viewElementQuality.HighlightCriteria) ||
                 property == nameof(_viewElementQuality.HighlightLimit) ||
                 property == nameof(_viewElementQuality.HighlightElements))
             {
+                if (property != nameof(_viewElementQuality.HighlightElements))
+                {
+                    _controller.SetElementQualityLimit(_viewElementQuality.ElementQualityMetric,
+                                                       _viewElementQuality.LargerIsWorse,
+                                                       _viewElementQuality.HighlightLimit);
+                }
                 ShowElementQuality();
             }
             //
@@ -269,15 +292,26 @@ namespace PrePoMax.Forms
             {
                 bool largerIsWorse;
                 double limit;
-                if (!ViewElementQuality.GetDefaultLimit(metric, out largerIsWorse, out limit) && sorted.Length > 0)
+                if (!_controller.GetElementQualityLimit(metric, out largerIsWorse, out limit) &&
+                    !ViewElementQuality.GetDefaultLimit(metric, out largerIsWorse, out limit) && sorted.Length > 0)
                 {
                     // The worst 1 % of the elements are past the limit
                     limit = sorted[(int)((sorted.Length - 1) * (largerIsWorse ? 0.99 : 0.01))];
                 }
                 _viewElementQuality.SetLimit(largerIsWorse, limit);
             }
+            UpdateColorRange();
             //
             ShowElementQuality();
+        }
+        // The range typed in for the metric; an automatic range shows the results, the values a typed one starts from
+        private void UpdateColorRange()
+        {
+            double min;
+            double max;
+            if (_controller.GetElementQualityColorRange(_viewElementQuality.ElementQualityMetric, out min, out max))
+                _viewElementQuality.SetColorRange(true, min, max);
+            else _viewElementQuality.SetColorRange(false, _viewElementQuality.Min, _viewElementQuality.Max);
         }
         // All the element types of the measured parts are no filter
         private ElementShapeEnum GetSelectedElementShapes()
@@ -327,7 +361,7 @@ namespace PrePoMax.Forms
             //
             if (_highlightedElementIds == null || !_viewElementQuality.HighlightElements) return;
             //
-            if (_highlightedElementIds.Length > 0) _controller.HighlightElements(_highlightedElementIds);
+            if (_highlightedElementIds.Length > 0) _controller.HighlightElementsInOwnColor(_highlightedElementIds);
         }
         // IFormHighlight
         public void Highlight()

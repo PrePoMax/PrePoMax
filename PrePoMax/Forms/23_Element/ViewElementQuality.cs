@@ -42,6 +42,9 @@ namespace PrePoMax.Forms
         [PmxKey(5)] private GmshElementQualityHighlightCriteriaEnum _highlightCriteria;
         [PmxKey(6)] private double _highlightLimit;
         [PmxKey(15)] private bool _colorElements;
+        [NonSerialized] private vtkControl.vtkColorSpectrumMinMaxType _colorRangeType;
+        [NonSerialized] private double _colorRangeMin;
+        [NonSerialized] private double _colorRangeMax;
         [PmxKey(14)] private bool _highlightElements;
         [PmxKey(7)] private DynamicCustomTypeDescriptor _dctd = null;
         private static readonly Dictionary<ElementQualityMetricEnum, string> _metricDescriptions =
@@ -109,6 +112,7 @@ namespace PrePoMax.Forms
         //
         [CategoryAttribute("Elements")]
         [OrderedDisplayName(0, 10, "Element types")]
+        [Id(1, 1)]
         [DescriptionAttribute("The element shapes the results, the colors, the highlight and the created set include. " +
                               "Linear and parabolic elements of a shape are one type.")]
         [Editor(typeof(UserControls.FlagsEnumEditorUIEditor), typeof(System.Drawing.Design.UITypeEditor))]
@@ -116,36 +120,64 @@ namespace PrePoMax.Forms
         //
         [CategoryAttribute("Results")]
         [OrderedDisplayName(0, 10, "Minimum")]
+        [Id(1, 2)]
         [DescriptionAttribute("Minimum value of the selected element quality metric.")]
         [ReadOnly(true)]
         public double Min { get { return _min; } set { _min = value; } }
         //
         [CategoryAttribute("Results")]
         [OrderedDisplayName(1, 10, "Maximum")]
+        [Id(2, 2)]
         [DescriptionAttribute("Maximum value of the selected element quality metric.")]
         [ReadOnly(true)]
         public double Max { get { return _max; } set { _max = value; } }
         //
         [CategoryAttribute("Results")]
         [OrderedDisplayName(2, 10, "Average")]
+        [Id(3, 2)]
         [DescriptionAttribute("Average value of the selected element quality metric.")]
         [ReadOnly(true)]
         public double Average { get { return _average; } set { _average = value; } }
         //
         [CategoryAttribute("Results")]
         [OrderedDisplayName(3, 10, "Standard deviation")]
+        [Id(4, 2)]
         [DescriptionAttribute("Standard deviation value of the selected element quality metric.")]
         [ReadOnly(true)]
         public double StandardDeviation { get { return _standardDeviation; } set { _standardDeviation = value; } }
         //
         [CategoryAttribute("Results")]
         [OrderedDisplayName(4, 10, "Measured elements")]
+        [Id(5, 2)]
         [DescriptionAttribute("The number of elements the metric is defined for.")]
         [ReadOnly(true)]
         public int NumberOfElements { get { return _numberOfElements; } set { _numberOfElements = value; } }
         //
-        [CategoryAttribute("Results")]
-        [OrderedDisplayName(5, 10, "Elements past the limit")]
+        [CategoryAttribute("Highlight")]
+        [OrderedDisplayName(0, 10, "Highlight elements")]
+        [Id(1, 4)]
+        [DescriptionAttribute("Highlight the elements past the highlight limit, the ones inside a solid included.")]
+        public bool HighlightElements { get { return _highlightElements; } set { _highlightElements = value; } }
+        //
+        [CategoryAttribute("Highlight")]
+        [OrderedDisplayName(1, 10, "Worse values")]
+        [Id(2, 4)]
+        [DescriptionAttribute("Select whether smaller or larger values of the metric are worse.")]
+        public GmshElementQualityHighlightCriteriaEnum HighlightCriteria
+        {
+            get { return _highlightCriteria; }
+            set { _highlightCriteria = value; }
+        }
+        //
+        [CategoryAttribute("Highlight")]
+        [OrderedDisplayName(2, 10, "Highlight limit")]
+        [Id(3, 4)]
+        [DescriptionAttribute("Elements past this value are highlighted. Create Set adds an element set of them.")]
+        public double HighlightLimit { get { return _highlightLimit; } set { _highlightLimit = value; } }
+        //
+        [CategoryAttribute("Highlight")]
+        [OrderedDisplayName(3, 10, "Elements past the limit")]
+        [Id(4, 4)]
         [DescriptionAttribute("The number of elements past the highlight limit.")]
         [ReadOnly(true)]
         public int NumberOfHighlightedElements
@@ -154,29 +186,47 @@ namespace PrePoMax.Forms
             set { _numberOfHighlightedElements = value; }
         }
         //
-        [CategoryAttribute("Limit")]
-        [OrderedDisplayName(0, 10, "Worse values")]
-        [DescriptionAttribute("Select whether smaller or larger values of the metric are worse.")]
-        public GmshElementQualityHighlightCriteriaEnum HighlightCriteria
+        [CategoryAttribute("Colors")]
+        [OrderedDisplayName(0, 10, "Color elements")]
+        [Id(1, 3)]
+        [DescriptionAttribute("Color the elements by the value of the metric.")]
+        public bool ColorElements
         {
-            get { return _highlightCriteria; }
-            set { _highlightCriteria = value; }
+            get { return _colorElements; }
+            set { _colorElements = value; UpdateVisibility(); }
         }
         //
-        [CategoryAttribute("Limit")]
-        [OrderedDisplayName(1, 10, "Highlight limit")]
-        [DescriptionAttribute("Elements past this value are highlighted. Create Set adds an element set of them.")]
-        public double HighlightLimit { get { return _highlightLimit; } set { _highlightLimit = value; } }
+        [CategoryAttribute("Colors")]
+        [OrderedDisplayName(1, 10, "Color range")]
+        [Id(2, 3)]
+        [DescriptionAttribute("Select the range of the values the colors cover: the smallest and the largest value " +
+                              "of the shown elements or a range typed in. A typed range is kept for the metric " +
+                              "until the program closes.")]
+        public vtkControl.vtkColorSpectrumMinMaxType ColorRangeType
+        {
+            get { return _colorRangeType; }
+            set { _colorRangeType = value; UpdateVisibility(); }
+        }
         //
-        [CategoryAttribute("Display")]
-        [OrderedDisplayName(0, 10, "Color elements")]
-        [DescriptionAttribute("Color the elements by the value of the metric.")]
-        public bool ColorElements { get { return _colorElements; } set { _colorElements = value; } }
+        [CategoryAttribute("Colors")]
+        [OrderedDisplayName(2, 10, "Range minimum")]
+        [Id(3, 3)]
+        [DescriptionAttribute("The value the colors start at. " +
+                              "Elements with a smaller value take the color of the elements that are not selected.")]
+        public double ColorRangeMin { get { return _colorRangeMin; } set { _colorRangeMin = value; } }
         //
-        [CategoryAttribute("Display")]
-        [OrderedDisplayName(1, 10, "Highlight elements")]
-        [DescriptionAttribute("Highlight the elements past the highlight limit, the ones inside a solid included.")]
-        public bool HighlightElements { get { return _highlightElements; } set { _highlightElements = value; } }
+        [CategoryAttribute("Colors")]
+        [OrderedDisplayName(3, 10, "Range maximum")]
+        [Id(4, 3)]
+        [DescriptionAttribute("The value the colors end at. " +
+                              "Elements with a larger value take the color of the elements that are not selected.")]
+        public double ColorRangeMax { get { return _colorRangeMax; } set { _colorRangeMax = value; } }
+        //
+        [Browsable(false)]
+        public bool IsColorRangeManual
+        {
+            get { return _colorRangeType == vtkControl.vtkColorSpectrumMinMaxType.Manual; }
+        }
         //
         [Browsable(false)]
         public bool LargerIsWorse { get { return _highlightCriteria == GmshElementQualityHighlightCriteriaEnum.Larger; } }
@@ -195,11 +245,16 @@ namespace PrePoMax.Forms
             _highlightCriteria = GmshElementQualityHighlightCriteriaEnum.Smaller;
             _highlightLimit = 0;
             _colorElements = true;
-            _highlightElements = true;
+            _colorRangeType = vtkControl.vtkColorSpectrumMinMaxType.Automatic;
+            _colorRangeMin = 0;
+            _colorRangeMax = 0;
+            _highlightElements = false;
             //
             _dctd = ProviderInstaller.Install(this);
             _dctd.RenameBooleanPropertyToYesNo(nameof(ColorElements));
             _dctd.RenameBooleanPropertyToYesNo(nameof(HighlightElements));
+            //
+            UpdateVisibility();
         }
 
 
@@ -293,6 +348,20 @@ namespace PrePoMax.Forms
             _highlightCriteria = largerIsWorse ? GmshElementQualityHighlightCriteriaEnum.Larger
                                                : GmshElementQualityHighlightCriteriaEnum.Smaller;
             _highlightLimit = Tools.RoundToSignificantDigits(limit, 4);
+        }
+        public void SetColorRange(bool manual, double min, double max)
+        {
+            _colorRangeType = manual ? vtkControl.vtkColorSpectrumMinMaxType.Manual
+                                     : vtkControl.vtkColorSpectrumMinMaxType.Automatic;
+            _colorRangeMin = Tools.RoundToSignificantDigits(min, 4);
+            _colorRangeMax = Tools.RoundToSignificantDigits(max, 4);
+            UpdateVisibility();
+        }
+        private void UpdateVisibility()
+        {
+            _dctd.GetProperty(nameof(ColorRangeType)).SetIsBrowsable(_colorElements);
+            _dctd.GetProperty(nameof(ColorRangeMin)).SetIsBrowsable(_colorElements && IsColorRangeManual);
+            _dctd.GetProperty(nameof(ColorRangeMax)).SetIsBrowsable(_colorElements && IsColorRangeManual);
         }
     }
 }

@@ -102,6 +102,9 @@ namespace PrePoMax
         [NonSerialized] protected string _elementQualityValuesKey;
         [NonSerialized] protected Color[] _elementQualityColors;
         [NonSerialized] protected string[] _elementQualityLabels;
+        [NonSerialized] protected Dictionary<ElementQualityMetricEnum, double[]> _elementQualityColorRanges;
+        [NonSerialized] protected Dictionary<ElementQualityMetricEnum, KeyValuePair<bool, double>>
+            _elementQualityLimits;
         [NonSerialized] protected Dictionary<int, int> _drawnElementIdColorId;
         [NonSerialized] protected int _drawnElementColorCount;
         [NonSerialized] protected bool _highlightSelectionBothSides;
@@ -17851,6 +17854,47 @@ namespace PrePoMax
                    mesh.Elements.Count + "|" + elementSum + "|" + string.Join("/", partNames) + "|" +
                    coordinateSum.ToString("R");
         }
+        // The color range and the limit typed in for a metric are kept until the program closes
+        public bool GetElementQualityColorRange(ElementQualityMetricEnum metric, out double min, out double max)
+        {
+            double[] range = null;
+            bool manual = _elementQualityColorRanges != null &&
+                          _elementQualityColorRanges.TryGetValue(metric, out range);
+            min = manual ? range[0] : 0;
+            max = manual ? range[1] : 0;
+            return manual;
+        }
+        public void SetElementQualityColorRange(ElementQualityMetricEnum metric, double min, double max)
+        {
+            if (_elementQualityColorRanges == null)
+                _elementQualityColorRanges = new Dictionary<ElementQualityMetricEnum, double[]>();
+            _elementQualityColorRanges[metric] = new double[] { Math.Min(min, max), Math.Max(min, max) };
+            //
+            RedrawElementQualityOfMetric(metric);
+        }
+        public void RemoveElementQualityColorRange(ElementQualityMetricEnum metric)
+        {
+            if (_elementQualityColorRanges != null && _elementQualityColorRanges.Remove(metric))
+                RedrawElementQualityOfMetric(metric);
+        }
+        private void RedrawElementQualityOfMetric(ElementQualityMetricEnum metric)
+        {
+            if (_annotateWithColor == AnnotateWithColorEnum.ElementQuality && metric == _elementQualityMetric) Redraw();
+        }
+        public bool GetElementQualityLimit(ElementQualityMetricEnum metric, out bool largerIsWorse, out double limit)
+        {
+            KeyValuePair<bool, double> stored = default(KeyValuePair<bool, double>);
+            bool found = _elementQualityLimits != null && _elementQualityLimits.TryGetValue(metric, out stored);
+            largerIsWorse = found && stored.Key;
+            limit = found ? stored.Value : 0;
+            return found;
+        }
+        public void SetElementQualityLimit(ElementQualityMetricEnum metric, bool largerIsWorse, double limit)
+        {
+            if (_elementQualityLimits == null)
+                _elementQualityLimits = new Dictionary<ElementQualityMetricEnum, KeyValuePair<bool, double>>();
+            _elementQualityLimits[metric] = new KeyValuePair<bool, double>(largerIsWorse, limit);
+        }
         // Shows the element quality color annotation with the metric
         public void ShowElementQualityAnnotation(ElementQualityMetricEnum metric)
         {
@@ -34498,7 +34542,8 @@ namespace PrePoMax
             return 0;
         }
         private int DrawElements(string prefixName, int[] elementIds, Color color,
-                                 vtkRendererLayer layer, bool onlyVisible = false, bool countOnly = false)
+                                 vtkRendererLayer layer, bool onlyVisible = false, bool countOnly = false,
+                                 bool keepOwnColor = false, bool drawFaces = true, bool drawEdges = true)
         {
             int numDrawnCells = 0;
             int[] nodeIds;
@@ -34510,7 +34555,11 @@ namespace PrePoMax
             //
             FeMesh mesh = DisplayedMesh;
             // Create a key and check if the data already exists
-            string key = GetSelectionBufferKey(prefixName, Tools.GetHashCode(elementIds), layer, false);
+            string keyName = prefixName;
+            if (keepOwnColor) keyName += Globals.NameSeparator + color.ToArgb();
+            if (!drawFaces) keyName += Globals.NameSeparator + "edges";
+            if (!drawEdges) keyName += Globals.NameSeparator + "faces";
+            string key = GetSelectionBufferKey(keyName, Tools.GetHashCode(elementIds), layer, false);
             //
             if (!countOnly && GetActorsFromSelectionBuffer(key, out vtkMaxActor[] actors))
             {
@@ -34536,23 +34585,32 @@ namespace PrePoMax
                     if (!countOnly)
                     {
                         // Cells
-                        data = new vtkMaxActorData();
-                        data.Name = prefixName + Globals.NameSeparator + "elements";
-                        data.Color = color;
-                        data.Layer = layer;
-                        if (part.PartType == PartType.Shell) data.BackfaceCulling = false;
-                        else data.BackfaceCulling = !shell;
-                        data.CanHaveElementEdges = canHaveEdges;
-                        data.DrawOnGeometry = shell;
-                        //
-                        data.Geometry.Nodes.Ids = null;
-                        data.Geometry.Nodes.Coor = nodeCoor;
-                        data.Geometry.Cells.CellNodeIds = cells;
-                        data.Geometry.Cells.Types = cellTypes;
-                        //
-                        ApplyLighting(data);
-                        actorsList.Add(_form.Add3DCells(data));
-                        if (part.Visualization.EdgeCells != null && part.Visualization.EdgeCells.Length > 0)
+                        if (drawFaces)
+                        {
+                            data = new vtkMaxActorData();
+                            data.Name = prefixName + Globals.NameSeparator + "elements";
+                            data.Color = color;
+                            data.Layer = layer;
+                            if (part.PartType == PartType.Shell) data.BackfaceCulling = false;
+                            else data.BackfaceCulling = !shell;
+                            data.CanHaveElementEdges = canHaveEdges;
+                            data.DrawOnGeometry = shell;
+                            if (keepOwnColor)
+                            {
+                                data.KeepOwnColor = true;
+                                data.Pickable = false;
+                            }
+                            //
+                            data.Geometry.Nodes.Ids = null;
+                            data.Geometry.Nodes.Coor = nodeCoor;
+                            data.Geometry.Cells.CellNodeIds = cells;
+                            data.Geometry.Cells.Types = cellTypes;
+                            //
+                            ApplyLighting(data);
+                            actorsList.Add(_form.Add3DCells(data));
+                        }
+                        if (drawEdges && part.Visualization.EdgeCells != null &&
+                            part.Visualization.EdgeCells.Length > 0)
                         {
                             data = new vtkMaxActorData();
                             DisplayedMesh.GetNodesAndCellsForEdges(part.Visualization.EdgeCells,
@@ -35577,12 +35635,26 @@ namespace PrePoMax
             if (shownValues.Count == 0) shownValues.AddRange(elementIdValue.Values);
             double min = shownValues.Count > 0 ? shownValues.Min() : 0;
             double max = shownValues.Count > 0 ? shownValues.Max() : 0;
+            // The values outside a typed range take the color of the elements that are not selected
+            double rangeMin;
+            double rangeMax;
+            bool manualRange = GetElementQualityColorRange(_elementQualityMetric, out rangeMin, out rangeMax);
+            if (manualRange)
+            {
+                min = rangeMin;
+                max = rangeMax;
+            }
             vtkControl.vtkMaxColorSpectrum colorSpectrum = _settings.Post.ColorSpectrum;
             int numberOfColors = max > min ? Math.Max(2, colorSpectrum.NumberOfColors) : 1;
             double colorWidth = (max - min) / numberOfColors;
             // The elements the metric is not shown for take the colors after the spectrum
             const int notMeasuredId = -1;
             const int notSelectedId = -2;
+            Color notShownColor = Color.FromArgb(230, 230, 230);
+            const int belowRangeId = -3;
+            const int aboveRangeId = -4;
+            bool belowRange = false;
+            bool aboveRange = false;
             bool notMeasured = false;
             bool notSelected = false;
             Dictionary<int, int> elementIdColorId = new Dictionary<int, int>();
@@ -35602,6 +35674,16 @@ namespace PrePoMax
                         colorId = notMeasuredId;
                         notMeasured = true;
                     }
+                    else if (manualRange && value < min)
+                    {
+                        colorId = belowRangeId;
+                        belowRange = true;
+                    }
+                    else if (manualRange && value > max)
+                    {
+                        colorId = aboveRangeId;
+                        aboveRange = true;
+                    }
                     else if (colorWidth > 0)
                     {
                         colorId = numberOfColors - 1 - Math.Max(0, Math.Min((int)Math.Floor((value - min) / colorWidth),
@@ -35617,6 +35699,12 @@ namespace PrePoMax
             // The color bar lists the colors from the top, so the largest values come first
             List<Color> colors = new List<Color>();
             List<string> labels = new List<string>();
+            if (aboveRange)
+            {
+                colors.Add(notShownColor);
+                labels.Add("> " + FormatQualityValue(max));
+            }
+            int firstColorId = colors.Count;
             for (int i = numberOfColors - 1; i >= 0; i--)
             {
                 double position = (double)i / Math.Max(1, numberOfColors - 1);
@@ -35626,16 +35714,22 @@ namespace PrePoMax
                 else labels.Add(FormatQualityValue(min + i * colorWidth) + " - " +
                                 FormatQualityValue(min + (i + 1) * colorWidth));
             }
+            int belowRangeColorId = colors.Count;
+            if (belowRange)
+            {
+                colors.Add(notShownColor);
+                labels.Add("< " + FormatQualityValue(min));
+            }
             int notMeasuredColorId = colors.Count;
             if (notMeasured)
             {
-                colors.Add(Color.FromArgb(170, 170, 170));
+                colors.Add(notShownColor);
                 labels.Add("Not measured");
             }
             int notSelectedColorId = colors.Count;
             if (notSelected)
             {
-                colors.Add(Color.FromArgb(230, 230, 230));
+                colors.Add(notShownColor);
                 labels.Add("Not selected");
             }
             foreach (int elementId in elementIdColorId.Keys.ToArray())
@@ -35643,6 +35737,9 @@ namespace PrePoMax
                 int colorId = elementIdColorId[elementId];
                 if (colorId == notMeasuredId) elementIdColorId[elementId] = notMeasuredColorId;
                 else if (colorId == notSelectedId) elementIdColorId[elementId] = notSelectedColorId;
+                else if (colorId == belowRangeId) elementIdColorId[elementId] = belowRangeColorId;
+                else if (colorId == aboveRangeId) elementIdColorId[elementId] = 0;
+                else elementIdColorId[elementId] = colorId + firstColorId;
             }
             _elementQualityColors = colors.ToArray();
             _elementQualityLabels = labels.ToArray();
@@ -35656,6 +35753,54 @@ namespace PrePoMax
         public void HighlightElements(int[] elementIds)
         {
             DrawElements("Highlight", elementIds, Color.Red, vtkRendererLayer.Selection);
+        }
+        // The elements in the colors the view draws them with, in front of the model, outlined in the highlight color
+        public void HighlightElementsInOwnColor(int[] elementIds)
+        {
+            FeMesh mesh = DisplayedMesh;
+            Dictionary<int, Color> partIdColor = new Dictionary<int, Color>();
+            Dictionary<Color, List<int>> colorElementIds = new Dictionary<Color, List<int>>();
+            List<int> sameColorElementIds;
+            foreach (int elementId in elementIds)
+            {
+                Color color = GetDrawnElementColor(mesh, elementId, partIdColor);
+                if (!colorElementIds.TryGetValue(color, out sameColorElementIds))
+                {
+                    sameColorElementIds = new List<int>();
+                    colorElementIds.Add(color, sameColorElementIds);
+                }
+                sameColorElementIds.Add(elementId);
+            }
+            foreach (var entry in colorElementIds)
+            {
+                DrawElements("Highlight", entry.Value.ToArray(), entry.Key, vtkRendererLayer.Selection, false, false,
+                             true, true, false);
+            }
+            DrawElements("Highlight", elementIds, Color.Red, vtkRendererLayer.Selection, false, false, false, false,
+                         true);
+        }
+        private Color GetDrawnElementColor(FeMesh mesh, int elementId, Dictionary<int, Color> partIdColor)
+        {
+            int colorId;
+            if (_currentView == ViewGeometryModelResults.Model && _drawnElementIdColorId != null &&
+                _drawnElementIdColorId.TryGetValue(elementId, out colorId))
+            {
+                if (colorId < 0) return _missingAnnotationColor;
+                Color[] colorTable = _settings.Color.ColorTable;
+                if (_annotateWithColor == AnnotateWithColorEnum.ElementQuality && _elementQualityColors != null)
+                    colorTable = _elementQualityColors;
+                return colorTable[colorId % colorTable.Length];
+            }
+            //
+            Color partColor;
+            int partId = mesh.Elements[elementId].PartId;
+            if (!partIdColor.TryGetValue(partId, out partColor))
+            {
+                BasePart part = mesh.GetPartFromId(partId);
+                partColor = part != null ? part.Color : Color.Gray;
+                partIdColor.Add(partId, partColor);
+            }
+            return partColor;
         }
         public int HighlightElementSet(string elementSetName, bool backfaceCulling = true, bool onlyVisible = false,
                                        bool countOnly = false)
