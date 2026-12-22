@@ -223,8 +223,7 @@ namespace CaeResults
                 Dictionary<string, string> repairedSetNames = new Dictionary<string, string>();
                 //
                 bool steadyStateDynamics;
-                var dataSetLinesList = ReadDataSetBlocks(fileName, repairedSetNames, out steadyStateDynamics);
-                Dictionary<string, string[]> componentNames = new Dictionary<string, string[]>();
+                var blocks = ReadDataSetBlocks(fileName, repairedSetNames, hashSuffixFullNames, out steadyStateDynamics);
                 //
                 int len;
                 int stepId = -1;
@@ -233,35 +232,35 @@ namespace CaeResults
                 int eigenvalueNumber = -1;
                 string tmp;
                 string stepKey = null;
-                DatDataSet newDataSet;
                 DatDataSet existingDataSet;
                 Dictionary<double, double> timeFrequency = null;
                 Dictionary<double, double> timeBucklingFactor = null;
-                List<DatDataSet> dataSets = new List<DatDataSet>(dataSetLinesList.Count);
+                List<DatDataSet> dataSets = new List<DatDataSet>(blocks.Count);
                 var dataSetIndices = new Dictionary<(string Field, string Set, int Step, int Increment, long TimeBits), int>(
-                    dataSetLinesList.Count);
+                    blocks.Count);
                 //
                 HistoryResults allHistoryResults = new HistoryResults("HistoryOutput");
                 HistoryResults frequencyHistoryOutput = new HistoryResults("HistoryOutput");
                 HistoryResults bucklingHistoryOutput = new HistoryResults("HistoryOutput");
-                for (int blockIndex = 0; blockIndex < dataSetLinesList.Count; blockIndex++)
+                for (int blockIndex = 0; blockIndex < blocks.Count; blockIndex++)
                 {
-                    var (fieldName, dataSetLines) = dataSetLinesList[blockIndex];
-                    dataSetLinesList[blockIndex] = default;
+                    var (dataSetLines, newDataSet) = blocks[blockIndex];
+                    blocks[blockIndex] = default;
+                    string header = dataSetLines == null ? string.Empty : dataSetLines[0];
                     try
                     {
                         // Frequency
-                        if (dataSetLines[0] == _eigenvalueOutputKey ||
-                            dataSetLines[0] == _participationFactorsKey ||
-                            dataSetLines[0] == _effectiveModalMassKey ||
-                            dataSetLines[0] == _totalEffectiveMassKey ||
+                        if (header == _eigenvalueOutputKey ||
+                            header == _participationFactorsKey ||
+                            header == _effectiveModalMassKey ||
+                            header == _totalEffectiveMassKey ||
                             // Steady state
-                            dataSetLines[0].StartsWith(_participationFactorsForFrequencyKey, StringComparison.OrdinalIgnoreCase) ||
+                            header.StartsWith(_participationFactorsForFrequencyKey, StringComparison.OrdinalIgnoreCase) ||
                             // Complex frequency
-                            dataSetLines[0].StartsWith(_participationFactorsForModeKey, StringComparison.OrdinalIgnoreCase) ||
-                            dataSetLines[0] == _modalAssuranceCriteriumKey)
+                            header.StartsWith(_participationFactorsForModeKey, StringComparison.OrdinalIgnoreCase) ||
+                            header == _modalAssuranceCriteriumKey)
                         {
-                            if (dataSetLines[0] == _eigenvalueOutputKey)
+                            if (header == _eigenvalueOutputKey)
                             {
                                 nodalDiameter = GetCyclicNodalDiameter(dataSetLines);
                                 stepKey = GetFrequencyHistorySetName(stepId, nodalDiameter);
@@ -271,23 +270,23 @@ namespace CaeResults
                             frequencyHistoryOutput.AppendSets(GetFrequencyDatDataSets(dataSetLines, stepId, nodalDiameter,
                                                                                      axisymmetric));
                         }
-                        else if (dataSetLines[0] == _eigenmodeTurningDirectionKey)
+                        else if (header == _eigenmodeTurningDirectionKey)
                         {
                             if (stepKey == null) stepKey = GetFrequencyHistorySetName(stepId, nodalDiameter);
                             frequencyHistoryOutput.AppendSets(GetComplexFrequencyTurningDirection(dataSetLines, stepId,
                                                                                                   nodalDiameter));
                         }
                         // Buckling
-                        else if (dataSetLines[0] == _bucklingFactorKey)
+                        else if (header == _bucklingFactorKey)
                         {
                             if (stepKey == null) stepKey = _stepNumberKey + stepId;
                             bucklingHistoryOutput.AppendSets(GetBucklingDatDataSets(dataSetLines, stepId));
                         }
                         // Save the step id
-                        else if (dataSetLines[0].StartsWith(_stepKey))
+                        else if (header.StartsWith(_stepKey))
                         {
                             len = _stepKey.Length;
-                            tmp = dataSetLines[0].Substring(len, dataSetLines[0].Length - len);
+                            tmp = header.Substring(len, header.Length - len);
                             stepId = int.Parse(tmp);
                             nodalDiameter = -1;
                             stepKey = null;
@@ -297,26 +296,24 @@ namespace CaeResults
                             eigenvalueNumber = -1;  // reset the eigenvalue number
                         }
                         // Save the increment id
-                        else if (dataSetLines[0].StartsWith(_incrementKey))
+                        else if (header.StartsWith(_incrementKey))
                         {
                             len = _incrementKey.Length;
-                            tmp = dataSetLines[0].Substring(len, dataSetLines[0].Length - len);
+                            tmp = header.Substring(len, header.Length - len);
                             incrementId = int.Parse(tmp);
                         }
                         else
                         {
                             // Save the eigenvalue number
-                            if (dataSetLines.Length == 1 && dataSetLines[0].StartsWith(_eigenvalueNumberKey))
+                            if (dataSetLines?.Length == 1 && header.StartsWith(_eigenvalueNumberKey))
                             {
                                 len = _eigenvalueNumberKey.Length;
-                                tmp = dataSetLines[0].Substring(len, dataSetLines[0].Length - len);
+                                tmp = header.Substring(len, header.Length - len);
                                 eigenvalueNumber = int.Parse(tmp);
                             }
                             else
                             {
-                                // Read the dataset
-                                newDataSet = GetDatDataSet(dataSetLines, fieldName, componentNames, repairedSetNames,
-                                                           hashSuffixFullNames);
+                                if (newDataSet.FieldName == null) newDataSet.FieldName = HOFieldNames.Error;
                                 if (stepId != -1) newDataSet.StepId = stepId;
                                 if (incrementId != -1) newDataSet.IncrementId = incrementId;
                                 // Steady state dynamics
@@ -367,7 +364,7 @@ namespace CaeResults
                                 else
                                 {
                                     errorsList.Add("Data failed to be parsed." + Environment.NewLine +
-                                                   "First data line: " + dataSetLines[0]);
+                                                   "First data line: " + header);
                                 }
                             }
                         }
@@ -407,8 +404,9 @@ namespace CaeResults
             }
             return null;
         }
-        static private List<(string Name, string[] Lines)> ReadDataSetBlocks(string fileName,
-            Dictionary<string, string> repairedSetNames, out bool steadyStateDynamics)
+        static private List<(string[] Lines, DatDataSet Data)> ReadDataSetBlocks(string fileName,
+            Dictionary<string, string> repairedSetNames, Dictionary<string, string> hashSuffixFullNames,
+            out bool steadyStateDynamics)
         {
             // displacements (vx, vy, vz) for set DISP and time  0.1000000E+00
             //         5   5.080202E+00  0.000000E+00  0.000000E+00
@@ -421,16 +419,27 @@ namespace CaeResults
             //         2030   2 -2.853204E-09 -1.000000E-01 -3.195191E-11  1.074865E-09 -1.638492E-10 -3.539078E-10
             Dictionary<string, HashSet<string>> existingNames = new Dictionary<string, HashSet<string>>();
             List<string> dataSet = new List<string>();
-            List<(string Name, string[] Lines)> dataSets = new List<(string, string[])>();
+            List<ReadOnlyMemory<char>> rows = new List<ReadOnlyMemory<char>>();
+            Dictionary<string, string[]> componentNames = new Dictionary<string, string[]>();
+            var blocks = new List<(string[] Lines, DatDataSet Data)>();
+            // A later steady-state marker can change how earlier duplicates are paired. Keep the parsed values
+            // in file order, retaining text only for control blocks and error diagnostics.
+            void AddRows(string name, string header)
+            {
+                DatDataSet parsed = GetDatDataSet(header, rows, name, componentNames, repairedSetNames, hashSuffixFullNames);
+                blocks.Add((parsed.FieldName == HOFieldNames.Error ? new string[] { header } : null, parsed));
+                rows.Clear();
+            }
+            //
             steadyStateDynamics = false;
             using FileStream stream = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using StreamReader reader = new StreamReader(stream, Encoding.UTF8, true, 16 * 4096);
+            using StreamReader textReader = new StreamReader(stream, Encoding.UTF8, true, 4096);
+            DatLineReader reader = new DatLineReader(textReader);
             string pending = null;
             string line;
-            while ((line = pending ?? reader.ReadLine()) != null)
+            while ((line = pending ?? reader.ReadTrimmedLine()) != null)
             {
                 pending = null;
-                line = line.TrimStart();
                 if (line.Length == 0) continue;
                 string theName = GetFieldName(line);
                 if (theName == null) continue;
@@ -450,9 +459,8 @@ namespace CaeResults
                     if (line.StartsWith(_participationFactorsForFrequencyKey, StringComparison.OrdinalIgnoreCase))
                         steadyStateDynamics = true;
                     int emptyLines = 0;
-                    while (emptyLines < 3 && (line = reader.ReadLine()) != null)
+                    while (emptyLines < 3 && (line = reader.ReadTrimmedLine()) != null)
                     {
-                        line = line.TrimStart();
                         if (line.Length == 0) emptyLines++;
                         else dataSet.Add(line);
                     }
@@ -460,9 +468,8 @@ namespace CaeResults
                 else if (theName == _eigenmodeTurningDirectionKey)
                 {
                     int emptyLines = 0;
-                    while ((line = reader.ReadLine()) != null)
+                    while ((line = reader.ReadTrimmedLine()) != null)
                     {
-                        line = line.TrimStart();
                         if (GetFieldName(line) != null)
                         {
                             pending = line;
@@ -471,7 +478,7 @@ namespace CaeResults
                         if (line.Length != 0) dataSet.Add(line);
                         else if (++emptyLines == 5)
                         {
-                            reader.ReadLine();
+                            reader.ReadTrimmedLine();
                             break;
                         }
                     }
@@ -479,47 +486,53 @@ namespace CaeResults
                 else if (theName == HOFieldNames.StatisticsForSlaveSet || theName == HOFieldNames.StatisticsForSurfaceSet)
                 {
                     // Nine records, each followed by a separator.
-                    reader.ReadLine();
-                    for (int j = 1; j < 9 && (line = reader.ReadLine()) != null; j++)
+                    reader.ReadTrimmedLine();
+                    for (int j = 1; j < 9 && (line = reader.ReadTrimmedLine()) != null; j++)
                     {
-                        line = line.TrimStart();
                         if (line.Length != 0) dataSet.Add(line);
-                        reader.ReadLine();
+                        reader.ReadTrimmedLine();
                     }
                     List<string[]> repairedSets = theName == HOFieldNames.StatisticsForSlaveSet ?
                         RepairContactStatistics(dataSet.ToArray(), ref existingNames, repairedSetNames) :
                         RepairSectionStatistics(dataSet.ToArray(), ref existingNames, repairedSetNames);
                     if (repairedSets != null)
                     {
-                        foreach (string[] repaired in repairedSets) dataSets.Add((GetFieldName(repaired[0]), repaired));
+                        foreach (string[] repaired in repairedSets)
+                        {
+                            for (int i = 1; i < repaired.Length; i++) rows.Add(repaired[i].AsMemory());
+                            AddRows(GetFieldName(repaired[0]), repaired[0]);
+                        }
                     }
                     continue;
                 }
                 else if (theName == _stepKey || theName == _incrementKey || theName == _eigenvalueNumberKey)
                 {
-                    reader.ReadLine();
+                    reader.ReadTrimmedLine();
                 }
                 else
                 {
-                    while ((line = reader.ReadLine()) != null)
+                    while (reader.TryReadRow(out ReadOnlyMemory<char> row))
                     {
-                        if (line.AsSpan().TrimStart().IsEmpty)
+                        ReadOnlySpan<char> text = row.Span;
+                        if (text.IsWhiteSpace())
                         {
-                            if (dataSet.Count == 1) continue;
+                            if (rows.Count == 0) continue;
                             break;
                         }
-                        if (line.Contains("time")) break;
-                        // Numeric rows are trimmed as spans during parsing.
-                        dataSet.Add(line);
+                        if (text.Contains("time", StringComparison.Ordinal)) break;
+                        if (theName == HOFieldNames.Stresses)
+                        {
+                            int shell = text.IndexOf("_sh", StringComparison.Ordinal);
+                            if (shell > 0 && !text.Slice(0, shell).IsWhiteSpace()) row = row.Slice(0, shell);
+                        }
+                        rows.Add(row);
                     }
-                    string[] block = dataSet.ToArray();
-                    Repair(theName, block);
-                    dataSets.Add((theName, block));
+                    AddRows(theName, RepairHeader(theName, line));
                     continue;
                 }
-                dataSets.Add((theName, dataSet.ToArray()));
+                blocks.Add((dataSet.ToArray(), default));
             }
-            return dataSets;
+            return blocks;
         }
         static private List<string[]> RepairContactStatistics(string[] lines, ref Dictionary<string, HashSet<string>> existingNames,
                                                               Dictionary<string, string> repairedSetNames)
@@ -680,82 +693,81 @@ namespace CaeResults
             //
             return repairedDataSets;
         }
-        static private void Repair(string fieldName, string[] lines)
+        static private string RepairHeader(string fieldName, string header)
         {
             if (fieldName == HOFieldNames.Displacements)
             {
                 //displacements (vx,vy,vz) for set NODESET-1 and time  0.1000000E+01
                 //       310 -2.462709E-03 -6.331758E-04 -4.384750E-05
-                lines[0] = lines[0].Replace("(vx,vy,vz)", "(Id,U1,U2,U3)");
+                header = header.Replace("(vx,vy,vz)", "(Id,U1,U2,U3)");
             }
             else if (fieldName == HOFieldNames.Velocities)
             {
                 //velocities (vx,vy,vz) for set INTERNAL_SELECTION-1_NH_OUTPUT-1 and time  0.8102399E-05
                 //       40  1.162032E-17 -7.948453E-02 -8.204195E-18
-                lines[0] = lines[0].Replace("(vx,vy,vz)", "(Id,V1,V2,V3)");
+                header = header.Replace("(vx,vy,vz)", "(Id,V1,V2,V3)");
             }
             else if (fieldName == HOFieldNames.Forces)
             {
                 //forces (fx,fy,fz) for set NODESET-1 and time  0.1000000E+01
                 //       310 -2.582430E-13 -1.013333E-01  6.199805E-14
-                lines[0] = lines[0].Replace("(fx,fy,fz)", "(Id,RF1,RF2,RF3)");
+                header = header.Replace("(fx,fy,fz)", "(Id,RF1,RF2,RF3)");
             }
             else if (fieldName == HOFieldNames.TotalForce)
             {
                 //total force (fx,fy,fz) for set NODESET-1 and time  0.1000000E+01
                 //       -5.868470E-13 -1.000000E+00 -1.028019E-13
-                lines[0] = lines[0].Replace("(fx,fy,fz)", "(RF1,RF2,RF3)");
+                header = header.Replace("(fx,fy,fz)", "(RF1,RF2,RF3)");
             }
             else if (fieldName == HOFieldNames.Stresses)
             {
                 //stresses (elem, integ.pnt.,sxx,syy,szz,sxy,sxz,syz) for set SOLID_PART-1 and time  0.1000000E+01
                 //      1655   1  1.186531E-02 -3.997792E-02 -3.119545E-03  1.104426E-02  2.740127E-03 -9.467634E-03
-                lines[0] = lines[0].Replace("(elem, integ.pnt.,sxx,syy,szz,sxy,sxz,syz)",
+                header = header.Replace("(elem, integ.pnt.,sxx,syy,szz,sxy,sxz,syz)",
                                             "(Id,Int.Pnt.,S11,S22,S33,S12,S13,S23)");
-                RepairShellStressLines(lines);
             }
             else if (fieldName == HOFieldNames.Strains)
             {
                 //strains (elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz) forset SOLID_PART-1 and time  0.1000000E+01
                 //      1655   1  1.180693E-07 -2.028650E-07  2.530589E-08  6.836925E-08  1.696269E-08 -5.860917E-08
-                lines[0] = lines[0].Replace("(elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz)",
+                header = header.Replace("(elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz)",
                                             "(Id,Int.Pnt.,E11,E22,E33,E12,E13,E23)");
-                lines[0] = lines[0].Replace(" forset ", " for set ");
+                header = header.Replace(" forset ", " for set ");
             }
             else if (fieldName == HOFieldNames.MechanicalStrains)
             {
                 // mechanical strains (elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz) forset ELEMENTSET-1 and time  0.1000000E+01
                 //      2030   1  1.428572E-07 -4.761905E-07  1.428571E-07 -1.951987E-14  2.100533E-15  1.625910E-15
-                lines[0] = lines[0].Replace("(elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz)",
+                header = header.Replace("(elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz)",
                                             "(Id,Int.Pnt.,E11,E22,E33,E12,E13,E23)");
-                lines[0] = lines[0].Replace(" forset ", " for set ");
+                header = header.Replace(" forset ", " for set ");
             }
             else if (fieldName == HOFieldNames.EquivalentPlasticStrains)
             {
                 // equivalent plastic strain (elem, integ.pnt.,pe)for set ELEMENTSET-1 and time  0.6250000E-01
                 //      1682   1  0.000000E+00
-                lines[0] = lines[0].Replace("(elem, integ.pnt.,pe)",
+                header = header.Replace("(elem, integ.pnt.,pe)",
                                             "(Id,Int.Pnt.,PEEQ)");
-                lines[0] = lines[0].Replace(")for set ", ") for set ");
+                header = header.Replace(")for set ", ") for set ");
             }
             // Thermal
             else if (fieldName == HOFieldNames.Temperatures)
             {
                 // temperatures for set INTERNAL_SELECTION-1_NH_OUTPUT-1 and time  0.1000000E+01
                 //      3450  1.000000E+02
-                lines[0] = lines[0].Replace("temperatures for set", "temperatures (Id,T) for set");
+                header = header.Replace("temperatures for set", "temperatures (Id,T) for set");
             }
             else if (fieldName == HOFieldNames.HeatGeneration)
             {
                 // heat generation for set INTERNAL_SELECTION-4_NH_OUTPUT-1 and time  0.1000000E+01
                 //       793  6.764684E+02
-                lines[0] = lines[0].Replace("heat generation for set", "heat generation (Id,RFL) for set");
+                header = header.Replace("heat generation for set", "heat generation (Id,RFL) for set");
             }
             else if (fieldName == HOFieldNames.TotalHeatGeneration)
             {
                 // total heat generation for set INTERNAL_SELECTION-4_NH_OUTPUT-1 and time  0.5750000E+01
                 //        9.890290E+02
-                lines[0] = lines[0].Replace("total heat generation for set", "total heat generation (RFL) for set");
+                header = header.Replace("total heat generation for set", "total heat generation (RFL) for set");
             }
             //
             // Contact
@@ -764,17 +776,17 @@ namespace CaeResults
             {
                 // relative contact displacement (slave element+face,normal,tang1,tang2) for all contact elements and time ...
                 //     84102          4 -1.111983E-07 -2.300226E-07  1.142343E-07
-                lines[0] = lines[0].Replace("(slave element+face,normal,tang1,tang2)",
+                header = header.Replace("(slave element+face,normal,tang1,tang2)",
                                             "(Id,Int.Pnt.,NORMAL,TANG1,TANG2)");
-                lines[0] = lines[0].Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
+                header = header.Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
             }
             else if (fieldName == HOFieldNames.ContactStress)
             {
                 // contact stress (slave element+face,press,tang1,tang2) for all contact elements and time 0.5000000E+00
                 //     97837          4  9.511105E-01 -2.082501E-01 -2.605988E-02
-                lines[0] = lines[0].Replace("(slave element+face,press,tang1,tang2)",
+                header = header.Replace("(slave element+face,press,tang1,tang2)",
                                             "(Id,Int.Pnt.,PRESS,TANG1,TANG2)");
-                lines[0] = lines[0].Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
+                header = header.Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
             }
             else if (fieldName == HOFieldNames.ContactPrintEnergy || fieldName == HOFieldNames.ContactSpringEnergy)
             {
@@ -782,15 +794,15 @@ namespace CaeResults
                 //     98823          4  6.898953E-06
                 // contact spring energy (slave element+face,energy) for all contact elements and time 0.1000000E+01
                 //       345          3  7.965814E-03
-                lines[0] = lines[0].Replace("(slave element+face,energy) for", "(Id,Int.Pnt.,ENERGY) for");
-                lines[0] = lines[0].Replace("(slave element+face,energy)for", "(Id,Int.Pnt.,ENERGY) for");
-                lines[0] = lines[0].Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
+                header = header.Replace("(slave element+face,energy) for", "(Id,Int.Pnt.,ENERGY) for");
+                header = header.Replace("(slave element+face,energy)for", "(Id,Int.Pnt.,ENERGY) for");
+                header = header.Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
             }
             else if (fieldName == HOFieldNames.TotalNumberOfContactElements)
             {
                 // total number of contact elements for time  0.5000000E+00
                 // 560
-                lines[0] = lines[0].Replace("elements for time", "elements (NUM) for set ALL_CONTACT_ELEMENTS and time");
+                header = header.Replace("elements for time", "elements (NUM) for set ALL_CONTACT_ELEMENTS and time");
             }
             //
             // Element
@@ -799,81 +811,73 @@ namespace CaeResults
             {
                 // internal energy density (elem, integ.pnt.,eneset ELEMENTSET-1 and time  0.6250000E-01
                 //      3068   1  4.313000E-01
-                lines[0] = lines[0].Replace("(elem, integ.pnt.,eneset ",
+                header = header.Replace("(elem, integ.pnt.,eneset ",
                                             "(Id,Int.Pnt.,ENER) for set ");
                 // internal energy density (elem, integ.pnt.,energy) for set INTERNAL_SELECTION-1_EH_OUTPUT-1 and time  0.6000000E+04
-                lines[0] = lines[0].Replace("(elem, integ.pnt.,energy",
+                header = header.Replace("(elem, integ.pnt.,energy",
                                             "(Id,Int.Pnt.,ENER");
             }
             else if (fieldName == HOFieldNames.InternalEnergy)
             {
                 //internal energy (element, energy) for set SOLID_PART-1 and time  0.1000000E+01
                 //      1655  9.342906E-09
-                lines[0] = lines[0].Replace("(element, energy)", "(Id,ELSE)");
+                header = header.Replace("(element, energy)", "(Id,ELSE)");
             }
             else if (fieldName == HOFieldNames.TotalInternalEnergy)
             {
                 //total internal energy for set SOLID_PART-1 and time  0.1000000E+01
                 //        3.249095E-04
-                lines[0] = lines[0].Replace("total internal energy for set",
+                header = header.Replace("total internal energy for set",
                                             "total internal energy (SE) for set");
             }
             else if (fieldName == HOFieldNames.KineticEnergy)
             {
                 //kinetic energy (element, energy) for set SOLID_PART-1 and time  0.1000000E+01
                 //      1655  9.342906E-09
-                lines[0] = lines[0].Replace("(element, energy)", "(Id,ELKE)");
-                lines[0] = lines[0].Replace("(element,energy)", "(Id,ELKE)");
-                lines[0] = lines[0].Replace("(elem, energy)", "(Id,ELKE)");
-                lines[0] = lines[0].Replace("(elem,energy)", "(Id,ELKE)");
+                header = header.Replace("(element, energy)", "(Id,ELKE)");
+                header = header.Replace("(element,energy)", "(Id,ELKE)");
+                header = header.Replace("(elem, energy)", "(Id,ELKE)");
+                header = header.Replace("(elem,energy)", "(Id,ELKE)");
             }
             else if (fieldName == HOFieldNames.TotalKineticEnergy)
             {
                 //total kinetic energy for set SOLID_PART-1 and time  0.1000000E+01
                 //        3.249095E-04
-                lines[0] = lines[0].Replace("total kinetic energy for set",
+                header = header.Replace("total kinetic energy for set",
                                             "total kinetic energy (KE) for set");
             }
             else if (fieldName == HOFieldNames.Volume)
             {
                 //volume (element, volume) for set SOLID_PART-1 and time  0.1000000E+01
                 //      1655  1.538557E+00
-                lines[0] = lines[0].Replace("(element, volume)", "(Id,EVOL)");
+                header = header.Replace("(element, volume)", "(Id,EVOL)");
             }
             else if (fieldName == HOFieldNames.TotalVolume)
             {
                 //total volume for set SOLID_PART-1 and time  0.1000000E+01
                 //        2.322033E+03
-                lines[0] = lines[0].Replace("total volume for set", "total volume (VOL) for set");
+                header = header.Replace("total volume for set", "total volume (VOL) for set");
             }
             // Thermal
             else if (fieldName == HOFieldNames.HeatFlux)
             {
                 // heat flux (elem, integ.pnt.,qx,qy,qz) for set INTERNAL_SELECTION-3_EH_OUTPUT-1 and time  0.1000000E+01
                 //       477   1 -6.733427E+00  1.076158E+01 -1.030648E+01
-                lines[0] = lines[0].Replace("(elem, integ.pnt.,qx,qy,qz)", "(Id,Int.Pnt.,Q1,Q2,Q3)");
+                header = header.Replace("(elem, integ.pnt.,qx,qy,qz)", "(Id,Int.Pnt.,Q1,Q2,Q3)");
             }
             else if (fieldName == HOFieldNames.BodyHeating)
             {
                 // body heating (element, volume) for set INTERNAL_SELECTION-3_EH_OUTPUT-1 and time  0.1000000E+01
                 //       477  0.000000E+00
-                lines[0] = lines[0].Replace("(element, volume)", "(Id,EBHE)");
+                header = header.Replace("(element, volume)", "(Id,EBHE)");
             }
             else if (fieldName == HOFieldNames.TotalBodyHeating)
             {
                 // total body heating for set INTERNAL_SELECTION-3_EH_OUTPUT-1 and time  0.1000000E+01
                 //        0.126000E+00
-                lines[0] = lines[0].Replace("total body heating for set", "total body heating (BHE) for set");
+                header = header.Replace("total body heating for set", "total body heating (BHE) for set");
             }
-        }
-        static private void RepairShellStressLines(string[] lines)
-        {
-            int start;
-            for (int i = 1; i < lines.Length; i++)
-            {
-                start = lines[i].IndexOf("_sh");
-                if (start > 0 && !lines[i].AsSpan(0, start).IsWhiteSpace()) lines[i] = lines[i].Substring(0, start);
-            }
+            return header;
         }
         static private string GetFullSetName(string setName, Dictionary<string, string> hashSuffixFullNames)
         {
@@ -1319,7 +1323,8 @@ namespace CaeResults
             //
             return timeFrequency;
         }
-        static private DatDataSet GetDatDataSet(string[] dataSetLines, string fieldName, Dictionary<string, string[]> componentNames,
+        static private DatDataSet GetDatDataSet(string firstLine, List<ReadOnlyMemory<char>> rows, string fieldName,
+                                                Dictionary<string, string[]> componentNames,
                                                 Dictionary<string, string> repairedSetNames,
                                                 Dictionary<string, string> hashSuffixFullNames)
         {
@@ -1327,7 +1332,6 @@ namespace CaeResults
             {
                 DatDataSet dataSet = new DatDataSet();
                 dataSet.FieldName = fieldName;
-                string firstLine = dataSetLines[0];
                 string[] tmp = firstLine.Split(_parenthesesSplitter, StringSplitOptions.RemoveEmptyEntries);
                 //
                 if (!componentNames.TryGetValue(tmp[1], out dataSet.ComponentNames))
@@ -1341,7 +1345,7 @@ namespace CaeResults
                 dataSet.SetName = RepairSetName(GetFullSetName(tmp2[0].Trim(), hashSuffixFullNames), repairedSetNames);
                 dataSet.Time = double.Parse(tmp2[1]);
                 //
-                int rowCount = dataSetLines.Length - 1;
+                int rowCount = rows.Count;
                 bool relativeContact = dataSet.FieldName == HOFieldNames.RelativeContactDisplacement;
                 if (relativeContact && rowCount == 0)
                 {
@@ -1355,7 +1359,7 @@ namespace CaeResults
                 if (rowCount > 0 && width > 0 && width < 16 && rowCount <= Array.MaxLength / width)
                 {
                     double[] packed = new double[rowCount * width];
-                    if (TryParseBlock(dataSetLines, width, relativeContact, dataSet.Locals, packed))
+                    if (TryParseBlock(rows, width, relativeContact, dataSet.Locals, packed))
                     {
                         dataSet.PackedValues = packed;
                         return dataSet;
@@ -1364,9 +1368,9 @@ namespace CaeResults
                 // Unusual widths and incomplete contact rows need the original variable-length representation.
                 dataSet.Values = new double[rowCount][];
                 int count = 0;
-                for (int i = 1; i < dataSetLines.Length; i++)
+                for (int i = 0; i < rowCount; i++)
                 {
-                    double[] values = ParseValues(dataSetLines[i], true, out bool local);
+                    double[] values = ParseValues(rows[i].Span, true, out bool local);
                     if (relativeContact && (values.Length != 5 || double.IsNaN(values[0]) || double.IsNaN(values[1])))
                     {
                         // Keep the original local flag on the placeholder preceding the incomplete row.
@@ -1400,12 +1404,34 @@ namespace CaeResults
             // Element -1, face S1 and the smallest positive values indicate missing contact output.
             return new double[] { -1, 1, double.Epsilon, double.Epsilon, double.Epsilon };
         }
-        static private bool TryParseBlock(string[] lines, int width, bool relativeContact, bool[] locals, double[] packed)
+        static private bool TryParseBlock(List<ReadOnlyMemory<char>> rows, int width, bool relativeContact, bool[] locals,
+                                          double[] packed)
+        {
+            if (rows.Count < 2048 || Environment.ProcessorCount == 1)
+                return TryParseRows(rows, width, relativeContact, locals, packed, 0, rows.Count);
+            return TryParseParallelBlock(rows, width, relativeContact, locals, packed);
+        }
+        static private bool TryParseParallelBlock(List<ReadOnlyMemory<char>> rows, int width, bool relativeContact,
+                                                  bool[] locals, double[] packed)
+        {
+            // All ranges finish before the reader reuses any character buffers. Each range owns its output rows.
+            int ranges = Math.Min(4, Environment.ProcessorCount);
+            int size = (rows.Count - 1) / ranges + 1;
+            ParallelLoopResult result = Parallel.For(0, ranges, (range, state) =>
+            {
+                int first = range * size;
+                int end = first + Math.Min(size, rows.Count - first);
+                if (!TryParseRows(rows, width, relativeContact, locals, packed, first, end)) state.Stop();
+            });
+            return result.IsCompleted;
+        }
+        static private bool TryParseRows(List<ReadOnlyMemory<char>> rows, int width, bool relativeContact, bool[] locals,
+                                         double[] packed, int first, int end)
         {
             Span<System.Range> columns = stackalloc System.Range[17];
-            for (int i = 0; i < locals.Length; i++)
+            for (int i = first; i < end; i++)
             {
-                ReadOnlySpan<char> line = lines[i + 1].AsSpan().TrimStart();
+                ReadOnlySpan<char> line = rows[i].Span.TrimStart();
                 int count = line.Split(columns, ' ', StringSplitOptions.RemoveEmptyEntries);
                 if (count == width + 1 && line[columns[width]].Equals("L", StringComparison.OrdinalIgnoreCase))
                     locals[i] = true;
