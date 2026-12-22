@@ -1505,7 +1505,7 @@ namespace CaeMesh
             }
             return freeEdgeCellIds.ToArray();
         }
-        private static (int, int, int, int) GetSortedEdgeKey(int[] edgeNodeIds)
+        internal static (int, int, int, int) GetSortedEdgeKey(int[] edgeNodeIds)
         {
             int a = Math.Min(edgeNodeIds[0], edgeNodeIds[1]);
             int b = Math.Max(edgeNodeIds[0], edgeNodeIds[1]);

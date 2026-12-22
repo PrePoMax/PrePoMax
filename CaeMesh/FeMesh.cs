@@ -2198,13 +2198,33 @@ namespace CaeMesh
         {
             part.Visualization.ExtractVisualizationCellsFromElements2D(_elements, part.Labels);
             // Finds the neighbours of the cells, which the faces are made from
-            if (part.Visualization.Cells.All(cell => cell.Length == 3)) ExtractTriangleShellPartCellNeighbours(part);
-            else ExtractEdgesFromShellByAngle(part, -1);
+            ExtractEdgesFromShellByAngle(part, -1);
         }
-        // ExtractEdgesFromShellByAngle without an angle for a part of linear triangles: the cell edges are found by a
-        // key of their two node ids and kept in arrays in the order they are first met, so the edges, the neighbours
-        // and the free and error edges come out in the same order
-        private void ExtractTriangleShellPartCellNeighbours(BasePart part)
+        private void ExtractWirePartVisualization(BasePart part, double edgeAngle)
+        {
+            int n = part.Labels.Length;
+            int[] elementIds = part.Labels;
+            //
+            int[] visualizationCellsIds = part.Labels.ToArray(); //copy
+            int[][] visualizationCells = new int[n][];
+            int[][] edgeCells = new int[n][];
+            //
+            int count = 0;
+            foreach (var id in elementIds)
+            {
+                visualizationCells[count] = _elements[id].GetVtkNodeIds();
+                edgeCells[count] = visualizationCells[count].ToArray(); // copy
+                count++;
+            }
+            //
+            part.Visualization.SetCellsAndCellIds(visualizationCells, visualizationCellsIds);
+            // Model edges
+            part.Visualization.EdgeCells = edgeCells;
+            HashSet<int> vertexNodeIds = ExtractVerticesFromEdgesByAngle(part, edgeAngle, true);
+            //
+            SplitVisualizationEdgesAndFaces(part, vertexNodeIds);
+        }
+        private void ExtractEdgesFromShellByAngle(BasePart part, double angle, List<int[]> flatFaceEdgeNodes = null)
         {
             HashSet<int> sharedNodes = new HashSet<int>();
             if (part.PartType == PartType.Shell)
@@ -2217,31 +2237,60 @@ namespace CaeMesh
             }
             //
             int[][] cells = part.Visualization.Cells;
-            int maxNumOfEdges = 3 * cells.Length;
+            int linearCount = 0;
+            int quadraticCount = 0;
+            foreach (int[] cell in cells)
+            {
+                if (cell.Length == 3 || cell.Length == 4) linearCount += cell.Length;
+                else if (cell.Length == 6 || cell.Length == 8) quadraticCount += cell.Length / 2;
+                else throw new NotSupportedException();
+            }
+            int maxNumOfEdges = linearCount + quadraticCount;
             int[][] edgeNodeIds = new int[maxNumOfEdges][];
             int[] edgeFirstCellIds = new int[maxNumOfEdges];
             int[] edgeSecondCellIds = new int[maxNumOfEdges];
             int[] edgeNumOfCells = new int[maxNumOfEdges];
             Dictionary<int, List<int>> edgeIdMoreCellIds = new Dictionary<int, List<int>>();
-            Dictionary<(int, int), int> edgeKeyEdgeId = new Dictionary<(int, int), int>(maxNumOfEdges / 2 + 1);
-            //
-            int n1;
-            int n2;
+            // Most edges belong to two cells. Allow another 10% for boundaries.
+            var linearIds = new Dictionary<(int, int), int>(linearCount / 2 + linearCount / 20);
+            var quadraticIds = new Dictionary<(int, int, int, int), int>(quadraticCount / 2 + quadraticCount / 20);
+            int[] linearEdge = new int[2];
+            int[] quadraticEdge = new int[3];
             int numOfEdges = 0;
-            int[] cell;
-            (int, int) key;
             List<int> moreCellIds;
             for (int i = 0; i < cells.Length; i++)
             {
-                cell = cells[i];
-                for (int j = 0; j < 3; j++)
+                int[] cell = cells[i];
+                bool quadratic = cell.Length > 4;
+                int corners = quadratic ? cell.Length / 2 : cell.Length;
+                int[] edge = quadratic ? quadraticEdge : linearEdge;
+                for (int j = 0; j < corners; j++)
                 {
-                    n1 = cell[j];
-                    n2 = cell[j == 2 ? 0 : j + 1];
-                    if (n1 == n2) continue;
-                    //
-                    key = n1 < n2 ? (n1, n2) : (n2, n1);
-                    ref int edgeId = ref CollectionsMarshal.GetValueRefOrAddDefault(edgeKeyEdgeId, key, out bool exists);
+                    edge[0] = cell[j];
+                    edge[1] = cell[j == corners - 1 ? 0 : j + 1];
+                    if (edge[0] == edge[1]) continue;
+                    if (quadratic)
+                    {
+                        edge[2] = cell[corners + j];
+                        if (edge[2] == edge[0] || edge[2] == edge[1]) continue;
+                    }
+                    // Match by all sorted nodes, but keep the orientation of the first occurrence.
+                    bool exists;
+                    int edgeId;
+                    if (quadratic)
+                    {
+                        var key = VisualizationData.GetSortedEdgeKey(edge);
+                        ref int id = ref CollectionsMarshal.GetValueRefOrAddDefault(quadraticIds, key, out exists);
+                        if (!exists) id = numOfEdges;
+                        edgeId = id;
+                    }
+                    else
+                    {
+                        var key = edge[0] < edge[1] ? (edge[0], edge[1]) : (edge[1], edge[0]);
+                        ref int id = ref CollectionsMarshal.GetValueRefOrAddDefault(linearIds, key, out exists);
+                        if (!exists) id = numOfEdges;
+                        edgeId = id;
+                    }
                     if (exists)
                     {
                         if (edgeNumOfCells[edgeId] == 1) edgeSecondCellIds[edgeId] = i;
@@ -2258,15 +2307,18 @@ namespace CaeMesh
                     }
                     else
                     {
-                        edgeId = numOfEdges++;
-                        edgeNodeIds[edgeId] = new int[] { n1, n2 };
+                        numOfEdges++;
+                        edgeNodeIds[edgeId] = edge.ToArray();
                         edgeFirstCellIds[edgeId] = i;
                         edgeNumOfCells[edgeId] = 1;
                     }
                 }
             }
             // Free and error edges
-            bool sharedEdge;
+            angle *= Math.PI / 180;
+            bool checkAngle = angle >= 0 && angle < Math.PI / 2;
+            double cosAngle = checkAngle ? Math.Cos(angle) : 0;
+            FeNode[] normals = checkAngle ? new FeNode[Math.Min(cells.Length, 8192)] : null;
             List<int[]> edgeCells = new List<int[]>();
             GeometryPart geometryPart = part as GeometryPart;
             List<int> freeEdgeCellIds = new List<int>();
@@ -2293,13 +2345,18 @@ namespace CaeMesh
                         }
                     }
                 }
-                else if (sharedNodes.Count > 0)
+                else
                 {
-                    sharedEdge = sharedNodes.Contains(edgeNodeIds[i][0]) && sharedNodes.Contains(edgeNodeIds[i][1]);
-                    if (sharedEdge) edgeCells.Add(edgeNodeIds[i]);
+                    int[] edge = edgeNodeIds[i];
+                    bool shared = sharedNodes.Count > 0 && sharedNodes.Contains(edge[0]) && sharedNodes.Contains(edge[1]) &&
+                                  (edge.Length == 2 || sharedNodes.Contains(edge[2]));
+                    if (shared || (checkAngle && IsAngleEdge(edgeFirstCellIds[i], edgeSecondCellIds[i], cells, normals,
+                                                            angle, cosAngle)))
+                        edgeCells.Add(edge);
                 }
             }
             //
+            if (flatFaceEdgeNodes != null) edgeCells.AddRange(flatFaceEdgeNodes);
             part.Visualization.EdgeCells = RemoveInvalidEdgesFromEdgeCells(edgeCells, out int[] newEdgeCellIdByOld);
             freeEdgeCellIds = RenumberEdgeCellIds(freeEdgeCellIds, newEdgeCellIdByOld);
             errorEdgeCellIds = RenumberEdgeCellIds(errorEdgeCellIds, newEdgeCellIdByOld);
@@ -2344,16 +2401,15 @@ namespace CaeMesh
             //
             int cell1Id;
             int cell2Id;
-            int[] numOfCellEdges = new int[cells.Length];
-            int[] numOfCellNeighbours = new int[cells.Length];
+            Array.Clear(numOfNeighbours);
             int[] edgeCellIds = new int[4];
             for (int i = 0; i < numOfEdges; i++)
             {
                 if (edgeNumOfCells[i] == 1)
                 {
                     cell1Id = edgeFirstCellIds[i];
-                    cellIdCellIdEdgeNodeIds[cell1Id][numOfCellEdges[cell1Id]++] = edgeNodeIds[i];
-                    cellNeighbours[cell1Id][numOfCellNeighbours[cell1Id]++] = -1;
+                    cellIdCellIdEdgeNodeIds[cell1Id][numOfNeighbours[cell1Id]] = edgeNodeIds[i];
+                    cellNeighbours[cell1Id][numOfNeighbours[cell1Id]++] = -1;
                 }
                 else
                 {
@@ -2368,10 +2424,10 @@ namespace CaeMesh
                         {
                             cell1Id = edgeCellIds[j];
                             cell2Id = edgeCellIds[k];
-                            cellIdCellIdEdgeNodeIds[cell1Id][numOfCellEdges[cell1Id]++] = edgeNodeIds[i];
-                            cellIdCellIdEdgeNodeIds[cell2Id][numOfCellEdges[cell2Id]++] = edgeNodeIds[i];
-                            cellNeighbours[cell1Id][numOfCellNeighbours[cell1Id]++] = cell2Id;
-                            cellNeighbours[cell2Id][numOfCellNeighbours[cell2Id]++] = cell1Id;
+                            cellIdCellIdEdgeNodeIds[cell1Id][numOfNeighbours[cell1Id]] = edgeNodeIds[i];
+                            cellNeighbours[cell1Id][numOfNeighbours[cell1Id]++] = cell2Id;
+                            cellIdCellIdEdgeNodeIds[cell2Id][numOfNeighbours[cell2Id]] = edgeNodeIds[i];
+                            cellNeighbours[cell2Id][numOfNeighbours[cell2Id]++] = cell1Id;
                         }
                     }
                 }
@@ -2379,211 +2435,27 @@ namespace CaeMesh
             part.Visualization.CellIdCellIdEdgeNodeIds = cellIdCellIdEdgeNodeIds;
             part.Visualization.CellNeighboursOverCellEdge = cellNeighbours;
         }
-        private void ExtractWirePartVisualization(BasePart part, double edgeAngle)
+        private bool IsAngleEdge(int first, int second, int[][] cells, FeNode[] normals, double angle, double cosAngle)
         {
-            int n = part.Labels.Length;
-            int[] elementIds = part.Labels;
-            //
-            int[] visualizationCellsIds = part.Labels.ToArray(); //copy
-            int[][] visualizationCells = new int[n][];
-            int[][] edgeCells = new int[n][];
-            //
-            int count = 0;
-            foreach (var id in elementIds)
-            {
-                visualizationCells[count] = _elements[id].GetVtkNodeIds();
-                edgeCells[count] = visualizationCells[count].ToArray(); // copy
-                count++;
-            }
-            //
-            part.Visualization.SetCellsAndCellIds(visualizationCells, visualizationCellsIds);
-            // Model edges
-            part.Visualization.EdgeCells = edgeCells;
-            HashSet<int> vertexNodeIds = ExtractVerticesFromEdgesByAngle(part, edgeAngle, true);
-            //
-            SplitVisualizationEdgesAndFaces(part, vertexNodeIds);
+            FeNode a = GetCellNormal(first, cells, normals);
+            FeNode b = GetCellNormal(second, cells, normals);
+            double scalar = a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+            // Fold opposite normals together. Keep the original strict comparison near the rounding boundary.
+            if (Math.Abs(Math.Abs(scalar) - cosAngle) > 1E-14) return Math.Abs(scalar) < cosAngle;
+            double phi = Math.Acos(scalar);
+            if (phi > Math.PI / 2) phi = Math.PI - phi;
+            return phi > angle;
         }
-        private void ExtractEdgesFromShellByAngle(BasePart part, double angle, List<int[]> flatFaceEdgeNodes = null)
+        private FeNode GetCellNormal(int cellId, int[][] cells, FeNode[] normals)
         {
-            // Find shared nodes with neighbouring parts
-            HashSet<int> sharedNodes = new HashSet<int>();
-            if (part.PartType == PartType.Shell)
+            // Nearby edges usually share cells. Bound the cache size and reserve zero for an unused slot.
+            ref FeNode normal = ref normals[cellId % normals.Length];
+            if (normal.Id != cellId + 1)
             {
-                foreach (var entry in _parts)
-                {
-                    if (entry.Value.Name != part.Name)
-                        sharedNodes.UnionWith(entry.Value.Visualization.GetNodeIdsForAllEdges());
-                }
+                normal = ComputeNormalFromFaceCellIndices(cells[cellId]);
+                normal.Id = cellId + 1;
             }
-            //
-            int[][] cells = part.Visualization.Cells;
-            // Get all edges
-            Dictionary<int[], CellEdgeData> allEdges;
-            allEdges = part.Visualization.GetCellEdgeData3(GetVisualizationEdgeCells);
-            // Get only edges where cells meet at an angle > input angle
-            // Get free surface edges
-            double phi;
-            ReadOnlySpan<int> cellsIds;
-            CellEdgeData data;
-            int visualizationCell1i;
-            int visualizationCell2i;
-            List<int[]> edgeCells = new List<int[]>();
-            GeometryPart geometryPart;
-            List<int> freeEdgeCellIds = new List<int>();
-            HashSet<int> freeNodeIds = new HashSet<int>();
-            List<int> errorEdgeCellIds = new List<int>();
-            HashSet<int> errorNodeIds = new HashSet<int>();
-            //
-            angle *= Math.PI / 180;
-            if (part is GeometryPart gp) geometryPart = gp;
-            else geometryPart = null;
-            //
-            bool sharedEdge;
-            foreach (var entry in allEdges)
-            {
-                // Free and error edges
-                data = entry.Value;
-                cellsIds = CollectionsMarshal.AsSpan(data.CellIds);
-                if (cellsIds.Length != 2)
-                {
-                    edgeCells.Add(data.NodeIds);
-                    //
-                    if (geometryPart != null)
-                    {
-                        if (cellsIds.Length == 1)
-                        {
-                            // Free edges
-                            freeEdgeCellIds.Add(edgeCells.Count() - 1);
-                            freeNodeIds.UnionWith(data.NodeIds);
-                        }
-                        else
-                        {
-                            // Error edges
-                            errorEdgeCellIds.Add(edgeCells.Count() - 1);
-                            errorNodeIds.UnionWith(data.NodeIds);
-                        }
-                    }
-                    //
-                    continue;
-                }
-                // Shared shell edges
-                if (sharedNodes.Count > 0)
-                {
-                    sharedEdge = true;
-                    for (int i = 0; i < data.NodeIds.Length; i++)
-                    {
-                        if (!sharedNodes.Contains(data.NodeIds[i]))
-                        {
-                            sharedEdge = false;
-                            break;
-                        }
-                    }
-                    if (sharedEdge)
-                    {
-                        edgeCells.Add(data.NodeIds);
-                        continue;
-                    }
-                }
-                // Angle edges
-                if (angle >= 0)
-                {
-                    for (int i = 0; i < cellsIds.Length - 1; i++)
-                    {
-                        for (int j = i + 1; j < cellsIds.Length; j++)
-                        {
-                            visualizationCell1i = cellsIds[i];
-                            visualizationCell2i = cellsIds[j];
-                            // phi [0 ... Math.PI]
-                            phi = ComputeAngleInRadFromCellIndices(cells[visualizationCell1i], cells[visualizationCell2i]);
-                            // Move phi to [0 ... Math.PI / 2]
-                            if (phi > Math.PI / 2) phi = Math.PI - phi;
-                            if (phi > angle) edgeCells.Add(data.NodeIds);
-                        }
-                    }
-                }                
-            }
-            //
-            if (flatFaceEdgeNodes != null) edgeCells.AddRange(flatFaceEdgeNodes);
-            //
-            part.Visualization.EdgeCells = RemoveInvalidEdgesFromEdgeCells(edgeCells, out int[] newEdgeCellIdByOld);
-            freeEdgeCellIds = RenumberEdgeCellIds(freeEdgeCellIds, newEdgeCellIdByOld);
-            errorEdgeCellIds = RenumberEdgeCellIds(errorEdgeCellIds, newEdgeCellIdByOld);
-            //
-            if (geometryPart != null)
-            {
-                if (freeEdgeCellIds.Count > 0) geometryPart.FreeEdgeCellIds = freeEdgeCellIds.ToArray();
-                else geometryPart.FreeEdgeCellIds = null;
-                if (freeNodeIds.Count > 0) geometryPart.FreeNodeIds = freeNodeIds.ToArray();
-                else geometryPart.ErrorNodeIds = null;
-                //
-                if (errorEdgeCellIds.Count > 0) geometryPart.ErrorEdgeCellIds = errorEdgeCellIds.ToArray();
-                else geometryPart.ErrorEdgeCellIds = null;
-                if (errorNodeIds.Count > 0) geometryPart.ErrorNodeIds = errorNodeIds.ToArray();
-                else geometryPart.ErrorNodeIds = null;
-            }
-            // Get cell neighbours
-            List<int>[] cellNeighbours = new List<int>[cells.Length];
-            List<int[]>[] cellIdCellIdEdgeNodeIds = new List<int[]>[cells.Length];
-            foreach (var entry in allEdges)
-            {
-                cellsIds = CollectionsMarshal.AsSpan(entry.Value.CellIds);
-                // Free edges
-                if (cellsIds.Length == 1)
-                {
-                    visualizationCell1i = cellsIds[0];
-                    // Edges
-                    if (cellIdCellIdEdgeNodeIds[visualizationCell1i] == null)
-                        cellIdCellIdEdgeNodeIds[visualizationCell1i] = new List<int[]>();
-                    //
-                    cellIdCellIdEdgeNodeIds[visualizationCell1i].Add(entry.Value.NodeIds);
-                    // Cells
-                    if (cellNeighbours[visualizationCell1i] == null) cellNeighbours[visualizationCell1i] = new List<int>();
-                    //
-                    cellNeighbours[visualizationCell1i].Add(-1); // -1 for the free edge
-                }
-                else
-                {
-                    //
-                    for (int i = 0; i < cellsIds.Length - 1; i++)
-                    {
-                        for (int j = i + 1; j < cellsIds.Length; j++)
-                        {
-                            visualizationCell1i = cellsIds[i];
-                            visualizationCell2i = cellsIds[j];
-                            // Edges
-                            if (cellIdCellIdEdgeNodeIds[visualizationCell1i] == null)
-                                cellIdCellIdEdgeNodeIds[visualizationCell1i] = new List<int[]>();
-                            if (cellIdCellIdEdgeNodeIds[visualizationCell2i] == null)
-                                cellIdCellIdEdgeNodeIds[visualizationCell2i] = new List<int[]>();
-                            //
-                            cellIdCellIdEdgeNodeIds[visualizationCell1i].Add(entry.Value.NodeIds);
-                            cellIdCellIdEdgeNodeIds[visualizationCell2i].Add(entry.Value.NodeIds);
-                            // Cells
-                            if (cellNeighbours[visualizationCell1i] == null)
-                                cellNeighbours[visualizationCell1i] = new List<int>();
-                            if (cellNeighbours[visualizationCell2i] == null)
-                                cellNeighbours[visualizationCell2i] = new List<int>();
-                            //
-                            cellNeighbours[visualizationCell1i].Add(visualizationCell2i);
-                            cellNeighbours[visualizationCell2i].Add(visualizationCell1i);
-                        }
-                    }
-                }
-            }
-            // Collect cell cell edgeNodeIds in an array
-            int[][][] cellIdCellIdEdgeNodeIdsArray = new int[cellIdCellIdEdgeNodeIds.Length][][];
-            for (int i = 0; i < cellIdCellIdEdgeNodeIds.Length; i++)
-            {
-                if (cellIdCellIdEdgeNodeIds[i] != null) cellIdCellIdEdgeNodeIdsArray[i] = cellIdCellIdEdgeNodeIds[i].ToArray();
-            }
-            part.Visualization.CellIdCellIdEdgeNodeIds = cellIdCellIdEdgeNodeIdsArray;
-            // Collect cell neighbours in an array
-            int[][] cellNeighboursArray = new int[cellNeighbours.Length][];
-            for (int i = 0; i < cellNeighbours.Length; i++)
-            {
-                if (cellNeighbours[i] != null) cellNeighboursArray[i] = cellNeighbours[i].ToArray();
-            }
-            part.Visualization.CellNeighboursOverCellEdge = cellNeighboursArray;
+            return normal;
         }
         private int[][] RemoveInvalidEdgesFromEdgeCells(List<int[]> edgeCells, out int[] newEdgeCellIdByOld)
         {
@@ -11877,47 +11749,59 @@ namespace CaeMesh
         {
             int[][] visualizationCells = part.Visualization.Cells;
             //
-            List<int> nodeIdsList = new List<int>();
-            List<double[]> nodeCoorList = new List<double[]>();
-            List<int> cellIdsList = new List<int>();
-            List<int[]> cellsList = new List<int[]>();
-            List<int> cellTypesList = new List<int>();
-            int visualizationCellId;
-            // Create visualization for each visualization face
             if (part.PartType == PartType.Solid || part.PartType == PartType.SolidAsShell || part.PartType == PartType.Shell)
             {
-                for (int i = 0; i < part.Visualization.CellIdsByFace.Length; i++)
+                // A node shared by two faces needs a separate display index on each face.
+                int[][] faces = part.Visualization.CellIdsByFace;
+                int[][] faceNodeIds = new int[faces.Length][];
+                int cellCount = 0;
+                int nodeCount = 0;
+                for (int i = 0; i < faces.Length; i++)
                 {
-                    cellIds = new int[part.Visualization.CellIdsByFace[i].Length];
-                    cells = new int[part.Visualization.CellIdsByFace[i].Length][];
-                    cellTypes = new int[part.Visualization.CellIdsByFace[i].Length];
-                    //
-                    for (int j = 0; j < part.Visualization.CellIdsByFace[i].Length; j++)
+                    int[] face = faces[i];
+                    HashSet<int> uniqueIds = new HashSet<int>(face.Length / 2);
+                    foreach (int cellId in face)
                     {
-                        visualizationCellId = part.Visualization.CellIdsByFace[i][j];
-                        cellIds[j] = part.Visualization.CellIds[visualizationCellId];
-                        cells[j] = visualizationCells[visualizationCellId].ToArray(); // node ids in cells will be renumbered
-                        //
-                        if (cells[j].Length == 3) cellTypes[j] = (int)vtkCellType.VTK_TRIANGLE;
-                        else if (cells[j].Length == 4) cellTypes[j] = (int)vtkCellType.VTK_QUAD;
-                        else if (cells[j].Length == 6) cellTypes[j] = (int)vtkCellType.VTK_QUADRATIC_TRIANGLE;
-                        else if (cells[j].Length == 8) cellTypes[j] = (int)vtkCellType.VTK_QUADRATIC_QUAD;
-                        else throw new NotSupportedException();
+                        foreach (int nodeId in visualizationCells[cellId]) uniqueIds.Add(nodeId);
                     }
-                    nodeIds = GetRenumberedNodesAndCells(nodeIdsList.Count, out nodeCoor, ref cells);
-                    //
-                    nodeIdsList.AddRange(nodeIds);
-                    nodeCoorList.AddRange(nodeCoor);
-                    cellIdsList.AddRange(cellIds);
-                    cellsList.AddRange(cells);
-                    cellTypesList.AddRange(cellTypes);
+                    faceNodeIds[i] = uniqueIds.ToArray();
+                    Array.Sort(faceNodeIds[i]);
+                    cellCount += face.Length;
+                    nodeCount += faceNodeIds[i].Length;
                 }
                 //
-                nodeIds = nodeIdsList.ToArray();
-                nodeCoor = nodeCoorList.ToArray();
-                cellIds = cellIdsList.ToArray();
-                cells = cellsList.ToArray();
-                cellTypes = cellTypesList.ToArray();
+                nodeIds = faces.Length == 1 ? faceNodeIds[0] : new int[nodeCount];
+                nodeCoor = new double[nodeCount][];
+                cellIds = new int[cellCount];
+                cells = new int[cellCount][];
+                cellTypes = new int[cellCount];
+                int nodeIndex = 0;
+                int cellIndex = 0;
+                for (int i = 0; i < faces.Length; i++)
+                {
+                    int[] ids = faceNodeIds[i];
+                    if (faces.Length > 1) ids.CopyTo(nodeIds, nodeIndex);
+                    Dictionary<int, int> displayIds = new Dictionary<int, int>(ids.Length);
+                    foreach (int id in ids)
+                    {
+                        displayIds.Add(id, nodeIndex);
+                        nodeCoor[nodeIndex++] = _nodes[id].Coor;
+                    }
+                    foreach (int cellId in faces[i])
+                    {
+                        int[] source = visualizationCells[cellId];
+                        int[] cell = new int[source.Length];
+                        for (int j = 0; j < source.Length; j++) cell[j] = displayIds[source[j]];
+                        //
+                        if (cell.Length == 3) cellTypes[cellIndex] = (int)vtkCellType.VTK_TRIANGLE;
+                        else if (cell.Length == 4) cellTypes[cellIndex] = (int)vtkCellType.VTK_QUAD;
+                        else if (cell.Length == 6) cellTypes[cellIndex] = (int)vtkCellType.VTK_QUADRATIC_TRIANGLE;
+                        else if (cell.Length == 8) cellTypes[cellIndex] = (int)vtkCellType.VTK_QUADRATIC_QUAD;
+                        else throw new NotSupportedException();
+                        cellIds[cellIndex] = part.Visualization.CellIds[cellId];
+                        cells[cellIndex++] = cell;
+                    }
+                }
             }
             else if (part.PartType == PartType.Wire)
             {
@@ -12014,10 +11898,6 @@ namespace CaeMesh
             //
             nodeIds = GetRenumberedNodesAndCells(out nodeCoor, ref cells);
         }
-        private int[] GetRenumberedNodesAndCells(out double[][] nodeCoor, ref int[][] cells)
-        {
-            return GetRenumberedNodesAndCells(0, out nodeCoor, ref cells);
-        }
         private int[] GetSortedUniqueIds(int[][] cells)
         {
             //int maxId = -1;
@@ -12066,7 +11946,7 @@ namespace CaeMesh
             //
             return nodeIds;
         }
-        private int[] GetRenumberedNodesAndCells(int firstNodeId, out double[][] nodeCoor, ref int[][] cells)
+        private int[] GetRenumberedNodesAndCells(out double[][] nodeCoor, ref int[][] cells)
         {
             int[] nodeIds = GetSortedUniqueIds(cells);
             // Get all node coordinates and prepare re-numbering map
@@ -12084,7 +11964,7 @@ namespace CaeMesh
             {
                 for (int j = 0; j < cells[i].Length; j++)
                 {
-                    cells[i][j] = oldIds[cells[i][j]] + firstNodeId;
+                    cells[i][j] = oldIds[cells[i][j]];
                 }
             }
             //
