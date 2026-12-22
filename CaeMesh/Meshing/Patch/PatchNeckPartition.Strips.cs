@@ -89,7 +89,7 @@ namespace CaeMesh
                     for (int j = i + 1; j < walls.Count; j++)
                     {
                         var right = walls[j];
-                        if (u[0] * right.Axis[0] + u[1] * right.Axis[1] > -0.9999999999) continue;
+                        if (u[0] * right.Axis[0] + u[1] * right.Axis[1] > -ParallelCosine) continue;
                         int b = vertices[right.Loop][right.Index];
                         double x = points[b][0] - points[a][0], y = points[b][1] - points[a][1];
                         double width = u[0] * y - u[1] * x;
@@ -236,7 +236,7 @@ namespace CaeMesh
                     double Height(double[] p) { return axis[0] * (p[1] - a[1]) - axis[1] * (p[0] - a[0]); }
                     foreach (var slot in walls)
                     {
-                        if (slot.Loop == 0 || axis[0] * slot.Axis[0] + axis[1] * slot.Axis[1] > -0.9999999999) continue;
+                        if (slot.Loop == 0 || axis[0] * slot.Axis[0] + axis[1] * slot.Axis[1] > -ParallelCosine) continue;
                         int b = vertices[slot.Loop][slot.Index], c = next[b];
                         double width = Height(points[b]), x = Along(points[c]), y = Along(points[b]);
                         if (!(width > 0 && slot.Length >= 0.45 * width && slot.Length < 0.95 * width &&

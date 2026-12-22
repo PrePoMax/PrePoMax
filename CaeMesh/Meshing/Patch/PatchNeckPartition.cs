@@ -22,6 +22,9 @@ namespace CaeMesh
         // Variables                                                                                                                
         public const int Cut = -1;
         private const int MaxEdges = 256;
+        // Walls and cuts of two degrees or less to each other are taken as parallel
+        private static readonly double ParallelCosine = Math.Cos(2 * Math.PI / 180);
+        private static readonly double ParallelSine = Math.Sin(2 * Math.PI / 180);
 
 
         // Methods                                                                                                                  
@@ -36,6 +39,19 @@ namespace CaeMesh
                 out int[][] edges, out int[][] vertices, out _, out _, MaxEdges);
             if (loops == null || loops.Length < 2 && !windowsOnly && n <= PatchPartition.MaxNumOfLoopEdges) return null;
             for (int i = 0; i < edges.Length; i++) edges[i] = edges[i].Select(edgeId).ToArray();
+            // Mark shared edges so a virtual subdivision must reuse the neighbouring mesh nodes.
+            HashSet<int> shared = new HashSet<int>();
+            for (int h = 0; h < vis.FaceCount; h++)
+            {
+                if (h == index || vis.FaceEdgeIds[h] == null) continue;
+                foreach (int e in vis.FaceEdgeIds[h]) shared.Add(edgeId(e));
+            }
+            return SplitLoops(faceId, loops, edges, vertices, tolerance, shared, windowsOnly);
+        }
+        private static SubmapFace[] SplitLoops(int faceId, double[][][][] loops, int[][] edges, int[][] vertices,
+                                               double tolerance, HashSet<int> shared, bool windowsOnly)
+        {
+            int n = loops.Sum(loop => loop.Length);
             int station = int.MinValue / 2;
             if (!windowsOnly && n <= PatchPartition.MaxNumOfLoopEdges)
             {
@@ -59,13 +75,6 @@ namespace CaeMesh
                 }
                 if (regions.Count > 1 && regions.Any(region => region.EdgeDirections != null && region.HasHoles))
                     return regions.ToArray();
-            }
-            // Mark shared edges so a virtual subdivision must reuse the neighbouring mesh nodes.
-            HashSet<int> shared = new HashSet<int>();
-            for (int h = 0; h < vis.FaceCount; h++)
-            {
-                if (h == index || vis.FaceEdgeIds[h] == null) continue;
-                foreach (int e in vis.FaceEdgeIds[h]) shared.Add(edgeId(e));
             }
             SubmapFace[] strips = SplitStrips(faceId, loops, edges, vertices, tolerance, shared);
             if (strips != null) return strips;

@@ -89,7 +89,7 @@ namespace CaeMesh
                             double[] q = rim[i][0];
                             double x = q[0] - p[0], y = q[1] - p[1];
                             double d = -sign * (axis[0] * x + axis[1] * y);
-                            if (d <= 0 || d >= width || Math.Abs(axis[0] * y - axis[1] * x) > 1E-6 * d ||
+                            if (d <= 0 || d >= width || Math.Abs(axis[0] * y - axis[1] * x) > ParallelSine * d ||
                                 Deviation(rim, i, p, corners[i]) > 5 || !Clear(loops, p, q, d)) continue;
                             across = i;
                             width = d;
@@ -217,7 +217,7 @@ namespace CaeMesh
         }
         private static bool Parallel(double[] a, double[] b)
         {
-            return Math.Abs(a[0] * b[1] - a[1] * b[0]) < 1E-6;
+            return Math.Abs(a[0] * b[1] - a[1] * b[0]) < ParallelSine;
         }
         private static List<(int Corner, int Edge, double T, double[] Point)> FindCuts(double[][][][] loops, int[] edges,
             int[] vertices, double[] corners, int hole, double[] angles, double[] axis)
@@ -260,7 +260,7 @@ namespace CaeMesh
                     if (Math.Abs(PatchPiece.GetTurnDeg(rim[k])) > 1E-5) continue;
                     double span = PatchPiece.GetDistance(b, c);
                     double[] v = PatchPiece.GetDirection(b, c);
-                    if (Math.Abs(u[0] * v[0] + u[1] * v[1]) > 1E-6) continue;
+                    if (Math.Abs(u[0] * v[0] + u[1] * v[1]) > ParallelSine) continue;
                     double t = (a[0] - b[0]) * v[0] + (a[1] - b[1]) * v[1];
                     double[] p = { b[0] + t * v[0], b[1] + t * v[1] };
                     double gap = (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1];
