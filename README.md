@@ -61,7 +61,7 @@ Settings that all projects share are in [Directory.Build.props](Directory.Build.
 Compiling PrePoMax produces a working meshing setup on its own. The Netgen, Mmg and Gmsh binaries
 are vendored in [ThirdParty/](ThirdParty/) and the build copies them into `Meshers\Netgen`,
 `Meshers\Mmg` and `lib`, together with the license texts from [Licenses/](Licenses/). Nothing has to
-be copied by hand for meshing to work.
+be copied by hand for meshing to work. The 3MF library `lib3mf.dll` is vendored and copied the same way.
 
 The rest of the base folder (Models, Solver, Python, Tools, Help) still has to be taken from the
 latest released version of PrePoMax's base folder. Then set the working folder and the solver
@@ -175,8 +175,8 @@ PrePoMax is compiled in an exe file all the other projects are compiled in dll f
 Alongside the projects, [ThirdParty/](ThirdParty/) holds the binaries that are not built here and
 are deployed by the build: `netgen/` (NetGenMesher, the geometry kernel cadNative.dll and their OpenCASCADE
 runtime), `mmg/` (the Mmg
-executables) and `gmsh-4.13.0-Windows64-sdk/` (the Gmsh sdk whose C API GmshCommon calls and whose
-dll is shipped).
+executables), `gmsh-4.13.0-Windows64-sdk/` (the Gmsh sdk whose C API GmshCommon calls and whose
+dll is shipped) and `lib3mf/` (the library that reads and writes 3MF files).
 
 The internal structure of the program is quite complex and there are almost no comments in the code (no time to write them) but I am using very descriptive names. Each class has its own file with .cs extension. You can browse the files in the Solution Explorer.
 

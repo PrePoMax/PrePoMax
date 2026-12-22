@@ -696,6 +696,9 @@ copy "$(SolutionDir)ThirdParty\highs\highs.dll" "$(TargetDir)lib\highs.dll"
 IF EXIST "$(TargetDir)lib\lpsolve55.dll" del "$(TargetDir)lib\lpsolve55.dll"
 IF EXIST "$(TargetDir)lib\lpsolve-LGPL-2.1.txt" del "$(TargetDir)lib\lpsolve-LGPL-2.1.txt"
 
+rem lib3mf reads and writes 3MF files; ThreeMF.dll loads it from its own folder, lib
+copy "$(SolutionDir)ThirdParty\lib3mf\lib3mf.dll" "$(TargetDir)lib\lib3mf.dll"
+
 rem Mmg binaries are vendored in ThirdParty so a build produces a working Meshers\Mmg
 IF NOT EXIST "$(TargetDir)Meshers\Mmg\" mkdir "$(TargetDir)Meshers\Mmg\"
 copy "$(SolutionDir)ThirdParty\mmg\mmgs.exe" "$(TargetDir)Meshers\Mmg\mmgs.exe"
