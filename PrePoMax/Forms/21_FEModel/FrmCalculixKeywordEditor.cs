@@ -663,7 +663,7 @@ namespace PrePoMax.Forms
         {
             ImageList keywordImageList = new ImageList(components);
             keywordImageList.ColorDepth = ColorDepth.Depth32Bit;
-            keywordImageList.ImageSize = new Size(16, 16);
+            keywordImageList.ImageSize = new Size(LogicalToDeviceUnits(16), LogicalToDeviceUnits(16));
             keywordImageList.TransparentColor = Color.Transparent;
             keywordImageList.Images.Add(DotsImageKey, Properties.Resources.Dots);
             keywordImageList.Images.Add(DotsTransparentImageKey, Properties.Resources.Dots_t);
