@@ -126,6 +126,7 @@ namespace PrePoMax
         [NonSerialized] protected GeometrySelectModeEnum _geometrySelectMode;
         [NonSerialized] protected double _selectAngle;
         [NonSerialized] protected Selection _selection;
+        [NonSerialized] private Dictionary<BasePart, SurfaceAngleMap> _surfaceAngleMaps;
         [NonSerialized] protected SelectionCache _selectionCache;
         // Annotations
         protected AnnotationContainer _annotations;
@@ -18460,8 +18461,18 @@ namespace PrePoMax
             }
             if (parts.Count == 0) return;
             // Resolve selections against the final part state. Surface creation also builds internal node sets.
-            UpdateGeometryBasedItems(false, true, mesh.GetInactiveNodeIds());
-            foreach (BasePart part in parts) _form.UpdateTreeNode(ViewGeometryModelResults.Model, part.Name, part, null);
+            // Only reuse face angles while replaying selections on this unchanged mesh.
+            Dictionary<BasePart, SurfaceAngleMap> previousMaps = _surfaceAngleMaps;
+            _surfaceAngleMaps = new Dictionary<BasePart, SurfaceAngleMap>();
+            try
+            {
+                UpdateGeometryBasedItems(false, true, mesh.GetInactiveNodeIds());
+            }
+            finally
+            {
+                _surfaceAngleMaps = previousMaps;
+            }
+            foreach (BasePart part in parts) _form.UpdateTreeNode(ViewGeometryModelResults.Model, part.Name, part, null, false);
             FeModelUpdate(UpdateType.Check);
             //
             if (show.Count > 0) _form.ShowActors(show.ToArray(), false);
@@ -19379,7 +19390,7 @@ namespace PrePoMax
             //
             _model.Mesh.ReferencePoints.Replace(oldReferencePointName, newReferencePoint.Name, newReferencePoint);
             //
-            _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldReferencePointName, newReferencePoint, null);
+            _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldReferencePointName, newReferencePoint, null, feModelUpdate);
             //
             UpdateType updateType = FreeModelReferencePointNodeIds(newReferencePoint);
             if (feModelUpdate) FeModelUpdate(updateType | UpdateType.Check | UpdateType.RedrawSymbols);
@@ -19591,7 +19602,7 @@ namespace PrePoMax
             //
             _model.Mesh.CoordinateSystems.Replace(oldCoordinateSystemName, newCoordinateSystem.Name, newCoordinateSystem);
             //
-            _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldCoordinateSystemName, newCoordinateSystem, null);
+            _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldCoordinateSystemName, newCoordinateSystem, null, feModelUpdate);
             //
             if (feModelUpdate) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
         }
@@ -27827,7 +27838,7 @@ namespace PrePoMax
             string[] selectionOnPartNames = mesh.GetPartNamesFromPartIds(selectionNodeMouse.PartIds);
             double[] pickedPoint = selectionNodeMouse.PickedPoint;
             //
-            _form.GetGeometryPickProperties(pickedPoint, out elementId, out _, out _, selectionOnPartNames);
+            _form.GetGeometryPickProperties(pickedPoint, out elementId, out _, selectionOnPartNames);
             //
             FeElement element;
             if (DisplayedMesh.Elements.TryGetValue(elementId, out element)) return new int[] { element.PartId };
@@ -28161,7 +28172,7 @@ namespace PrePoMax
             if (part != null) partNames = new string[] { part.Name };
             else partNames = null;
             //
-            _form.GetGeometryPickProperties(point, out elementId, out _, out cellFaceNodeIds, partNames);
+            _form.GetGeometryPickProperties(point, out elementId, out cellFaceNodeIds, partNames);
             bool shellFrontFace = mesh.IsShellElementFrontFaceSelected(elementId, selectionDirection);
             return mesh.GetGeometryIdByPrecision(point, elementId, cellFaceNodeIds, shellFrontFace, precision);
         }
@@ -28175,7 +28186,7 @@ namespace PrePoMax
             if (part != null) partNames = new string[] { part.Name };
             else partNames = null;
             //
-            _form.GetGeometryPickProperties(point, out elementId, out _, out cellFaceNodeIds, partNames);
+            _form.GetGeometryPickProperties(point, out elementId, out cellFaceNodeIds, partNames);
             return DisplayedMesh.GetGeometryVertexIdByPrecision(point, elementId, cellFaceNodeIds, precision);
         }
         private int[] GetGeometryEdgeIdsByAngle(double[] point, double angle, int selectionOnPartId, bool shellEdgeFace)
@@ -28205,9 +28216,9 @@ namespace PrePoMax
             if (part != null) partNames = new string[] { part.Name };
             else partNames = null;
             //
-            _form.GetGeometryPickProperties(point, out elementId, out _, out cellFaceNodeIds, partNames);
+            _form.GetGeometryPickProperties(point, out elementId, out cellFaceNodeIds, partNames);
             bool shellFrontFace = mesh.IsShellElementFrontFaceSelected(elementId, selectionDirection);
-            return mesh.GetGeometrySurfaceIdsByAngle(elementId, cellFaceNodeIds, shellFrontFace, angle);
+            return mesh.GetGeometrySurfaceIdsByAngle(elementId, cellFaceNodeIds, shellFrontFace, angle, _surfaceAngleMaps);
         }
         // Get mouse selection from id selection
         private Selection GetMouseSelectionFromSelectionNodeIds(Selection selectionIn)
