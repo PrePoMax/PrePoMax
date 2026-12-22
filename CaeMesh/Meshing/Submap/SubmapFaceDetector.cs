@@ -110,7 +110,7 @@ namespace CaeMesh
         private const int NumOfOutlineDivisions = 64;
         private const int NumOfOutlineRefinements = 3;
         /// <summary>
-        /// The most cells the lattice of a face with holes is refined to when its holes find no place.
+        /// The trial grid budget for a single loop or a face with holes. Final mesh counts are independent.
         /// </summary>
         private const long MaxNumOfTrialCells = 1000;
         // A plate with several holes needs enough intervals to separate the windows and their surrounding
@@ -777,7 +777,7 @@ namespace CaeMesh
                 {
                     double[][] loopFrame = GetLoopFrame(polylines[o]);
                     round[o] = loopFrame != null && IsRoundLoop(anglesDeg[l], polylines[o], loopFrame,
-                                                                transfiniteAngleDeg, out unequalRound[o]);
+                                                                transfiniteAngleDeg, out unequalRound[o], true);
                     roundInOwnPlane[o] = round[o];
                 }
                 if (o == 0 && unequalRound[o]) round[o] = false;
@@ -921,7 +921,7 @@ namespace CaeMesh
         /// MaxRoundLengthDeviation, as one a vertex of a neighbouring solid splits off its quarters.
         /// </summary>
         internal static bool IsRoundLoop(double[] anglesDeg, List<double[]>[] polylines, double[][] frame,
-                                        double transfiniteAngleDeg, out bool hasUnequalEdges)
+                                        double transfiniteAngleDeg, out bool hasUnequalEdges, bool ownFrame = false)
         {
             hasUnequalEdges = false;
             for (int k = 0; k < anglesDeg.Length; k++)
@@ -976,11 +976,28 @@ namespace CaeMesh
             double radiusSquared = 0.25 * (d * d + e * e) - f;
             if (!(radiusSquared > 0)) return false;
             double radius = Math.Sqrt(radiusSquared);
+            double tolerance = MaxRoundRadiusDeviation * radius;
+            if (ownFrame)
+            {
+                // A circular drill intersecting a curved shell can look slightly oval in the plane
+                // of its rim. Limit extra radial deviation by the measured relief of that rim.
+                double relief = 0;
+                foreach (var line in polylines)
+                {
+                    foreach (var p in line)
+                    {
+                        double height = 0;
+                        for (int j = 0; j < 3; j++) height += (p[j] - frame[0][j]) * frame[1][j];
+                        relief = Math.Max(relief, Math.Abs(height));
+                    }
+                }
+                tolerance = Math.Max(tolerance, Math.Min(relief, 2 * tolerance));
+            }
             foreach (var point in points)
             {
                 double distance = Math.Sqrt((point[0] - centre[0]) * (point[0] - centre[0]) +
                                             (point[1] - centre[1]) * (point[1] - centre[1]));
-                if (Math.Abs(distance - radius) > MaxRoundRadiusDeviation * radius) return false;
+                if (Math.Abs(distance - radius) > tolerance) return false;
             }
             return true;
         }
@@ -1162,7 +1179,7 @@ namespace CaeMesh
             if (sumSin == 0 && sumCos == 0) return double.NaN;
             return Math.Atan2(sumSin, sumCos);
         }
-        private static void AddChordAngle(double[] start, double[] end, int direction, ref double sumSin, ref double sumCos)
+        internal static void AddChordAngle(double[] start, double[] end, int direction, ref double sumSin, ref double sumCos)
         {
             double dx = end[0] - start[0];
             double dy = end[1] - start[1];
@@ -1374,7 +1391,9 @@ namespace CaeMesh
                 if (!(lengths[k] > 0)) return -1;
             }
             int[] counts = GetProportionalCounts(directions, lengths);
-            if (counts == null) return -1;
+            // Short trims can drive the snapped outline to 512 divisions. Solving and untangling that
+            // lattice for every start and turn assignment costs more than meshing the face itself.
+            if (counts == null || CountTrialCells(directions, counts) > MaxNumOfTrialCells) return -1;
             //
             double[][][] edgeXyz = new double[n][][];
             double length;
@@ -1647,22 +1666,22 @@ namespace CaeMesh
             return numOfColumns * numOfRows;
         }
         /// <summary>
-        /// The nodes of a round hole for the grid of GetGridQuality, edgeCount elements on each of its four logical edges:
-        /// spread evenly over the polylines of its edges, as many on each, in boundary order.
+        /// Sample the complete circumference for the trial lattice. Its four logical sides are
+        /// independent of the number and length of CAD arcs. The final mesh keeps every CAD vertex.
         /// </summary>
         private static double[][] GetRoundLoopNodes(List<double[]>[] polylines, int numOfNodes)
         {
-            if (numOfNodes % polylines.Length != 0) return null;
-            int numOfEdgeElements = numOfNodes / polylines.Length;
-            List<double[]> ringXyz = new List<double[]>();
-            double length;
+            List<double[]> loop = new List<double[]>();
             foreach (var polyline in polylines)
             {
-                double[][] samples = TransfiniteFaceDetector.Resample(polyline, numOfEdgeElements, out length);
-                if (samples == null) return null;
-                for (int i = 0; i < numOfEdgeElements; i++) ringXyz.Add(samples[i]);
+                for (int i = 0; i < polyline.Count - 1; i++) loop.Add(polyline[i]);
             }
-            return ringXyz.ToArray();
+            if (loop.Count == 0) return null;
+            loop.Add(loop[0]);
+            double[][] samples = TransfiniteFaceDetector.Resample(loop, numOfNodes, out _);
+            if (samples == null) return null;
+            Array.Resize(ref samples, numOfNodes);
+            return samples;
         }
         /// <summary>
         /// Where the polyline of an edge with the given turn is split into its logical edges, as fractions of its length:
@@ -1817,6 +1836,19 @@ namespace CaeMesh
             string reason;
             if (!SubmapMapping.AreCountsValid(loopDirections, counts, null, out reason)) return null;
             return counts;
+        }
+        // The snapped loop is closed and simple. Sum x dy along its vertical sides to count only
+        // cells inside the loop. A narrow U can occupy a small fraction of its bounding rectangle.
+        private static long CountTrialCells(int[] directions, int[] counts)
+        {
+            long x = 0;
+            long area = 0;
+            for (int k = 0; k < directions.Length; k++)
+            {
+                x += DirectionI[directions[k]] * counts[k];
+                area += x * DirectionJ[directions[k]] * counts[k];
+            }
+            return Math.Abs(area);
         }
         private static double GetAngleDeg(double[] a, double[] b)
         {

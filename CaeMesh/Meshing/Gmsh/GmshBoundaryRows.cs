@@ -1,4 +1,4 @@
-// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
+﻿// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
 //
 // Licensed under the terms defined in the LICENSE file located in the root directory of this source code.
 //
@@ -142,7 +142,7 @@ namespace CaeMesh
         /// Returns whether the face has rows; reason, when it has none for that, why.
         /// </summary>
         public static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
-                               bool quadDominant, out string reason)
+                               bool quadDominant, out string reason, bool checkSpacing = false)
         {
             if (boundaryLayer != GmshBoundaryLayerEnum.Irregular)
                 return Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, null, null, null, out reason);
@@ -150,7 +150,7 @@ namespace CaeMesh
             if (!TryReadFace(surfaceId, boundaryLayer, out original, out reason)) return false;
             try
             {
-                return LayIrregular(original, quads, triangles, quadDominant, out reason);
+                return LayIrregular(original, quads, triangles, quadDominant, out reason, checkSpacing);
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
@@ -162,7 +162,7 @@ namespace CaeMesh
         /// Lays the rows of Irregular on the face read as original, which is put back whenever they are not kept.
         /// </summary>
         private static bool LayIrregular(RowFace original, bool quads, bool triangles, bool quadDominant,
-                                         out string reason)
+                                         out string reason, bool checkSpacing)
         {
             int surfaceId = original.SurfaceId;
             GmshBoundaryLayerEnum boundaryLayer = GmshBoundaryLayerEnum.Irregular;
@@ -190,7 +190,15 @@ namespace CaeMesh
                 if (broken.Count == 0)
                 {
                     // Rows that do not earn their place are not kept; they are laid once more along every side first
-                    if (EarnsItsPlace(original, laid, out reason)) return true;
+                    if (EarnsItsPlace(original, laid, out reason))
+                    {
+                        if (!checkSpacing || !GmshQuadSurface.IsPlane(surfaceId) ||
+                            CountSharpTurns(laid) <= CountSharpTurns(original) + Math.Max(2, original.Elements.Length / 50))
+                            return true;
+                        reason = "the additional boundary rows would introduce sharp turns or jumps in spacing";
+                        Write(original, original.Elements, original.Xyz, original.Uv, quads);
+                        return false;
+                    }
                     Write(original, original.Elements, original.Xyz, original.Uv, quads);
                     List<HashSet<IntPtr>> unrowed = cleanSides.Where(side => !side.IsSubsetOf(rowedTags)).ToList();
                     if (unrowed.Count == 0) return false;
@@ -202,6 +210,20 @@ namespace CaeMesh
             }
             reason = "the rows break the boundary rule at sides that keep it however they are laid";
             return false;
+        }
+        private static int CountSharpTurns(RowFace face)
+        {
+            if (face.Elements.Any(cell => cell.Length != 4) ||
+                !PatchLineSmoothing.GetBends(face.Uv.Length, face.Elements, face.NumOfFixedNodes, face.NodeElements,
+                                             false, out var bends)) return 0;
+            int count = 0;
+            double cosine = Math.Cos(24 * Math.PI / 180);
+            foreach (var bend in bends)
+            {
+                var limits = PatchLineSmoothing.LineLimits(face.Uv, bend);
+                if (limits.Cosine < cosine || limits.Ratio > 4) count++;
+            }
+            return count;
         }
         /// <summary>
         /// Holds the worst corner of the original mesh as the floor of a changed one (GetEarnedFloor) until it is
@@ -215,9 +237,9 @@ namespace CaeMesh
         /// The lowest worst corner the mesh of a face Irregular changed may have: EarnedWorstCornerShare of that of
         /// its original mesh and EarnedMinScaledJacobian, or that of its original mesh when it is lower or held.
         /// </summary>
-        private static double GetEarnedFloor(double originalWorst)
+        private static double GetEarnedFloor(double originalWorst, bool holdWorstCorner = false)
         {
-            if (_worstCornerHeld) return originalWorst;
+            if (_worstCornerHeld || holdWorstCorner) return originalWorst;
             return Math.Min(originalWorst,
                             Math.Max(EarnedMinScaledJacobian, EarnedWorstCornerShare * originalWorst));
         }
@@ -228,7 +250,8 @@ namespace CaeMesh
         /// lower than the original one or elements were added, fewer of its nodes break the boundary rule
         /// (GetViolationCount) than did. A mesh that cannot be judged does not; reason says what failed.
         /// </summary>
-        private static bool EarnsItsPlace(RowFace original, RowFace changed, out string reason)
+        private static bool EarnsItsPlace(RowFace original, RowFace changed, out string reason,
+                                          bool holdWorstCorner = false)
         {
             reason = null;
             int numOfFolded;
@@ -236,7 +259,7 @@ namespace CaeMesh
                                                          original.Elements, null, out numOfFolded);
             double worst = GmshQuadSurface.Judge(changed.SurfaceId, changed.Xyz, changed.Uv, changed.Elements, null,
                                                  out numOfFolded);
-            double floor = GetEarnedFloor(originalWorst);
+            double floor = GetEarnedFloor(originalWorst, holdWorstCorner);
             if (numOfFolded > 0 || double.IsNaN(worst) || double.IsNaN(originalWorst))
             {
                 reason = numOfFolded > 0 ? numOfFolded + " of its elements would fold" :
@@ -248,6 +271,27 @@ namespace CaeMesh
                 reason = "its worst corner would fall from the scaled Jacobian " + GetFallText(originalWorst, worst) +
                          ", below the " + Math.Round(floor, 3) + " it may fall to";
                 return false;
+            }
+            // Boundary cleanup follows patch quality acceptance. An edge rotation can
+            // improve the worst corner and still leave a long, narrow quad in a graded row.
+            if (holdWorstCorner)
+            {
+                // The chart already checked the CAD tangents and the vertex counts.
+                // Do not undo the decision on the basis of a short boundary chord.
+                Dictionary<IntPtr, int> counts = new Dictionary<IntPtr, int>();
+                foreach (int i in original.NodeLoop.Keys) counts.Add(original.NodeTags[i], original.NodeElements[i].Count);
+                foreach (int i in changed.NodeLoop.Keys)
+                {
+                    if (counts.TryGetValue(changed.NodeTags[i], out int count) && changed.NodeElements[i].Count == count) continue;
+                    reason = "its boundary rows would change an accepted boundary valence";
+                    return false;
+                }
+                double aspect = GetWorstAspect(changed);
+                if (aspect > Math.Max(GmshPatchMesher.MaxGradedEdgeRatio, GetWorstAspect(original)))
+                {
+                    reason = "its boundary rows would raise the worst edge ratio to " + Math.Round(aspect, 2);
+                    return false;
+                }
             }
             int numOfOriginalBreaks = GetViolationCount(original);
             int numOfBreaks = GetViolationCount(changed);
@@ -467,7 +511,8 @@ namespace CaeMesh
         /// could not clear left as they are. Returns whether the mesh changed; reason, when it did not for a side that
         /// breaks the rule, why.
         /// </summary>
-        public static bool Tidy(int surfaceId, bool quads, bool triangles, bool quadDominant, out string reason)
+        public static bool Tidy(int surfaceId, bool quads, bool triangles, bool quadDominant, out string reason,
+                                bool holdWorstCorner = false)
         {
             RowFace face;
             // A face the rows cannot read, as one with a degenerate edge, is left as laid without a word
@@ -478,7 +523,7 @@ namespace CaeMesh
             }
             try
             {
-                return Tidy(face, quads, triangles, quadDominant, out reason);
+                return Tidy(face, quads, triangles, quadDominant, out reason, holdWorstCorner);
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
@@ -489,14 +534,16 @@ namespace CaeMesh
         /// <summary>
         /// Tidy on the face as read.
         /// </summary>
-        private static bool Tidy(RowFace face, bool quads, bool triangles, bool quadDominant, out string reason)
+        private static bool Tidy(RowFace face, bool quads, bool triangles, bool quadDominant, out string reason,
+                                 bool holdWorstCorner)
         {
             reason = null;
             int surfaceId = face.SurfaceId;
             int numOfNodes = face.NodeTags.Count;
             HashSet<int> loopNodes = new HashSet<int>(face.NodeLoop.Keys);
             int[] ideals = Enumerable.Repeat(RegularValence, numOfNodes).ToArray();
-            foreach (var node in loopNodes) ideals[node] = GetIdealCount(node, face);
+            foreach (var node in loopNodes)
+                ideals[node] = holdWorstCorner ? face.NodeElements[node].Count : GetIdealCount(node, face);
             List<List<int>> sides = GetSides(face);
             int[] before = GetSideViolations(face, face.Elements, sides, ideals);
             if (before.All(count => count == 0)) return false;
@@ -504,7 +551,7 @@ namespace CaeMesh
             int numOfFolded;
             double laidWorst = GmshQuadSurface.Judge(surfaceId, face.Xyz, face.Uv, face.Elements, null,
                                                      out numOfFolded);
-            double floor = GetEarnedFloor(laidWorst);
+            double floor = GetEarnedFloor(laidWorst, holdWorstCorner);
             HashSet<int> treated = new HashSet<int>(Enumerable.Range(0, sides.Count).Where(s => before[s] > 0));
             int[] after = null;
             for (int attempt = 0; attempt < 2 && treated.Count > 0; attempt++)
@@ -548,7 +595,7 @@ namespace CaeMesh
                 if (cleared && kept && numOfFolded == 0 && worst >= floor && !trailing)
                 {
                     Write(face, elements, xyz, uv, quads);
-                    return KeepsEarnedOrRestores(face, quads, out reason);
+                    return KeepsEarnedOrRestores(face, quads, out reason, holdWorstCorner);
                 }
                 if (trailing)
                 {
@@ -605,7 +652,7 @@ namespace CaeMesh
                         if (AddsIrregularNodes(face, face.Elements, laid, laid.Elements, null))
                             rowReason = "the rows leave more irregular nodes inside than nodes at its edges they put " +
                                         "right";
-                        else if (EarnsItsPlace(face, laid, out rowReason)) return true;
+                        else if (EarnsItsPlace(face, laid, out rowReason, holdWorstCorner)) return true;
                         break;
                     }
                 }
@@ -624,14 +671,14 @@ namespace CaeMesh
         /// Whether the mesh the face has now, read back from gmsh, earns its place against the original one
         /// (EarnsItsPlace), which is put back when it does not or cannot be read.
         /// </summary>
-        private static bool KeepsEarnedOrRestores(RowFace original, bool quads, out string reason)
+        private static bool KeepsEarnedOrRestores(RowFace original, bool quads, out string reason, bool holdWorstCorner)
         {
             bool earned = false;
             try
             {
                 RowFace changed;
                 if (TryReadFace(original.SurfaceId, GmshBoundaryLayerEnum.All, out changed, out reason))
-                    earned = EarnsItsPlace(original, changed, out reason);
+                    earned = EarnsItsPlace(original, changed, out reason, holdWorstCorner);
                 else reason = "its changed mesh cannot be read back" + (reason == null ? "" : " - " + reason);
             }
             finally
@@ -1717,8 +1764,242 @@ namespace CaeMesh
             if (bend.Outer != 0 && SweepBend(face, bend, orientation)) return;
             Write(face, face.Elements, face.Xyz, face.Uv, true);
         }
+        // A quad that follows two nearly tangent CAD intervals can have three fixed corners.
+        // Moving the fourth node cannot open the flat angle. Give that boundary node a second
+        // incident cell, then improve only the remaining low-quality neighbourhoods.
+        private static bool RepairGradedEnds(RowFace face, double orientation)
+        {
+            int fixedCount = face.NumOfFixedNodes;
+            int[] ideals = Array.ConvertAll(face.NodeElements, list => list.Count);
+            double[] weights = Enumerable.Repeat(1.0, ideals.Length).ToArray();
+            bool flat = false;
+            for (int n = 0; n < fixedCount; n++)
+            {
+                if (ideals[n] != 1) continue;
+                int[] cell = face.Elements[face.NodeElements[n][0]];
+                int k = Array.IndexOf(cell, n);
+                if (QuadSmoothing.GetElementScaledJacobian(face.Uv, cell, k, orientation) >= 0.4 ||
+                    GetIdealCount(n, face) != 2) continue;
+                ideals[n] = 2;
+                weights[n] = BoundaryWeight;
+                flat = true;
+            }
+            bool changed = false;
+            if (flat)
+            {
+                changed = GmshBoundaryValences.Improve(face.SurfaceId, face.Elements, face.Xyz, face.Uv, face.Normals,
+                                                        face.Orientation, fixedCount, ideals, weights,
+                                                        new HashSet<int>(face.NodeLoop.Keys), new HashSet<int>()) > 0;
+                if (changed) face.NodeElements = GmshBoundaryValences.GetNodeElements(face.Elements, face.Uv.Length);
+            }
+            HashSet<int> free = new HashSet<int>();
+            foreach (int[] cell in face.Elements)
+            {
+                for (int k = 0; k < cell.Length; k++)
+                {
+                    if (QuadSmoothing.GetElementScaledJacobian(face.Uv, cell, k, orientation) >= 0.45) continue;
+                    foreach (int n in cell)
+                        if (n >= fixedCount) free.Add(n);
+                    break;
+                }
+            }
+            if (free.Count == 0) return changed;
+            int[][] band = face.Elements.Where(cell => cell.Any(free.Contains)).ToArray();
+            double floor = QuadSmoothing.GetMinScaledJacobian(face.Uv, band, orientation);
+            double[][] trial = QuadSmoothing.CopyPoints(face.Uv);
+            double quality = QuadSmoothing.SmoothRegion(trial, band, free.OrderBy(n => n).ToArray(), orientation, 8, 0.55);
+            if (!(quality > floor + 1E-4) ||
+                band.Max(cell => PatchLineSmoothing.EdgeRatioSquared(trial, cell)) >
+                band.Max(cell => PatchLineSmoothing.EdgeRatioSquared(face.Uv, cell)) * 1.05) return changed;
+            face.Uv = trial;
+            return true;
+        }
+        // For an OCC cylinder the natural coordinates are angle and axial distance.
+        // Infer the radius from a chord, then verify the metric on every edge before
+        // working in the developed plane. A seam crossing requires a separate chart.
+        private static double CylinderRadius(RowFace face, bool periodic)
+        {
+            double[][] uv = face.Uv, xyz = face.Xyz;
+            double radius = 0, longest = 0;
+            foreach (int[] cell in face.Elements)
+            {
+                if (cell.Length != 4) return 0;
+                for (int k = 0; k < cell.Length; k++)
+                {
+                    int i = cell[k], j = cell[(k + 1) % cell.Length];
+                    double angle = Math.Abs(uv[i][0] - uv[j][0]);
+                    if (periodic) angle = Math.Abs(Math.IEEERemainder(angle, 2 * Math.PI));
+                    if (angle >= Math.PI - 1E-8) return 0;
+                    if (angle <= longest) continue;
+                    double height = uv[i][1] - uv[j][1];
+                    double length = GetDistance(xyz[i], xyz[j]);
+                    radius = Math.Sqrt(Math.Max(0, length * length - height * height)) / (2 * Math.Sin(angle / 2));
+                    longest = angle;
+                }
+            }
+            if (!(radius > 0)) return 0;
+            foreach (int[] cell in face.Elements)
+            {
+                for (int k = 0; k < cell.Length; k++)
+                {
+                    int i = cell[k], j = cell[(k + 1) % cell.Length];
+                    double chord = 2 * radius * Math.Sin(0.5 * (uv[i][0] - uv[j][0]));
+                    double height = uv[i][1] - uv[j][1];
+                    double length = GetDistance(xyz[i], xyz[j]);
+                    if (Math.Abs(chord * chord + height * height - length * length) > 1E-5 * length * length) return 0;
+                }
+            }
+            return radius;
+        }
+        // Cover a periodic cylinder by two overlapping developments. A vertex may move only
+        // when its entire star is in the chart. The other chart covers each artificial cut.
+        // Move by increments in the original parameter branch and keep CAD seam nodes fixed.
+        private static bool SmoothCylinderCharts(double[][] uv, int[][] elements, int fixedCount, double radius)
+        {
+            int[] degree = new int[uv.Length];
+            foreach (int[] cell in elements)
+                foreach (int i in cell) degree[i]++;
+            bool changed = false;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                double[] angles = uv.Select(p => Math.IEEERemainder(p[0] - pass * Math.PI, 2 * Math.PI)).ToArray();
+                int[] used = new int[uv.Length];
+                List<int[]> local = new List<int[]>();
+                foreach (int[] cell in elements)
+                {
+                    if (cell.Any(i => Math.Abs(angles[i]) > 0.75 * Math.PI) ||
+                        cell.Max(i => angles[i]) - cell.Min(i => angles[i]) >= Math.PI) continue;
+                    local.Add(cell);
+                    foreach (int i in cell) used[i]++;
+                }
+                bool Held(int i)
+                {
+                    return i < fixedCount || used[i] != degree[i];
+                }
+                int[] ids = Enumerable.Range(0, uv.Length).Where(i => used[i] > 0).OrderByDescending(Held).ToArray();
+                int held = ids.Count(Held);
+                if (held == ids.Length) continue;
+                int[] index = new int[uv.Length];
+                for (int i = 0; i < ids.Length; i++) index[ids[i]] = i;
+                int[][] cells = local.ConvertAll(cell => cell.Select(i => index[i]).ToArray()).ToArray();
+                double[][] points = ids.Select(i => new[] { radius * angles[i], uv[i][1] }).ToArray();
+                double sign = QuadSmoothing.GetElementScaledJacobian(points, cells[0], 0, 1) > 0 ? 1 : -1;
+                if (!PatchStripRecovery.SmoothTransitions(points, cells, held, sign, true)) continue;
+                for (int j = held; j < ids.Length; j++)
+                {
+                    int i = ids[j];
+                    uv[i][0] += points[j][0] / radius - angles[i];
+                    uv[i][1] = points[j][1];
+                }
+                changed = true;
+            }
+            return changed;
+        }
+        internal static int MapStraightStrips(int surfaceId, bool graded)
+        {
+            string type = Gmsh.Model.GetType(2, surfaceId);
+            bool cylinder = type == "Cylinder";
+            if (!cylinder && type != "Plane" ||
+                !TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace face, out _) ||
+                face.Elements.Length == 0 || face.NodeElements.Any(list => list == null) ||
+                face.NodeTags.Distinct().Count() != face.NodeTags.Count) return 0;
+            bool periodic = cylinder && (face.SeamTags.Count != 0 ||
+                            face.Elements.Any(cell => cell.Max(i => face.Uv[i][0]) - cell.Min(i => face.Uv[i][0]) >= Math.PI));
+            if (!periodic && (face.SeamTags.Count != 0 || face.NodeLoop.Count != face.NumOfFixedNodes)) return 0;
+            double orientation = QuadSmoothing.GetElementScaledJacobian(face.Uv, face.Elements[0], 0, 1) > 0 ? 1 : -1;
+            double radius = 1, floor = 0, turn = 0;
+            if (cylinder)
+            {
+                radius = CylinderRadius(face, periodic);
+                if (!(radius > 0)) return 0;
+                floor = PatchChart.GetSurfaceQuality(surfaceId, face.Xyz, face.Uv, face.Elements, out int folds, out turn);
+                if (folds > 0 || floor <= 0) return 0;
+                if (!periodic)
+                    foreach (double[] point in face.Uv) point[0] *= radius;
+            }
+            bool repaired = graded && !cylinder && face.Elements.All(cell => cell.Length == 4) &&
+                            RepairGradedEnds(face, orientation);
+            int count = 0;
+            if (periodic)
+            {
+                if (!SmoothCylinderCharts(face.Uv, face.Elements, face.NumOfFixedNodes, radius)) return 0;
+            }
+            else
+            {
+                count = PatchStripRecovery.Map(ref face.Uv, ref face.Elements, face.NumOfFixedNodes, face.Loops,
+                                               face.NodeElements, orientation);
+                if (count == 0 && !graded && !cylinder) return 0;
+                bool smoothed = PatchStripRecovery.SmoothTransitions(face.Uv, face.Elements, face.NumOfFixedNodes, orientation,
+                                                                      graded || cylinder);
+                if (!smoothed && !repaired && count == 0) return 0;
+                if (cylinder)
+                    foreach (double[] point in face.Uv) point[0] /= radius;
+            }
+            double[][] inner = face.Uv.Skip(face.NumOfFixedNodes).ToArray();
+            Gmsh.Model.GetValue(2, surfaceId, inner.SelectMany(p => p).ToArray(), out double[] coordinates);
+            if (coordinates.Length != inner.Length * 3) return 0;
+            double[][] xyz = new double[inner.Length][];
+            for (int i = 0; i < inner.Length; i++)
+                xyz[i] = new[] { coordinates[3 * i], coordinates[3 * i + 1], coordinates[3 * i + 2] };
+            if (cylinder)
+            {
+                double[][] all = face.Xyz.Take(face.NumOfFixedNodes).Concat(xyz).ToArray();
+                double quality = PatchChart.GetSurfaceQuality(surfaceId, all, face.Uv, face.Elements,
+                                                              out int folds, out double angle);
+                if (folds > 0 || quality < floor - 1E-6 || angle > turn + 1E-4) return 0;
+            }
+            GmshThreeBlockMesher.ReplaceSurfaceElements(surfaceId, face.NodeTags.Take(face.NumOfFixedNodes).ToArray(),
+                                                        face.Elements, inner, xyz, face.Reversed, true);
+            return count;
+        }
+        // A temporary CAD child keeps its original boundary tags through a submap trial.
+        internal static Action GetFreeMeshRestore(int surfaceId)
+        {
+            if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace face, out _)) return null;
+            return () => Write(face, face.Elements, face.Xyz, face.Uv, true);
+        }
+        internal static bool ImprovesFreeFace(int surfaceId, double minimum, double[][] uv, int[][] elements, bool shared)
+        {
+            if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace face, out _)) return false;
+            double orientation = QuadSmoothing.GetElementScaledJacobian(face.Uv, face.Elements[0], 0, 1) > 0 ? 1 : -1;
+            // Compare corner angles in the same units. The free mesh may include triangles,
+            // whose scaled Jacobian has a separate factor for the ideal sixty-degree angle.
+            int originalPoor = 0;
+            double original = 1;
+            foreach (int[] cell in face.Elements)
+            {
+                double corner = 1;
+                double scale = shared && cell.Length == 3 ? Math.Sqrt(3) / 2 : 1;
+                for (int k = 0; k < cell.Length; k++)
+                    corner = Math.Min(corner, scale * QuadSmoothing.GetElementScaledJacobian(face.Uv, cell, k, orientation));
+                original = Math.Min(original, corner);
+                if (corner < 0.60) originalPoor++;
+            }
+            if (!(minimum >= original - 1E-8)) return false;
+            int poor = 0;
+            foreach (int[] cell in elements)
+            {
+                double low = double.MaxValue, high = 0, quality = 1;
+                for (int k = 0; k < cell.Length; k++)
+                {
+                    double length = PatchPiece.GetDistance(uv[cell[k]], uv[cell[(k + 1) % cell.Length]]);
+                    low = Math.Min(low, length);
+                    high = Math.Max(high, length);
+                    quality = Math.Min(quality, QuadSmoothing.GetElementScaledJacobian(uv, cell, k, 1));
+                }
+                if (high > 4 * low) return false;
+                if (quality < 0.60) poor++;
+            }
+            if (poor * 50 <= elements.Length) return true;
+            // A short web on fixed neighbouring nodes may retain a few acute tip cells.
+            // Require a reduction in both their number and fraction, with a five percent cap.
+            return shared && poor * 20 <= elements.Length && poor < originalPoor &&
+                   (long)poor * face.Elements.Length < (long)originalPoor * elements.Length;
+        }
         internal static void FinishPatches(int surfaceId, (IntPtr Start, IntPtr End, int NumOfIntervals)[] interfaces,
-                                            Func<int, bool> canRedistribute, bool fitCuts = false)
+                                            Func<int, bool> canRedistribute, bool fitCuts = false, HashSet<int> chamfers = null,
+                                            bool gradeJunctions = false,
+                                            (IntPtr Start, IntPtr End, int NumOfIntervals)[] geometryCuts = null)
         {
             if (!GmshQuadSurface.IsPlane(surfaceId) ||
                 !TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace face, out _) ||
@@ -1748,10 +2029,17 @@ namespace CaeMesh
             // The late grading pass may leave interrupted columns at the ends of a shoulder.
             // Rebuild these before fitting rectangles, since the replacement changes inner node ids.
             bool rebuilt = false;
+            if (chamfers != null && chamfers.Count > 0 && paths.Count > 0 &&
+                SubmapPatchRings.Improve(ref face.Uv, ref face.Elements, face.NumOfFixedNodes, paths.ToArray(), null, true))
+            {
+                SubmapPatchRows.Compact(ref face.Uv, face.Elements, face.NumOfFixedNodes, paths.ToArray());
+                RecoverPaths(true);
+                rebuilt = true;
+            }
             if (interfaces != null && face.Loops.Count > 1 && face.NodeLoop.Count == face.NumOfFixedNodes)
             {
                 double orientation = QuadSmoothing.GetElementScaledJacobian(face.Uv, face.Elements[0], 0, 1) > 0 ? 1 : -1;
-                rebuilt = PatchSweepTopology.Rebuild(ref face.Uv, ref face.Elements, face.NumOfFixedNodes, face.Loops,
+                rebuilt |= PatchSweepTopology.Rebuild(ref face.Uv, ref face.Elements, face.NumOfFixedNodes, face.Loops,
                                                      face.NodeElements, orientation, out _, true, true, paths);
                 if (rebuilt)
                 {
@@ -1773,6 +2061,16 @@ namespace CaeMesh
                 foreach (IntPtr tag in tags)
                     if (rim.TryGetValue(tag, out int node)) curves[node] = id;
             }
+            // Redistribute each part of a split CAD edge independently. Keep the projection
+            // between the runs fixed even when a neighbouring sweep changes its spacing.
+            if (chamfers != null && chamfers.Count > 0)
+            {
+                foreach (int[] path in paths)
+                {
+                    curves.Remove(path[0]);
+                    curves.Remove(path.Last());
+                }
+            }
             if (curves.Count > 0 && face.NodeLoop.Count == face.NumOfFixedNodes)
                 fitted |= SubmapRectangles.Redistribute(face.Uv, face.Elements, face.NumOfFixedNodes, face.NodeElements,
                                                         face.Loops, curves, paths);
@@ -1789,8 +2087,142 @@ namespace CaeMesh
                     fitted |= SubmapRectangles.Redistribute(face.Uv, face.Elements, face.NumOfFixedNodes, face.NodeElements,
                                                             face.Loops, curves, paths, arcNodes);
             }
+            if (chamfers != null && chamfers.Count > 0 && paths.Count > 0)
+            {
+                double orientation = QuadSmoothing.GetElementScaledJacobian(face.Uv, face.Elements[0], 0, 1) > 0 ? 1 : -1;
+                var held = new HashSet<int>(paths.SelectMany(path => path));
+                foreach (int id in chamfers)
+                {
+                    var band = new HashSet<int>(curves.Where(pair => pair.Value == id).Select(pair => pair.Key));
+                    for (int k = 0; k < 4; k++)
+                        band.UnionWith(face.Elements.Where(q => q.Any(band.Contains)).SelectMany(q => q).ToArray());
+                    int[] free = band.Where(n => n >= face.NumOfFixedNodes && !held.Contains(n)).ToArray();
+                    if (free.Length == 0) continue;
+                    int[][] local = face.Elements.Where(q => q.Any(band.Contains)).ToArray();
+                    double[][] trial = QuadSmoothing.CopyPoints(face.Uv);
+                    double floor = QuadSmoothing.GetMinScaledJacobian(trial, face.Elements, orientation);
+                    double fit = PatchSweepTopology.Fit(trial, local, free, face.NumOfFixedNodes, orientation, floor, true);
+                    if (fit > double.NegativeInfinity)
+                    {
+                        foreach (int n in free) face.Uv[n] = trial[n];
+                        fitted = true;
+                    }
+                }
+                fitted |= PatchLineSmoothing.LimitTurns(face.Uv, face.Elements, face.NumOfFixedNodes, face.NodeElements,
+                                                        held, orientation);
+            }
+            if (fitCuts && curves.Count > 0 && face.NodeLoop.Count == face.NumOfFixedNodes)
+                fitted |= SubmapRectangles.GradeStripEnds(face.Uv, face.Elements, face.NumOfFixedNodes, face.NodeElements,
+                                                          face.Loops, curves, paths);
+            if (geometryCuts != null && geometryCuts.Length > 0)
+            {
+                interfaces = geometryCuts;
+                RecoverPaths();
+                // Grading one node on a straight interface creates an isolated kink.
+                // Keep the entire row together for the subsequent alignment pass.
+                var fixedRows = new HashSet<int>();
+                foreach (int[] path in paths)
+                {
+                    double[] a = face.Uv[path[0]], b = face.Uv[path.Last()];
+                    double x = b[0] - a[0], y = b[1] - a[1];
+                    double tolerance = 1E-8 * (x * x + y * y);
+                    if (path.All(n => Math.Abs((face.Uv[n][0] - a[0]) * y - (face.Uv[n][1] - a[1]) * x) <= tolerance))
+                        fixedRows.UnionWith(path);
+                }
+                fitted |= GradeJunctions(face, fixedRows);
+                fitted |= SubmapRectangles.AlignCuts(face.Uv, face.Elements, face.NumOfFixedNodes, face.NodeElements, paths);
+            }
+            else if (gradeJunctions) fitted |= GradeJunctions(face, null);
             if (!rebuilt && !fitted) return;
             WritePatches(surfaceId, face, original, curves, rebuilt, updateArcs);
+        }
+        // Relax abrupt steps on continuing rows without moving the CAD boundary or
+        // sacrificing a good neighbouring element to correct a short interval.
+        private static bool GradeJunctions(RowFace face, HashSet<int> fixedRows)
+        {
+            double[][] uv = face.Uv;
+            int[][] cells = face.Elements;
+            if (!PatchLineSmoothing.GetBends(uv.Length, cells, face.NumOfFixedNodes, face.NodeElements, false, out var bends))
+                return false;
+            double sign = QuadSmoothing.GetElementScaledJacobian(uv, cells[0], 0, 1) > 0 ? 1 : -1;
+            // A fixed corner can set the minimum for the entire face. Raise the other
+            // weak quads independently, keeping the worst angle and aspect of each star.
+            bool moved = false;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                bool improved = false;
+                for (int n = face.NumOfFixedNodes; n < uv.Length; n++)
+                {
+                    List<int> fan = face.NodeElements[n];
+                    if (fixedRows != null && fixedRows.Contains(n)) continue;
+                    if (!fan.Exists(q => Weak(cells[q]))) continue;
+                    int[][] local = fan.Select(q => cells[q]).ToArray();
+                    double floor = QuadSmoothing.GetMinScaledJacobian(uv, local, sign);
+                    double limit = Math.Max(6.25, local.Max(cell => PatchLineSmoothing.EdgeRatioSquared(uv, cell)));
+                    double[] original = uv[n];
+                    uv[n] = (double[])original.Clone();
+                    double quality = QuadSmoothing.SmoothRegion(uv, local, new[] { n }, sign, 2, 0.60);
+                    if (quality > floor + 1E-6 && local.All(cell => PatchLineSmoothing.EdgeRatioSquared(uv, cell) <= limit))
+                        improved = true;
+                    else uv[n] = original;
+                }
+                if (!improved) break;
+                moved = true;
+            }
+            bool Weak(int[] cell)
+            {
+                for (int k = 0; k < 4; k++)
+                    if (QuadSmoothing.GetElementScaledJacobian(uv, cell, k, sign) < 0.55) return true;
+                return false;
+            }
+            if (!bends.Exists(row => PatchLineSmoothing.LineLimits(uv, row).Ratio > 1.9 * 1.9)) return moved;
+            var rows = new List<(int A, int B, int C)>[uv.Length];
+            foreach (var row in bends)
+            {
+                foreach (int i in new[] { row.A, row.B, row.C })
+                {
+                    if (rows[i] == null) rows[i] = new List<(int, int, int)>();
+                    rows[i].Add(row);
+                }
+            }
+            for (int pass = 0; pass < 4; pass++)
+            {
+                bool changed = false;
+                foreach (var row in bends)
+                {
+                    if (fixedRows != null && fixedRows.Contains(row.B)) continue;
+                    if (PatchLineSmoothing.LineLimits(uv, row).Ratio <= 1.9 * 1.9) continue;
+                    int n = row.B;
+                    double[] a = uv[row.A], b = uv[n], c = uv[row.C];
+                    int[][] local = face.NodeElements[n].Select(q => cells[q]).ToArray();
+                    double floor = Math.Min(0.7, QuadSmoothing.GetMinScaledJacobian(uv, local, sign));
+                    double limit = Math.Max(6.25, local.Max(cell => PatchLineSmoothing.EdgeRatioSquared(uv, cell)));
+                    double before = Penalty(n);
+                    for (double t = 0.4; t > 0.01; t *= 0.5)
+                    {
+                        uv[n] = new[] { b[0] + t * (a[0] + c[0] - 2 * b[0]), b[1] + t * (a[1] + c[1] - 2 * b[1]) };
+                        if (Penalty(n) < before && QuadSmoothing.GetMinScaledJacobian(uv, local, sign) >= floor - 1E-10 &&
+                            local.All(cell => PatchLineSmoothing.EdgeRatioSquared(uv, cell) <= limit))
+                        {
+                            moved = changed = true;
+                            break;
+                        }
+                        uv[n] = b;
+                    }
+                }
+                if (!changed) break;
+            }
+            return moved;
+            double Penalty(int n)
+            {
+                double sum = 0;
+                foreach (var row in rows[n])
+                {
+                    var value = PatchLineSmoothing.LineLimits(uv, row);
+                    sum += value.Ratio - 1.8 * 1.8 + 10 * (Math.Cos(Math.PI / 10) - value.Cosine);
+                }
+                return sum;
+            }
         }
         private static void WritePatches(int surfaceId, RowFace face, double[][] original, Dictionary<int, int> curves,
                                          bool rebuilt, Action updateArcs)

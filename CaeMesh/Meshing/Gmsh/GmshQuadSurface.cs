@@ -315,15 +315,15 @@ namespace CaeMesh
         /// inner nodes were moved.
         /// </summary>
         public static bool SmoothGrid(int surfaceId, double[][] boundaryXyz, double[][] boundaryUv, double[][] innerXyz,
-                                      double[][] innerUv, int[][] elements, ICollection<int> poleNodes = null)
+                                      double[][] innerUv, int[][] elements, ICollection<int> poleNodes = null,
+                                      double target = SubmapFaceDetector.MinScaledJacobian)
         {
             if (innerUv.Length == 0 || GmshQuadSurface.IsPlane(surfaceId)) return false;
             int numOfBoundaryNodes = boundaryXyz.Length;
             double[][] xyz = boundaryXyz.Concat(innerXyz).ToArray();
             double[][] uv = boundaryUv.Concat(innerUv).ToArray();
             int[] freeNodes = Enumerable.Range(numOfBoundaryNodes, innerUv.Length).ToArray();
-            if (!Smooth(surfaceId, xyz, uv, elements, freeNodes, poleNodes, NumOfGridSmoothingSweeps,
-                        SubmapFaceDetector.MinScaledJacobian)) return false;
+            if (!Smooth(surfaceId, xyz, uv, elements, freeNodes, poleNodes, NumOfGridSmoothingSweeps, target)) return false;
             for (int n = 0; n < innerUv.Length; n++)
             {
                 innerXyz[n] = xyz[numOfBoundaryNodes + n];
@@ -339,10 +339,11 @@ namespace CaeMesh
         /// </summary>
         public static bool SmoothGrid(int surfaceId, double[][] boundaryXyz, double[][] boundaryUv, double[][] innerXyz,
                                       double[][] innerUv, int[][] elements, ICollection<int> poleNodes,
-                                      ref int numOfFoldedElements, ref double minScaledJacobian)
+                                      ref int numOfFoldedElements, ref double minScaledJacobian,
+                                      double target = SubmapFaceDetector.MinScaledJacobian)
         {
             if (GmshQuadSurface.IsPlane(surfaceId)) return false;
-            SmoothGrid(surfaceId, boundaryXyz, boundaryUv, innerXyz, innerUv, elements, poleNodes);
+            SmoothGrid(surfaceId, boundaryXyz, boundaryUv, innerXyz, innerUv, elements, poleNodes, target);
             minScaledJacobian = Judge(surfaceId, boundaryXyz.Concat(innerXyz).ToArray(),
                                       boundaryUv.Concat(innerUv).ToArray(), elements, poleNodes,
                                       out numOfFoldedElements);

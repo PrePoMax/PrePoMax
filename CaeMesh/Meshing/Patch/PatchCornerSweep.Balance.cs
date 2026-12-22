@@ -21,7 +21,7 @@ namespace CaeMesh
         internal bool Balance(ref double[][] points, ref int[][] cells, int count, int[] arc, HashSet<int> hole,
                               HashSet<(int, int)> barriers, double orientation, double floor, double minSize,
                               int seam,
-                              HashSet<int> held, out int[][] strip)
+                              HashSet<int> held, out int[][] strip, bool align = false)
         {
             strip = null;
             if (arc.Length < 3 || arc.Length >= hole.Count) return false;
@@ -81,7 +81,7 @@ namespace CaeMesh
             if (ring[arc.Length - 1] != end) return false;
             // Correct a mismatch of nearly one nominal interval or more before trying a pure rotation.
             double mismatch = Math.Abs(arc.Length - 1 - ring.Length * _angle / (2 * Math.PI));
-            if (seam >= 0 && mismatch > 0.75 &&
+            if (seam >= 0 && (align || mismatch > 0.75) &&
                 MatchSpan(ref points, ref cells, count, arc, ring, rows, seam, held, owner, orientation, floor, minSize, out strip))
                 return true;
             double[] a0 = _start, a1 = _end;

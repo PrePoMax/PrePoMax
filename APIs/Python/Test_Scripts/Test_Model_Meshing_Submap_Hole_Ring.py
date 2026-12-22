@@ -24,7 +24,9 @@
 #      6  the face 5 with a second hole of r 12, its rim one closed edge, drilled 10 degrees off the middle of the band
 #         the other way, 40 above its bottom: a hole of one closed edge has no turns, so where the face has no grid
 #         with its holes round only the hole not round in the plane of the outer loop is classified by its turns. The
-#         closed edge has no ring: it is round to the detection in the plane of the outer loop as before.
+#         closed edge keeps its ring. At size 4 the unrounded target is just over 28, so the closest
+#         multiple of eight gives 32 rim divisions instead of rounding to 28 and breaking the tie down.
+#      7, 8  the same plate as 2, with five equal or three unequal arcs around the hole.
 #  - the plates are meshed at the element size 4 and the band at 4, with the quad-dominant recombination;
 #  - every face is quadrilaterals only without a message, of as many nodes as recorded and a worst scaled Jacobian of
 #    the floor recorded at least, every swept solid hexahedra only;
@@ -52,8 +54,8 @@ SIZE = 4.0
 NODE_TOLERANCE = 0.01
 # By part: the nodes of the meshed face and the floor of its worst scaled Jacobian, of the quads of a face and of the
 # hexahedra of a sweep
-EXPECTED = {"plate": (210, 0.9), "plate source": (210, 0.85), "band source": (985, 0.75), "band shell": (985, 0.75),
-            "near side": (167, 0.8), "tight band": (833, 0.7), "two holes": (856, 0.7)}
+EXPECTED = {"split plate": (210, 0.8), "plate": (210, 0.9), "plate source": (210, 0.85), "band source": (985, 0.75), "band shell": (985, 0.75),
+            "near side": (167, 0.8), "tight band": (833, 0.7), "two holes": (848, 0.73)}
 EXPECTED_HEXAHEDRON_QUALITY = {"plate source": 0.85, "band source": 0.75}
 RECORD = os.environ.get("PMX_HOLE_RING_RECORD") is not None
 OCC = Gmsh.Model.OCC
@@ -86,12 +88,15 @@ def entities(dim):
     return [t.Item2 for t in OCC.GetEntities(dim)]
 
 
-def make_plate(x0, cx, extrude):
+def make_plate(x0, cx, extrude, angles=None):
     corners = [OCC.AddPoint(x0 + x, y, 0) for x, y in [(0, 0), (60, 0), (60, 40), (0, 40)]]
     lines = [OCC.AddLine(corners[k], corners[(k + 1) % 4]) for k in range(4)]
     centre = OCC.AddPoint(x0 + cx, 20, 0)
-    rim = [OCC.AddPoint(x0 + cx + dx, 20 + dy, 0) for dx, dy in [(10, 0), (0, 10), (-10, 0), (0, -10)]]
-    arcs = [OCC.AddCircleArc(rim[k], centre, rim[(k + 1) % 4], True) for k in range(4)]
+    offsets = [(10, 0), (0, 10), (-10, 0), (0, -10)]
+    if angles:
+        offsets = [(10 * math.cos(math.radians(a)), 10 * math.sin(math.radians(a))) for a in angles]
+    rim = [OCC.AddPoint(x0 + cx + dx, 20 + dy, 0) for dx, dy in offsets]
+    arcs = [OCC.AddCircleArc(node, centre, rim[(k + 1) % len(rim)], True) for k, node in enumerate(rim)]
     face = OCC.AddPlaneSurface(Array[Int32]([OCC.AddCurveLoop(Array[Int32](lines)),
                                              OCC.AddCurveLoop(Array[Int32](arcs))]))
     if extrude:
@@ -154,6 +159,8 @@ def write_model(path):
         make_plate(2 * SPACING, 30.0, False)
         make_plate(3 * SPACING, 30.0, True)
         make_plate(4 * SPACING, 11.0, False)
+        make_plate(7 * SPACING, 30.0, False, [0, 72, 144, 216, 288])
+        make_plate(8 * SPACING, 30.0, False, [0, 95, 220])
         OCC.Synchronize()
         Gmsh.Write(path)
     finally:
@@ -165,7 +172,7 @@ def parts_by_x():
     for part in pmx.model.geometry.parts:
         xs = [c[0] for c in part.get_vertex_data().coordinates]
         parts[int((0.5 * (min(xs) + max(xs)) + 0.5 * SPACING) // SPACING)] = part
-    check(sorted(parts) == [0, 1, 2, 3, 4, 5, 6], "the parts were not all found: " + str(sorted(parts)))
+    check(sorted(parts) == list(range(9)), "the parts were not all found: " + str(sorted(parts)))
     return parts
 
 
@@ -300,6 +307,8 @@ def check_face(name, quads, points, holes):
         print("  hole at %s: %d rim nodes, in quads other than two: %s" % (str(centre), len(rim), str(off_two)))
         check(len(rim) >= 8, "the " + name + " face has no rim of the hole at " + str(centre))
         if ringed:
+            if name == "two holes":
+                check(len(rim) == 32, "the circular hole of the band must have 32 rim divisions")
             corners += 4
             check(not off_two, "the hole at " + str(centre) + " of the " + name + " face has rim nodes not in two quads")
         else:
@@ -357,6 +366,14 @@ def main():
     points = flat(xyz, False)
     nodes = check_face("plate", elements, points, [((2 * SPACING + 30, 20), 10, True)])
     check_mirror("plate", elements, points, 2 * SPACING + 30, 20)
+    # The trial lattice must not reject a bore when its rim count is not divisible by the number of arcs.
+    for index in (7, 8):
+        other, coordinates = generate(parts[index])
+        centre_x = index * SPACING + 30
+        planar = flat(coordinates, False)
+        rim = [n for n in planar if abs(math.hypot(planar[n][0] - centre_x, planar[n][1] - 20) - 10) < 1E-4]
+        check(len(other) == len(elements) and len(rim) == 24, "arc splits changed the plate mesh")
+        check_face("split plate", other, planar, [((centre_x, 20), 10, True)])
     elements, xyz = generate(parts[3], source_id(parts[3], lambda data, i: float(data.centroids[i][2])))
     hexahedron_quality = round(worst_hexahedron_scaled_jacobian(elements, xyz), 3)
     print("plate sweep:", len(elements), "hexahedra, worst scaled Jacobian", hexahedron_quality)

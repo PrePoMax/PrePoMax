@@ -43,9 +43,14 @@ def loop(points, dx):
     for i, p in enumerate(points):
         j = (i + 1) % len(points)
         if len(p) == 4:
-            centre = OCC.AddPoint(float(p[2]) + dx, float(p[3]), 0.0)
-            centres.append(centre)
-            curves.append(OCC.AddCircleArc(ids[i], centre, ids[j], True))
+            cx, cy = p[2], p[3]
+            # Diametrically opposite ends and a centre leave the normal ambiguous. Give the
+            # counterclockwise midpoint so the hole wire has the same winding as the other loops.
+            diameter = points[j][:2] == (2 * cx - p[0], 2 * cy - p[1])
+            x, y = (cx - (p[1] - cy), cy + (p[0] - cx)) if diameter else (cx, cy)
+            point = OCC.AddPoint(float(x) + dx, float(y), 0.0)
+            centres.append(point)
+            curves.append(OCC.AddCircleArc(ids[i], point, ids[j], not diameter))
         else:
             curves.append(OCC.AddLine(ids[i], ids[j]))
     return OCC.AddCurveLoop(Array[Int32](curves)), centres

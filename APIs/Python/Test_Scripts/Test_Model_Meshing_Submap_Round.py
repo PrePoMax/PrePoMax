@@ -484,6 +484,30 @@ def check_shells(parts):
     return results
 
 
+def check_arc_divisions(parts):
+    """The same cylindrical cutout must get the same topology regardless of its CAD subdivision."""
+    for size in (2.4, 1.5):
+        reference = None
+        for name in ("round hole", "two halves", "four quarters", "turned halves"):
+            part = parts[name]
+            mesh(part, recombine="QuadDominant", max_size=size)
+            face = FaceMesh(part.name)
+            quality = check_submapped(face, name, 1)
+            dx = offset(part)
+            bore, _, _, _ = round_hole_corners(face, (dx + 30, 20), 10)
+            counts = len(bore), len(face.elements)
+            # Positions of the split vertices must be retained. At an incompatible angle the
+            # local spacing changes, while the numbers of elements and bore nodes stay the same.
+            points = {n: (round(p[0] - dx, 6), round(p[1], 6)) for n, p in face.uv.items()}
+            cells = sorted(tuple(sorted(points[n] for n in q)) for q in face.elements)
+            if reference is None:
+                reference = counts, cells
+            check(counts == reference[0] and quality > 0.8, name + " changed the ring at size " + str(size))
+            if name != "turned halves":
+                check(cells == reference[1], name + " moved the mesh at size " + str(size))
+            print(name, "size", size, "bore nodes and quads", counts, "minimum scaled Jacobian", quality)
+
+
 def check_turned(parts, faces):
     """The two half circles turned by 30 degrees give the mesh of the two on the axis up to the node spacing: as many
     quads, and every node of one within half an element of a node of the other."""
@@ -505,6 +529,21 @@ def check_coarse_border(part, face):
     shared = [q for q in face.elements if any(n in hole for n in q) and any(n in border for n in q)]
     check(len(shared) > 0, "the coarse border has no quad between the hole and the border")
     print("coarse border: quads", len(face.elements), ", quads on both the hole and the border", len(shared))
+
+
+def check_slot_spacing(part):
+    # At the coarse pitch the straight map left two nearly coincident rows. All the
+    # corner sines exceeded 0.89 even though an element had a 606:1 edge ratio.
+    for divisions in (15, 25):
+        mesh(part, recombine="QuadDominant", max_size=80.0 / divisions)
+        face = FaceMesh(part.name)
+        check(face.elements and all(len(q) == 4 for q in face.elements), "expected an all-quad slot")
+        worst = 1
+        for q in face.elements:
+            steps = [math.dist(face.uv[a], face.uv[b]) for a, b in zip(q, q[1:] + q[:1])]
+            worst = max(worst, max(steps) / min(steps))
+        print("Slot divisions", divisions, "maximum edge ratio", worst)
+        check(worst < 3.2, "compressed rows at the slot")
 
 
 def check_slot_plate_fine(parts):
@@ -729,7 +768,9 @@ def main():
     check(fingerprint == "72cec81dbb1c955c35af555552847018da2bb482d0b46b5476f6ce0e77adc5d0",
           "the submapped plate with a round hole changed from its baseline mesh")
     check_turned(parts, faces)
+    check_arc_divisions(parts)
     check_coarse_border(parts["coarse border"], faces["coarse border"])
+    check_slot_spacing(parts["slot along"])
     check_slot_plate_fine(parts)
     check_pins(parts)
     check_variants(parts)

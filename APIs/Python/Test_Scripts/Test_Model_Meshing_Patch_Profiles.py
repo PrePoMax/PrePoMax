@@ -529,13 +529,13 @@ def check_lines(index, points, cells, boundary):
             (108.75, 264.375, 30, 106.875, 264.375, 9.375, -135, 6, 4, 17),
         ],
         6: [
-            (428.333333, 263.333333, 38.333333, 428.333333, 263.333333, 20, -45, 7, 4, 26),
-            (428.333333, 156.666667, 38.333333, 428.333333, 156.666667, 20, 45, 8, 4, 24),
+            (428.333333, 263.333333, 38.333333, 428.333333, 263.333333, 20, -45, 7, 4, 24),
+            (428.333333, 156.666667, 38.333333, 428.333333, 156.666667, 20, 45, 7, 3, 24),
         ],
         7: [
-            (738.75, 196.875, 45, 740.625, 196.875, 15, -45, 7, 5, 26),
-            (286.875, 196.875, 45, 285, 196.875, 15, -135, 7, 5, 26),
-            (457.5, 196.875, 43.125, 457.5, 196.875, 15, 45, 8, 5, 25),
+            (738.75, 196.875, 45, 740.625, 196.875, 15, -45, 9, 5, 26),
+            (286.875, 196.875, 45, 285, 196.875, 15, -135, 9, 5, 26),
+            (457.5, 196.875, 43.125, 457.5, 196.875, 15, 45, 9, 5, 26),
             (566.25, 196.875, 43.125, 566.25, 196.875, 15, 135, 9, 5, 26),
         ],
     }
@@ -563,7 +563,7 @@ def check_lines(index, points, cells, boundary):
         seen = set()
         # A quarter turn with a different number of stations on the bore needs redistribution.
         short_sweep = index == 4 and bore_count == 14
-        adjusted = short_sweep or (index == 2 and columns == 10) or index == 6 or (index == 7 and direction < 0)
+        adjusted = short_sweep or (index == 2 and columns == 10) or index in (6, 7)
         # The original bores in these fixtures all have a multiple of four intervals.
         refined = bore_count % 4 != 0 and not adjusted
         paths = []
@@ -732,6 +732,27 @@ def check_lines(index, points, cells, boundary):
                     rows += 1
             assert abs(rows-target) <= 1, (x, rows, target)
     if index in (6, 7):
+        # Trace the actual shared edges between the prescribed CAD stations. In the lower web
+        # the two existing vertices are slightly offset. Check straightness on that chord too.
+        if index == 6:
+            cuts = [(390, 336+2/3, 466+2/3, 336+2/3), (390, 76+2/3, 466+2/3, 75),
+                    (360, 301+2/3, 360, 225), (360, 195, 360, 118+1/3)]
+        else:
+            cuts = [(330, 399.375, 330, 311.25), (695.625, 399.375, 695.625, 311.25),
+                    (695.625, 311.25, 783.75, 311.25), (241.875, 240, 330, 240), (695.625, 240, 783.75, 240),
+                    (330, 240, 330, 151.875), (695.625, 240, 695.625, 151.875),
+                    (414.375, 86.25, 500.625, 86.25), (523.125, 86.25, 611.25, 86.25)]
+        for x, y, u, v in cuts:
+            x += index*2000
+            u += index*2000
+            node, = [n for n in boundary if math.hypot(points[n][0]-x, points[n][1]-y) < 1e-5]
+            for step in range(20):
+                node, = [b for b in neighbours[node] if edges[tuple(sorted((node, b)))] == 2
+                         and angle(vector(node, b), (u-x, v-y)) < 0.01]
+                if node in boundary:
+                    break
+                assert len(neighbours[node]) == 4
+            assert node in boundary and math.hypot(points[node][0]-u, points[node][1]-v) < 1e-5
         assert sum(value > 18 for value in bends) - circular_bends <= (4 if index == 6 else 7)
         assert max(bends) < 23 and max(jumps) < (1.7 if index == 6 else 1.85)
     if index in (2, 9):
@@ -799,6 +820,7 @@ def check_lines(index, points, cells, boundary):
     if index in (3, 6, 7):
         # The four five-valent nodes lie on the first or second contour, depending on local compression.
         layers = Counter()
+        rim_counts = Counter()
         unseen = set(boundary)
         while unseen:
             group = {unseen.pop()}
@@ -824,8 +846,13 @@ def check_lines(index, points, cells, boundary):
             if max(radii)-min(radii) > 1e-5:
                 continue
             first = {p for n in group for p in neighbours[n]} - group
+            rim_counts[len(group)] += 1
             layers[1 if any(len(neighbours[p]) == 5 for p in first) else 2] += 1
-        assert layers == {3: {1: 2, 2: 4}, 6: {1: 6}, 7: {1: 3, 2: 5}}[index], layers
+        assert layers == {3: {1: 2, 2: 4}, 6: {1: 5, 2: 1}, 7: {2: 8}}[index], layers
+        if index == 7:
+            # All four small pads now take the same circumference count. The other four
+            # bores share the divisions of their corner sweeps.
+            assert rim_counts == {24: 4, 26: 4}, rim_counts
 
 
 def run():
@@ -876,27 +903,25 @@ def run():
         irregular = [n for n, count in incidence.items() if n not in boundary and count != 4]
         print("Profile", idx, len(cells), "quads, minimum corner sine", quality, "irregular interior nodes", len(irregular))
         assert quality >= floors[idx], (idx, quality)
+        if idx in (6, 7):
+            # Each straight chamfer needs two three-valent nodes and a five-valent node
+            # to avoid a flat quad. Check these transitions separately from the bore fans.
+            for x, y in ([(375, 94), (375, 319)] if idx == 6 else [(372, 118), (653, 118)]):
+                group = [n for n in irregular if math.hypot(points[n][0]-idx*2000-x, points[n][1]-y) < 16]
+                assert sorted(incidence[n] for n in group) == [3, 3, 5], group
+                for n in group:
+                    irregular.remove(n)
         if idx == 6:
-            # Two independent cross sections of the webbed frame. A uniform whole-face map
-            # used 13 and 14 rows with a longest-to-shortest edge ratio of up to 1.44.
-            for bottom, rows in [(0, 11), (336, 12)]:
+            # The two straight webs no longer need either pair of row transitions.
+            for bottom in (0, 336):
                 band = [cell for cell in cells if min(points[n][0] for n in cell) < 12510 < max(points[n][0] for n in cell)
                         and bottom <= min(points[n][1] for n in cell) < bottom+76]
-                assert len(band) == rows, (bottom, len(band))
+                assert len(band) == 11, (bottom, len(band))
+                assert not any(12470 < points[n][0] < 12610 and bottom < points[n][1] < bottom+78 for n in irregular)
                 for cell in band:
                     lengths = [math.hypot(points[n][0]-points[cell[k-1]][0], points[n][1]-points[cell[k-1]][1])
                                for k, n in enumerate(cell)]
-                    assert max(lengths) < 1.25*min(lengths), lengths
-                # One compact transition on each side of the shared cut. Count the rest
-                # against the original limit so distant defects cannot hide in this allowance.
-                for left, right in [(12470, 12535), (12535, 12610)]:
-                    pair = [n for n in irregular if left < points[n][0] < right and bottom < points[n][1] < bottom+78]
-                    assert sorted(incidence[n] for n in pair) == [3, 5], pair
-                    a, b = [points[n] for n in pair]
-                    assert math.hypot(a[0]-b[0], a[1]-b[1]) < 12
-                    assert any(pair[0] in cell and pair[1] in cell for cell in cells)
-                    for n in pair:
-                        irregular.remove(n)
+                    assert max(lengths) < 1.2*min(lengths), lengths
         assert len(irregular) <= max_irregular[idx], (idx, len(irregular))
         if idx in (2, 3, 5):
             assert all(incidence[n] in (3, 5) for n in irregular)

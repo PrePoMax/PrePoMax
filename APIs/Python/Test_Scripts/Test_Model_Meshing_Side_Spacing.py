@@ -224,6 +224,22 @@ for key in (0, 150, 900):
     check(grid.node_counts == {4} and len(grid.elements) == 160 and lean < 0.1 and not output,
           "the unassigned plate changed")
 
+# A count on the unsplit side determines the total. The opposite pieces should divide it by length
+# even when the solver can put all the extra intervals on either piece at the same cost.
+for key, length, total, split, left, project in ((0, 100, 28, 30, 8, planar(0)),
+                                                (600, 50 * math.radians(120), 27, 50 * math.radians(36), 8, cylinder)):
+    part = parts[key]
+    data = part.get_edge_data()
+    opposite = [int(i) for i, size in zip(data.ids, data.lengths) if abs(size - length) < EPS]
+    check(len(opposite) == 1, "the unsplit edge is missing or ambiguous")
+    mesh(part, [(opposite[0], total)], "Simple", False, "Automatic")
+    grid = FaceMesh(part, project)
+    check(grid.node_counts == {4}, "the split side lost its grid")
+    check_count(grid.row(0), 0, split, left)
+    check_count(grid.row(0), split, length, total - left)
+    check_count(grid.row(40), 0, length, total)
+    check(max_lean(grid.row(0), grid.row(40), 40) < 0.1, "the opposite edge missed the split")
+
 for count, total in ((12, 26), (3, 20)):
     grid, rows, lean, worst, output = case("split pin " + str(count), 0, count)
     check(grid.node_counts == {4} and len(grid.elements) == 8 * total and not output, "expected a grid of quads")

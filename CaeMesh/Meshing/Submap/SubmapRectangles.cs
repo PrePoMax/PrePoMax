@@ -1,4 +1,4 @@
-// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
+﻿// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
 //
 // Licensed under the terms defined in the LICENSE file located in the root directory of this source code.
 //
@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace CaeMesh
 {
@@ -217,6 +218,110 @@ namespace CaeMesh
             }
             if (changed)
                 FitRimGuides(points, trial, cells, incident, owners, boundaryCount, chords, held, orientation, floor, spacingLimit);
+            return changed;
+        }
+        // Grade all rows together at a tangency to a short arc. Moving one boundary
+        // alone would skew the transverse lines of a one- or two-row strip.
+        internal static bool GradeStripEnds(double[][] points, int[][] cells, int boundaryCount, List<int>[] incident,
+                                            List<List<int>> loops, Dictionary<int, int> curves, List<int[]> paths)
+        {
+            HashSet<int> held = new HashSet<int>();
+            foreach (int[] path in paths) held.UnionWith(path);
+            int[] previous = new int[boundaryCount], next = new int[boundaryCount];
+            foreach (List<int> loop in loops)
+            {
+                for (int k = 0; k < loop.Count; k++)
+                {
+                    next[loop[k]] = loop[(k + 1) % loop.Count];
+                    previous[loop[k]] = loop[(k + loop.Count - 1) % loop.Count];
+                }
+            }
+            double orientation = QuadSmoothing.GetElementScaledJacobian(points, cells[0], 0, 1) > 0 ? 1 : -1;
+            double[][] trial = (double[][])points.Clone();
+            bool changed = false;
+            for (int n = 0; n < boundaryCount; n++)
+            {
+                if (!curves.TryGetValue(n, out int curve)) continue;
+                int start = previous[n], second = next[n];
+                if (curves.ContainsKey(start))
+                {
+                    if (curves.ContainsKey(second)) continue;
+                    start = next[n];
+                }
+                int[] forward = start == previous[n] ? next : previous;
+                int[] back = start == previous[n] ? previous : next;
+                int outside = back[start];
+                double chord = PatchPiece.GetDistance(points[outside], points[start]);
+                double pitch = PatchPiece.GetDistance(points[start], points[n]);
+                if (!(pitch > 2 * chord && chord > 0)) continue;
+                double[] axis = PatchPiece.GetDirection(points[start], points[n]);
+                double[] tangent = PatchPiece.GetDirection(points[outside], points[start]);
+                if (axis[0] * tangent[0] + axis[1] * tangent[1] < 0.94) continue;
+                // Keep the far station fixed. Only cross a regular grid between two parallel,
+                // movable CAD lines. A seam or a branch stops the correction.
+                var rows = new List<List<int>>();
+                int other = -1;
+                int a = n;
+                while (rows.Count < 5 && curves.TryGetValue(a, out int edge) && edge == curve)
+                {
+                    if (incident[a].Count != 2 || held.Contains(a)) break;
+                    int b = -1;
+                    foreach (int q in incident[a])
+                    {
+                        int k = Array.IndexOf(cells[q], a);
+                        int v = cells[q][(k + 1) % 4];
+                        if (v != previous[a] && v != next[a]) b = v;
+                    }
+                    var row = new List<int>() { a };
+                    while (b >= boundaryCount && incident[b].Count == 4 && row.Count < MaxRedistributionRows)
+                    {
+                        int c = GetOpposite(cells, incident[b], row[row.Count - 1], b);
+                        row.Add(b);
+                        b = c;
+                    }
+                    if (b < 0 || !curves.TryGetValue(b, out int opposite) || opposite == curve || incident[b].Count != 2 ||
+                        held.Contains(b) || row.Exists(held.Contains)) break;
+                    if (rows.Count > 0 && (b != back[other] || row.Count + 1 != rows[0].Count)) break;
+                    double[] wall = PatchPiece.GetDirection(points[forward[b]], points[back[b]]);
+                    if (Math.Abs(axis[0] * wall[1] - axis[1] * wall[0]) > 1E-8) break;
+                    double length = PatchPiece.GetDistance(points[back[a]], points[a]);
+                    if (Math.Abs(length - pitch) > 0.08 * pitch) break;
+                    row.Add(b);
+                    rows.Add(row);
+                    other = b;
+                    a = forward[a];
+                }
+                if (rows.Count != 5) continue;
+                double first = Math.Max(0.45 * pitch, 1.8 * chord);
+                double extra = pitch - first;
+                double[] shifts = { extra, 1.18 * extra, 0.89 * extra, 0.59 * extra, 0.29 * extra };
+                var affected = new HashSet<int>();
+                for (int j = 0; j < rows.Count; j++)
+                {
+                    foreach (int node in rows[j])
+                    {
+                        double[] p = points[node];
+                        trial[node] = new[] { p[0] - shifts[j] * axis[0], p[1] - shifts[j] * axis[1] };
+                        affected.UnionWith(incident[node]);
+                    }
+                }
+                bool valid = true;
+                foreach (int q in affected)
+                {
+                    double old = Distortion(points, cells[q], orientation, out double before);
+                    double score = Distortion(trial, cells[q], orientation, out double after);
+                    if (!(after >= Math.Min(0.8, before) && score <= Math.Max(2.5, 1.5 * old))) valid = false;
+                }
+                foreach (List<int> row in rows)
+                {
+                    foreach (int node in row)
+                    {
+                        if (valid) points[node] = trial[node];
+                        else trial[node] = points[node];
+                    }
+                }
+                changed |= valid;
+            }
             return changed;
         }
         internal static bool Redistribute(double[][] points, int[][] cells, int boundaryCount, List<int>[] incident,
@@ -709,6 +814,127 @@ namespace CaeMesh
             }
             return TryApply(points, trial, cells, incident, targets, grid, seam, boundaryCount, orientation, floor, spacingLimit);
         }
+        // Spread the normal correction over neighbouring rows. Moving the interface
+        // alone can shear the first row next to a hole or create an abrupt pitch change.
+        internal static bool AlignCuts(double[][] points, int[][] cells, int boundaryCount, List<int>[] incident,
+                                       List<int[]> paths)
+        {
+            if (paths.Count == 0) return false;
+            double sign = QuadSmoothing.GetElementScaledJacobian(points, cells[0], 0, 1) > 0 ? 1 : -1;
+            double floor = QuadSmoothing.GetMinScaledJacobian(points, cells, sign);
+            if (!(floor > 0)) return false;
+            double[][] trial = (double[][])points.Clone();
+            var held = new HashSet<int>(paths.SelectMany(path => path));
+            foreach (int[] cell in cells)
+            {
+                Distortion(points, cell, sign, out double quality);
+                if (quality < 0.6 || PatchLineSmoothing.EdgeRatioSquared(points, cell) >= 9) held.UnionWith(cell);
+            }
+            bool changed = false;
+            foreach (int[] path in paths)
+            {
+                double[] a = points[path[0]], b = points[path.Last()];
+                double dx = b[0] - a[0], dy = b[1] - a[1];
+                double length = dx * dx + dy * dy;
+                if (!(length > 0)) continue;
+                int[,] grid = new int[1, path.Length];
+                var targets = new Dictionary<int, double[]>();
+                for (int j = 0; j < path.Length; j++)
+                {
+                    int n = path[j];
+                    grid[0, j] = n;
+                    if (n < boundaryCount) continue;
+                    double offset = ((points[n][0] - a[0]) * dy - (points[n][1] - a[1]) * dx) / length;
+                    targets[n] = new[] { points[n][0] - dy * offset, points[n][1] + dx * offset };
+                }
+                if (RowBend(points, grid) < 0.001) continue;
+                var band = new Dictionary<int, int[]>();
+                for (int layer = 0; layer < 3; layer++)
+                {
+                    foreach (int n in targets.Keys.ToArray())
+                    {
+                        foreach (int q in incident[n])
+                        {
+                            foreach (int v in cells[q])
+                            {
+                                if (v < boundaryCount || held.Contains(v) || targets.ContainsKey(v)) continue;
+                                band.Add(v, incident[v].Select(index =>
+                                {
+                                    int[] cell = cells[index];
+                                    return cell[(Array.IndexOf(cell, v) + 1) % 4];
+                                }).ToArray());
+                                targets.Add(v, points[v]);
+                            }
+                        }
+                    }
+                }
+                for (int pass = 0; pass < 8; pass++)
+                {
+                    foreach (var pair in band)
+                    {
+                        double x = 0, y = 0;
+                        foreach (int v in pair.Value)
+                        {
+                            if (!targets.TryGetValue(v, out double[] target)) continue;
+                            x += target[0] - points[v][0];
+                            y += target[1] - points[v][1];
+                        }
+                        double[] p = points[pair.Key];
+                        targets[pair.Key] = new[] { p[0] + x / pair.Value.Length, p[1] + y / pair.Value.Length };
+                    }
+                }
+                var affected = new HashSet<int>();
+                foreach (int n in targets.Keys) affected.UnionWith(incident[n]);
+                GetFlowLimits(points, cells, incident, affected, boundaryCount, 1.65 * 1.65, out var lean, out var spacing);
+                double before = 0;
+                foreach (int q in affected) before += Distortion(points, cells[q], sign, out _);
+                double bend = RowBend(points, grid);
+                int[] free = band.Keys.ToArray();
+                int[][] local = affected.Select(q => cells[q]).ToArray();
+                bool Valid()
+                {
+                    double after = 0;
+                    foreach (int q in affected)
+                    {
+                        after += Distortion(trial, cells[q], sign, out double quality);
+                        Distortion(points, cells[q], sign, out double oldQuality);
+                        if (!(quality >= Math.Max(floor, Math.Min(0.95 * oldQuality, 0.6)) - 1E-9)) return false;
+                        double limit = Math.Max(3.5 * 3.5, PatchLineSmoothing.EdgeRatioSquared(points, cells[q]));
+                        if (PatchLineSmoothing.EdgeRatioSquared(trial, cells[q]) > limit + 1E-8) return false;
+                    }
+                    if (after > 1.12 * before || after - before > RowBendWeight * (bend - RowBend(trial, grid))) return false;
+                    foreach (var row in spacing)
+                        if (SpacingRatioSquared(trial, row.Node, row.A, row.B) > row.MaxRatioSquared + 1E-8) return false;
+                    return true;
+                }
+                // A common fraction keeps the chord smooth when a crowded end
+                // cannot accept the entire offset.
+                foreach (double share in new[] { 1.0, 0.75, 0.5, 0.35, 0.25, 0.125, 0.0625 })
+                {
+                    foreach (var target in targets)
+                    {
+                        int n = target.Key;
+                        double[] p = points[n], r = target.Value;
+                        trial[n] = new[] { p[0] + share * (r[0] - p[0]), p[1] + share * (r[1] - p[1]) };
+                    }
+                    if (free.Length > 0 && bend > 0.1 && share >= 0.5)
+                        QuadSmoothing.SmoothRegion(trial, local, free, sign, 4, 0.75);
+                    for (int pass = 0; pass < 40; pass++)
+                    {
+                        foreach (var edge in lean)
+                            if (band.ContainsKey(edge.Inside))
+                                LimitLean(points, trial, edge.Node, edge.Inside, edge.X, edge.Y, 1);
+                        if (!RepairSpacing(trial, targets, held, spacing)) break;
+                    }
+                    if (!Valid()) continue;
+                    foreach (int n in targets.Keys) points[n] = trial[n];
+                    changed = true;
+                    break;
+                }
+                foreach (int n in targets.Keys) trial[n] = points[n];
+            }
+            return changed;
+        }
         private static bool TryApply(double[][] points, double[][] trial, int[][] cells, List<int>[] incident,
                                      Dictionary<int, double[]> targets, int[,] grid, HashSet<int> seam, int boundaryCount,
                                      double orientation, double floor, double spacingLimit)
@@ -862,7 +1088,8 @@ namespace CaeMesh
                 }
             }
         }
-        private static void LimitLean(double[][] points, double[][] trial, int node, int inside, double x, double y)
+        private static void LimitLean(double[][] points, double[][] trial, int node, int inside, double x, double y,
+                                      double share = RimLeanShare)
         {
             double length = Math.Sqrt(x * x + y * y);
             x /= length;
@@ -873,7 +1100,7 @@ namespace CaeMesh
             u = p[0] - points[node][0];
             v = p[1] - points[node][1];
             double along = u * x + v * y;
-            double allowed = RimLeanShare * max * Math.Abs(u * y - v * x);
+            double allowed = share * max * Math.Abs(u * y - v * x);
             if (!(Math.Abs(along) > allowed)) return;
             double move = along - Math.Sign(along) * allowed;
             trial[inside] = new double[] { p[0] - move * x, p[1] - move * y };

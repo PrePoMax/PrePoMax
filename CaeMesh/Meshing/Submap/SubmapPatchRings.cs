@@ -28,7 +28,7 @@ namespace CaeMesh
 
         // Static methods                                                                                                           
         internal static bool Improve(ref double[][] points, ref int[][] cells, int boundaryCount, int[][] interfaces,
-                                     int[] middleNodes)
+                                     int[] middleNodes, bool shortContours = false)
         {
             if (interfaces == null || interfaces.Length == 0 || cells.Length == 0) return false;
             double orientation = Math.Sign(GetSignedArea(points, cells[0]));
@@ -157,9 +157,14 @@ namespace CaeMesh
                     maxOldJump = Math.Max(maxOldJump, oldPenalty);
                     maxNewJump = Math.Max(maxNewJump, newPenalty);
                 }
-                if (!isolated || !(newQuality > 0 && newQuality >= oldQuality - MaxJacobianLoss) ||
+                // A regular closed contour with fewer than 20 edges has to bend by more than
+                // 18 degrees on average. Prefer a single ring if it improves the aspect ratio
+                // while keeping the adjacent areas within a factor of two and the corners sound.
+                bool sharp = shortContours && bore.Length < 20 && newQuality >= 0.75 &&
+                             newAspect < oldAspect && maxNewJump < GetSizePenalty(2, 1);
+                if (!isolated || !sharp && (!(newQuality > 0 && newQuality >= oldQuality - MaxJacobianLoss) ||
                     !(newAspect < MaxAspectPenaltyShare * oldAspect) ||
-                    !(newJump < MaxAreaJumpPenaltyShare * oldJump && maxNewJump <= maxOldJump)) continue;
+                    !(newJump < MaxAreaJumpPenaltyShare * oldJump && maxNewJump <= maxOldJump))) continue;
                 //
                 reserved.UnionWith(band);
                 for (int k = 0; k < bore.Length; k++)

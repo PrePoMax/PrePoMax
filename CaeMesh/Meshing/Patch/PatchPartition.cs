@@ -30,7 +30,7 @@ namespace CaeMesh
     /// vertex. Neither this choice nor the lattice of a patch depends on the order in which the loops, the
     /// moves or the turns of a lattice are listed.
     /// </summary>
-    public class PatchPartition
+    public partial class PatchPartition
     {
         // Variables
         private readonly double[][][][] _loops;
@@ -178,7 +178,7 @@ namespace CaeMesh
         /// Whether a hole comes nearer to another loop than a thousandth of the size of the face, as a circle touching
         /// the outer loop does: no patch takes the cusp between them.
         /// </summary>
-        private static bool DoLoopsTouch(double[][][][] loops)
+        private static bool DoLoopsTouch(double[][][][] loops, double relativeTolerance = 1E-3)
         {
             double[][] points = loops.SelectMany(loop => loop).SelectMany(polyline => polyline).ToArray();
             double size = 0;
@@ -187,7 +187,7 @@ namespace CaeMesh
                 double range = points.Max(point => point[d]) - points.Min(point => point[d]);
                 size = Math.Max(size, range);
             }
-            double tolerance = 1E-3 * size;
+            double tolerance = relativeTolerance * size;
             for (int h = 1; h < loops.Length; h++)
             {
                 double[][] hole = loops[h].SelectMany(polyline => polyline).ToArray();
@@ -217,6 +217,302 @@ namespace CaeMesh
             t = Math.Max(0, Math.Min(1, t));
             return PatchPiece.GetDistance(new double[] { a[0] + t * x, a[1] + t * y }, point);
         }
+        // A circle split at trim seams can occupy many edges but is still one opening
+        // in the neighbour graph. Reserve the larger budget for that direct construction.
+        internal static bool CanChart(int edges, int loops)
+        {
+            return edges <= MaxNumOfLoopEdges || edges <= Math.Max(3 * MaxNumOfLoopEdges, 10 * loops) && loops >= 3 && loops <= 41;
+        }
+        // A chart preserves local angles, but a long straight cut in it can wander across a curved face.
+        // Resolve the reentrant corners together, including those of windows. One connection alone leaves a slit.
+        internal static PatchPlan SplitShoulders(double[][][][] loops, PatchChart chart, bool mirrored, bool developable = false)
+        {
+            int edgeCount = loops.Sum(loop => loop.Length);
+            if (loops.Length == 0 || !CanChart(edgeCount, loops.Length)) return null;
+            // The dedicated curved-slot layout can grade a resolved ligament below the ordinary clearance.
+            bool narrow = DoLoopsTouch(loops);
+            if (narrow && (chart == null || loops.Length < 5 || DoLoopsTouch(loops, 3E-4))) return null;
+            PatchPartition partition = new PatchPartition(loops);
+            PatchGraph graph = new PatchGraph(loops);
+            List<PatchRegion> regions = graph.GetRegions();
+            if (regions.Count != 1 || regions[0].Holes.Count != loops.Length - 1) return null;
+            PatchRegion region = regions[0];
+            if (region.Holes.Count > 0)
+            {
+                if (narrow) return partition.SplitRoundProfiles(graph.Clone(), region, true, requireRadial: true);
+                PatchPlan round = partition.SplitRoundProfiles(graph.Clone(), region);
+                if (round == null && region.Holes.Count >= 2) round = partition.SplitRoundProfiles(graph.Clone(), region, true);
+                // If rays from a notched window cross, try the slot flanks even when a short
+                // CAD trim would normally favour the straight opening-to-opening connections.
+                if (round == null && region.Holes.Count >= 5)
+                    round = partition.SplitRoundProfiles(graph.Clone(), region, true, true);
+                if (round != null) return round;
+                if (edgeCount > MaxNumOfLoopEdges) return null;
+            }
+            Dictionary<int, double[][]> directions = new Dictionary<int, double[][]>();
+            Dictionary<int, double[]> straight = new Dictionary<int, double[]>();
+            foreach (PatchPiece[] cycle in region.Cycles)
+            {
+                int count = directions.Count;
+                for (int i = 0; i < cycle.Length; i++)
+                {
+                    PatchPiece next = cycle[i], previous = cycle[(i + cycle.Length - 1) % cycle.Length];
+                    if (!(next.Length > Epsilon)) return null;
+                    double angle = GetAngleDeg(previous, next);
+                    if (angle < 90 - MaxCornerDeviationDeg || angle > 270 + MaxCornerDeviationDeg ||
+                        Math.Abs(angle - Math.Round(angle / 90) * 90) > MaxCornerDeviationDeg) return null;
+                    if (Math.Abs(angle - 180) <= StraightToleranceDeg) straight.Add(next.StartNode, next.StartTangent);
+                    if (Math.Abs(angle - 270) > MaxCornerDeviationDeg) continue;
+                    double[] tangent = next.StartTangent;
+                    directions.Add(next.StartNode, new[] { previous.EndTangent, new[] { -tangent[0], -tangent[1] } });
+                }
+                // A smooth bore belongs to the ring mesher.
+                if (count == directions.Count && cycle != region.Outer) return null;
+            }
+            if (directions.Count == 0) return null;
+            //
+            Func<double[], double[]> unmirror = p => mirrored ? new[] { p[0], -p[1] } : p;
+            var candidates = new List<(PatchCut Cut, double Score)>();
+            if (developable && chart != null)
+                partition.AddNormalCuts(graph, region, directions, p => new Vec3D(chart.FromPlane(unmirror(p))), candidates);
+            int normals = candidates.Count;
+            foreach (var corner in directions)
+            {
+                int node = corner.Key;
+                double[] a = graph.NodePoints[node];
+                foreach (double[] direction in corner.Value)
+                {
+                    PatchPoint end = partition.CastPoint(graph, region, a, direction, node);
+                    if (end == null) continue;
+                    double[] b = graph.GetPoint(end);
+                    double[] ray = PatchPiece.GetDirection(a, b);
+                    double deviation = GetAngleBetweenDeg(direction, ray);
+                    bool paired = end.IsVertex && directions.ContainsKey(end.Vertex);
+                    if (paired)
+                    {
+                        double[][] back = directions[end.Vertex];
+                        double[] reverse = new[] { -ray[0], -ray[1] };
+                        deviation = Math.Max(deviation, back.Min(d => GetAngleBetweenDeg(d, reverse)));
+                    }
+                    else
+                    {
+                        double[] tangent;
+                        if (!end.IsVertex) tangent = GetTangentAt(graph.CadPolylines[end.CadEdge], end.Along);
+                        else if (!straight.TryGetValue(end.Vertex, out tangent)) continue;
+                        deviation = Math.Max(deviation, Math.Abs(90 - GetAngleBetweenDeg(ray, tangent)));
+                    }
+                    if (deviation > MaxCornerDeviationDeg ||
+                        end.IsVertex && DoesSegmentCross(region, a, b, node, end.Vertex)) continue;
+                    // Rank by physical length per resolved corner, penalizing oblique landings.
+                    chart.Lift(unmirror(a), unmirror(b), out double length, out _);
+                    double score = length * (1 + deviation / MaxCornerDeviationDeg) / (paired ? 2 : 1);
+                    candidates.Add((new PatchCut(new PatchPoint(node), end), score));
+                }
+            }
+            List<PatchCut> cuts = new List<PatchCut>();
+            bool TrySelectCuts()
+            {
+                HashSet<int> used = new HashSet<int>();
+                cuts.Clear();
+                foreach (var candidate in candidates.OrderBy(item => item.Score))
+                {
+                    PatchCut cut = candidate.Cut;
+                    if (used.Contains(cut.Start.Vertex) || cut.End.IsVertex && used.Contains(cut.End.Vertex)) continue;
+                    double[] a = graph.GetPoint(cut.Start), b = graph.GetPoint(cut.End);
+                    if (cuts.Any(other => DoSegmentsIntersect(a, b, graph.GetPoint(other.Start), graph.GetPoint(other.End))))
+                        continue;
+                    cuts.Add(cut);
+                    used.Add(cut.Start.Vertex);
+                    if (cut.End.IsVertex) used.Add(cut.End.Vertex);
+                }
+                return directions.Keys.All(used.Contains);
+            }
+            // If a normal misses a corner or spoils a child, retry the original chart layout.
+            var normalCandidates = candidates.Take(normals).ToArray();
+            if (normals > 0)
+            {
+                if (TrySelectCuts())
+                {
+                    PatchPlan normalPlan = CheckPlan();
+                    if (normalPlan != null) return normalPlan;
+                }
+                candidates.RemoveRange(0, normals);
+            }
+            // Preserve the established greedy layout whenever it gives a complete, mappable partition.
+            bool complete = TrySelectCuts();
+            bool addedCornerPairs = !complete;
+            if (addedCornerPairs)
+            {
+                AddCornerPairs();
+                complete = TrySelectCuts();
+            }
+            if (complete)
+            {
+                PatchPlan greedyPlan = CheckPlan();
+                if (greedyPlan != null) return greedyPlan;
+            }
+            if (!developable || chart == null || partition.IsOverBudget) return null;
+            if (!addedCornerPairs) AddCornerPairs();
+            candidates.AddRange(normalCandidates);
+            return RecoverPlan();
+            //
+            void AddCornerPairs()
+            {
+                foreach (var first in directions)
+                {
+                    double[] a = graph.NodePoints[first.Key];
+                    foreach (var second in directions)
+                    {
+                        if (second.Key <= first.Key) continue;
+                        double[] b = graph.NodePoints[second.Key];
+                        double[] ray = PatchPiece.GetDirection(a, b);
+                        double[] reverse = new[] { -ray[0], -ray[1] };
+                        double deviation = Math.Max(first.Value.Min(d => GetAngleBetweenDeg(d, ray)),
+                                                    second.Value.Min(d => GetAngleBetweenDeg(d, reverse)));
+                        if (deviation > MaxCornerDeviationDeg) continue;
+                        PatchPoint hit = partition.CastPoint(graph, region, a, ray, first.Key);
+                        if (hit == null || !hit.IsVertex || hit.Vertex != second.Key ||
+                            DoesSegmentCross(region, a, b, first.Key, second.Key)) continue;
+                        chart.Lift(unmirror(a), unmirror(b), out double length, out _);
+                        double score = length * (1 + deviation / MaxCornerDeviationDeg) / 2;
+                        candidates.Add((new PatchCut(new PatchPoint(first.Key), hit), score));
+                    }
+                }
+            }
+            //
+            PatchPlan RecoverPlan()
+            {
+                // The chart supplies visibility. Rank and reject alternatives using the actual surface tangents.
+                var choices = new Dictionary<int, List<(PatchCut Cut, double[] Start, double[] End, double Length, double Score)>>();
+                foreach (var corner in directions) choices.Add(corner.Key,
+                    new List<(PatchCut Cut, double[] Start, double[] End, double Length, double Score)>());
+                foreach (var candidate in candidates)
+                {
+                    PatchCut cut = candidate.Cut;
+                    double[] a = graph.GetPoint(cut.Start), b = graph.GetPoint(cut.End);
+                    double lengthInChart = PatchPiece.GetDistance(a, b);
+                    if (!(lengthInChart > Epsilon)) continue;
+                    double step = 0.01 * lengthInChart;
+                    double[] ray = PatchPiece.GetDirection(a, b), reverse = { -ray[0], -ray[1] };
+                    Vec3D from = SpaceDirection(a, ray, step), to = SpaceDirection(b, reverse, step);
+                    double deviation = directions[cut.Start.Vertex].Min(d => Angle(from, SpaceDirection(a, d, step)));
+                    bool paired = cut.End.IsVertex && directions.TryGetValue(cut.End.Vertex, out _);
+                    if (paired)
+                    {
+                        double opposite = directions[cut.End.Vertex].Min(d => Angle(to, SpaceDirection(b, d, step)));
+                        deviation = Math.Max(deviation, opposite);
+                    }
+                    else
+                    {
+                        double[] tangent = cut.End.IsVertex ? straight[cut.End.Vertex] :
+                                           GetTangentAt(graph.CadPolylines[cut.End.CadEdge], cut.End.Along);
+                        deviation = Math.Max(deviation, Math.Abs(90 - Angle(to, SpaceDirection(b, tangent, step))));
+                    }
+                    if (!(deviation <= MaxCornerDeviationDeg)) continue;
+                    chart.Lift(unmirror(a), unmirror(b), out double length, out _);
+                    if (!(length > 0) || double.IsInfinity(length)) continue;
+                    double score = length * (1 + deviation / MaxCornerDeviationDeg) / (paired ? 2 : 1);
+                    var option = (cut, a, b, length, score);
+                    choices[cut.Start.Vertex].Add(option);
+                    if (paired) choices[cut.End.Vertex].Add(option);
+                }
+                foreach (int vertex in directions.Keys)
+                {
+                    var closest = choices[vertex].OrderBy(choice => choice.Score).ToArray();
+                    choices[vertex].Clear();
+                    foreach (var choice in closest)
+                    {
+                        // Both endpoint casts may have found the same cut. Leave room for genuinely different choices.
+                        if (choices[vertex].Any(old => SameCut(old.Start, old.End, choice.Start, choice.End))) continue;
+                        choices[vertex].Add(choice);
+                        if (choices[vertex].Count == 6) break;
+                    }
+                    if (choices[vertex].Count == 0) return null;
+                }
+                PatchPlan best = null;
+                double bestLength = double.MaxValue;
+                int visits = 0, trials = 0;
+                HashSet<int> used = new HashSet<int>();
+                cuts.Clear();
+                Search(0);
+                return best;
+                //
+                void Search(double length)
+                {
+                    if (++visits > 512 || trials >= 8 || partition.IsOverBudget) return;
+                    var available = new List<(PatchCut Cut, double[] Start, double[] End, double Length, double Score)>();
+                    bool remaining = false;
+                    foreach (int vertex in directions.Keys)
+                    {
+                        if (used.Contains(vertex)) continue;
+                        var choicesHere = choices[vertex].Where(choice => !used.Contains(choice.Cut.Start.Vertex) &&
+                            (!choice.Cut.End.IsVertex || !used.Contains(choice.Cut.End.Vertex)) &&
+                            !cuts.Any(other => DoSegmentsIntersect(choice.Start, choice.End, graph.GetPoint(other.Start),
+                                                                   graph.GetPoint(other.End)))).ToList();
+                        if (choicesHere.Count == 0) return;
+                        if (!remaining || choicesHere.Count < available.Count) available = choicesHere;
+                        remaining = true;
+                    }
+                    if (!remaining)
+                    {
+                        trials++;
+                        PatchPlan plan = CheckPlan();
+                        if (plan == null) return;
+                        if (best != null)
+                        {
+                            double minimum = plan.MinQuality - best.MinQuality;
+                            double mean = plan.MeanQuality - best.MeanQuality;
+                            if (minimum < -MeanQualityTolerance || Math.Abs(minimum) <= MeanQualityTolerance &&
+                                (mean < -MeanQualityTolerance || Math.Abs(mean) <= MeanQualityTolerance &&
+                                 length >= bestLength)) return;
+                        }
+                        best = plan;
+                        bestLength = length;
+                        return;
+                    }
+                    foreach (var choice in available)
+                    {
+                        PatchCut cut = choice.Cut;
+                        used.Add(cut.Start.Vertex);
+                        if (cut.End.IsVertex) used.Add(cut.End.Vertex);
+                        cuts.Add(cut);
+                        Search(length + choice.Length);
+                        cuts.RemoveAt(cuts.Count - 1);
+                        used.Remove(cut.Start.Vertex);
+                        if (cut.End.IsVertex) used.Remove(cut.End.Vertex);
+                        if (visits > 512 || trials >= 8 || partition.IsOverBudget) break;
+                    }
+                }
+                Vec3D SpaceDirection(double[] point, double[] direction, double step)
+                {
+                    double[] near = { point[0] + step * direction[0], point[1] + step * direction[1] };
+                    return new Vec3D(chart.FromPlane(unmirror(near))) - new Vec3D(chart.FromPlane(unmirror(point)));
+                }
+                double Angle(Vec3D first, Vec3D second)
+                {
+                    double divisor = first.Len * second.Len;
+                    if (!(divisor > 0)) return double.PositiveInfinity;
+                    double cosine = Vec3D.DotProduct(first, second) / divisor;
+                    return Math.Acos(Math.Min(1, Math.Max(-1, cosine))) * 180 / Math.PI;
+                }
+                bool SameCut(double[] a, double[] b, double[] c, double[] d)
+                {
+                    double tolerance = 1E-6 * PatchPiece.GetDistance(a, b);
+                    return PatchPiece.GetDistance(a, c) <= tolerance && PatchPiece.GetDistance(b, d) <= tolerance ||
+                           PatchPiece.GetDistance(a, d) <= tolerance && PatchPiece.GetDistance(b, c) <= tolerance;
+                }
+            }
+            //
+            PatchPlan CheckPlan()
+            {
+                PatchPlan plan = partition.GetPlan(cuts, null);
+                if (plan == null || plan.Regions.Length != cuts.Count + 2 - loops.Length ||
+                    plan.Regions.Any(r => r.Holes.Count > 0) ||
+                    plan.Evaluations.Any(e => e.EdgeTurns.Any(turn => turn != 0))) return null;
+                double area = plan.Regions.Sum(r => r.Area);
+                return Math.Abs(area - region.Area) <= 1E-6 * region.Area ? plan : null;
+            }
+        }
         private PatchPlan Run()
         {
             PatchGraph graph = new PatchGraph(_loops);
@@ -241,6 +537,10 @@ namespace CaeMesh
                 cuts = solution.Cuts;
             }
             //
+            return GetPlan(cuts, mirrorLine);
+        }
+        private PatchPlan GetPlan(List<PatchCut> cuts, double[][] mirrorLine)
+        {
             PatchGraph final = new PatchGraph(_loops);
             foreach (var cut in cuts)
             {
@@ -248,7 +548,7 @@ namespace CaeMesh
             }
             PatchRegion[] finalRegions = final.GetRegions().ToArray();
             PatchEvaluation[] evaluations = finalRegions.Select(Evaluate).ToArray();
-            if (evaluations.Any(evaluation => evaluation == null)) return null;
+            if (evaluations.Length == 0 || evaluations.Any(evaluation => evaluation == null)) return null;
             double area = finalRegions.Sum(region => region.Area);
             double minQuality = evaluations.Min(evaluation => evaluation.MinQuality);
             double meanQuality = 0;
@@ -307,7 +607,7 @@ namespace CaeMesh
             List<PatchSolution> candidates = new List<PatchSolution>();
             if (direct != null)
                 candidates.Add(new PatchSolution(new List<PatchCut>(), direct.MinQuality, direct.MeanQuality, region.Area,
-                                                 GetNumOfEdgeTurns(region, direct)));
+                                                 GetNumOfEdgeTurns(region, direct)) { FlowCost = direct.FlowCost });
             if (depth < MaxDepth && !(direct != null && direct.MinQuality >= GoodPatchQuality))
             {
                 HashSet<string> otherKeys = new HashSet<string>(graph.GetRegions().Select(other => other.Key));
@@ -325,6 +625,7 @@ namespace CaeMesh
                     List<PatchCut> cuts = new List<PatchCut>(move);
                     double minQuality = 1;
                     double meanQuality = 0;
+                    double flowCost = 0;
                     int numOfEdgeTurns = 0;
                     bool solved = true;
                     foreach (var part in parts)
@@ -338,10 +639,14 @@ namespace CaeMesh
                         cuts.AddRange(partSolution.Cuts);
                         minQuality = Math.Min(minQuality, partSolution.MinQuality);
                         meanQuality += partSolution.MeanQuality * part.Area / partsArea;
+                        flowCost += partSolution.FlowCost * part.Area / partsArea;
                         numOfEdgeTurns += partSolution.NumOfEdgeTurns;
                     }
                     if (!solved) continue;
-                    candidates.Add(new PatchSolution(cuts, minQuality, meanQuality, region.Area, numOfEdgeTurns));
+                    candidates.Add(new PatchSolution(cuts, minQuality, meanQuality, region.Area, numOfEdgeTurns)
+                    {
+                        FlowCost = flowCost
+                    });
                 }
             }
             best = GetBest(graph, candidates);
@@ -352,8 +657,9 @@ namespace CaeMesh
         /// <summary>
         /// The solution taken of those found for a region, whatever order they were found in: of those whose worst
         /// corner is within MinQualityTolerance of the best one the ones with the fewest quarter turns along the edges,
-        /// of these the ones whose mean is within MeanQualityTolerance of the best one, of these the ones with the
-        /// fewest cuts, and of these the one with the better worst corner and the better mean, to three digits, the
+        /// of these the ones whose mean is within MeanQualityTolerance of the best one. Among these prefer fewer cuts.
+        /// Break remaining ties by the better worst corner and the better mean, to three digits, then by
+        /// smaller changes in row direction and pitch, the
         /// shorter cuts and the more cuts that end at a vertex.
         /// </summary>
         private static PatchSolution GetBest(PatchGraph graph, List<PatchSolution> candidates)
@@ -370,6 +676,7 @@ namespace CaeMesh
             return kept.Where(candidate => candidate.Cuts.Count == numOfCuts)
                        .OrderByDescending(candidate => Math.Round(candidate.MinQuality, SolutionQualityDigits))
                        .ThenByDescending(candidate => Math.Round(candidate.MeanQuality, SolutionQualityDigits))
+                       .ThenBy(candidate => Math.Round(candidate.FlowCost, SolutionQualityDigits))
                        .ThenBy(candidate => Math.Round(candidate.Cuts.Sum(cut =>
                                    PatchPiece.GetDistance(graph.GetPoint(cut.Start), graph.GetPoint(cut.End))) / size,
                                    CutLengthDigits))
@@ -849,7 +1156,10 @@ namespace CaeMesh
             }
             int[] directions = SubmapFaceDetector.GetDirections(turns.ToArray(), null);
             return new PatchEvaluation(false, firstSides.Select(s => directions[s]).ToArray(), edgeTurns,
-                                       evaluation.MinQuality, evaluation.MeanQuality, evaluation.SizeRatio);
+                                       evaluation.MinQuality, evaluation.MeanQuality, evaluation.SizeRatio)
+            {
+                FlowCost = evaluation.FlowCost
+            };
         }
         /// <summary>
         /// The cycle listed in a way that depends on its shape alone: from the piece, and in the direction, that give
@@ -1009,12 +1319,12 @@ namespace CaeMesh
                 numOfTrials++;
                 double sizeRatio;
                 double meanQuality;
-                double quality = GetGridQuality(sides, directions, lengths, out sizeRatio, out meanQuality);
+                double quality = GetGridQuality(sides, directions, lengths, out sizeRatio, out meanQuality, out double flow);
                 if (double.IsNaN(quality) || !(sizeRatio <= MaxPatchSizeRatio)) continue;
                 quality = Math.Min(quality, bounds[i]);
                 if (!(quality >= MinPatchQuality) || !(meanQuality >= MinPatchMeanQuality)) continue;
                 trials.Add(new PatchEvaluation(false, firstSides.Select(s => directions[s]).ToArray(),
-                                               edgeAssignments[i].ToArray(), quality, meanQuality, sizeRatio));
+                                               edgeAssignments[i].ToArray(), quality, meanQuality, sizeRatio) { FlowCost = flow });
                 int numOfEdgeTurns = 0;
                 for (int k = 0; k < m; k++)
                 {
@@ -1099,8 +1409,9 @@ namespace CaeMesh
         /// by their areas and the mean scaled Jacobian of all corners; NaN when the grid is not laid or folds.
         /// </summary>
         private static double GetGridQuality(List<double[][]> sides, int[] directions, double[] lengths,
-                                             out double sizeRatio, out double meanQuality)
+                                             out double sizeRatio, out double meanQuality, out double flow)
         {
+            flow = 0;
             sizeRatio = double.PositiveInfinity;
             meanQuality = 0;
             int m = sides.Count;
@@ -1133,7 +1444,10 @@ namespace CaeMesh
                 for (int i = 0; i < counts[k]; i++) points[grid.GetBoundaryNodeId(k, i)] = edgeUv[k][i];
             }
             for (int i = 0; i < grid.NumberOfInnerNodes; i++) points[numOfBoundaryNodes + i] = grid.InnerUv[i];
-            return GetQuality(points, grid.Quads, out sizeRatio, out meanQuality);
+            double quality = GetQuality(points, grid.Quads, out sizeRatio, out meanQuality);
+            if (quality >= MinPatchQuality && meanQuality >= MinPatchMeanQuality && sizeRatio <= MaxPatchSizeRatio)
+                flow = PatchLineSmoothing.FlowCost(points, grid.Quads);
+            return quality;
         }
         /// <summary>
         /// The annulus between the outer cycle and the hole: both loops divided into the same number of parts of equal
@@ -1193,7 +1507,10 @@ namespace CaeMesh
             double quality = GetQuality(points, quads, out sizeRatio, out meanQuality);
             if (double.IsNaN(quality) || !(quality >= MinPatchQuality) || !(meanQuality >= MinPatchMeanQuality) ||
                 !(sizeRatio <= MaxAnnulusSizeRatio)) return null;
-            return new PatchEvaluation(true, null, null, quality, meanQuality, sizeRatio);
+            return new PatchEvaluation(true, null, null, quality, meanQuality, sizeRatio)
+            {
+                FlowCost = PatchLineSmoothing.FlowCost(points, quads)
+            };
         }
         /// <summary>
         /// The shift of the points of the hole that brings them nearest to the points of the outer loop in the sum of

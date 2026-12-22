@@ -199,7 +199,7 @@ namespace CaeMesh
             AddRoundHoleCounts(face, edgeIds, rows, null);
         }
         internal void AddRoundHoleCounts(SubmapFace face, ICollection<int> edgeIds, MirrorCountRows rows,
-                                         Func<int[], bool> rectangularHole)
+                                         Func<int[], bool> rectangularHole, Func<int, int> getTarget = null)
         {
             int imageId;
             if (_splits == null || !face.HasHoles || !_surfaceIdImageId.TryGetValue(face.FaceId, out imageId) ||
@@ -240,6 +240,18 @@ namespace CaeMesh
                     int[] crossingIds = pieceIds.Where(pieceId => _pieceIdImageId[pieceId] == pieceId &&
                                                                   _reversedPieceIds.Contains(pieceId)).ToArray();
                     if (crossingIds.Length == 0) continue;
+                    // With an even quarter of the rim, a self-mirrored arc straddles a node.
+                    // Aim for the nearest even share before rounding, otherwise a tie between two
+                    // odd targets can put an extra pair of elements on the shorter arc.
+                    if (getTarget != null && hole.EdgeIds.Sum(getTarget) % 8 == 0)
+                    {
+                        foreach (int pieceId in crossingIds)
+                        {
+                            if (!rows.PieceTargets.ContainsKey(pieceId)) continue;
+                            double share = _splits.GetLengthShare(pieceId) * getTarget(_splits.GetEdgeId(pieceId));
+                            rows.PieceTargets[pieceId] = Math.Max(2, 2 * (int)Math.Round(share / 2));
+                        }
+                    }
                     for (int i = 0; i < 4; i++) side.Add(crossingIds[0]);
                 }
                 rows.MultipleSides.Add(new Tuple<int[], int>(side.ToArray(), 8));

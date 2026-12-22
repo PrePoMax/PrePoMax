@@ -1,4 +1,4 @@
-// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
+﻿// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
 //
 // Licensed under the terms defined in the LICENSE file located in the root directory of this source code.
 //
@@ -29,20 +29,46 @@ namespace CaeMesh
                                          Func<int, int> edgeId, bool windowsOnly = false)
         {
             int n = TransfiniteFaceDetector.GetBoundaryEdgeIds(vis, index).Length;
-            // Give ordinary faces their normal mapping first. Only try windows on the remaining faces.
-            if (n < 7 || n > MaxEdges || windowsOnly != (n <= PatchPartition.MaxNumOfLoopEdges)) return null;
+            // A pair of shoulders can isolate the chamfers before an ordinary mapping couples the
+            // opposite webs. Keep the parallel window search as a fallback on the remaining small faces.
+            if (n < 7 || n > MaxEdges || windowsOnly && n > PatchPartition.MaxNumOfLoopEdges) return null;
             double[][][][] loops = PatchFaceDetector.GetPlaneLoops(mesh, vis, index, new Dictionary<int, int[]>(),
                 out int[][] edges, out int[][] vertices, out _, out _, MaxEdges);
-            if (loops == null || loops.Length < 2) return null;
+            if (loops == null || loops.Length < 2 && !windowsOnly && n <= PatchPartition.MaxNumOfLoopEdges) return null;
             for (int i = 0; i < edges.Length; i++) edges[i] = edges[i].Select(edgeId).ToArray();
-            List<SubmapFace> regions = new List<SubmapFace>();
             int station = int.MinValue / 2;
-            if (!windowsOnly) Divide(faceId, loops, edges, vertices, tolerance, 0, regions, ref station);
-            else
+            if (!windowsOnly && n <= PatchPartition.MaxNumOfLoopEdges)
             {
-                SubmapFace[] pieces = SplitWindow(faceId, loops, edges, vertices, tolerance, ref station);
-                if (pieces != null) regions.AddRange(pieces);
+                SubmapFace[] window = MixedWindow(faceId, loops, edges, vertices, tolerance, ref station);
+                if (window != null || loops.Length < 3 || !loops.Skip(1).Any(loop => loop.Length >= 4 &&
+                    loop.Count(edge => Math.Abs(PatchPiece.GetTurnDeg(edge)) > 150) == 2)) return window;
+                windowsOnly = true;
             }
+            // Keep a decomposition that already maps perforated lobes. Replacing it by straight
+            // strips alone would discard the sweep topology around their holes.
+            List<SubmapFace> regions = new List<SubmapFace>();
+            if (loops.Length > 1)
+            {
+                double[][][][] rims = (double[][][][])loops.Clone();
+                int[][] ids = (int[][])edges.Clone(), nodes = (int[][])vertices.Clone();
+                if (!windowsOnly) Divide(faceId, rims, ids, nodes, tolerance, 0, regions, ref station);
+                else
+                {
+                    SubmapFace[] pieces = SplitWindow(faceId, rims, ids, nodes, tolerance, ref station);
+                    if (pieces != null) regions.AddRange(pieces);
+                }
+                if (regions.Count > 1 && regions.Any(region => region.EdgeDirections != null && region.HasHoles))
+                    return regions.ToArray();
+            }
+            // Mark shared edges so a virtual subdivision must reuse the neighbouring mesh nodes.
+            HashSet<int> shared = new HashSet<int>();
+            for (int h = 0; h < vis.FaceCount; h++)
+            {
+                if (h == index || vis.FaceEdgeIds[h] == null) continue;
+                foreach (int e in vis.FaceEdgeIds[h]) shared.Add(edgeId(e));
+            }
+            SubmapFace[] strips = SplitStrips(faceId, loops, edges, vertices, tolerance, shared);
+            if (strips != null) return strips;
             if (regions.Count < 2 || !regions.Any(region => region.EdgeDirections != null)) return null;
             return regions.ToArray();
         }
@@ -288,10 +314,91 @@ namespace CaeMesh
             }
             return true;
         }
+        // Reclassify the final wire, including projected corners, without changing any interval.
+        // On a chamfer either endpoint can take the logical turn. Try the closest angles first
+        // and keep only a simple lattice outline whose horizontal and vertical counts both close.
+        internal static int[] GetFixedDirections(double[] angles, int[] edgeTurns, int[] counts, bool hole)
+        {
+            return FindDirections(angles, edgeTurns, counts, hole, false);
+        }
+        internal static int[] FindDirections(double[] angles, int[] edgeTurns, int[] counts, bool hole, bool plan)
+        {
+            int n = counts.Length;
+            int[] turns = new int[n];
+            List<int> ambiguous = new List<int>();
+            int sum = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double angle = angles[i];
+                if (!(angle >= 30 && angle <= 330) || counts[i] < 1) return null;
+                int bend = edgeTurns == null ? 0 : edgeTurns[i];
+                if (Math.Abs(bend) > 2 || !plan && counts[i] % (1 << Math.Abs(bend)) != 0) return null;
+                turns[i] = (int)Math.Round((180 - angle) / 90);
+                sum += turns[i] + bend;
+                double deviation = Math.Abs(angle - 180);
+                if (deviation >= 30 && deviation <= 60) ambiguous.Add(i);
+            }
+            int[] best = null;
+            double bestCost = double.MaxValue;
+            // Visit every single-corner change before spending the budget on combinations
+            // near one end of a long wire. Only a net turn of four can close the outline.
+            int visits = 0;
+            void Search(int start, int changes, int missing, double cost)
+            {
+                if (cost >= bestCost || ++visits > 2048 || Math.Abs(missing) > changes) return;
+                if (changes > 0)
+                {
+                    for (int k = start; k <= ambiguous.Count - changes && visits < 2048; k++)
+                    {
+                        int i = ambiguous[k];
+                        int original = turns[i];
+                        turns[i] = original == 0 ? Math.Sign(180 - angles[i]) : 0;
+                        double penalty = Math.Abs(Math.Abs(180 - angles[i]) - 45);
+                        Search(k + 1, changes - 1, missing + original - turns[i], cost + penalty);
+                        turns[i] = original;
+                    }
+                    return;
+                }
+                int[] directions = SubmapFaceDetector.GetDirections(turns, edgeTurns);
+                List<int> steps = new List<int>();
+                List<int> lengths = new List<int>();
+                for (int i = 0; i < n; i++)
+                {
+                    int bend = edgeTurns == null ? 0 : edgeTurns[i];
+                    for (int k = 0; k <= Math.Abs(bend); k++)
+                    {
+                        int direction = (directions[i] + k * Math.Sign(bend) + 4) % 4;
+                        // Reflect a clockwise hole for the outer-loop validity check.
+                        steps.Add(hole ? (4 - direction) % 4 : direction);
+                        int divisor = k == 1 ? 2 : 1 << Math.Abs(bend);
+                        lengths.Add(plan ? counts[i] * (4 / divisor) : counts[i] / divisor);
+                    }
+                }
+                if (plan)
+                {
+                    int[] spans = new int[4];
+                    for (int j = 0; j < steps.Count; j++) spans[steps[j]] += lengths[j];
+                    cost += (Math.Abs(spans[0] - spans[2]) + Math.Abs(spans[1] - spans[3])) / 4.0;
+                    // At equal closure cost prefer corresponding chamfers on opposite
+                    // sides. Assigning both to one side shears rows across a long pad.
+                    int[] segments = new int[4];
+                    foreach (int step in steps) segments[step]++;
+                    cost += 0.01 * (Math.Abs(segments[0] - segments[2]) + Math.Abs(segments[1] - segments[3]));
+                    if (cost >= bestCost) return;
+                }
+                else if (!SubmapMapping.AreCountsValid(steps.ToArray(), lengths.ToArray(), out _)) return;
+                best = directions;
+                bestCost = cost;
+            }
+            int deficit = (hole ? -4 : 4) - sum;
+            for (int nChange = Math.Abs(deficit); nChange <= ambiguous.Count && visits < 2048 && bestCost > 0; nChange += 2)
+                Search(0, nChange, deficit, 0);
+            return best;
+        }
         // Use the ordinary submap classifier in each region's own frame. Keep the boundary of a region
         // without logical directions so the free mesher can fill just that region.
         private static SubmapFace Classify(int id, double[][][][] loops, int[][] edges, int[][] vertices, double tolerance,
-                                           bool rectangle, bool fromWeb = false)
+                                           bool rectangle, bool fromWeb = false, bool mixed = false)
         {
             double[][] frame = new double[][] { new double[3], new[] { 0d, 0, 1 }, new[] { 1d, 0, 0 }, new[] { 0d, 1, 0 } };
             SubmapFace[] holes = new SubmapFace[loops.Length - 1];
@@ -306,7 +413,8 @@ namespace CaeMesh
             // A pad isolated between two web cuts and a shoulder can balance its own rows.
             int cutCount = edges[0].Count(edge => edge == Cut);
             bool webPad = fromWeb && loops.Length == 2 && cutCount == 3;
-            bool valid = rectangle || webPad || !vertices[0].Any(vertex => vertex < 0);
+            bool projected = vertices[0].Any(vertex => vertex < 0);
+            bool valid = true;
             int oblique = 0;
             for (int k = 0; k < outerAngles.Length; k++)
             {
@@ -328,6 +436,20 @@ namespace CaeMesh
                     continue;
                 }
                 double[] bends = loop.Select(PatchPiece.GetTurnDeg).ToArray();
+                // Keep the true angles for the CAD vertices. For row counting only, put the
+                // logical turn between the two shoulders instead of along an entire diagonal row.
+                if (mixed && i == 0 && oblique == 2)
+                {
+                    for (int k = 0; k < loop.Length; k++)
+                    {
+                        int next = (k + 1) % loop.Length;
+                        if (edges[0][k] == Cut || Math.Abs(bends[k]) > 1E-5 ||
+                            Math.Abs(angles[k] - 135) > 20 || Math.Abs(angles[next] - 135) > 20) continue;
+                        angles = (double[])angles.Clone();
+                        angles[k] = angles[next] = 180;
+                        bends[k] = 90;
+                    }
+                }
                 int[][] assignment = SubmapFaceDetector.GetLoopAssignments(angles, bends, i == 0 ? 4 : -4, tolerance)
                                                        .FirstOrDefault();
                 if (assignment == null) valid = false;
@@ -347,6 +469,25 @@ namespace CaeMesh
                     if (Math.Abs(difference - 90 * rotation) > SubmapFaceDetector.MaxHoleTurnDeviationDeg) valid = false;
                     int[] rotated = assignment?[0].Select(dir => (dir + rotation + 8) % 4).ToArray();
                     holes[i - 1] = new SubmapFace(id, vertices[i], edges[i], rotated, angles, assignment?[1]);
+                }
+            }
+            // Reconsider a projected rim after every split. A four-sided pad with intact bores
+            // can balance its own rows, even when several bridges subdivide a single side.
+            if (projected && !mixed && !rectangle && !webPad)
+            {
+                if (!fromWeb || cutCount < 2 || oblique != 0 || holes.Length == 0 || directions == null ||
+                    holes.Any(h => !h.IsRound || h.EdgeIds.Contains(Cut))) valid = false;
+                else
+                {
+                    int corners = 0;
+                    for (int i = 0; i < directions.Length; i++)
+                    {
+                        int next = (i + 1) % directions.Length;
+                        if (directions[i] == directions[next]) continue;
+                        if ((directions[i] + 1) % 4 != directions[next]) valid = false;
+                        corners++;
+                    }
+                    if (corners != 4) valid = false;
                 }
             }
             return new SubmapFace(id, vertices[0], edges[0], valid ? directions : null, outerAngles, turns, holes);

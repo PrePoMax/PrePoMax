@@ -74,6 +74,7 @@ namespace CaeMesh
         /// The corners the raising of the worst corners aims at.
         /// </summary>
         private const double TargetCornerQuality = 0.7;
+        private const double CurvedRingCornerTarget = 0.8;
         private const int NumOfRaiseSweeps = 8;
         private const int NumOfRefineRings = 2;
         private const int NumOfRelaxSweeps = 20;
@@ -124,7 +125,8 @@ namespace CaeMesh
             return Mesh(face, quads, out reason, keepOrthogonal, partition, adaptRows, out _);
         }
         internal static bool Mesh(SubmapFace face, bool quads, out string reason, bool keepOrthogonal, bool partition,
-                                  bool adaptRows, out (IntPtr Start, IntPtr End, int NumOfIntervals)[] interfaces)
+                                  bool adaptRows, out (IntPtr Start, IntPtr End, int NumOfIntervals)[] interfaces,
+                                  bool island = false, bool compareFree = false)
         {
             interfaces = Array.Empty<(IntPtr, IntPtr, int)>();
             SubmapGrid grid;
@@ -143,6 +145,30 @@ namespace CaeMesh
                 RaiseWorstCorners(face.FaceId, grid, loopUv, gridQuads, middleNodes, ref innerUv, ref innerXyz);
             if (grid.Interfaces != null && grid.Interfaces.Length > 0)
                 MapPatches(face.FaceId, grid, loopUv, ref gridQuads, middleNodes, adaptRows, ref innerUv, ref innerXyz);
+            // The child still has its original free mesh. Reject a pinched bore locally before
+            // replacing that mesh, so an unsuitable pad need not discard the neighbouring strips.
+            if (island || compareFree)
+            {
+                double[][] points = GetGridPoints(grid, loopUv, innerUv);
+                if (points == null)
+                {
+                    reason = "the patch boundary is incomplete";
+                    return false;
+                }
+                double minimum = QuadSmoothing.GetMinScaledJacobian(points, gridQuads, 1);
+                if (minimum < 0 && QuadSmoothing.GetMinScaledJacobian(points, gridQuads, -1) > minimum)
+                {
+                    foreach (double[] point in points) point[1] = -point[1];
+                    minimum = QuadSmoothing.GetMinScaledJacobian(points, gridQuads, 1);
+                }
+                if (!(minimum > 0) || gridQuads.Any(cell => GmshPatchRegions.EdgeRatio(points, cell) > 4) ||
+                    (compareFree || minimum < 0.60) &&
+                    !GmshBoundaryRows.ImprovesFreeFace(face.FaceId, minimum, points, gridQuads, true))
+                {
+                    reason = "the patch submap would leave poorly shaped elements";
+                    return false;
+                }
+            }
             // The tags of the boundary nodes of all loops in loop order, and the parameters of the outer loop, which
             // tell the way the grid turns
             IntPtr[] boundaryNodeTags = new IntPtr[grid.NumberOfBoundaryNodes];
@@ -525,10 +551,12 @@ namespace CaeMesh
             // A perforated plate cannot use the lens mapping of a rounded end. Try an inset patch on its
             // convex arcs even when the nearly flat corner just clears the acceptance threshold.
             double cornerLimit = face.HasHoles ? RaisedCornerQuality : SubmapFaceDetector.MinScaledJacobian;
-            bool refined = !curved && numOfFoldedQuads == 0 &&
-                           minScaledJacobian < cornerLimit &&
+            // The logical midpoint of a chamfer is exactly flat. Permit the same block repair
+            // there. SmoothRefinedRegion rejects the replacement if any folded quad remains.
+            bool refined = !curved && minScaledJacobian < cornerLimit &&
                            RefineFilletCorners(face, grid, loopUv, loopXyz, ref quads, ref innerUv, ref innerXyz,
                                                middleNodes, cornerLimit, ref minScaledJacobian);
+            if (refined) numOfFoldedQuads = 0;
             // The grid of a curved surface, with its rings, is smoothed and judged on the surface itself; a pole of the
             // surface at a corner has no normal there
             if (curved)
@@ -553,8 +581,12 @@ namespace CaeMesh
                 }
                 innerXyz = (double[][])innerXyz.Clone();
                 innerUv = (double[][])innerUv.Clone();
+                // On a curved face the projection can compress the outer row of a round ring.
+                // Raise its worst corners in the tangent planes before the energy smoothing step.
+                double target = freeLoops.Skip(1).Any(ring => ring) ? CurvedRingCornerTarget :
+                                                                     SubmapFaceDetector.MinScaledJacobian;
                 GmshQuadSurface.SmoothGrid(surfaceId, boundaryXyz, boundaryUv, innerXyz, innerUv, quads, poleNodes,
-                                           ref numOfFoldedQuads, ref minScaledJacobian);
+                                           ref numOfFoldedQuads, ref minScaledJacobian, target);
             }
             if (numOfFoldedQuads > 0)
             {
@@ -592,6 +624,84 @@ namespace CaeMesh
             innerXyz = new double[innerUv.Length][];
             for (int i = 0; i < innerUv.Length; i++)
                 innerXyz[i] = new double[] { xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2] };
+        }
+        // The fixed-count search can move the logical corner on a chamfer. Recompute the
+        // opening's rotation from its remapped boundary, including cuts on compound wires.
+        internal static bool AlignFixedHoles(SubmapFace face)
+        {
+            double outer = 0;
+            foreach (SubmapFace loop in face.Loops)
+            {
+                if (loop.IsRound) continue;
+                if (!GetLogicalEdgeNodes(face.FaceId, loop, out _, out _, out var sides, out _)) return false;
+                int[] directions = loop.LogicalEdgeDirections;
+                double x = 0, y = 0;
+                for (int i = 0; i < sides.Count; i++)
+                {
+                    double[] a = sides[i][0], b = sides[i][sides[i].Length - 1];
+                    SubmapFaceDetector.AddChordAngle(a, b, directions[i], ref y, ref x);
+                }
+                if (x == 0 && y == 0) return false;
+                double frame = Math.Atan2(y, x);
+                if (loop == face) outer = frame;
+                else
+                {
+                    double difference = (frame - outer) * 180 / Math.PI;
+                    int rotation = (int)Math.Round(difference / 90);
+                    if (Math.Abs(difference - 90 * rotation) > SubmapFaceDetector.MaxHoleTurnDeviationDeg) return false;
+                    for (int i = 0; i < loop.EdgeDirections.Length; i++)
+                        loop.EdgeDirections[i] = (loop.EdgeDirections[i] + rotation + 8) % 4;
+                }
+            }
+            return true;
+        }
+        // A triangular or pentagonal junction needs a fan of blocks instead of four
+        // balanced sides. The spokes of adjacent blocks must sum to the fixed side count.
+        internal static bool TryFixedFan(SubmapFace face)
+        {
+            if (face.HasTurnEdges || face.VertexAnglesDeg == null) return false;
+            double[] angles = face.VertexAnglesDeg;
+            int[] corners = Enumerable.Range(0, angles.Length).Where(i => Math.Abs(angles[i] - 180) > 25).ToArray();
+            int n = corners.Length;
+            if (n != 3 && n != 5 || corners.Any(i => angles[i] > 155 || angles[i] < 30)) return false;
+            if (!GetLogicalEdgeNodes(face.FaceId, face, out var tags, out _, out var uv, out _)) return false;
+            List<IntPtr> boundary = new List<IntPtr>();
+            List<double[]> points = new List<double[]>();
+            int[][] sides = new int[n][];
+            for (int i = 0; i < n; i++)
+            {
+                int start = points.Count;
+                int next = corners[(i + 1) % n];
+                for (int k = corners[i]; k != next; k = (k + 1) % angles.Length)
+                {
+                    boundary.AddRange(tags[k].Take(tags[k].Count - 1));
+                    points.AddRange(uv[k].Take(uv[k].Length - 1));
+                }
+                sides[i] = Enumerable.Range(start, points.Count - start + 1).ToArray();
+            }
+            sides[n - 1][sides[n - 1].Length - 1] = 0;
+            int[] spokes = PatchFan.GetSpokes(sides.Select(side => side.Length - 1).ToArray());
+            if (spokes == null) return false;
+            double[][] rim = points.ToArray();
+            bool reverse = PatchFaceDetector.GetSignedArea(uv.ToArray()) < 0;
+            if (reverse) foreach (double[] point in points) point[1] = -point[1];
+            List<int[]> cells = new List<int[]>();
+            if (!PatchFan.Lay(Enumerable.Range(0, n).ToArray(), sides, spokes, points, cells, out _, false)) return false;
+            double[][] grid = points.ToArray();
+            int[][] elements = cells.ToArray();
+            PatchFan.Relax(grid, ThreeBlockMapping.GetNeighbours(grid.Length, cells), elements, rim.Length, false);
+            double minimum = QuadSmoothing.GetMinScaledJacobian(grid, elements, 1);
+            if (!(minimum > 0) || !GmshBoundaryRows.ImprovesFreeFace(face.FaceId, minimum, grid, elements, true)) return false;
+            if (reverse) foreach (double[] point in grid) point[1] = -point[1];
+            double[][] interior = grid.Skip(rim.Length).ToArray();
+            Gmsh.Model.GetValue(2, face.FaceId, interior.SelectMany(p => p).ToArray(), out double[] coordinates);
+            if (coordinates == null || coordinates.Length != 3 * interior.Length ||
+                coordinates.Any(v => double.IsNaN(v) || double.IsInfinity(v))) return false;
+            double[][] xyz = new double[interior.Length][];
+            for (int i = 0; i < xyz.Length; i++)
+                xyz[i] = new double[] { coordinates[3 * i], coordinates[3 * i + 1], coordinates[3 * i + 2] };
+            GmshThreeBlockMesher.ReplaceSurfaceMesh(face.FaceId, boundary.ToArray(), rim, elements, interior, xyz, true);
+            return true;
         }
         private static double[][] GetGridPoints(SubmapGrid grid, double[][][][] loopUv, double[][] innerUv)
         {
@@ -1590,7 +1700,7 @@ namespace CaeMesh
                     int[] counts = loopCounts[l];
                     for (int k = 1; k < counts.Length; k++)
                     {
-                        if (counts[k] == counts[0] || loops[l].HasUnequalRoundEdges) continue;
+                        if (counts[k] == counts[0] || loops[l].UsesProportionalRoundCounts) continue;
                         reason = "Edge " + loops[l].EdgeIds[0] + " and Edge " + loops[l].EdgeIds[k] + " of a round hole carry " +
                                  counts[0] + " and " + counts[k] + " elements, which must be equal";
                         return false;

@@ -53,6 +53,9 @@ namespace CaeMesh
         [PmxKey(7)] private bool _isRound;
         [PmxKey(8)] private bool _hasUnequalRoundEdges;
         [PmxKey(9)] private bool _hasSearchedTurns;
+        // Only the first child of an optional, contiguous group carries its unsplit parent.
+        [PmxKey(10)] internal SubmapFace BeforeRefinement;
+        [PmxKey(11)] internal int RefinementCount;
         [NonSerialized] private bool _withoutArcStrips;
         /// <summary>
         /// How far from a right angle a corner a strip of rows ends at may lie, and from a straight one a vertex along
@@ -122,6 +125,12 @@ namespace CaeMesh
         /// Whether the loop is a round hole whose edges are of unequal length, each carrying its own number of elements.
         /// </summary>
         public bool HasUnequalRoundEdges { get { return _hasUnequalRoundEdges; } }
+        // Equal shares are compatible with every preferred eightfold rim count only for
+        // one, two, four or eight arcs. Otherwise distribute the remainder over the arcs.
+        internal bool UsesProportionalRoundCounts
+        {
+            get { return _isRound && (_hasUnequalRoundEdges || 8 % _edgeIds.Length != 0); }
+        }
         /// <summary>
         /// The ids of the edges that turn in their middle, in loop order.
         /// </summary>
@@ -333,7 +342,7 @@ namespace CaeMesh
         {
             if (_isRound)
             {
-                if (_hasUnequalRoundEdges) return 1;
+                if (UsesProportionalRoundCounts) return 1;
                 int m = _edgeIds.Length;
                 return m % 4 == 0 ? 1 : m % 2 == 0 ? 2 : 4;
             }
@@ -545,7 +554,7 @@ namespace CaeMesh
             if (strip != null) return new TransfiniteSidePair[] { GetStripSidePair(strip) };
             if (_isRound)
             {
-                if (_hasUnequalRoundEdges) return new TransfiniteSidePair[0];
+                if (UsesProportionalRoundCounts) return new TransfiniteSidePair[0];
                 TransfiniteSidePair[] roundPairs = new TransfiniteSidePair[_edgeIds.Length - 1];
                 for (int k = 0; k < roundPairs.Length; k++)
                     roundPairs[k] = new TransfiniteSidePair(_faceId, new int[] { _edgeIds[k] }, new int[] { _edgeIds[k + 1] });
@@ -799,7 +808,7 @@ namespace CaeMesh
                     for (int k = 0; k < loop._edgeIds.Length; k++)
                     {
                         int count = edgeIdCount[loop._edgeIds[k]];
-                        if (count != first && !loop._hasUnequalRoundEdges)
+                        if (count != first && !loop.UsesProportionalRoundCounts)
                             return "Edge " + loop._edgeIds[0] + " and Edge " + loop._edgeIds[k] + " of a round hole carry " +
                                    first + " and " + count + " elements, which must be equal";
                         total += count;

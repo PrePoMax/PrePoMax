@@ -160,6 +160,61 @@ namespace CaeMesh
             return null;
         }
 
+        // A window opposite a chamfer can have short shoulders on both axes. Prefer the
+        // existing ends of the chamfer to projections onto distant walls.
+        private static SubmapFace[] MixedWindow(int id, double[][][][] loops, int[][] edges, int[][] vertices,
+                                               double tolerance, ref int station)
+        {
+            double[] corners = PatchFaceDetector.GetLoopAnglesDeg(loops[0]);
+            bool Shoulder(double angle) { return angle > 180 && Math.Abs(angle - Math.Round(angle / 90) * 90) > 20; }
+            if (corners.Count(Shoulder) < 2) return null;
+            SubmapFace[] result = null;
+            double best = 0;
+            for (int h = 1; h < loops.Length; h++)
+            {
+                double[][][] window = loops[h];
+                if (window.Length < 4) continue;
+                double[] angles = PatchFaceDetector.GetLoopAnglesDeg(window);
+                var axes = new List<double[]>();
+                foreach (double[][] line in window)
+                {
+                    if (Math.Abs(PatchPiece.GetTurnDeg(line)) > 1E-5) continue;
+                    double[] axis = PatchPiece.GetDirection(line[0], line.Last());
+                    double[] normal = new[] { -axis[1], axis[0] };
+                    if (axes.Any(u => Parallel(axis, u) || Parallel(normal, u))) continue;
+                    axes.Add(axis);
+                    var along = FindCuts(loops, edges[0], vertices[0], corners, h, angles, axis);
+                    var across = FindCuts(loops, edges[0], vertices[0], corners, h, angles, normal);
+                    if (!along.Any(c => c.T == 0 && Shoulder(corners[c.Edge])) ||
+                        !across.Any(c => c.T == 0 && Shoulder(corners[c.Edge]))) continue;
+                    var cuts = along.Concat(across).Where(c => c.T == 0 && Shoulder(corners[c.Edge])).ToList();
+                    // Use the shoulder widths as the local scale. Avoid a second pair of projections
+                    // past a slot whose two corners already connect to the inclined sides.
+                    var widths = cuts.Select(c => PatchPiece.GetDistance(window[c.Corner][0], c.Point)).OrderBy(v => v).ToArray();
+                    double reach = widths[widths.Length / 2] * 1.25;
+                    var anchored = new HashSet<int>(cuts.Select(c => c.Corner));
+                    foreach (var group in along.Concat(across).Where(c => c.T > 0).GroupBy(c => c.Edge))
+                    {
+                        var nearby = group.Where(c => PatchPiece.GetDistance(window[c.Corner][0], c.Point) <= reach).ToList();
+                        if (nearby.Count > 1 && nearby.All(c => anchored.Contains(c.Corner))) continue;
+                        cuts.AddRange(nearby);
+                    }
+                    if (cuts.Count < 4) continue;
+                    cuts = cuts.OrderBy(c => c.Edge).ThenBy(c => c.T).ToList();
+                    int candidate = station;
+                    var pieces = WindowPieces(id, loops, edges, vertices, h, cuts, tolerance, ref candidate,
+                                              out double score, mixed: true);
+                    if (pieces == null) continue;
+                    int mapped = pieces.Count(p => p.EdgeDirections != null);
+                    if (mapped < 2 || 2 * mapped < pieces.Length) continue;
+                    score *= (double)mapped / pieces.Length;
+                    if (score <= best) continue;
+                    result = pieces;
+                    best = score;
+                }
+            }
+            return result;
+        }
         private static bool Parallel(double[] a, double[] b)
         {
             return Math.Abs(a[0] * b[1] - a[1] * b[0]) < 1E-6;
@@ -222,7 +277,7 @@ namespace CaeMesh
         }
         private static SubmapFace[] WindowPieces(int id, double[][][][] loops, int[][] edges, int[][] vertices, int h,
             List<(int Corner, int Edge, double T, double[] Point)> cuts, double tolerance, ref int station,
-            out double score, int depth = -1)
+            out double score, int depth = -1, bool mixed = false)
         {
             score = 0;
             double[][][] rim = loops[0], window = loops[h];
@@ -288,7 +343,8 @@ namespace CaeMesh
                 }
                 if (depth >= 0 && children.Count > 1)
                     Divide(id, children.ToArray(), lines.ToArray(), points.ToArray(), tolerance, depth, pieces, ref station, true);
-                else pieces.Add(Classify(id, children.ToArray(), lines.ToArray(), points.ToArray(), tolerance, rectangle));
+                else pieces.Add(Classify(id, children.ToArray(), lines.ToArray(), points.ToArray(), tolerance, rectangle,
+                                         mixed: mixed));
             }
             double expected = PatchFaceDetector.GetSignedArea(loops[0]) + PatchFaceDetector.GetSignedArea(window);
             if ((depth < 0 && rectangles == 0) || assigned.Count != loops.Length || covered != window.Length ||

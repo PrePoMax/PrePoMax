@@ -5158,6 +5158,7 @@ namespace CaeMesh
             if (shellGmsh != null && shellGmsh.TransfiniteSubmapped)
             {
                 HashSet<int> partitioned = new HashSet<int>();
+                List<PatchFace> curved = new List<PatchFace>();
                 if (shellGmsh.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant)
                 {
                     List<SubmapFace> regions = new List<SubmapFace>();
@@ -5170,9 +5171,18 @@ namespace CaeMesh
                         {
                             int id = GmshTopologyId(i, shellPart.PartId);
                             if (shellVis.FaceTypes == null || i >= shellVis.FaceTypes.Length ||
-                                shellVis.FaceTypes[i] != GeomFaceType.Plane ||
                                 gmshData.FreeFaceIds?.Contains(id) == true ||
                                 gmshData.TransfiniteFaces?.Any(face => face.FaceId == id) == true) continue;
+                            if (shellVis.FaceTypes[i] != GeomFaceType.Plane)
+                            {
+                                PatchFace face = PatchFaceDetector.DetectShoulders(this, shellVis, i);
+                                if (face != null)
+                                {
+                                    curved.Add(face.WithIds(id, edge => GmshTopologyId(edge, shellPart.PartId)));
+                                    partitioned.Add(id);
+                                }
+                                continue;
+                            }
                             SubmapFace[] pieces = PatchNeckPartition.Split(this, shellVis, i, id, shellGmsh.TransfiniteAngleDeg,
                                                                          edge => GmshTopologyId(edge, shellPart.PartId));
                             if (pieces == null) continue;
@@ -5188,13 +5198,20 @@ namespace CaeMesh
                 gmshData.CapFaces = GetCapFacesForGmsh(partNames, null);
                 gmshData.LensFaces = GetLensFacesForGmsh(partNames, shellGmsh, null);
                 RemoveFreeFaces(gmshData);
+                gmshData.PatchFaces = curved.ToArray();
+                // A window split at its corners must not also be balanced as a single annulus.
+                if (curved.Count > 0 && gmshData.RingFaces != null)
+                {
+                    HashSet<int> charted = new HashSet<int>(curved.Select(face => face.FaceId));
+                    gmshData.RingFaces = gmshData.RingFaces.Where(face => !charted.Contains(face.FaceId)).ToArray();
+                }
                 // A face none of them found a grid for may be submapped with turns its angles alone do not tell
                 gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
                     GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData, null)).ToArray();
                 // and a face of none of them may be split into patches each of which is submapped
                 double? windowTolerance = shellGmsh.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant
                     ? (double?)shellGmsh.TransfiniteAngleDeg : null;
-                gmshData.PatchFaces = GetPatchFacesForGmsh(partNames, gmshData, null, windowTolerance);
+                gmshData.PatchFaces = curved.Concat(GetPatchFacesForGmsh(partNames, gmshData, null, windowTolerance)).ToArray();
             }
             // So are the sources of a sweep
             if (sweepMesh != null && sweepMesh.BlockSourceSurfaceIds != null)
@@ -5298,6 +5315,7 @@ namespace CaeMesh
         {
             HashSet<int> foundFaceIds = new HashSet<int>();
             if (gmshData.FreeFaceIds != null) foundFaceIds.UnionWith(gmshData.FreeFaceIds);
+            if (gmshData.PatchFaces != null) foundFaceIds.UnionWith(gmshData.PatchFaces.Select(f => f.FaceId));
             if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
             if (gmshData.SubmapFaces != null) foundFaceIds.UnionWith(gmshData.SubmapFaces.Select(f => f.FaceId));
             if (gmshData.RingFaces != null) foundFaceIds.UnionWith(gmshData.RingFaces.Select(f => f.FaceId));
@@ -5330,6 +5348,7 @@ namespace CaeMesh
             List<SubmapFace> regions = new List<SubmapFace>();
             HashSet<int> foundFaceIds = new HashSet<int>();
             if (gmshData.FreeFaceIds != null) foundFaceIds.UnionWith(gmshData.FreeFaceIds);
+            if (gmshData.PatchFaces != null) foundFaceIds.UnionWith(gmshData.PatchFaces.Select(f => f.FaceId));
             if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
             if (gmshData.SubmapFaces != null) foundFaceIds.UnionWith(gmshData.SubmapFaces.Select(f => f.FaceId));
             if (gmshData.RingFaces != null) foundFaceIds.UnionWith(gmshData.RingFaces.Select(f => f.FaceId));

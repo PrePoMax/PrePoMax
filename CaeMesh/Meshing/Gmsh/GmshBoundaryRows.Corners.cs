@@ -85,7 +85,8 @@ namespace CaeMesh
             return plans;
         }
         internal static void MapCorners(int surface, List<PatchCornerSweep> plans,
-                                        (IntPtr Start, IntPtr End, int NumOfIntervals)[] interfaces, Func<int, bool> canMove)
+                                        (IntPtr Start, IntPtr End, int NumOfIntervals)[] interfaces, Func<int, bool> canMove,
+                                        bool align = false)
         {
             if (plans.Count == 0 || !TryReadFace(surface, GmshBoundaryLayerEnum.All, out RowFace face, out _) ||
                 face.SeamTags.Count > 0 || face.Loops.Count < 2 || face.Elements.Any(q => q.Length != 4) ||
@@ -162,7 +163,7 @@ namespace CaeMesh
                     if (vertex >= 0) seam = ids[bore[vertex]];
                 }
                 if (plan.Balance(ref face.Uv, ref face.Elements, count, keptArc, hole, barriers, orientation, floor,
-                                 minSize, seam, held, out int[][] strip))
+                                 minSize, seam, held, out int[][] strip, align))
                 {
                     if (strip != null)
                     {
@@ -226,6 +227,14 @@ namespace CaeMesh
                 }
             }
             if (affected.Count == 0) return;
+            // Keep the new normal columns and the cut paths fixed while grading their neighbours.
+            if (align && strips.Count > 0 && additions.Count == 0 && discarded.Count == 0)
+            {
+                var incident = Enumerable.Range(0, face.Uv.Length).Select(i => new List<int>()).ToArray();
+                for (int q = 0; q < face.Elements.Length; q++)
+                    foreach (int i in face.Elements[q]) incident[i].Add(q);
+                PatchLineSmoothing.LimitTurns(face.Uv, face.Elements, count, incident, held, orientation);
+            }
             var used = new HashSet<int>(face.Elements.SelectMany(cell => cell));
             // Check the whole face before modifying the Gmsh mesh. In a conforming all-quad mesh,
             // V - F changes by half the change in boundary stations. A fan split adds two stations on one rim.
