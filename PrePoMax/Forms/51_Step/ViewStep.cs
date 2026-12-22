@@ -19,7 +19,7 @@ using DynamicTypeDescriptor;
 namespace PrePoMax
 {
     [PmxType(10435)]
-    public class ViewStep
+    public class ViewStep : IPropertyEquationsView
     {
         // Variables                                                                                                                
         [PmxKey(0)] protected CaeModel.Step _step;
@@ -80,6 +80,10 @@ namespace PrePoMax
         public virtual CaeModel.Step GetBase()
         {
             return _step;
+        }
+        public IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return GetBase();
         }
         public virtual void InstallProvider()
         {

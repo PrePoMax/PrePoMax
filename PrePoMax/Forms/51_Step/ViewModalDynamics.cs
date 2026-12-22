@@ -68,6 +68,7 @@ namespace PrePoMax
         [DescriptionAttribute("Mass-proportional damping coefficient of the Rayleigh damping.")]
         [TypeConverter(typeof(StringReciprocalTimeConverter))]
         [Id(2, 2)]
+        [EquationProperty("ModalDamping.Alpha")]
         public double Alpha { get { return _modalStep.ModalDamping.Alpha; } set { _modalStep.ModalDamping.Alpha = value; } }
         //
         [CategoryAttribute("Damping")]
@@ -75,12 +76,14 @@ namespace PrePoMax
         [DescriptionAttribute("Stiffness-proportional damping coefficient of the Rayleigh damping.")]
         [TypeConverter(typeof(StringTimeConverter))]
         [Id(3, 2)]
+        [EquationProperty("ModalDamping.Beta")]
         public double Beta { get { return _modalStep.ModalDamping.Beta; } set { _modalStep.ModalDamping.Beta = value; } }
         //
         [CategoryAttribute("Damping")]
         [OrderedDisplayName(3, 10, "Damping ratio")]
         [DescriptionAttribute("Viscous damping ratio between the damping coefficient and the critical damping coefficient.")]
         [Id(4, 2)]
+        [EquationProperty("ModalDamping.ViscousDampingRatio")]
         public double ViscousDampingRatio
         {
             get { return _modalStep.ModalDamping.ViscousDampingRatio; }

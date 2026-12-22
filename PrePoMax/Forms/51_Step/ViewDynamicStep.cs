@@ -75,6 +75,7 @@ namespace PrePoMax
         [DescriptionAttribute("Mass-proportional damping coefficient of the Rayleigh damping.")]
         [TypeConverter(typeof(StringReciprocalTimeConverter))]
         [Id(2, 2)]
+        [EquationProperty("Damping.Alpha")]
         public double AlphaRayleigh { get { return _dynamicStep.Damping.Alpha; } set { _dynamicStep.Damping.Alpha = value; } }
         //
         [CategoryAttribute("Damping")]
@@ -82,6 +83,7 @@ namespace PrePoMax
         [DescriptionAttribute("Stiffness-proportional damping coefficient of the Rayleigh damping.")]
         [TypeConverter(typeof(StringTimeConverter))]
         [Id(3, 2)]
+        [EquationProperty("Damping.Beta")]
         public double BetaRayleigh { get { return _dynamicStep.Damping.Beta; } set { _dynamicStep.Damping.Beta = value; } }
 
 

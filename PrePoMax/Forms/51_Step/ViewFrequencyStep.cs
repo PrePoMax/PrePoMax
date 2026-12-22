@@ -55,6 +55,7 @@ namespace PrePoMax
         [DescriptionAttribute("Lower bound of the frequency range.")]
         [TypeConverter(typeof(StringFrequencyDefaultConverter))]
         [Id(8, 1)]
+        [EquationProperty("LowerFrequency")]
         public double LowestFrequency
         {
             get { return _frequencyStep.LowerFrequency; }

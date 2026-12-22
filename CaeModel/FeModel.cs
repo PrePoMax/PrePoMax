@@ -482,6 +482,11 @@ namespace CaeModel
             //
             foreach (var step in _stepCollection.StepsList)
             {
+                // Check equations
+                valid = step.TryCheckEquations();
+                //
+                SetItemValidity(null, step, valid, items);
+                if (!valid && step.Active) invalidItems.Add("Step: " + step.Name);
                 // History output
                 foreach (var hoEntry in step.HistoryOutputs)
                 {

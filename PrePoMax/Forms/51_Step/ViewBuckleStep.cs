@@ -36,6 +36,7 @@ namespace PrePoMax
         [OrderedDisplayName(5, 10, "Num. of buckling factors")]
         [DescriptionAttribute("Number of buckling factors desired (default: 1).")]
         [Id(6, 1)]
+        [EquationProperty("NumOfBucklingFactors")]
         public int NumBucklingFactors
         {
             get { return _buckleStep.NumOfBucklingFactors; }

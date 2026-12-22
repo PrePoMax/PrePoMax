@@ -1743,6 +1743,8 @@ namespace DynamicTypeDescriptor
         private AttributeList m_Attributes = new AttributeList();
         private PropertyDescriptor m_pd = null;
         private Collection<PropertyValueUIItem> m_colUIItem = new Collection<PropertyValueUIItem>();
+        private string m_equationPath = null;
+        private TypeConverter m_numberConverter = null;
 
         internal CustomPropertyDescriptor(object owner, string sName, Type type, object value, params Attribute[] attributes)
           : base(sName, attributes)
@@ -1760,7 +1762,47 @@ namespace DynamicTypeDescriptor
             m_pd = pd;
             m_owner = owner;
             m_Attributes = new AttributeList(pd.Attributes);
+            InitializeEquation();
             UpdateMemberData();
+        }
+        // A double or int property of a view that keeps the equations of its object is shown as an equation
+        private void InitializeEquation()
+        {
+            Type type = m_pd.PropertyType;
+            if (m_pd.IsReadOnly || (type != typeof(double) && type != typeof(int))) return;
+            object equationsOwner = (m_owner as IPropertyEquationsView)?.GetPropertyEquationsOwner();
+            if (equationsOwner == null) return;
+            //
+            EquationPropertyAttribute attribute = (EquationPropertyAttribute)m_Attributes.FirstOrDefault(a => a is EquationPropertyAttribute);
+            string path = attribute != null ? attribute.Path : m_pd.Name;
+            if (!PropertyEquations.IsEquationProperty(equationsOwner, path)) return;
+            //
+            m_equationPath = path;
+            if (m_Attributes.Any(a => a is TypeConverterAttribute)) m_numberConverter = m_pd.Converter;
+            else if (type == typeof(double)) m_numberConverter = new StringDoubleConverter();
+            else m_numberConverter = new StringIntegerConverter();
+            //
+            Type converterType = typeof(EquationConverter<>).MakeGenericType(m_numberConverter.GetType());
+            SetTypeConverter((TypeConverter)Activator.CreateInstance(converterType));
+        }
+        private EquationString GetEquation(object component)
+        {
+            PropertyEquations equations = ((IPropertyEquationsView)m_owner).GetPropertyEquationsOwner().PropertyEquations;
+            EquationString equation = equations.GetEquation(m_equationPath);
+            if (equation != null) return equation;
+            else return new EquationString((string)m_numberConverter.ConvertTo(m_pd.GetValue(component), typeof(string)));
+        }
+        private void SetEquation(object component, EquationString equationString)
+        {
+            EquationContainer equation = new EquationContainer(m_numberConverter.GetType(), 0);
+            equation.SetEquation(equationString);
+            m_value = PropertyEquations.GetPropertyValue(equation.Value, m_pd.PropertyType);
+            m_pd.SetValue(component, m_value);
+            //
+            IContainsPropertyEquations equationsOwner = ((IPropertyEquationsView)m_owner).GetPropertyEquationsOwner();
+            equationsOwner.PropertyEquations.SetEquation(m_equationPath, equation);
+            // The value can be limited, and can limit the other values
+            equationsOwner.PropertyEquations.RemoveChangedEquations(equationsOwner);
         }
         public override TypeConverter Converter
         {
@@ -1820,6 +1862,7 @@ namespace DynamicTypeDescriptor
         {
             get
             {
+                if (m_equationPath != null) return typeof(EquationString);
                 if (m_pd != null)
                 {
                     return this.m_pd.PropertyType;
@@ -2161,6 +2204,7 @@ namespace DynamicTypeDescriptor
         private object m_value = null;
         public override object GetValue(object component)
         {
+            if (m_equationPath != null) return GetEquation(component);
             if (m_pd != null)
             {
                 return m_pd.GetValue(component);
@@ -2170,6 +2214,12 @@ namespace DynamicTypeDescriptor
 
         public override void SetValue(object component, object value)
         {
+            if (m_equationPath != null && value is EquationString equation)
+            {
+                SetEquation(component, equation);
+                this.OnValueChanged(this, new EventArgs());
+                return;
+            }
             if (value != null && value is StandardValueAttribute)
             {
                 m_value = (value as StandardValueAttribute).Value;

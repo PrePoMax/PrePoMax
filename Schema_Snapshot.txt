@@ -218,6 +218,8 @@ F 1034.27 CaeGlobals.NewtonGravityUnit _newtonGravityUnit
 F 1034.28 System.String _absoluteZero
 F 1034.29 System.String _stefanBoltzmann
 F 1034.30 System.String _newtonGravity
+T 1035 class CaeGlobals.PropertyEquations
+F 1035.0 #1011<System.String,#1019> _equations
 T 2000 class CaeMesh.BoundingBox
 F 2000.0 System.Double MinX
 F 2000.1 System.Double MinY
@@ -2507,6 +2509,7 @@ F 3280.9 #3278 _incrementationType
 F 3280.10 #3279 _solverType
 F 3280.11 System.Int32 _outputFrequency
 F 3280.12 #3220 _stepControls
+F 3280.13 #1035 _propertyEquations
 T 3281 class CaeModel.StepCollection
 F 3281.0 System.Collections.Generic.List`1<#3280> _steps
 F 3281.1 System.Boolean _onlyCheckModel

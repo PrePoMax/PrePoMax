@@ -43,7 +43,7 @@ namespace CaeModel
     }
 
     [PmxType(3280)]
-    public abstract class Step : NamedClass
+    public abstract class Step : NamedClass, IContainsEquations, IContainsPropertyEquations
     {
         // Variables                                                                                                                
         [PmxKey(0)] protected CaeGlobals.OrderedDictionary<string, HistoryOutput> _historyOutputs;             //ISerializable
@@ -59,6 +59,7 @@ namespace CaeModel
         [PmxKey(10)] protected SolverTypeEnum _solverType;                                           //ISerializable
         [PmxKey(11)] protected int _outputFrequency;                                                 //ISerializable
         [PmxKey(12)] protected StepControls _stepControls;                                           //ISerializable
+        [PmxKey(13)] protected PropertyEquations _propertyEquations;
 
 
         // Properties                                                                                                               
@@ -83,6 +84,15 @@ namespace CaeModel
             }
         }
         public StepControls StepControls { get { return _stepControls; } set { _stepControls = value; } }
+        public PropertyEquations PropertyEquations
+        {
+            get
+            {
+                // Compatibility for version v3.0.0
+                if (_propertyEquations == null) _propertyEquations = new PropertyEquations();
+                return _propertyEquations;
+            }
+        }
         
 
         // Constructors                                                                                                             
@@ -230,6 +240,20 @@ namespace CaeModel
         {
             if (_stepControls != null && _stepControls.Parameters != null) return _stepControls.Parameters.Count;
             else return 0;
+        }
+        // IContainsEquations
+        public virtual void CheckEquations()
+        {
+            PropertyEquations.CheckEquations(this);
+        }
+        public virtual bool TryCheckEquations()
+        {
+            try
+            {
+                CheckEquations();
+                return true;
+            }
+            catch (Exception ex) { return false; }
         }
     }
 }

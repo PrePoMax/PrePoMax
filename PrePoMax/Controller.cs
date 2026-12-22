@@ -21986,11 +21986,15 @@ namespace PrePoMax
         // COMMANDS ********************************************************************************
         public void AddStepCommand(Step step, bool copyBCsAndLoads)
         {
-            CAddStep comm = new CAddStep(step.DeepClone(), copyBCsAndLoads);
+            step = step.DeepClone();
+            RemoveChangedEquations(step);
+            CAddStep comm = new CAddStep(step, copyBCsAndLoads);
             _commands.AddAndExecute(comm);
         }
         public void ReplaceStepCommand(string oldStepName, Step newStep)
         {
+            newStep = newStep.DeepClone();
+            RemoveChangedEquations(newStep);
             CReplaceStep comm = new CReplaceStep(oldStepName, newStep);
             _commands.AddAndExecute(comm);
         }
@@ -22016,6 +22020,14 @@ namespace PrePoMax
             _commands.AddAndExecute(comm);
         }
         //******************************************************************************************
+        private void RemoveChangedEquations(IContainsPropertyEquations item)
+        {
+            // A value set without the property grid, as by a script, replaces the equation of the property
+            using (PutModelUnitSystemInForce())
+            {
+                item.PropertyEquations.RemoveChangedEquations(item);
+            }
+        }
         public string[] GetStepNames()
         {
             return _model.StepCollection.GetStepNames();
