@@ -14398,6 +14398,11 @@ namespace PrePoMax
         {
             // The text box wraps the lines itself, indented past the date, so a line stays one line of text and
             // a name split by the wrapping is still one link
+            if (tbOutput.WordWrapIndent != _outputDateWidth)
+            {
+                tbOutput.WordWrapIndent = _outputDateWidth;
+                tbOutput.NeedRecalc(true, true);
+            }
             tbOutput.SetOutputText(string.Join("\n", _outputLines));
         }
 
