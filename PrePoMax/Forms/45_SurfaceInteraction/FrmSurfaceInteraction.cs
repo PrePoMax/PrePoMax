@@ -341,15 +341,17 @@ namespace PrePoMax.Forms
         private void SetAllGridViewUnits()
         {
             // Surface behavior
-            SetGridViewUnit(nameof(PressureOverclosureDataPoint.Pressure), _controller.Model.UnitSystem.PressureUnitAbbreviation,
+            SetGridViewUnit(nameof(PressureOverclosureDataPoint.PressureEq),
+                            _controller.Model.UnitSystem.PressureUnitAbbreviation,
                             new StringPressureFromConverter());
-            SetGridViewUnit(nameof(PressureOverclosureDataPoint.Overclosure), _controller.Model.UnitSystem.LengthUnitAbbreviation,
+            SetGridViewUnit(nameof(PressureOverclosureDataPoint.OverclosureEq),
+                            _controller.Model.UnitSystem.LengthUnitAbbreviation,
                             new StringLengthFromConverter());
             // Gap conductance
-            SetGridViewUnit(nameof(GapConductanceDataPoint.Conductance),
+            SetGridViewUnit(nameof(GapConductanceDataPoint.ConductanceEq),
                             _controller.Model.UnitSystem.HeatTransferCoefficientUnitAbbreviation,
                             new StringHeatTransferCoefficientFromConverter());
-            SetGridViewUnit(nameof(GapConductanceDataPoint.Pressure), _controller.Model.UnitSystem.PressureUnitAbbreviation,
+            SetGridViewUnit(nameof(GapConductanceDataPoint.PressureEq), _controller.Model.UnitSystem.PressureUnitAbbreviation,
                             new StringPressureFromConverter());
             SetGridViewUnit(nameof(GapConductanceDataPoint.TemperatureEq), _controller.Model.UnitSystem.TemperatureUnitAbbreviation,
                             new StringTemperatureFromConverter());

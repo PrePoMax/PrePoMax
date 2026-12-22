@@ -22,27 +22,33 @@ namespace PrePoMax
     public class PressureOverclosureDataPoint
     {
         // Variables                                                                                                                
-        [PmxKey(0)] private double _pressure;
-        [PmxKey(1)] private double _overclosure;
+        [PmxKey(2)] private EquationContainer _pressure;
+        [PmxKey(3)] private EquationContainer _overclosure;
 
 
         // Properties                                                                                                               
         [DisplayName("Overclosure\n[?]")]
-        [TypeConverter(typeof(CaeGlobals.StringLengthFromConverter))]
-        public double Overclosure { get { return _overclosure; } set { _overclosure = value; } }
+        [TypeConverter(typeof(EquationConverter<StringLengthFromConverter>))]
+        public EquationString OverclosureEq { get { return _overclosure.Equation; } set { _overclosure.Equation = value; } }
+        //
+        [Browsable(false)]
+        public EquationContainer Overclosure { get { return _overclosure; } set { _overclosure = value; } }
         //
         [DisplayName("Pressure\n[?]")]
-        [TypeConverter(typeof(CaeGlobals.StringPressureFromConverter))]
-        public double Pressure { get { return _pressure; } set { _pressure = value; } }
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
+        public EquationString PressureEq { get { return _pressure.Equation; } set { _pressure.Equation = value; } }
+        //
+        [Browsable(false)]
+        public EquationContainer Pressure { get { return _pressure; } set { _pressure = value; } }
 
 
         // Constructors                                                                                                             
         public PressureOverclosureDataPoint()
         {
-            _pressure = 0;
-            _overclosure = 0;
+            _pressure = new EquationContainer(typeof(StringPressureConverter), 0); // must not use FROM converter
+            _overclosure = new EquationContainer(typeof(StringLengthConverter), 0);
         }
-        public PressureOverclosureDataPoint(double pressure, double overclosure)
+        public PressureOverclosureDataPoint(EquationContainer pressure, EquationContainer overclosure)
         {
             _pressure = pressure;
             _overclosure = overclosure;
