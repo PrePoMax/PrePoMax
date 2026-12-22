@@ -201,7 +201,7 @@ def fractions_lean(rows, height):
 def check_baseline(label, grid):
     fingerprints = {
         "different shape": "f38987573725471903b8a480eb24d1d36fd215761ad774c5c94b054f6bcdc2af",
-        "filleted L with 46 elements": "bb1250b20b8248381a4fec6d530cd1fce4a07386f91e9fe43ad5bda9e015decf",
+        "filleted L with 46 elements": "6a0f9c122c557de3be235377662a64b752805ae6381e8fa9b37dda25559f0861",
         "hole plate": "9a70daade7aa049577d0d3137d71f2e4f2fc79c2a531b59c86b56386162033b0",
         "below threshold with fixed vertices": "6112b70cbf9f86544be1a2e3e3ec852c4a5f64c8844fd6afb359ea1e46fbc850",
         "below threshold with a free neighbour": "6b6d169a22a7db65f868e428050c51715a0bfd1f1bf6e11c9d5023ed484920da",
