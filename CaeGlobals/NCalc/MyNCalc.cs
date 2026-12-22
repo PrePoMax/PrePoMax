@@ -38,7 +38,7 @@ namespace CaeGlobals
         private static List<string> _sortedDottedParameterNames = null;
         private static Dictionary<string, string> _bracketedEquations = null;
         private static Dictionary<string, object> _ncalcParameters = null;
-        [ThreadStatic] private static bool _equalSignRequired;
+        [ThreadStatic] private static bool _equalSignAdded;
         public static OrderedDictionary<string, object> ExistingParameters
         {
             get { return _existingParameters; }
@@ -67,7 +67,8 @@ namespace CaeGlobals
 
 
         // Methods                                                                                                                  
-        static public double ConvertFromString(string valueString, Func<string, double> ConvertToCurrentUnits)
+        static public double ConvertFromString(string valueString, Func<string, double> ConvertToCurrentUnits,
+                                               Func<string, bool> isReciprocalUnit = null)
         {
             double valueDouble;
             valueString = valueString.Trim();
@@ -75,16 +76,15 @@ namespace CaeGlobals
             if (valueString.Length == 0 || valueString == "=") return 0;   // empty string -> 0
             if (!double.TryParse(valueString, out valueDouble))
             {
-                // An equation can be entered without the equal sign
-                if (!valueString.StartsWith("="))
-                {
-                    if (_equalSignRequired) return ConvertToCurrentUnits(valueString);
-                    return ConvertWithEqualSign(ref valueString, x => ConvertFromString(x, ConvertToCurrentUnits));
-                }
+                bool equalSign = valueString.StartsWith("=");
+                if (!equalSign && ConvertToCurrentUnits != null && EquationText.IsValueWithUnit(valueString, isReciprocalUnit))
+                    return ConvertToCurrentUnits(valueString);
                 else
                 {
                     string unit;
-                    valueString = valueString.Substring(1, valueString.Length - 1);
+                    // An equation can be entered without the equal sign
+                    if (equalSign) valueString = valueString.Substring(1, valueString.Length - 1);
+                    else _equalSignAdded = true;
                     valueString = AddBracketsToSpecialParameterNames(valueString);
                     EquationText.SplitUnit(valueString, out valueString, out unit);
                     //List<string> parameters = GetParameters(valueString);
@@ -114,29 +114,15 @@ namespace CaeGlobals
             }
         }
         /// <summary>
-        /// Converts the text of a field. A text the field does not take as a value, a value with a unit or one of its
-        /// words is an equation, and gets the equal sign that marks it as one.
+        /// Converts the text of a field. A text that is not a value, a value with a unit or one of the words of the field
+        /// is an equation, and gets the equal sign that marks it as one.
         /// </summary>
         static public T ConvertWithEqualSign<T>(ref string text, Func<string, T> convert)
         {
-            if (text.TrimStart().StartsWith("=")) return convert(text);
-            //
-            bool equalSignRequired = _equalSignRequired;
-            try
-            {
-                _equalSignRequired = true;
-                return convert(text);
-            }
-            catch
-            {
-            }
-            finally
-            {
-                _equalSignRequired = equalSignRequired;
-            }
-            //
-            text = "=" + text.Trim();
-            return convert(text);
+            _equalSignAdded = false;
+            T value = convert(text);
+            if (_equalSignAdded) text = "=" + text.Trim();
+            return value;
         }
         static public double SolveEquation(string valueString)
         {

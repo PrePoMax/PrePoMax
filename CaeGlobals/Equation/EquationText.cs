@@ -71,6 +71,15 @@ namespace CaeGlobals
             expression = equation.Substring(0, unitStart).Trim();
             unit = equation.Substring(unitStart).Trim();
         }
+        public static bool IsValueWithUnit(string text, Func<string, bool> isReciprocalUnit)
+        {
+            int unitStart = GetUnitStart(text, out _);
+            if (unitStart != -1) return double.TryParse(text.Substring(0, unitStart), out _);
+            // 5 /s is a value with a unit, 5/a is an equation
+            int slash = text.IndexOf('/');
+            return isReciprocalUnit != null && slash != -1 && double.TryParse(text.Substring(0, slash), out _) &&
+                   isReciprocalUnit(text.Substring(slash + 1).Trim());
+        }
         public static bool CanContinueWithName(string text, int caretPosition, Type valueType)
         {
             // The equal sign is not needed in a field that takes only numbers. A name is not suggested for a unit
@@ -106,6 +115,8 @@ namespace CaeGlobals
                 }
                 // The factorial ends a value: a! mm
                 else if (c == '!' && afterValue && (end == equation.Length || equation[end] != '=')) { }
+                // The percent sign at the end is a unit: 2*5 %
+                else if (c == '%' && afterValue && equation.Substring(end).Trim().Length == 0) return start;
                 else if (IsSeparator(c)) afterValue = false;
                 else
                 {
