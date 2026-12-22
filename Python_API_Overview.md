@@ -2017,7 +2017,8 @@ Every `pmx.create` property maker (`elastic`, `density`, `elastic_with_density`,
 | `get_stability_limits(test, row=0, min_stretch=0.1, max_stretch=10)` | `hyperelastic` only: `[compression_limit, tension_limit]`, the stretches nearest to 1 below and above it from which the nominal stress of the test no longer grows with the stretch, found to a relative precision of 1e-6. A limit is `None` where the stress grows up to `min_stretch` or `max_stretch`. |
 
 Every value a property maker takes may be an **equation string**, as the material dialog takes an expression:
-`pmx.create.elastic('=E_steel', 0.3)` keeps `=E_steel` in the material, so a parameter change reaches it. The value
+`pmx.create.elastic('=E_steel', 0.3)` keeps `=E_steel` in the material, so a parameter change reaches it. As in the
+dialog, one unit may follow the whole equation: `'=2*100 GPa'` is converted to the model units. The value
 is evaluated when the property is made and checked as the dialog checks it, a refusal naming the argument.
 
 ```python

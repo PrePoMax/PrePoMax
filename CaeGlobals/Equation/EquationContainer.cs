@@ -119,7 +119,7 @@ namespace CaeGlobals
                 // Remove the result from the equation
                 equation = equation.Split(new string[] { ";" }, StringSplitOptions.RemoveEmptyEntries)[0];
                 // Get the equation value
-                double equationValue = GetValueFromEquation(equation);
+                double equationValue = MyNCalc.ConvertWithEqualSign(ref equation, GetValueFromEquation);
                 // Check the equation value
                 double checkedValue = _checkValue != null ? _checkValue(equationValue) : equationValue;
                 // If the check changed the value, apply changed value to the equation
@@ -142,7 +142,7 @@ namespace CaeGlobals
                     // If the equation changed, apply changed value to the equation
                     if (_equation != equation)
                     {
-                        if (isEquation) equation = equation.Replace(" ", "");
+                        if (isEquation) equation = EquationText.RemoveSpaces(equation);
                         // Add unit to the equation if there is none
                         else if (double.TryParse(equation, out double number) && number == equationValue)
                             equation = GetEquationFromValue(equationValue);

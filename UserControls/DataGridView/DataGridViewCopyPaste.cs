@@ -29,7 +29,7 @@ namespace UserControls
         private string _xColName;
         private bool _showErrorMsg;
         private bool _pasteSplitsOnTabOnly;
-        private Control _editControl;
+        private TextBox _editControl;
         private int _autocompleteMenuColumn;
         //
         private ContextMenuStrip cmsCopyPaste;
@@ -353,8 +353,11 @@ namespace UserControls
         }
         private void EditControl_TextChanged(object sender, EventArgs e)
         {
-            autocompleteMenu.Enabled = _editControl != null && _editControl.Text.Trim().Length > 0 &&
-                                       _editControl.Text.Trim()[0] == '=';
+            // The column given to the menu holds equations, whatever its type is
+            Type valueType = _autocompleteMenuColumn == -1 ? CurrentCell?.ValueType : typeof(EquationString);
+            autocompleteMenu.Enabled = _editControl != null &&
+                                       EquationText.CanContinueWithName(_editControl.Text, _editControl.SelectionStart,
+                                                                        valueType);
         }
 
 

@@ -202,8 +202,9 @@ namespace UserControls
         }
         private void EditControl_TextChanged(object sender, EventArgs e)
         {
-            autocompleteMenu.Enabled = _editControl != null && _editControl.Text.Trim().Length > 0 &&
-                                       _editControl.Text.Trim()[0] == '=';
+            autocompleteMenu.Enabled = _editControl != null &&
+                                       EquationText.CanContinueWithName(_editControl.Text, _editControl.SelectionStart,
+                                                                        SelectedGridItem?.PropertyDescriptor?.PropertyType);
         }
         private void EditControl_PreviewKeyDown(object sender, PreviewKeyDownEventArgs e)
         {

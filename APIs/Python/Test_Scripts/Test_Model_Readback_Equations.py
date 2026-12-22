@@ -71,6 +71,31 @@ def test_equation_readback():
     check("phase_deg" not in value_names, "a load of a static step read back a phase: " + str(value_names))
 
 
+def test_equation_text():
+    # The model is in mm, so a unit that follows the whole equation is converted; a parameter is a plain number
+    pmx.model.parameters.add(PREFIX + "Q", "2 * 1.5")
+    check(pmx.model.parameters.get(PREFIX + "Q").value == 3, "the parameter equation was not evaluated")
+    loads = pmx.model.steps.get(PREFIX + "Step").loads
+    selection = pmx.create.selection_by_ids('femodel', 'nodes', 'nodes', [1])
+    name = PREFIX + "Q"
+    for number, (text, stored, value) in enumerate([
+            ("2 * 9 kN", "=2*9 kN", 18000), ("(2 + 3) kN", "=(2+3) kN", 5000), (name + " kN", "=" + name + " kN", 3000),
+            ("if(" + name + " > 1 and " + name + " < 5, 2, 3)", "=if(" + name + ">1 and " + name + "<5,2,3)", 2),
+            (name + "^2 kN", "=" + name + "^2 kN", 9000), (name + "! kN", "=" + name + "! kN", 6000)]):
+        load = loads.add_concentrated_force(PREFIX + "Text_" + str(number), selection, f1=text)
+        check(load.get_equations()['f1'] == stored, "the equation did not read back: " + str(load.get_equations()))
+        check(abs(load.get_value('f1') - value) < 1e-9 * value,
+              text + " was evaluated to " + str(load.get_value('f1')))
+    # A unit is used once, at the end
+    for text in ["2 kN + 3 kN", "(2 kN) * 3", "2 * 3 mm"]:
+        try:
+            loads.add_concentrated_force(PREFIX + "Bad", selection, f1=text)
+        except Exception as error:
+            check("f1" in str(error), "the refusal does not name the argument: " + str(error))
+        else:
+            raise Exception("TEST FAILED: the equation was accepted: " + text)
+
+
 def node_selection(ids):
     return pmx.create.selection_by_ids('femodel', 'nodes', 'nodes', ids)
 
@@ -283,6 +308,7 @@ def main():
     test_bulk_mesh_readback()
     test_material_readback()
     test_equation_readback()
+    test_equation_text()
     test_read_back_round_trips()
     test_script_context()
     clean()

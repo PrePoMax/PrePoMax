@@ -51,7 +51,11 @@ namespace CaeModel
             get { return _equation.Equation; }
             set
             {
-                if (value != null) CheckSelfReference(_name, value.Equation);
+                if (value != null)
+                {
+                    value = new EquationString(EquationText.AddEqualSign(value.Equation));
+                    CheckSelfReference(_name, value.Equation);
+                }
                 _equation.Equation = value;
             }
         }

@@ -38,6 +38,7 @@ namespace CaeGlobals
         private static List<string> _sortedDottedParameterNames = null;
         private static Dictionary<string, string> _bracketedEquations = null;
         private static Dictionary<string, object> _ncalcParameters = null;
+        [ThreadStatic] private static bool _equalSignRequired;
         public static OrderedDictionary<string, object> ExistingParameters
         {
             get { return _existingParameters; }
@@ -74,18 +75,68 @@ namespace CaeGlobals
             if (valueString.Length == 0 || valueString == "=") return 0;   // empty string -> 0
             if (!double.TryParse(valueString, out valueDouble))
             {
-                if (valueString.StartsWith("="))
+                // An equation can be entered without the equal sign
+                if (!valueString.StartsWith("="))
                 {
+                    if (_equalSignRequired) return ConvertToCurrentUnits(valueString);
+                    return ConvertWithEqualSign(ref valueString, x => ConvertFromString(x, ConvertToCurrentUnits));
+                }
+                else
+                {
+                    string unit;
                     valueString = valueString.Substring(1, valueString.Length - 1);
                     valueString = AddBracketsToSpecialParameterNames(valueString);
+                    EquationText.SplitUnit(valueString, out valueString, out unit);
                     //List<string> parameters = GetParameters(valueString);
                     Expression e = GetExpression(valueString);
                     valueDouble = ConvertToDouble(Evaluate(e));
+                    //
+                    if (unit != null) valueDouble = ConvertUnit(valueDouble, unit, ConvertToCurrentUnits);
                 }
-                else valueDouble = ConvertToCurrentUnits(valueString);
             }
             //
             return valueDouble;
+        }
+        static private double ConvertUnit(double value, string unit, Func<string, double> ConvertToCurrentUnits)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value)) return value;
+            //
+            string error = "'" + unit + "' is not a valid unit. A unit can be used only once, at the end of the equation.";
+            if (ConvertToCurrentUnits == null) throw new CaeException(error);
+            //
+            try
+            {
+                return ConvertToCurrentUnits(value.ToString("R") + " " + unit);
+            }
+            catch (Exception ex)
+            {
+                throw new CaeException(error + Environment.NewLine + ex.Message);
+            }
+        }
+        /// <summary>
+        /// Converts the text of a field. A text the field does not take as a value, a value with a unit or one of its
+        /// words is an equation, and gets the equal sign that marks it as one.
+        /// </summary>
+        static public T ConvertWithEqualSign<T>(ref string text, Func<string, T> convert)
+        {
+            if (text.TrimStart().StartsWith("=")) return convert(text);
+            //
+            bool equalSignRequired = _equalSignRequired;
+            try
+            {
+                _equalSignRequired = true;
+                return convert(text);
+            }
+            catch
+            {
+            }
+            finally
+            {
+                _equalSignRequired = equalSignRequired;
+            }
+            //
+            text = "=" + text.Trim();
+            return convert(text);
         }
         static public double SolveEquation(string valueString)
         {

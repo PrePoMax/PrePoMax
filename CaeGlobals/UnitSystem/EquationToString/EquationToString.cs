@@ -40,7 +40,7 @@ namespace CaeGlobals
             {
                 double result = Convert.ToDouble(ConvertFrom(context, culture, valueString));
                 string resultStr = (string)ConvertTo(context, culture, result, typeof(string));
-                if (valueString.Contains("=")) return valueString.Trim().Replace(" ", "") + "; (" + resultStr + ")";
+                if (valueString.Contains("=")) return EquationText.RemoveSpaces(valueString) + "; (" + resultStr + ")";
                 else return resultStr;
             }
             return ConvertTo(context, culture, value, destinationType);
@@ -56,7 +56,7 @@ namespace CaeGlobals
                     equation = valueString.Split(new string[] { ";" }, StringSplitOptions.RemoveEmptyEntries)[0];
                 else equation = valueString;
                 // Test the conversion
-                ConvertFrom(context, culture, equation);
+                MyNCalc.ConvertWithEqualSign(ref equation, x => ConvertFrom(context, culture, x));
                 // Return the equation
                 return new EquationString(equation);
             }
@@ -78,7 +78,7 @@ namespace CaeGlobals
                     //
                     if (equationString.IsEquation())
                     {
-                        string equation = equationString.Equation.Trim().Replace(" ", "");
+                        string equation = EquationText.RemoveSpaces(equationString.Equation);
                         if (addResult) return equation + "; (" + resultStr + ")";
                         else return equation;
                     }

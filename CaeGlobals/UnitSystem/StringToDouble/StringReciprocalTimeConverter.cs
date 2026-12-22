@@ -94,17 +94,18 @@ namespace CaeGlobals
         {
             try
             {
-                valueWithUnitString = valueWithUnitString.Trim().Replace(" ", "");
-                //
                 string[] tmp = valueWithUnitString.Split('/');
                 if (tmp.Length != 2) throw new FormatException(error);
+                // The unit is written as /s or as 1/s
+                string valueString = tmp[0].Trim();
+                if (valueString.EndsWith(" 1")) valueString = valueString.Substring(0, valueString.Length - 2);
                 //
                 double baseValue;
-                if (!double.TryParse(tmp[0], out baseValue)) throw new FormatException(error);
+                if (!double.TryParse(valueString, out baseValue)) throw new FormatException(error);
                 // NoUnit
                 if ((int)_durationUnit == MyUnit.NoUnit) return baseValue;
                 //
-                DurationUnit durationUnit = Duration.ParseUnit(tmp[1]);
+                DurationUnit durationUnit = Duration.ParseUnit(tmp[1].Trim());
                 Duration duration = Duration.From(1, durationUnit).ToUnit(_durationUnit);
                 //
                 double value = baseValue / duration.Value;

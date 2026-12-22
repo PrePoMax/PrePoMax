@@ -42,7 +42,7 @@ namespace PrePoMax.Forms
         public string Equation
         {
             get { return _equation; }
-            set { _equation = value == null ? "" : value.Trim(); }
+            set { _equation = value == null ? "" : EquationText.AddEqualSign(value); }
         }
         //
         [CategoryAttribute("Data")]

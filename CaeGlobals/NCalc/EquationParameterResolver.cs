@@ -120,7 +120,7 @@ namespace CaeGlobals
         {
             HashSet<string> usedNames = new HashSet<string>(comparer);
             if (equation == null) return usedNames;
-            equation = equation.Trim();
+            equation = EquationText.AddEqualSign(equation);
             if (!equation.StartsWith("=")) return usedNames;
             //
             equation = MyNCalc.AddBracketsToSpecialParameterNames(equation.Substring(1));
