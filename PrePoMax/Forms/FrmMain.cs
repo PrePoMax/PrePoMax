@@ -1048,6 +1048,13 @@ namespace PrePoMax
             if (IsHandleCreated && Visible) ActivateIfApplicationIsInForeground();
             _splash.CloseThreadSafe();
         }
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            base.OnDpiChanged(e);
+            //
+            UpdateVtkControlSize();
+            _viewportTextEditorFontPending = true;
+        }
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e);
