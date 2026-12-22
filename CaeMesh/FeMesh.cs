@@ -46,7 +46,7 @@ namespace CaeMesh
         [NonSerialized] private Dictionary<int, FeElement> _elements;               // Deep copy
         [NonSerialized] private Octree.PointOctree<int> _octree;                    // Deep copy
         [NonSerialized] private Dictionary<string, double[]> _partOffsets;          // Deep copy
-        [NonSerialized] private Dictionary<int, HashSet<int>> _nodeIdElementIds;    // Deep copy
+        [NonSerialized] private NodeElementConnectivity _nodeIdElementIds;          // Deep copy
         [NonSerialized] private DisassemblyExplodedViewCache _disassemblyExplodedViewCache;
         [NonSerialized] private Dictionary<int, FeNode> _nodesBeforeExplodedViewOffset;
         [NonSerialized] private Dictionary<string, double[]> _boundingBoxesBeforeExplodedViewOffset;
@@ -1147,18 +1147,8 @@ namespace CaeMesh
         // NodeId-ElementIds
         public void UpdateNodeIdElementIds()
         {
-            HashSet<int> elementIds;
-            Dictionary<int, HashSet<int>> nodeIdElementIds = new Dictionary<int, HashSet<int>>(_nodes.Count);
-            foreach (var entry in _elements)
-            {
-                foreach (var nodeId in entry.Value.NodeIds)
-                {
-                    if (nodeIdElementIds.TryGetValue(nodeId, out elementIds)) elementIds.Add(entry.Value.Id);
-                    else nodeIdElementIds.Add(nodeId, new HashSet<int>() { entry.Value.Id });
-                }
-            }
-            // Published whole, since a reader on another thread may make the map at the same time
-            _nodeIdElementIds = nodeIdElementIds;
+            // Publish the complete index, since two readers may build it at the same time.
+            _nodeIdElementIds = new NodeElementConnectivity(_elements, _nodes.Count, unassignedOnly: false);
         }
         // The map of the elements at every node is made again when it is next asked for
         public void ResetNodeIdElementIds()
@@ -1171,7 +1161,7 @@ namespace CaeMesh
             _nodes.EnsureCapacity(numOfNodes);
             _elements.EnsureCapacity(numOfElements);
         }
-        private Dictionary<int, HashSet<int>> GetNodeIdElementIds()
+        private NodeElementConnectivity GetNodeIdElementIds()
         {
             if (_nodeIdElementIds == null) UpdateNodeIdElementIds();
             return _nodeIdElementIds;
@@ -1252,13 +1242,10 @@ namespace CaeMesh
         }
         private FeElement2D GetShellElementAtNode(int nodeId, int partId)
         {
-            if (GetNodeIdElementIds().TryGetValue(nodeId, out HashSet<int> elementIds))
+            foreach (int elementId in GetNodeIdElementIds().GetElementIds(nodeId))
             {
-                foreach (int elementId in elementIds)
-                {
-                    if (_elements.TryGetValue(elementId, out FeElement element) &&
-                        element.PartId == partId && element is FeElement2D shellElement) return shellElement;
-                }
+                if (_elements.TryGetValue(elementId, out FeElement element) &&
+                    element.PartId == partId && element is FeElement2D shellElement) return shellElement;
             }
             return null;
         }
@@ -1911,23 +1898,13 @@ namespace CaeMesh
             Dictionary<int, HashSet<int>> existingPartNodeIds = new Dictionary<int, HashSet<int>>();
             Dictionary<int, List<int>> existingPartElementIds = new Dictionary<int, List<int>>();
             Dictionary<int, HashSet<Type>> existingPartElementTypes = new Dictionary<int, HashSet<Type>>();
-            Dictionary<int, List<FeElement>> nodeElements = null;
+            NodeElementConnectivity nodeElements = null;
             //
             foreach (var entry in _elements)
             {
                 element = entry.Value;
                 //
-                // Flood fill only visits elements without a part.
-                if (element.PartId == -1)
-                {
-                    if (nodeElements == null) nodeElements = new Dictionary<int, List<FeElement>>(_nodes.Count);
-                    foreach (var nodeId in element.NodeIds)
-                    {
-                        if (nodeElements.TryGetValue(nodeId, out var list)) list.Add(element);
-                        else nodeElements.Add(nodeId, new List<FeElement>() { element });
-                    }
-                }
-                else
+                if (element.PartId != -1)
                 {
                     existingPartIds.Add(element.PartId);
                     //
@@ -1961,14 +1938,15 @@ namespace CaeMesh
                 element = entry.Value;
                 if (element.PartId == -1)
                 {
+                    // Build once before assigning the first seed. Assigned elements cannot join a flood fill.
+                    if (nodeElements == null)
+                        nodeElements = new NodeElementConnectivity(_elements, _nodes.Count, unassignedOnly: true);
                     // Find new free partId
                     partId = 0;
                     do { partId++; } while (addedPartIds.Contains(partId) || existingPartIds.Contains(partId));
                     element.PartId = partId;    // set Part Id to the seed element of the Flood Fill
                     //
                     partNodeIds.Clear();
-                    partNodeIds.UnionWith(element.NodeIds);
-                    //
                     partElementIds.Clear();
                     partElementIds.Add(entry.Key);
                     //
@@ -2116,11 +2094,10 @@ namespace CaeMesh
             Array.Sort(partIds, partNames);
             _parts.SortKeysAs(partNames);
         }
-        private void FloodFill(FeElement element, int partId, Dictionary<int, List<FeElement>> nodeElements,
+        private void FloodFill(FeElement element, int partId, NodeElementConnectivity nodeElements,
                                ref HashSet<int> partNodeIds, ref List<int> partElementIds,
                                ref HashSet<Type> partElementTypes, HashSet<int> elementTypeSet)
         {
-            List<int> nodeIds = new List<int>();
             Queue<FeElement> neighbors = new Queue<FeElement>();
             neighbors.Enqueue(element);
             //
@@ -2131,21 +2108,22 @@ namespace CaeMesh
                 //
                 foreach (var nodeId in el.NodeIds)
                 {
-                    foreach (var currEl in nodeElements[nodeId])
+                    // The dimension and element set are fixed for the whole fill. Visit each node only once.
+                    if (!partNodeIds.Add(nodeId)) continue;
+                    foreach (int elementId in nodeElements[nodeId])
                     {
+                        FeElement currEl = _elements[elementId];
                         if (currEl.PartId == -1 && currEl.Dimension == element.Dimension && !(elementTypeSet != null &&
                             !elementTypeSet.Contains(currEl.Id)))
                         {
                             currEl.PartId = partId;
                             neighbors.Enqueue(currEl);
-                            nodeIds.AddRange(currEl.NodeIds);
                             partElementIds.Add(currEl.Id);
                             partElementTypes.Add(currEl.GetType());
                         }
                     }
                 }
             }
-            partNodeIds.UnionWith(nodeIds);
         }
         // Visualization
         public void ExtractPartVisualization(BasePart part, bool isCADPart, double edgeAngle)
@@ -6675,16 +6653,7 @@ namespace CaeMesh
                 entry.Key.RenumberVisualizationElements(oldIdNewId);
             }
             _visibilityCache = null;    // the part labels were renumbered
-            // Renumber node-element map
-            if (_nodeIdElementIds == null) return;
-            HashSet<int> newIds;
-            foreach (var entry in _nodeIdElementIds)
-            {
-                newIds = new HashSet<int>();
-                foreach (var elementId in entry.Value) newIds.Add(oldIdNewId[elementId]);
-                entry.Value.Clear();
-                entry.Value.UnionWith(newIds);
-            }
+            if (_nodeIdElementIds != null) UpdateNodeIdElementIds();
         }
         // A mesh of parts alone, as a mesh read for an import, whose ids are already those a renumbering from the
         // start id gives, as when it was renumbered ahead on another thread, keeps them
@@ -8124,12 +8093,15 @@ namespace CaeMesh
         {
             if (nodeIds == null) return null;
             //
-            Dictionary<int, HashSet<int>> nodeIdElementIds = GetNodeIdElementIds();
+            NodeElementConnectivity nodeIdElementIds = GetNodeIdElementIds();
             //
             HashSet<int> nodeIdsHash = new HashSet<int>(nodeIds);
             // Get possibly selected element ids
             HashSet<int> elementIds = new HashSet<int>();
-            foreach (var nodeId in nodeIds) elementIds.UnionWith(nodeIdElementIds[nodeId]);
+            foreach (int nodeId in nodeIds)
+            {
+                foreach (int elementId in nodeIdElementIds[nodeId]) elementIds.Add(elementId);
+            }
             // Create a collection to iterate through
             Dictionary<int, FeElement> elementsToIterate;
             if (elementIds.Count < _elements.Count / 10)
@@ -10508,7 +10480,7 @@ namespace CaeMesh
             HashSet<int> unreferenced = new HashSet<int>();
             foreach (var nodeId in possiblyUnrefNodeIds)
             {
-                if (!_nodeIdElementIds.ContainsKey(nodeId)) unreferenced.Add(nodeId);
+                if (_nodeIdElementIds.GetElementIds(nodeId).IsEmpty) unreferenced.Add(nodeId);
             }
             if (unreferenced.Count > 0)
             {
