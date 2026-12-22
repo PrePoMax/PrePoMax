@@ -217,13 +217,13 @@ namespace CaeResults
             //
             if (fileName != null && File.Exists(fileName))
             {
-                string[] lines = Tools.ReadAllLines(fileName, true);
+                if (!Tools.WaitForFileToUnlock(fileName, 5000)) return null;
                 //
                 Dictionary<string, string> hashSuffixFullNames = CalculixNameShortener.GetHashSuffixFullNames(fullNames);
                 Dictionary<string, string> repairedSetNames = new Dictionary<string, string>();
                 //
                 bool steadyStateDynamics;
-                var dataSetLinesList = SplitToDataSetLinesList(lines, repairedSetNames, out steadyStateDynamics);
+                var dataSetLinesList = ReadDataSetBlocks(fileName, repairedSetNames, out steadyStateDynamics);
                 Dictionary<string, string[]> componentNames = new Dictionary<string, string[]>();
                 //
                 int len;
@@ -244,8 +244,10 @@ namespace CaeResults
                 HistoryResults allHistoryResults = new HistoryResults("HistoryOutput");
                 HistoryResults frequencyHistoryOutput = new HistoryResults("HistoryOutput");
                 HistoryResults bucklingHistoryOutput = new HistoryResults("HistoryOutput");
-                foreach (var (fieldName, dataSetLines) in dataSetLinesList)
+                for (int blockIndex = 0; blockIndex < dataSetLinesList.Count; blockIndex++)
                 {
+                    var (fieldName, dataSetLines) = dataSetLinesList[blockIndex];
+                    dataSetLinesList[blockIndex] = default;
                     try
                     {
                         // Frequency
@@ -405,7 +407,7 @@ namespace CaeResults
             }
             return null;
         }
-        static private List<(string Name, string[] Lines)> SplitToDataSetLinesList(string[] lines,
+        static private List<(string Name, string[] Lines)> ReadDataSetBlocks(string fileName,
             Dictionary<string, string> repairedSetNames, out bool steadyStateDynamics)
         {
             // displacements (vx, vy, vz) for set DISP and time  0.1000000E+00
@@ -418,16 +420,22 @@ namespace CaeResults
             //         2030   1 -1.824212E-11 -1.000000E-01 -1.062898E-10 -6.614340E-11 -5.298272E-10  3.899325E-10
             //         2030   2 -2.853204E-09 -1.000000E-01 -3.195191E-11  1.074865E-09 -1.638492E-10 -3.539078E-10
             Dictionary<string, HashSet<string>> existingNames = new Dictionary<string, HashSet<string>>();
-            List<string> dataSet;
+            List<string> dataSet = new List<string>();
             List<(string Name, string[] Lines)> dataSets = new List<(string, string[])>();
-            //
-            string theName;
             steadyStateDynamics = false;
-            for (int i = 0; i < lines.Length; i++)
+            using FileStream stream = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using StreamReader reader = new StreamReader(stream, Encoding.UTF8, true, 16 * 4096);
+            string pending = null;
+            string line;
+            while ((line = pending ?? reader.ReadLine()) != null)
             {
-                if (lines[i].Length == 0) continue;
-                //
-                theName = GetFieldName(lines[i]);
+                pending = null;
+                line = line.TrimStart();
+                if (line.Length == 0) continue;
+                string theName = GetFieldName(line);
+                if (theName == null) continue;
+                dataSet.Clear();
+                dataSet.Add(line);
                 // Frequency
                 if (theName == _eigenvalueOutputKey ||
                     theName == _participationFactorsKey ||
@@ -437,127 +445,80 @@ namespace CaeResults
                     theName == _participationFactorsForFrequencyKey ||
                     // Complex
                     theName == _participationFactorsForModeKey ||
-                    theName == _modalAssuranceCriteriumKey)
+                    theName == _modalAssuranceCriteriumKey || theName == _bucklingFactorKey)
                 {
-                    if (!steadyStateDynamics &&
-                        lines[i].StartsWith(_participationFactorsForFrequencyKey, StringComparison.OrdinalIgnoreCase))
+                    if (line.StartsWith(_participationFactorsForFrequencyKey, StringComparison.OrdinalIgnoreCase))
                         steadyStateDynamics = true;
-                    //
-                    int emptyLinesCounter = 0;
-                    dataSet = new List<string> { lines[i] };
-                    i++;
-                    //
-                    while (i < lines.Length)
+                    int emptyLines = 0;
+                    while (emptyLines < 3 && (line = reader.ReadLine()) != null)
                     {
-                        if (lines[i].Length == 0) emptyLinesCounter++;
-                        else dataSet.Add(lines[i]);
-                        if (emptyLinesCounter == 3) break;  // must be here to prevent i++
-                        i++;
+                        line = line.TrimStart();
+                        if (line.Length == 0) emptyLines++;
+                        else dataSet.Add(line);
                     }
-                    //
-                    dataSets.Add((theName, dataSet.ToArray()));
                 }
-                // Complex frequency
                 else if (theName == _eigenmodeTurningDirectionKey)
                 {
-                    int emptyLinesCounter = 0;
-                    dataSet = new List<string> { lines[i] };
-                    i++;
-                    //
-                    while (i < lines.Length && emptyLinesCounter <= 4)
+                    int emptyLines = 0;
+                    while ((line = reader.ReadLine()) != null)
                     {
-                        if (GetFieldName(lines[i]) != null)
+                        line = line.TrimStart();
+                        if (GetFieldName(line) != null)
                         {
-                            i--;
+                            pending = line;
                             break;
                         }
-                        if (lines[i].Length == 0) emptyLinesCounter++;
-                        else dataSet.Add(lines[i]);
-                        i++;
-                    }
-                    //
-                    dataSets.Add((theName, dataSet.ToArray()));
-                }
-                // Buckling
-                else if (theName == _bucklingFactorKey)
-                {
-                    int emptyLinesCounter = 0;
-                    dataSet = new List<string> { lines[i] };
-                    i++;
-                    //
-                    while (i < lines.Length)
-                    {
-                        if (lines[i].Length == 0) emptyLinesCounter++;
-                        else dataSet.Add(lines[i]);
-                        if (emptyLinesCounter == 3) break;
-                        //
-                        i++;
-                    }
-                    //
-                    dataSets.Add((theName, dataSet.ToArray()));
-                }
-                // Contact statistics
-                else if (theName == HOFieldNames.StatisticsForSlaveSet)
-                {
-                    dataSet = new List<string>();
-                    for (int j = 0; j <= 8 && i < lines.Length; j++)
-                    {
-                        if (lines[i].Length != 0) dataSet.Add(lines[i]);
-                        i+=2;
-                    }
-                    // At the end reduce the i for 1 since it will be increased next time in the loop
-                    i--;
-                    //
-                    IEnumerable<string[]> repairedSets = RepairContactStatistics(dataSet.ToArray(), ref existingNames, repairedSetNames);
-                    //
-                    if (repairedSets != null)
-                    {
-                        foreach (string[] repaired in repairedSets) dataSets.Add((GetFieldName(repaired[0]), repaired));
-                    }
-                }
-                // Section statistics
-                else if (theName == HOFieldNames.StatisticsForSurfaceSet)
-                {
-                    dataSet = new List<string>();
-                    for (int j = 0; j <= 8 && i < lines.Length; j++)
-                    {
-                        if (lines[i].Length != 0) dataSet.Add(lines[i]);
-                        i += 2;
-                    }
-                    // At the end reduce the i for 1 since it will be increased next time in the loop
-                    i--;
-                    IEnumerable<string[]> repairedSets = RepairSectionStatistics(dataSet.ToArray(), ref existingNames, repairedSetNames);
-                    //
-                    if (repairedSets != null)
-                    {
-                        foreach (string[] repaired in repairedSets) dataSets.Add((GetFieldName(repaired[0]), repaired));
-                    }
-                }
-                else if (theName != null)
-                {
-                    dataSet = new List<string> { lines[i] };
-                    i++;
-                    //
-                    if (theName == _stepKey || theName == _incrementKey || theName == _eigenvalueNumberKey) { }
-                    else
-                    {
-                        while (i < lines.Length && lines[i].Length == 0) i++;    // skip empty lines
-                        //
-                        while (i < lines.Length)
+                        if (line.Length != 0) dataSet.Add(line);
+                        else if (++emptyLines == 5)
                         {
-                            if (lines[i].Length == 0 || lines[i].Contains("time")) break;    // last line is empty
-                            else dataSet.Add(lines[i]);
-                            //
-                            i++;
+                            reader.ReadLine();
+                            break;
                         }
-                        //
+                    }
+                }
+                else if (theName == HOFieldNames.StatisticsForSlaveSet || theName == HOFieldNames.StatisticsForSurfaceSet)
+                {
+                    // Nine records, each followed by a separator.
+                    reader.ReadLine();
+                    for (int j = 1; j < 9 && (line = reader.ReadLine()) != null; j++)
+                    {
+                        line = line.TrimStart();
+                        if (line.Length != 0) dataSet.Add(line);
+                        reader.ReadLine();
+                    }
+                    List<string[]> repairedSets = theName == HOFieldNames.StatisticsForSlaveSet ?
+                        RepairContactStatistics(dataSet.ToArray(), ref existingNames, repairedSetNames) :
+                        RepairSectionStatistics(dataSet.ToArray(), ref existingNames, repairedSetNames);
+                    if (repairedSets != null)
+                    {
+                        foreach (string[] repaired in repairedSets) dataSets.Add((GetFieldName(repaired[0]), repaired));
+                    }
+                    continue;
+                }
+                else if (theName == _stepKey || theName == _incrementKey || theName == _eigenvalueNumberKey)
+                {
+                    reader.ReadLine();
+                }
+                else
+                {
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        if (line.AsSpan().TrimStart().IsEmpty)
+                        {
+                            if (dataSet.Count == 1) continue;
+                            break;
+                        }
+                        if (line.Contains("time")) break;
+                        // Numeric rows are trimmed as spans during parsing.
+                        dataSet.Add(line);
                     }
                     string[] block = dataSet.ToArray();
                     Repair(theName, block);
                     dataSets.Add((theName, block));
+                    continue;
                 }
+                dataSets.Add((theName, dataSet.ToArray()));
             }
-            //
             return dataSets;
         }
         static private List<string[]> RepairContactStatistics(string[] lines, ref Dictionary<string, HashSet<string>> existingNames,
@@ -911,7 +872,7 @@ namespace CaeResults
             for (int i = 1; i < lines.Length; i++)
             {
                 start = lines[i].IndexOf("_sh");
-                if (start > 0) lines[i] = lines[i].Substring(0, start);
+                if (start > 0 && !lines[i].AsSpan(0, start).IsWhiteSpace()) lines[i] = lines[i].Substring(0, start);
             }
         }
         static private string GetFullSetName(string setName, Dictionary<string, string> hashSuffixFullNames)
@@ -1390,6 +1351,17 @@ namespace CaeResults
                 }
                 //
                 dataSet.Locals = new bool[rowCount];
+                int width = dataSet.ComponentNames.Length;
+                if (rowCount > 0 && width > 0 && width < 16 && rowCount <= Array.MaxLength / width)
+                {
+                    double[] packed = new double[rowCount * width];
+                    if (TryParseBlock(dataSetLines, width, relativeContact, dataSet.Locals, packed))
+                    {
+                        dataSet.PackedValues = packed;
+                        return dataSet;
+                    }
+                }
+                // Unusual widths and incomplete contact rows need the original variable-length representation.
                 dataSet.Values = new double[rowCount][];
                 int count = 0;
                 for (int i = 1; i < dataSetLines.Length; i++)
@@ -1428,8 +1400,26 @@ namespace CaeResults
             // Element -1, face S1 and the smallest positive values indicate missing contact output.
             return new double[] { -1, 1, double.Epsilon, double.Epsilon, double.Epsilon };
         }
+        static private bool TryParseBlock(string[] lines, int width, bool relativeContact, bool[] locals, double[] packed)
+        {
+            Span<System.Range> columns = stackalloc System.Range[17];
+            for (int i = 0; i < locals.Length; i++)
+            {
+                ReadOnlySpan<char> line = lines[i + 1].AsSpan().TrimStart();
+                int count = line.Split(columns, ' ', StringSplitOptions.RemoveEmptyEntries);
+                if (count == width + 1 && line[columns[width]].Equals("L", StringComparison.OrdinalIgnoreCase))
+                    locals[i] = true;
+                else if (count != width) return false;
+                int start = i * width;
+                for (int j = 0; j < width; j++) packed[start + j] = ParseStringToDouble(line[columns[j]]);
+                if (relativeContact && (width != 5 || double.IsNaN(packed[start]) || double.IsNaN(packed[start + 1])))
+                    return false;
+            }
+            return true;
+        }
         static private double[] ParseValues(ReadOnlySpan<char> line, bool allowLocal, out bool local)
         {
+            line = line.TrimStart();
             Span<System.Range> columns = stackalloc System.Range[16];
             int count = line.Split(columns, ' ', StringSplitOptions.RemoveEmptyEntries);
             if (count == columns.Length)
@@ -1457,10 +1447,21 @@ namespace CaeResults
             if (double.TryParse(repaired.Slice(0, text.Length + 1), out value)) return value;
             return double.NaN;
         }
-        static private HistoryResults GetHistoryOutput(IEnumerable<DatDataSet> dataSets,
+        static private HistoryResults GetHistoryOutput(List<DatDataSet> dataSets,
                                                        Dictionary<string, string> hashSuffixFullNames, bool axisymmetric,
                                                        FeMesh axisymmetricModelMesh, List<string> unscaledSectionMessages)
         {
+            // Estimate the sample count from blocks with the same shape. Only reserve storage for the first
+            // block of a field so that changing contact faces cannot multiply the reservation at every increment.
+            var blockCounts = new Dictionary<(string Field, string Set, int Rows, int Width), int>();
+            foreach (var block in dataSets)
+            {
+                if (block.PackedValues == null) continue;
+                var key = (block.FieldName, block.SetName, block.Locals.Length, block.ComponentNames.Length);
+                blockCounts.TryGetValue(key, out int count);
+                blockCounts[key] = count + 1;
+            }
+            //
             Dictionary<string, double> sectionPrintFactors = new Dictionary<string, double>();
             HistoryResults historyOutput = new HistoryResults("HistoryOutput");
             HistoryResultSet set;
@@ -1474,7 +1475,6 @@ namespace CaeResults
             HashSet<HistoryResultEntries> toAverage = new HashSet<HistoryResultEntries>();
             double time;
             double factor;
-            double[] values;
             //
             foreach (var dataSet in dataSets)
             {
@@ -1494,12 +1494,16 @@ namespace CaeResults
                     historyOutput.Sets.Add(set.Name, set);
                 }
                 // Get or create a field
+                int samples = 0;
                 if (!set.Fields.TryGetValue(repairedDataSet.FieldName, out field))
                 {
+                    if (dataSet.PackedValues != null)
+                        samples = blockCounts[(dataSet.FieldName, dataSet.SetName, dataSet.Locals.Length,
+                                               dataSet.ComponentNames.Length)];
                     field = new HistoryResultField(repairedDataSet.FieldName);
                     set.Fields.Add(field.Name, field);
                 }
-                if (repairedDataSet.Values.Length == 0) continue;
+                if (repairedDataSet.Locals.Length == 0) continue;
                 bool sumFaces = _contactFaceSumFieldNames.Contains(field.Name);
                 bool averageFaces = field.Name == HOFieldNames.RelativeContactDisplacement ||
                                     field.Name == HOFieldNames.ContactStress;
@@ -1521,14 +1525,14 @@ namespace CaeResults
                 // Repeated increments usually list the same nodes or integration points in the same order.
                 if (offset > 0)
                 {
-                    if (rowNames.Length < repairedDataSet.Values.Length)
-                        rowNames = new (long, long, string)[Math.Max(repairedDataSet.Values.Length, rowNames.Length * 2)];
+                    if (rowNames.Length < repairedDataSet.Locals.Length)
+                        rowNames = new (long, long, string)[Math.Max(repairedDataSet.Locals.Length, rowNames.Length * 2)];
                     else if (previousOffset != offset) Array.Clear(rowNames);
                     previousOffset = offset;
                 }
-                for (int i = 0; i < repairedDataSet.Values.Length; i++)
+                for (int i = 0; i < repairedDataSet.Locals.Length; i++)
                 {
-                    values = repairedDataSet.Values[i];
+                    ReadOnlySpan<double> values = repairedDataSet.GetRow(i);
                     string valueId = null;
                     if (offset > 0)
                     {
@@ -1550,7 +1554,8 @@ namespace CaeResults
                             string name = names[j + offset];
                             if (!field.Components.TryGetValue(name, out HistoryResultComponent column))
                             {
-                                column = new HistoryResultComponent(name);
+                                int capacity = offset > 0 && !checkTime ? repairedDataSet.Locals.Length : 0;
+                                column = new HistoryResultComponent(name, capacity);
                                 field.Components.Add(column.Name, column);
                             }
                             double scale = surfaceLoads && _axisymmetricMomentComponentNames.Contains(column.Name) ?
@@ -1563,6 +1568,12 @@ namespace CaeResults
                         if (!component.Entries.TryGetValue(id, out entries))
                         {
                             entries = new HistoryResultEntries(id, repairedDataSet.Locals[i]);
+                            if (samples > 4)
+                            {
+                                entries.Time.Capacity = samples;
+                                entries.Values.Capacity = samples;
+                                entries.Count.Capacity = samples;
+                            }
                             component.Entries.Add(entries.Name, entries);
                         }
                         if (checkTime && entries.Time.Count > 0 &&

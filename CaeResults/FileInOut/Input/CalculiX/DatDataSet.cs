@@ -26,11 +26,16 @@ namespace CaeResults
         public string BaseSetName;
         public string[] ComponentNames;
         public bool[] Locals;
-        /// <summary>
-        /// ComponentNames [0 ... num. of ids/values][0...num. of components] -> value
-        /// </summary>
+        // Standard blocks have one value per component. Irregular rows retain their individual lengths.
+        public double[] PackedValues;
         public double[][] Values;
 
+        public ReadOnlySpan<double> GetRow(int index)
+        {
+            if (PackedValues == null) return Values[index];
+            int width = ComponentNames.Length;
+            return PackedValues.AsSpan(index * width, width);
+        }
         public (string Field, string Set, int Step, int Increment, long TimeBits) GetKey()
         {
             long timeBits = BitConverter.DoubleToInt64Bits(double.IsNaN(Time) ? double.NaN : Time);

@@ -35,12 +35,16 @@ namespace CaeResults
 
         // Constructor                                                                                                              
         public HistoryResultComponent(string name)
+            : this(name, 0)
+        {
+        }
+        internal HistoryResultComponent(string name, int capacity)
             : base()
         {
             _checkName = false;
             _name = name;
             _unit = null;
-            _entries = new CaeGlobals.OrderedDictionary<string, HistoryResultEntries>("Entries");
+            _entries = new CaeGlobals.OrderedDictionary<string, HistoryResultEntries>("Entries", capacity);
         }
         public HistoryResultComponent(SerializationInfo info, StreamingContext context)
             : base(info, context)
