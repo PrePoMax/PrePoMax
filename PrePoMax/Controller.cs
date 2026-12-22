@@ -18440,31 +18440,35 @@ namespace PrePoMax
         }
         public void ActivateDeactivateModelPart(string partName, bool active)
         {
+            ActivateDeactivateModelParts(new string[] { partName }, active);
+        }
+        private void ActivateDeactivateModelParts(string[] partNames, bool active)
+        {
             BeforeHideShow();
-            //
-            BasePart part;
-            if (_model.Mesh.Parts.TryGetValue(partName, out part))
+            FeMesh mesh = _model.Mesh;
+            List<BasePart> parts = new List<BasePart>();
+            List<string> show = new List<string>();
+            List<string> hide = new List<string>();
+            foreach (string name in partNames)
             {
+                if (!mesh.Parts.TryGetValue(name, out BasePart part)) continue;
                 part.Active = active;
-                //
-                UpdateGeometryBasedItems(false, true, _model.Mesh.GetInactiveNodeIds());
-                //
-                //_model.Mesh.UpdateMeshEntities();
-                //
-                _form.UpdateTreeNode(ViewGeometryModelResults.Model, partName, part, null);
-                //
-                FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
-                //
-                if (active && part.Visible) _form.ShowActors(new string[] { partName }, false);
-                else _form.HideActors(new string[] { partName }, false);
-                //
-                AnnotateWithColorLegend();
-                //
-                FeModelUpdate(UpdateType.RedrawSymbols);
-                // Annotations
-                _annotations.DrawAnnotations();
-                if (_currentView == ViewGeometryModelResults.Model) RedrawItemIds();
+                parts.Add(part);
+                if (active && part.Visible) show.Add(part.Name);
+                else hide.Add(part.Name);
             }
+            if (parts.Count == 0) return;
+            // Resolve selections against the final part state. Surface creation also builds internal node sets.
+            UpdateGeometryBasedItems(false, true, mesh.GetInactiveNodeIds());
+            foreach (BasePart part in parts) _form.UpdateTreeNode(ViewGeometryModelResults.Model, part.Name, part, null);
+            FeModelUpdate(UpdateType.Check);
+            //
+            if (show.Count > 0) _form.ShowActors(show.ToArray(), false);
+            if (hide.Count > 0) _form.HideActors(hide.ToArray(), false);
+            AnnotateWithColorLegend();
+            FeModelUpdate(UpdateType.RedrawSymbols);
+            _annotations.DrawAnnotations();
+            if (_currentView == ViewGeometryModelResults.Model) RedrawItemIds();
         }
         public int[] RemoveModelParts(string[] partNames, bool invalidate, bool removeForRemeshing)
         {
@@ -26516,6 +26520,12 @@ namespace PrePoMax
         {
             UpdateTreeInOneStep(() =>
             {
+                // Keep the command order for mixed selections.
+                if (items.Length > 0 && items.All(item => item is MeshPart))
+                {
+                    ActivateDeactivateModelParts(items.Select(item => item.Name).ToArray(), activate);
+                    return;
+                }
                 int count = 0;
                 foreach (var item in items)
                 {

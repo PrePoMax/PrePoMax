@@ -169,6 +169,15 @@ def test_model_parts():
     parts.translate(name, [10, 0, 0], 1)
     check(len(parts) == count_before + 1, "the translated copy was not created")
     created = [n for n in parts.get_names() if n != name]
+    # Reactivating a group must respect the visibility of each part.
+    parts.hide(created)
+    group = [name] + created
+    parts.deactivate(group)
+    check(all(not parts[n].active for n in group), "the group was not deactivated")
+    parts.activate(group)
+    check(all(parts[n].active for n in group), "the group was not reactivated")
+    check(parts[name].visible and all(not parts[n].visible for n in created),
+          "reactivating the group changed its part visibility")
     parts.remove(created)
     check(len(parts) == count_before, "the copy was not removed")
     # The name, the colour and the element types are replaced in one call, which is what one part
