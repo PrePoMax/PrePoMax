@@ -8,13 +8,19 @@
 // Contributors:
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using UnitsNet;
 using UnitsNet.Units;
 using NCalc;
+using NCalc.Exceptions;
+using NCalc.Factories;
+using NCalc.Handlers;
+using NCalc.Visitors;
 using System.Text.RegularExpressions;
 using System.Reflection;
 
@@ -41,6 +47,22 @@ namespace CaeGlobals
         public static Func<int, int, double> DistX;
         public static Func<int, int, double> DistY;
         public static Func<int, int, double> DistZ;
+        private const int _maxNumberOfLogicalExpressions = 10000;
+        private static readonly ConcurrentDictionary<string, LogicalExpression> _logicalExpressions =
+            new ConcurrentDictionary<string, LogicalExpression>();
+        private static readonly ExpressionConfiguration _configuration =
+            ExpressionConfiguration.FromOptions(ExpressionOptions.IgnoreCaseAtBuiltInFunctions);
+        private static readonly ExpressionConfiguration _arrayConfiguration =
+            ExpressionConfiguration.FromOptions(ExpressionOptions.IgnoreCaseAtBuiltInFunctions |
+                                                ExpressionOptions.IterateParameters);
+        private static readonly Dictionary<string, ExpressionFunction> _functions =
+            new Dictionary<string, ExpressionFunction>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "Dist", args => GetDistance("Dist", Dist, args) },
+                { "DistX", args => GetDistance("DistX", DistX, args) },
+                { "DistY", args => GetDistance("DistY", DistY, args) },
+                { "DistZ", args => GetDistance("DistZ", DistZ, args) }
+            };
 
 
         // Methods                                                                                                                  
@@ -58,24 +80,7 @@ namespace CaeGlobals
                     valueString = AddBracketsToSpecialParameterNames(valueString);
                     //List<string> parameters = GetParameters(valueString);
                     Expression e = GetExpression(valueString);
-                    if (!e.HasErrors())
-                    {
-                        object result = e.Evaluate();
-                        if (result is bool bl) valueDouble = bl ? 1 : 0;
-                        else if (result is byte byt) valueDouble = byt;
-                        else if (result is decimal dec) valueDouble = (double)dec;
-                        else if (result is int i) valueDouble = i;
-                        else if (result is float f) valueDouble = f;
-                        else if (result is double d) valueDouble = d;
-                        else
-                        {
-                            double.TryParse(result.ToString(), out valueDouble);
-                        }
-                    }
-                    else
-                    {
-                        throw new CaeException("Equation error:" + Environment.NewLine + e.Error);
-                    }
+                    valueDouble = ConvertToDouble(Evaluate(e));
                 }
                 else valueDouble = ConvertToCurrentUnits(valueString);
             }
@@ -95,24 +100,7 @@ namespace CaeGlobals
                     valueString = valueString.Substring(1, valueString.Length - 1);
                     valueString = AddBracketsToSpecialParameterNames(valueString);
                     Expression e = GetExpression(valueString);
-                    if (!e.HasErrors())
-                    {
-                        object result = e.Evaluate();
-                        if (result is bool bl) valueDouble = bl ? 1 : 0;
-                        else if (result is byte byt) valueDouble = byt;
-                        else if (result is decimal dec) valueDouble = (double)dec;
-                        else if (result is int i) valueDouble = i;
-                        else if (result is float f) valueDouble = f;
-                        else if (result is double d) valueDouble = d;
-                        else
-                        {
-                            double.TryParse(result.ToString(), out valueDouble);
-                        }
-                    }
-                    else
-                    {
-                        throw new CaeException("Equation error:" + Environment.NewLine + e.Error);
-                    }
+                    valueDouble = ConvertToDouble(Evaluate(e));
                 }
                 else throw new CaeException("Equation error:" + Environment.NewLine + "Equation must start with = sign.");
             }
@@ -134,43 +122,19 @@ namespace CaeGlobals
                 equation = AddBracketsToSpecialParameterNames(equation);
                 //
                 Expression e = GetArrayExpression(equation);
-                if (!e.HasErrors())
+                object result = Evaluate(e);
+                if (result is List<object> list)
                 {
-                    object result = e.Evaluate();
-                    if (result is List<object> list)
+                    // Array equation
+                    if (list.Count > 0)
                     {
-                        // Array equation
-                        if (list.Count > 0)
-                        {
-                            int count = 0;
-                            values = new double[list.Count];
-                            foreach (var obj in list)
-                            {
-                                if (obj is bool bl) values[count++] = bl ? 1 : 0;
-                                else if (obj is byte byt) values[count++] = byt;
-                                else if (obj is decimal dec) values[count++] = (double)dec;
-                                else if (obj is int i) values[count++] = i;
-                                else if (obj is float f) values[count++] = f;
-                                else if (obj is double d) values[count++] = d;
-                                else count++;
-                            }
-                        }
-                        // Scalar equation
-                        else
-                        {
-                            double value = ConvertFromString(scalarEquation, null);
-                            return new double[] { value };
-                        }
+                        values = new double[list.Count];
+                        for (int i = 0; i < values.Length; i++) values[i] = ConvertToDouble(list[i]);
                     }
-                    else
-                    {
-                        throw new CaeException("Equation error:" + Environment.NewLine + "Equation return type unrecognized.");
-                    }
+                    // Scalar equation
+                    else values = new double[] { ConvertFromString(scalarEquation, null) };
                 }
-                else
-                {
-                    throw new CaeException("Equation error:" + Environment.NewLine + e.Error);
-                }
+                else values = new double[] { ConvertToDouble(result) };
             }
             else throw new CaeException("Equation error:" + Environment.NewLine + "Equation must start with = sign.");
             //
@@ -192,16 +156,10 @@ namespace CaeGlobals
                     {
                         equation = equation.Substring(1, equation.Length - 1);
                         equation = AddBracketsToSpecialParameterNames(equation);
-                        Expression e = GetExpression(equation);
                         parameterNames = GetParameters(equation);
                         //
-                        if (!e.HasErrors())
-                        {
-                            object result = e.Evaluate();
-                        }
-                        return e.HasErrors();
+                        ConvertToDouble(Evaluate(GetExpression(equation)));
                     }
-                    else return false;
                 }
                 //
                 return false;
@@ -214,37 +172,85 @@ namespace CaeGlobals
         //
         static public Expression GetExpression(string expression)
         {
-            Expression e = new Expression(expression, EvaluateOptions.IgnoreCase);
-            e.Parameters = GetNCalcParameters();
-            AddFunctionsToExpression(e);
-            ConvertIntegersToDoubles(e);
-            return e;
+            return new Expression(GetLogicalExpression(expression), _configuration,
+                                  new ExpressionContext(GetNCalcParameters(), null, _functions), CultureInfo.InvariantCulture);
         }
         static public Expression GetArrayExpression(string expression)
         {
             // IterateParameters writes the current value of each enumerated parameter back into
             // Parameters, so this must not be given the shared dictionary
-            Expression e = new Expression(expression, EvaluateOptions.IgnoreCase | EvaluateOptions.IterateParameters);
-            AddParametersToExpression(e);
-            AddFunctionsToExpression(e);
-            ConvertIntegersToDoubles(e);
-            return e;
+            Dictionary<string, object> parameters = new Dictionary<string, object>(GetNCalcParameters());
+            return new Expression(GetLogicalExpression(expression), _arrayConfiguration,
+                                  new ExpressionContext(parameters, null, _functions), CultureInfo.InvariantCulture);
         }
-        static private void ConvertIntegersToDoubles(Expression e)
+        static private LogicalExpression GetLogicalExpression(string expression)
         {
-            // HasErrors parses the equation; an equation with errors keeps them for its caller to report
-            if (!e.HasErrors()) e.ParsedExpression.Accept(new IntegerToDoubleVisitor());
-        }
-        static private void AddParametersToExpression(Expression e)
-        {
-            // Add constants
-            e.Parameters.Add("pi", Math.PI);
-            e.Parameters.Add("Pi", Math.PI);
+            // A parsed equation depends only on its text. The cache of NCalc cannot be used, since the integers of
+            // a parsed equation are changed
+            LogicalExpression logicalExpression;
+            if (_logicalExpressions.TryGetValue(expression, out logicalExpression)) return logicalExpression;
             //
-            if (_existingParameters != null)
+            try
             {
-                foreach (var entry in _existingParameters) e.Parameters.Add(entry.Key, entry.Value);
+                logicalExpression = ParseExpression(expression);
+                logicalExpression.Accept(new IntegerToDoubleVisitor());
             }
+            catch (Exception ex)
+            {
+                throw new CaeException("Equation error:" + Environment.NewLine + ex.Message);
+            }
+            //
+            if (_logicalExpressions.Count >= _maxNumberOfLogicalExpressions) _logicalExpressions.Clear();
+            _logicalExpressions[expression] = logicalExpression;
+            return logicalExpression;
+        }
+        static private LogicalExpression ParseExpression(string expression)
+        {
+            string powerExpression = EquationPower.Convert(expression);
+            try
+            {
+                return LogicalExpressionFactory.Create(powerExpression, _configuration.Parsing, CultureInfo.InvariantCulture);
+            }
+            catch when (powerExpression != expression)
+            {
+                // The position in the error must be the position in the equation of the user
+                LogicalExpressionFactory.Create(expression, _configuration.Parsing, CultureInfo.InvariantCulture);
+                throw;
+            }
+        }
+        static private object Evaluate(Expression e)
+        {
+            try
+            {
+                return e.Evaluate();
+            }
+            catch (NCalcEvaluationException ex) when (ex.InnerException is InvalidCastException)
+            {
+                // NCalc hides the reason in the inner exception
+                throw new CaeException("Equation error:" + Environment.NewLine + ex.InnerException.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // The message of NCalc gives only the operation and the types: True * 2: Boolean, Double
+                throw new CaeException("Equation error:" + Environment.NewLine + "The operator cannot be used on these values: " +
+                                       ex.Message);
+            }
+        }
+        static private double ConvertToDouble(object value)
+        {
+            if (value == null) throw new CaeException("Equation error:" + Environment.NewLine + "The equation has no value.");
+            //
+            TypeCode typeCode = Convert.GetTypeCode(value);
+            // Adding a zero turns -0 into 0
+            if (typeCode == TypeCode.Boolean || (typeCode >= TypeCode.SByte && typeCode <= TypeCode.Decimal))
+                return Convert.ToDouble(value) + 0.0;
+            // A list: (1,2)
+            if (typeCode == TypeCode.Object)
+                throw new CaeException("Equation error:" + Environment.NewLine + "The value of the equation is not a number.");
+            //
+            double valueDouble;
+            double.TryParse(value.ToString(), out valueDouble);
+            return valueDouble;
         }
         /// <summary>
         /// Sets the value of a single parameter. Writing to ExistingParameters directly leaves the
@@ -294,31 +300,16 @@ namespace CaeGlobals
             _ncalcParameters["pi"] = Math.PI;
             _ncalcParameters["Pi"] = Math.PI;
         }
-        static private void AddFunctionsToExpression(Expression e)
-        {
-            e.EvaluateFunction += ExtensionFunctions;
-        }
         static public HashSet<string> GetParameters(string expression)
         {
-            HashSet<string> parameters = new HashSet<string>();
-            Expression e = new Expression(expression);
-            //
-            e.EvaluateFunction += delegate (string name, FunctionArgs args) {
-                args.EvaluateParameters();
-                args.Result = 0;
-            };
-            e.EvaluateParameter += delegate (string name, ParameterArgs args) {
-                parameters.Add(name);
-                args.Result = 0;
-            };
             try
             {
-                e.Evaluate();
+                return new HashSet<string>(GetLogicalExpression(expression).Accept(new ParameterExtractionVisitor()));
             }
             catch
             {
+                return new HashSet<string>();
             }
-            return parameters;
         }
         //
         static public string AddBracketsToSpecialParameterNames(string expr)
@@ -409,93 +400,15 @@ namespace CaeGlobals
                                   "If(^, , )" };
         }
         // User functions
-        private static void ExtensionFunctions(string name, FunctionArgs functionArgs)
+        private static object GetDistance(string name, Func<int, int, double> distance, FunctionData args)
         {
-            if (name.ToLower() == "ln")
-            {
-                double param1 = EvaluateArgument(functionArgs.Parameters[0]);
-                //
-                functionArgs.Result = (double)Math.Log(param1, Math.E);
-            }
-            // NCalc returns Abs as a decimal, which cannot be combined with a double and is limited to 1e-28 - 7.9e28
-            else if (name.ToLower() == "abs")
-            {
-                if (functionArgs.Parameters.Length != 1)
-                    throw new ArgumentException("Abs() requires one parameter: Abs(Value).");
-                double param1 = EvaluateArgument(functionArgs.Parameters[0]);
-                //
-                functionArgs.Result = Math.Abs(param1);
-            }
-            // NCalc converts the second argument of Max and Min to the type of the first one, so an integer
-            // first argument rounds the second one: Max(0, 0.7) = 1
-            else if (name.ToLower() == "max")
-            {
-                if (functionArgs.Parameters.Length != 2)
-                    throw new ArgumentException("Max() requires two parameters: Max(Value1, Value2).");
-                double param1 = EvaluateArgument(functionArgs.Parameters[0]);
-                double param2 = EvaluateArgument(functionArgs.Parameters[1]);
-                //
-                functionArgs.Result = Math.Max(param1, param2);
-            }
-            else if (name.ToLower() == "min")
-            {
-                if (functionArgs.Parameters.Length != 2)
-                    throw new ArgumentException("Min() requires two parameters: Min(Value1, Value2).");
-                double param1 = EvaluateArgument(functionArgs.Parameters[0]);
-                double param2 = EvaluateArgument(functionArgs.Parameters[1]);
-                //
-                functionArgs.Result = Math.Min(param1, param2);
-            }
-            else if (name.ToLower() == "dist")
-            {
-                if (functionArgs.Parameters.Length != 2)
-                    throw new ArgumentException("Dist() requires two parameters: Dist(NodeId1, NodeId2).");
-                int id1 = Convert.ToInt32(EvaluateArgument(functionArgs.Parameters[0]));
-                int id2 = Convert.ToInt32(EvaluateArgument(functionArgs.Parameters[1]));
-                //
-                if (Dist != null) functionArgs.Result = Dist(id1, id2);
-                else functionArgs.Result = double.NaN;
-            }
-            else if (name.ToLower() == "distx")
-            {
-                if (functionArgs.Parameters.Length != 2)
-                    throw new ArgumentException("DistX() requires two parameters: DistX(NodeId1, NodeId2).");
-                int id1 = Convert.ToInt32(EvaluateArgument(functionArgs.Parameters[0]));
-                int id2 = Convert.ToInt32(EvaluateArgument(functionArgs.Parameters[1]));
-                //
-                if (DistX != null) functionArgs.Result = DistX(id1, id2);
-                else functionArgs.Result = double.NaN;
-            }
-            else if (name.ToLower() == "disty")
-            {
-                if (functionArgs.Parameters.Length != 2)
-                    throw new ArgumentException("DistY() requires two parameters: DistY(NodeId1, NodeId2).");
-                int id1 = Convert.ToInt32(EvaluateArgument(functionArgs.Parameters[0]));
-                int id2 = Convert.ToInt32(EvaluateArgument(functionArgs.Parameters[1]));
-                //
-                if (DistY != null) functionArgs.Result = DistY(id1, id2);
-                else functionArgs.Result = double.NaN;
-            }
-            else if (name.ToLower() == "distz")
-            {
-                if (functionArgs.Parameters.Length != 2)
-                    throw new ArgumentException("DistZ() requires two parameters: DistZ(NodeId1, NodeId2).");
-                int id1 = Convert.ToInt32(EvaluateArgument(functionArgs.Parameters[0]));
-                int id2 = Convert.ToInt32(EvaluateArgument(functionArgs.Parameters[1]));
-                //
-                if (DistZ != null) functionArgs.Result = DistZ(id1, id2);
-                else functionArgs.Result = double.NaN;
-            }
-        }
-        private static double EvaluateArgument(Expression argument)
-        {
-            // An argument inherits IterateParameters from an array equation and would return a list of all the
-            // iterations, while its parameters already hold the values of the current one
-            Expression scalarArgument = new Expression(argument.ParsedExpression,
-                                                       argument.Options & ~EvaluateOptions.IterateParameters);
-            scalarArgument.Parameters = argument.Parameters;
-            AddFunctionsToExpression(scalarArgument);
-            return Convert.ToDouble(scalarArgument.Evaluate());
+            if (args.Count != 2)
+                throw new ArgumentException(name + "() requires two parameters: " + name + "(NodeId1, NodeId2).");
+            int id1 = Convert.ToInt32(args.Evaluate(0));
+            int id2 = Convert.ToInt32(args.Evaluate(1));
+            //
+            if (distance != null) return distance(id1, id2);
+            else return double.NaN;
         }
     }
 }

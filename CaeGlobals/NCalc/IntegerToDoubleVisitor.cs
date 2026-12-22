@@ -8,58 +8,60 @@
 // Contributors:
 
 using System;
-using System.Globalization;
-using NCalc.Domain;
-
+using System.Runtime.CompilerServices;
+using NCalc;
+using NCalc.Visitors;
 
 namespace CaeGlobals
 {
-    // NCalc keeps a number written without a decimal point as an Int32, so integer arithmetic silently overflows,
-    // 210000*20000 = -94967296, and a number too large for an Int32 is kept as a Single. Visiting a parsed
-    // equation turns every such number into a double
-    public class IntegerToDoubleVisitor : LogicalExpressionVisitor
+    // NCalc keeps a number written without a decimal point as an Int32 or an Int64, so integer arithmetic silently
+    // overflows, 210000*20000 = -94967296. Visiting a parsed equation turns every such number into a double
+    public class IntegerToDoubleVisitor : ILogicalExpressionVisitor<object>
     {
-        // Methods
-        public override void Visit(LogicalExpression expression)
+        // Methods                                                                                                                  
+        public object Visit(TernaryExpression expression)
         {
-        }
-        public override void Visit(TernaryExpression expression)
-        {
+            RuntimeHelpers.EnsureSufficientExecutionStack();
             expression.LeftExpression.Accept(this);
             expression.MiddleExpression.Accept(this);
             expression.RightExpression.Accept(this);
+            return null;
         }
-        public override void Visit(BinaryExpression expression)
+        public object Visit(BinaryExpression expression)
         {
+            RuntimeHelpers.EnsureSufficientExecutionStack();
             expression.LeftExpression.Accept(this);
             expression.RightExpression.Accept(this);
+            return null;
         }
-        public override void Visit(UnaryExpression expression)
+        public object Visit(UnaryExpression expression)
         {
+            RuntimeHelpers.EnsureSufficientExecutionStack();
             expression.Expression.Accept(this);
+            return null;
         }
-        public override void Visit(ValueExpression expression)
+        public object Visit(ValueExpression expression)
         {
-            if (expression.Value is float single)
-            {
-                // The shortest text of a Single gives back the number as it was written when it had at most
-                // seven significant digits: 2100000000000 is kept as 2100000063488, its text is 2.1E+12
-                expression.Value = double.Parse(single.ToString("R", CultureInfo.InvariantCulture),
-                                                CultureInfo.InvariantCulture);
-                expression.Type = NCalc.Domain.ValueType.Float;
-            }
-            else if (expression.Value is int || expression.Value is long)
+            if (expression.Value is int || expression.Value is long)
             {
                 expression.Value = Convert.ToDouble(expression.Value);
-                expression.Type = NCalc.Domain.ValueType.Float;
+                expression.Type = NCalc.ValueType.Float;
             }
+            return null;
         }
-        public override void Visit(Function function)
+        public object Visit(Function function)
         {
-            foreach (LogicalExpression argument in function.Expressions) argument.Accept(this);
+            return function.Parameters.Accept(this);
         }
-        public override void Visit(Identifier identifier)
+        public object Visit(Identifier identifier)
         {
+            return null;
+        }
+        public object Visit(LogicalExpressionList list)
+        {
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+            foreach (LogicalExpression expression in list) expression.Accept(this);
+            return null;
         }
     }
 }
