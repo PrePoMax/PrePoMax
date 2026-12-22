@@ -18461,7 +18461,7 @@ namespace PrePoMax
             if (parts.Count == 0) return;
             // Resolve selections against the final part state. Surface creation also builds internal node sets.
             UpdateGeometryBasedItems(false, true, mesh.GetInactiveNodeIds());
-            foreach (BasePart part in parts) _form.UpdateTreeNode(ViewGeometryModelResults.Model, part.Name, part, null);
+            foreach (BasePart part in parts) _form.UpdateTreeNode(ViewGeometryModelResults.Model, part.Name, part, null, false);
             FeModelUpdate(UpdateType.Check);
             //
             if (show.Count > 0) _form.ShowActors(show.ToArray(), false);
@@ -19379,7 +19379,7 @@ namespace PrePoMax
             //
             _model.Mesh.ReferencePoints.Replace(oldReferencePointName, newReferencePoint.Name, newReferencePoint);
             //
-            _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldReferencePointName, newReferencePoint, null);
+            _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldReferencePointName, newReferencePoint, null, feModelUpdate);
             //
             UpdateType updateType = FreeModelReferencePointNodeIds(newReferencePoint);
             if (feModelUpdate) FeModelUpdate(updateType | UpdateType.Check | UpdateType.RedrawSymbols);
@@ -19591,7 +19591,7 @@ namespace PrePoMax
             //
             _model.Mesh.CoordinateSystems.Replace(oldCoordinateSystemName, newCoordinateSystem.Name, newCoordinateSystem);
             //
-            _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldCoordinateSystemName, newCoordinateSystem, null);
+            _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldCoordinateSystemName, newCoordinateSystem, null, feModelUpdate);
             //
             if (feModelUpdate) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
         }
