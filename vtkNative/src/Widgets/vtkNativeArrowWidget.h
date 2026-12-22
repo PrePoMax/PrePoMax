@@ -8,6 +8,7 @@
 #include "vtkNativeTextWidget.h"
 
 #include <vtkGlyph3D.h>
+#include <vtkTransform.h>
 
 namespace vtkn
 {
@@ -31,6 +32,7 @@ namespace vtkn
         void MouseRotate(double azimuthAngle, double elevationAngle) override;
         void MouseWheelScrolled() override;
         void SetText(const std::string& text) override;
+        void SetPixelScale(double pixelScale) override;
 
         void SetAnchorPoint(double x, double y, double z);
         void ResetInitialPosition() { AnchorAlreadySet = false; }
@@ -47,12 +49,15 @@ namespace vtkn
         void SetWorldTopLeftFromPosition();
         void SetWorldTopLeftFromDisplayPoint(const double displayTopLeft[2]);
         void WorldToDisplay(const double world[3], double display[2]);
+        void ApplyPixelScale() override;
 
+        static constexpr double HeadLength = 20;
         bool AnchorAlreadySet = false;
         double WorldAnchorPoint[3] = { 0, 0, 0 };
         double WorldTopLeftPoint[3] = { 0, 0, 0 };
         vtkSmartPointer<vtkPolyData> LeaderPolyData;
         vtkSmartPointer<vtkActor2D> LeaderActor;
+        vtkSmartPointer<vtkTransform> LeaderTransform;
         vtkSmartPointer<vtkPolyData> HeadPolyData;
         vtkSmartPointer<vtkGlyph3D> HeadGlyph;
         vtkSmartPointer<vtkActor2D> HeadActor;

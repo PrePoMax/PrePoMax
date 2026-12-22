@@ -28,6 +28,8 @@ namespace vtkn
         // A highlight that is not a display rectangle, such as the band along an axis of the triad; corners is
         // null to clear it
         bool SetCorners(const double (*corners)[2], double fillOpacity);
+        // The width of the frame in display pixels; a frame of an odd width is moved onto the pixel centers
+        void SetLineWidth(int lineWidth);
         void BringToFront(vtkRenderer* renderer);
         bool Clear();
         bool GetRectangle(Rect& rectangle) const;
@@ -43,5 +45,6 @@ namespace vtkn
         Rect Current;
         double CurrentCorners[4][2] = {};
         double FillOpacity = WidgetFillOpacity;
+        double LineOffset = 0;
     };
 }

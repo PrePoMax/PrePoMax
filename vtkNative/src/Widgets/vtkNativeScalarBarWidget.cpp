@@ -44,7 +44,7 @@ namespace vtkn
         BarBorderPolyData->SetPoints(BarBorderPoints);
         BarBorderPolyData->SetLines(BarBorderLines);
         vtkNew<vtkPolyDataMapper2D> barBorderMapper;
-        SetPixelCenteredInput(barBorderMapper, BarBorderPolyData);
+        BarBorderTransform = SetPixelCenteredInput(barBorderMapper, BarBorderPolyData);
         BarBorderActor = vtkSmartPointer<vtkActor2D>::New();
         BarBorderActor->SetMapper(barBorderMapper);
         BarBorderActor->SetProperty(barProperty);
@@ -137,8 +137,20 @@ namespace vtkn
     // Before its colors are set the bar has no labels to lay out
     void ScalarBarWidget::SetTextStyle(const vtkn_text_style& style)
     {
-        ApplyTextStyle(TextMapper->GetTextProperty(), style);
+        TextStyle = style;
+        HasTextStyle = true;
+        ApplyTextStyle(TextMapper->GetTextProperty(), ScaleTextStyle(style));
         if (!Labels.empty()) OnSizeChanged();
+    }
+
+    // The color boxes share the property of the bar border, which only the lines of the border use
+    void ScalarBarWidget::ApplyPixelScale()
+    {
+        Padding = static_cast<int>(std::round(UnscaledPadding * PixelScale));
+        if (HasTextStyle) ApplyTextStyle(TextMapper->GetTextProperty(), ScaleTextStyle(TextStyle));
+        SetPixelCenteredLineWidth(BarBorderTransform, BarBorderActor->GetProperty(), ScaledLineWidth(1));
+        ApplyPixelScaleToFrame();
+        if (Renderer != nullptr && !Labels.empty()) OnSizeChanged();
     }
 
     void ScalarBarWidget::SetTitle(const std::string& title)
@@ -383,7 +395,7 @@ namespace vtkn
         double y = widgetPosition[1] + LabelOffset[1] + (count - labelIndex - 1) * lineStep;
         Rect rectangle(static_cast<int>(std::floor(x)), static_cast<int>(std::floor(y)), std::max(1, labelSize[0]),
                        std::max(1, labelSize[1]));
-        rectangle.Inflate(3, 1);
+        rectangle.Inflate(static_cast<int>(std::round(ScaledPixels(3))), static_cast<int>(std::round(ScaledPixels(1))));
         return rectangle;
     }
 

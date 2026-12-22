@@ -322,23 +322,42 @@ namespace vtkn
 
     // The supersampling pass renders at sqrt(5) times the window size, so the lines and points of the base layer
     // would come out that much thinner. Each property keeps its own size and only what is drawn is scaled. Without
-    // supersampling the GPU never draws them thinner than one pixel, so at least that is scaled
+    // supersampling the GPU never draws them thinner than one pixel, so at least that is scaled. The sizes of the
+    // layers of the model are given at 96 DPI, so every one of them is also scaled by the pixel scale; a size scaled
+    // by it is moved a little off a whole number, so that a whole size set again later is not taken for a scaled one
     void View::ApplySupersampledPixelSizes()
     {
         bool supersampled = Renderer->GetPass() != nullptr;
-        double scale = supersampled ? supersamplingScale : 1;
-        float minimum = supersampled ? 1.0f : 0.0f;
         std::map<vtkProperty*, SupersampledSizes> sizes;
+        for (vtkRenderer* renderer : { Renderer.Get(), OverlayRenderer.Get(), HaloRenderer.Get(),
+                                       SelectionRenderer.Get(), MouseHighlightHaloRenderer.Get(),
+                                       MouseHighlightRenderer.Get() })
+            ApplyLayerPixelSizes(renderer, supersampled, sizes);
+        if (supersampled || PixelScale != 1) SupersampledPixelSizes = sizes;
+        else SupersampledPixelSizes.clear();
+    }
+
+    void View::ApplyLayerPixelSizes(vtkRenderer* renderer, bool supersampled,
+                                    std::map<vtkProperty*, SupersampledSizes>& sizes)
+    {
+        bool baseLayer = renderer == Renderer.Get();
+        double scale = PixelScale * (baseLayer && supersampled ? supersamplingScale : 1);
+        float minimum = baseLayer && supersampled ? 1.0f : 0.0f;
+        float offWhole = PixelScale != 1 ? 1.0f / 4096 : 0.0f;
+        auto applied = [&](float size) {
+            float value = static_cast<float>(std::max(size, minimum) * scale);
+            return value > 0 ? value + offWhole : value;
+        };
         // The sizes are not a change of what an actor draws: one that is as it was added stays so (AddActor)
         std::vector<PartActor*> asAdded;
         bool looked = false;
         auto lookForAsAdded = [&]() {
-            if (looked) return;
+            if (looked || !baseLayer) return;
             looked = true;
             for (const auto& entry : BaseActors)
                 if (entry.second->IsAsAdded()) asAdded.push_back(entry.second.get());
         };
-        vtkActorCollection* actors = Renderer->GetActors();
+        vtkActorCollection* actors = renderer->GetActors();
         vtkCollectionSimpleIterator iterator;
         actors->InitTraversal(iterator);
         for (vtkActor* actor = actors->GetNextActor(iterator); actor != nullptr;
@@ -354,16 +373,14 @@ namespace vtkn
             if (known != SupersampledPixelSizes.end()) size = known->second;
             if (lineWidth != size.AppliedLineWidth) size.LineWidth = lineWidth;
             if (pointSize != size.AppliedPointSize) size.PointSize = pointSize;
-            size.AppliedLineWidth = static_cast<float>(std::max(size.LineWidth, minimum) * scale);
-            size.AppliedPointSize = static_cast<float>(std::max(size.PointSize, minimum) * scale);
+            size.AppliedLineWidth = applied(size.LineWidth);
+            size.AppliedPointSize = applied(size.PointSize);
             if (lineWidth != size.AppliedLineWidth || pointSize != size.AppliedPointSize) lookForAsAdded();
             if (lineWidth != size.AppliedLineWidth) property->SetLineWidth(size.AppliedLineWidth);
             if (pointSize != size.AppliedPointSize) property->SetPointSize(size.AppliedPointSize);
             sizes[property] = size;
         }
         for (PartActor* actor : asAdded) actor->MarkAsAdded();
-        if (supersampled) SupersampledPixelSizes = sizes;
-        else SupersampledPixelSizes.clear();
     }
 
     // Hardware picking renders the ids of the actors through the passes of the renderer. Supersampling would blend

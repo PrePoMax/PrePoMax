@@ -42,6 +42,8 @@ namespace vtkn
         // The named symbol drawn closest to the display position, within the distance in pixels; of equally close
         // ones the one drawn over the others
         std::string Pick(double x, double y, double distance);
+        // The display pixels of a pixel at 96 DPI, at which the symbol sizes are given
+        void SetPixelScale(double pixelScale);
 
     private:
         struct Symbol
@@ -51,6 +53,7 @@ namespace vtkn
             double Origin[3];
             double AxisDirections[3][3];
             std::array<std::string, 3> Labels;
+            double UnscaledShaftLength = 0;
             std::array<vtkSmartPointer<vtkTextMapper>, 3> LabelMappers;
             std::array<vtkSmartPointer<vtkActor2D>, 3> LabelActors;
             double CenterDepth = 0;
@@ -66,6 +69,8 @@ namespace vtkn
         std::map<std::string, std::array<int, 2>> LabelSizes;
         vtkSmartPointer<vtkTextProperty> LabelTextProperty;
         int LabelFontSize = 0;
+        double LabelUnscaledShaftLength = 0;
+        double PixelScale = 1;
         unsigned int LabelFontGeneration = 0;
         bool HasOverrideColor = false;
         double OverrideColor[3] = { 0, 0, 0 };

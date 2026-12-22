@@ -34,16 +34,19 @@ namespace vtkn
         // but it is modified by every move of the camera, so the glyphs and the silhouette edges made of them were
         // built again for every frame of a turning view. In the parallel projection of the views that scale is the
         // same for every point and changes only with the zoom and the height of the view, so it is the scale factor
-        // of the glyphs here, checked whenever the pipeline asks for the modification time
+        // of the glyphs here, checked whenever the pipeline asks for the modification time. The size is given at
+        // 96 DPI and follows the pixel scale of the view
         class ScreenSizeGlyph : public vtkGlyph3D
         {
         public:
             static ScreenSizeGlyph* New();
             vtkTypeMacro(ScreenSizeGlyph, vtkGlyph3D);
 
-            void SetScreenSize(vtkRenderer* renderer, double screenSize, double sourceScaleFactor)
+            void SetScreenSize(vtkRenderer* renderer, double screenSize, double sourceScaleFactor,
+                               const double* pixelScale)
             {
                 Renderer = renderer;
+                PixelScale = pixelScale;
                 ScreenSize = screenSize;
                 SourceScaleFactor = sourceScaleFactor;
                 this->SetScaleModeToDataScalingOff();
@@ -58,6 +61,7 @@ namespace vtkn
                     double size = 1;
                     int height = Renderer->GetSize()[1];
                     if (height > 0) size = 2.0 * (Renderer->GetActiveCamera()->GetParallelScale() / height) * ScreenSize;
+                    if (PixelScale != nullptr) size *= *PixelScale;
                     double scaleFactor = SourceScaleFactor * size;
                     if (scaleFactor != this->ScaleFactor) this->SetScaleFactor(scaleFactor);
                 }
@@ -72,6 +76,7 @@ namespace vtkn
             vtkWeakPointer<vtkRenderer> Renderer;
             double ScreenSize = 1;
             double SourceScaleFactor = 1;
+            const double* PixelScale = nullptr;
         };
 
         vtkStandardNewMacro(ScreenSizeGlyph);
@@ -639,7 +644,7 @@ namespace vtkn
         glyph->SetSourceData(symbol.Source);
         glyph->SetInputData(polyData);
         glyph->SetVectorModeToUseNormal();
-        glyph->SetScreenSize(Renderer, parameters.symbol_size * relativeSize, symbol.ScaleFactor);
+        glyph->SetScreenSize(Renderer, parameters.symbol_size * relativeSize, symbol.ScaleFactor, &PixelScale);
         glyph->OrientOn();
         // ApplySymbolFormattingToActor
         vtkn_part_style symbolStyle = style;

@@ -344,8 +344,9 @@ namespace vtkn
             Renderer->WorldToDisplay();
             double display[3];
             Renderer->GetDisplayPoint(display);
-            int column = static_cast<int>(std::floor(display[0] / SameSpotDistance));
-            int row = static_cast<int>(std::floor(display[1] / SameSpotDistance));
+            double sameSpotDistance = PixelScale * SameSpotDistance;
+            int column = static_cast<int>(std::floor(display[0] / sameSpotDistance));
+            int row = static_cast<int>(std::floor(display[1] / sameSpotDistance));
             bool isDrawn = false;
             for (int j = -1; j <= 1 && !isDrawn; j++)
             {
@@ -355,7 +356,7 @@ namespace vtkn
                     if (cell == drawn.end()) continue;
                     for (const std::pair<double, double>& other : cell->second)
                     {
-                        if (std::hypot(other.first - display[0], other.second - display[1]) < SameSpotDistance)
+                        if (std::hypot(other.first - display[0], other.second - display[1]) < sameSpotDistance)
                             isDrawn = true;
                     }
                 }
@@ -392,7 +393,8 @@ namespace vtkn
         return state;
     }
 
-    // The center of an item as its actor places it and its radius on the screen; false for an item that is cut away
+    // The center of an item as its actor places it and its radius on the screen, in pixels at 96 DPI; false for an
+    // item that is cut away
     bool SmallFeatureGlow::Place(const Item& item, const Sphere& sphere, double center[3], double& radius)
     {
         double placed[4] = { sphere.Center[0], sphere.Center[1], sphere.Center[2], 1 };
@@ -511,6 +513,12 @@ namespace vtkn
             halfHeight = distance * std::tan(vtkMath::RadiansFromDegrees(0.5 * camera->GetViewAngle()));
         }
         if (halfHeight <= 0) return VTK_DOUBLE_MAX;
-        return radius * 0.5 * Renderer->GetSize()[1] / halfHeight;
+        return radius * 0.5 * Renderer->GetSize()[1] / halfHeight / PixelScale;
+    }
+
+    void SmallFeatureGlow::SetPixelScale(double pixelScale)
+    {
+        PixelScale = pixelScale;
+        ShownState = 0;
     }
 }

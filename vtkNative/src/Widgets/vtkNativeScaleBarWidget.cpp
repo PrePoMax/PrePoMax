@@ -47,7 +47,7 @@ namespace vtkn
         ScaleBorderPolyData->SetPoints(ScaleBackgroundPoints);
         ScaleBorderPolyData->SetLines(ScaleBorderLines);
         vtkNew<vtkPolyDataMapper2D> borderMapper;
-        SetPixelCenteredInput(borderMapper, ScaleBorderPolyData);
+        ScaleBorderTransform = SetPixelCenteredInput(borderMapper, ScaleBorderPolyData);
         ScaleBorderActor = vtkSmartPointer<vtkActor2D>::New();
         ScaleBorderActor->SetMapper(borderMapper);
         ScaleBorderActor->GetProperty()->SetColor(0, 0, 0);
@@ -274,8 +274,21 @@ namespace vtkn
 
     void ScaleBarWidget::SetTextStyle(const vtkn_text_style& style)
     {
-        TextWidget::ApplyTextStyle(ScaleTextMappers[0]->GetTextProperty(), style);
+        TextStyle = style;
+        HasTextStyle = true;
+        TextWidget::ApplyTextStyle(ScaleTextMappers[0]->GetTextProperty(), ScaleTextStyle(style));
         OnSizeChanged();
+    }
+
+    void ScaleBarWidget::ApplyPixelScale()
+    {
+        Width = ScaledPixels(UnscaledWidth);
+        BarHeight = ScaledPixels(UnscaledBarHeight);
+        Padding = static_cast<int>(std::round(UnscaledPadding * PixelScale));
+        if (HasTextStyle)
+            TextWidget::ApplyTextStyle(ScaleTextMappers[0]->GetTextProperty(), ScaleTextStyle(TextStyle));
+        SetPixelCenteredLineWidth(ScaleBorderTransform, ScaleBorderActor->GetProperty(), ScaledLineWidth(1));
+        BorderWidget::ApplyPixelScale();
     }
 
     void ScaleBarWidget::SetUnit(const std::string& unit)
@@ -288,14 +301,16 @@ namespace vtkn
 
     void ScaleBarWidget::SetWidth(int width)
     {
-        Width = width;
+        UnscaledWidth = width;
+        Width = ScaledPixels(width);
         OnSizeChanged();
     }
 
     void ScaleBarWidget::SetPadding(int padding)
     {
-        if (padding == Padding) return;
-        Padding = padding;
+        if (padding == UnscaledPadding) return;
+        UnscaledPadding = padding;
+        Padding = static_cast<int>(std::round(padding * PixelScale));
         OnSizeChanged();
     }
 

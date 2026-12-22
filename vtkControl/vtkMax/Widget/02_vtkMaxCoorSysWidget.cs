@@ -42,8 +42,7 @@ namespace vtkControl
         // Constructors
         public vtkMaxCoorSysWidget()
         {
-            vtkMaxCoorSysGeometry geometry = new vtkMaxCoorSysGeometry();
-            _side = (int)Math.Round(2 * (geometry.ShaftLength + geometry.ConeRadius + 2), MidpointRounding.AwayFromZero);
+            SetPixelScale(1);
             _textStyle = VtkNativeTextStyle.CreateWidgetStyle();
         }
 
@@ -56,6 +55,13 @@ namespace vtkControl
 
 
         // Public setters
+        // The side follows the pixel scale the native widget is drawn at
+        public void SetPixelScale(double pixelScale)
+        {
+            vtkMaxCoorSysGeometry geometry = new vtkMaxCoorSysGeometry();
+            _side = (int)Math.Round(2 * pixelScale * (geometry.ShaftLength + geometry.ConeRadius + 2),
+                                    MidpointRounding.AwayFromZero);
+        }
         public void SetTextStyle(VtkNativeTextStyle textStyle)
         {
             _textStyle = textStyle;

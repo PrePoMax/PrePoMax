@@ -109,6 +109,11 @@ namespace vtkControl.Native
         {
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_anti_aliasing(Handle(), antiAliasing ? 1 : 0));
         }
+        // The display pixels of a pixel at 96 DPI, at which the sizes in pixels the view is given are taken
+        public void SetPixelScale(double pixelScale)
+        {
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_pixel_scale(Handle(), pixelScale));
+        }
         public void Render()
         {
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_render(Handle()));

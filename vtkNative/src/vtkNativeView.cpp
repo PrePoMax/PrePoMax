@@ -22,6 +22,7 @@
 #include <vtkWindowToImageFilter.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <mutex>
 #include <set>
@@ -223,6 +224,23 @@ namespace vtkn
     void View::SetAntiAliasing(bool antiAliasing)
     {
         RenderWindow->SetMultiSamples(antiAliasing ? AntiAliasingSamples : 0);
+    }
+
+    // A change of the scale sizes the widgets again and moves them by it, and the symbols, the glows and the texts
+    // of the model; the line widths and the point sizes follow at the next render (ApplySupersampledPixelSizes)
+    void View::SetPixelScale(double pixelScale)
+    {
+        Require(pixelScale > 0 && std::isfinite(pixelScale), "The pixel scale must be positive.");
+        if (pixelScale == PixelScale) return;
+        //
+        PixelScale = pixelScale;
+        Widgets.SetPixelScale(PixelScale);
+        for (CoorSysSymbolSet* symbols : { CoorSysSymbols.get(), CoorSysSelectionSymbols.get(),
+                                           MaterialAxesSelectionSymbols.get() })
+            symbols->SetPixelScale(PixelScale);
+        SelectionGlow->SetPixelScale(PixelScale);
+        SecondarySelectionGlow->SetPixelScale(PixelScale);
+        for (CaptionEntry& entry : Captions) ApplyCaptionPixelScale(entry);
     }
 
     void View::Render()
@@ -580,6 +598,7 @@ namespace vtkn
     ScalarBar* View::CreateScalarBar()
     {
         std::unique_ptr<ScalarBar> bar(new ScalarBar(this, NextWidgetId++));
+        bar->Widget.SetPixelScale(PixelScale);
         bar->Widget.SetRenderer(WidgetRenderer);
         Widgets.Add(&bar->Widget);
         ScalarBars.push_back(std::move(bar));

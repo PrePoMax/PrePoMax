@@ -134,6 +134,11 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_set_background(vtkn_view view, int32_t 
                                                          const double* bottom_rgb);
 /* Multisampling, 8 samples or none, which smooths the edges of lines, faces and the round point dots */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_anti_aliasing(vtkn_view view, int32_t anti_aliasing);
+/* The display pixels of a pixel at 96 DPI, the DPI of the window over 96. The font sizes, paddings, line widths,
+   point sizes, symbol sizes and the other sizes in pixels the view and its widgets are given are taken at 96 DPI and
+   drawn scaled by it; positions and the window size are display pixels. A change keeps every widget at its distance
+   from the corner of its quadrant, scaled, and is drawn at the next render */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_set_pixel_scale(vtkn_view view, double pixel_scale);
 VTKN_API vtkn_status VTKN_CALL vtkn_view_render(vtkn_view view);
 /* The OpenGL vendor, renderer and version the view's context reports, as text */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_get_render_info(vtkn_view view, char* buffer, int32_t capacity,

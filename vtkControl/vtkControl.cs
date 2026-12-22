@@ -61,6 +61,8 @@ namespace vtkControl
         private double _ambientOcclusionRelativeRadius = 0.05;
         private int _ambientOcclusionKernelSize = 64;
         private int _textFontSize = VtkNativeViewFont.DefaultSize;
+        private double _pixelScale = 1;
+        private Form _dpiForm;
         private bool _userPick;     // used to determine if the selection distance should be limited
         private VtkNativeView _nativeMirror;
         private HashSet<string> _nativeMirrorNames;
@@ -130,6 +132,7 @@ namespace vtkControl
         private vtkSelectBy _selectBy;
         private vtkSelectItem _selectItem;
         private int _selectionDistance;
+        private int _unscaledSelectionDistance = 1;
         private bool _selectionBoxEnabled;
         //
         private HashSet<string> _selectableActorsFilter;
@@ -175,6 +178,9 @@ namespace vtkControl
             }
         }
         public bool UserPick { get { return _userPick; } set { _userPick = value; } }
+        // The display pixels of a pixel at 96 DPI: the DPI of the control over 96. The sizes in pixels of the view, its
+        // widgets and its tolerances are given at 96 DPI and drawn scaled by it; positions are display pixels
+        public double PixelScale { get { return _pixelScale; } }
         public bool ViewAnimationEnabled { get { return _viewAnimationEnabled; } set { _viewAnimationEnabled = value; } }
         public vtkEdgesVisibility EdgesVisibility
         {
@@ -566,8 +572,8 @@ namespace vtkControl
         {
             // The touchpad y axis grows downwards while the display coordinates grow upwards, and fingers
             // moving apart have to make the model larger, which means a smaller parallel scale
-            _trackpadDragX += TrackpadNavigation.MmToPixels(dragXMm);
-            _trackpadDragY -= TrackpadNavigation.MmToPixels(dragYMm);
+            _trackpadDragX += _pixelScale * TrackpadNavigation.MmToPixels(dragXMm);
+            _trackpadDragY -= _pixelScale * TrackpadNavigation.MmToPixels(dragYMm);
             _trackpadZoom /= spreadRatio;
             //
             System.Drawing.Point clientPos = PointToClient(Cursor.Position);
@@ -586,6 +592,7 @@ namespace vtkControl
         }
         private void vtkControl_Disposed(object sender, EventArgs e)
         {
+            if (_dpiForm != null) _dpiForm.DpiChanged -= dpiForm_DpiChanged;
             Application.RemoveMessageFilter(this);
             Application.Idle -= Application_Idle;
             _trackpadGestureEndTimer.Stop();
@@ -655,8 +662,8 @@ namespace vtkControl
             }
             else
             {
-                if (m.Msg == WM_MOUSEWHEEL) dragY = -TrackpadNavigation.WheelDeltaToPixels(wheelDelta);
-                else dragX = -TrackpadNavigation.WheelDeltaToPixels(wheelDelta);
+                if (m.Msg == WM_MOUSEWHEEL) dragY = -_pixelScale * TrackpadNavigation.WheelDeltaToPixels(wheelDelta);
+                else dragX = -_pixelScale * TrackpadNavigation.WheelDeltaToPixels(wheelDelta);
             }
             //
             _trackpadDragX += dragX;
@@ -910,7 +917,8 @@ namespace vtkControl
         }
         public void SetSelectionDistance(int distanceInPixels)
         {
-            _selectionDistance = Math.Max(1, distanceInPixels);
+            _unscaledSelectionDistance = Math.Max(1, distanceInPixels);
+            _selectionDistance = Math.Max(1, ScaledPixels(_unscaledSelectionDistance));
         }
 
         // Item selection - Frustum                                                                                                 
@@ -923,10 +931,13 @@ namespace vtkControl
         // Private methods                                                                                                          
         private void InitializeControl()
         {
+            _dpiForm = FindForm();
+            if (_dpiForm != null) _dpiForm.DpiChanged += dpiForm_DpiChanged;
+            UpdatePixelScale(GetFormDpi());
             // Scale bar
             _scaleWidget = new vtkMaxScaleWidget();
             _scaleWidget.SetWidth(400);
-            _scaleWidget.SetHorizontallyRelativePosition(320, 0);
+            _scaleWidget.SetHorizontallyRelativePosition(ScaledPixels(320), 0);
             _scaleWidget.SetBorderColor(0, 0, 0);
             _scaleWidget.SetTextStyle(CreateTextStyle());
             _scaleWidget.SetPadding(5);
@@ -962,6 +973,7 @@ namespace vtkControl
             _arrowWidgets = new Dictionary<string, vtkMaxTextWithArrowWidget>();
             // Coordinate system
             _coorSysWidget = new vtkMaxCoorSysWidget();
+            _coorSysWidget.SetPixelScale(_pixelScale);
             _coorSysWidget.SetTextStyle(CreateTextStyle());
             _coorSysWidget.BackgroundVisibilityOff();
             _coorSysWidget.BorderVisibilityOff();
@@ -2047,7 +2059,8 @@ namespace vtkControl
         {
             if (_coorSysWidget == null) return;
             //
-            _coorSysWidget.SetPosition(Width - _coorSysWidget.GetWidth() - CoorSysWidgetMargin, CoorSysWidgetMargin);
+            int margin = ScaledPixels(CoorSysWidgetMargin);
+            _coorSysWidget.SetPosition(Width - _coorSysWidget.GetWidth() - margin, margin);
         }
         // Scale bar
         public void SetScaleWidgetVisibility(bool visibility)
@@ -2064,8 +2077,10 @@ namespace vtkControl
         // Scalar bar
         public void InitializeResultWidgetPositions()
         {
-            if (_nativeMirrorScalarBar != null) _nativeMirrorScalarBar.SetPosition(VtkNativeWidgetAnchor.TopLeft, 20, 20);
-            _statusBlockWidget.SetTopLeftPosition(Width - _statusBlockWidget.GetWidth() - 20, 20);
+            int margin = ScaledPixels(20);
+            if (_nativeMirrorScalarBar != null)
+                _nativeMirrorScalarBar.SetPosition(VtkNativeWidgetAnchor.TopLeft, margin, margin);
+            _statusBlockWidget.SetTopLeftPosition(Width - _statusBlockWidget.GetWidth() - margin, margin);
         }
         public void SetScalarBarColorSpectrum(vtkMaxColorSpectrum colorSpectrum)
         {
@@ -2153,7 +2168,7 @@ namespace vtkControl
         // Color bar
         public void InitializeColorBarWidgetPosition()
         {
-            _colorBarWidget.SetTopLeftPosition(20, 20);
+            _colorBarWidget.SetTopLeftPosition(ScaledPixels(20), ScaledPixels(20));
         }
         public void SetColorBarColorsAndLabels(Color[] colors, string[] labels)
         {
@@ -3646,9 +3661,10 @@ namespace vtkControl
             MirrorWidgetHighlight();
             RenderScene();
         }
+        // The font size of the text of the view in display pixels
         public int GetTextFontSize()
         {
-            return _textFontSize;
+            return Math.Max(1, ScaledPixels(_textFontSize));
         }
         // The font of every text of the view: a family the view finds no files of falls back to VtkNativeViewFont
         public void SetTextFont(string familyName, int fontSize)
@@ -3673,6 +3689,49 @@ namespace vtkControl
         private VtkNativeTextStyle CreateTextStyle()
         {
             return VtkNativeTextStyle.CreateWidgetStyle(_textFontSize);
+        }
+        // Pixels at 96 DPI in display pixels
+        private int ScaledPixels(int pixels)
+        {
+            return (int)Math.Round(pixels * _pixelScale, MidpointRounding.AwayFromZero);
+        }
+        // The DPI of the window: the controls in it take the DPI of a new monitor only after the window did
+        private int GetFormDpi()
+        {
+            return _dpiForm != null ? _dpiForm.DeviceDpi : DeviceDpi;
+        }
+        // The pixel scale of a DPI and the tolerances that follow it; true when it changed
+        private bool UpdatePixelScale(int dpi)
+        {
+            double pixelScale = dpi / 96.0;
+            if (pixelScale <= 0 || pixelScale == _pixelScale) return false;
+            _pixelScale = pixelScale;
+            _selectionDistance = Math.Max(1, ScaledPixels(_unscaledSelectionDistance));
+            return true;
+        }
+        private void dpiForm_DpiChanged(object sender, System.Windows.Forms.DpiChangedEventArgs e)
+        {
+            ApplyPixelScale(e.DeviceDpiNew);
+        }
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            ApplyPixelScale(GetFormDpi());
+        }
+        // The window moved to a monitor of another DPI: the native view sizes and moves its widgets and symbols, the
+        // widgets this control places are placed again
+        private void ApplyPixelScale(int dpi)
+        {
+            if (_coorSysWidget == null || !UpdatePixelScale(dpi)) return;
+            //
+            _coorSysWidget.SetPixelScale(_pixelScale);
+            if (_nativeMirror != null)
+            {
+                _nativeMirror.SetPixelScale(_pixelScale);
+                MirrorInteractionSettings();
+            }
+            if (_drawCoorSys) ResetCoorSysWidgetPosition();
+            RenderScene();
         }
         public bool TryGetArrowWidgetTextOrigin(string name, Rectangle rectangle, out System.Drawing.Point textOrigin)
         {
@@ -3859,8 +3918,8 @@ namespace vtkControl
         private bool PositionArrowWidget(vtkMaxTextWithArrowWidget widget,
                                          IList<vtkMaxTextWithArrowWidget> fixedWidgets)
         {
-            const double viewportMargin = 4;
-            const double searchStep = 12;
+            double viewportMargin = 4 * _pixelScale;
+            double searchStep = 12 * _pixelScale;
             CaeMesh.BoundingBox originalBox = widget.GetBoundingBox();
             double width = originalBox.MaxX - originalBox.MinX;
             double height = originalBox.MaxY - originalBox.MinY;
@@ -4254,6 +4313,7 @@ namespace vtkControl
             _nativeMirror.SetSize(Math.Max(1, _nativeHost.ClientSize.Width), Math.Max(1, _nativeHost.ClientSize.Height));
             _nativeMirror.SetBackground(_gradientBackground, _backgroundTop, _backgroundBottom);
             _nativeMirror.SetAntiAliasing(_antiAliasing);
+            _nativeMirror.SetPixelScale(_pixelScale);
             _nativeMirror.SetEdgesVisibility(_edgesVisibility);
             _nativeMirror.SetNodesVisibility(_nodesVisibility);
             _nativeMirror.SetAmbientOcclusion(_ambientOcclusion, _ambientOcclusionRelativeRadius,

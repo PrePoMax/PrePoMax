@@ -71,14 +71,27 @@ namespace vtkn
         std::vector<vtkActor2D*> GetActors() const;
         static int GetEndId(vtkn_triad_target target);
         static bool IsVerticalTarget(vtkn_triad_target target);
+        void ApplyPixelScale() override;
+        void UpdateSize();
 
+        static constexpr double UnscaledPositiveHitRadius = 11;
+        static constexpr double UnscaledNegativeHitRadius = 8;
+        static constexpr double UnscaledOriginHitRadius = 7;
+        static constexpr double UnscaledAxisHitHalfWidth = 9;
+        static constexpr double UnscaledAxisHitMargin = 4;
+        static constexpr double UnscaledBoundsPadding = 5;
+        static constexpr double UnscaledSizeMargin = 2;
+        static constexpr double UnscaledShaftLineWidth = 2;
         CoorSysGeometry Geometry;
-        double PositiveHitRadius = 11;
-        double NegativeHitRadius = 8;
-        double OriginHitRadius = 7;
-        double AxisHitHalfWidth = 9;
-        double AxisHitMargin = 4;
-        double BoundsPadding = 5;
+        double PositiveHitRadius = UnscaledPositiveHitRadius;
+        double NegativeHitRadius = UnscaledNegativeHitRadius;
+        double OriginHitRadius = UnscaledOriginHitRadius;
+        double AxisHitHalfWidth = UnscaledAxisHitHalfWidth;
+        double AxisHitMargin = UnscaledAxisHitMargin;
+        double BoundsPadding = UnscaledBoundsPadding;
+        // The text style of the labels as it was set, at 96 DPI
+        vtkn_text_style TextStyle = {};
+        bool HasTextStyle = false;
         int LabelSizes[CoorSysGeometry::NumOfAxes][2] = {};
         bool LabelSizeKnown[CoorSysGeometry::NumOfAxes] = {};
         vtkMTimeType CameraModifiedTime = 0;

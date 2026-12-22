@@ -8,6 +8,7 @@
 
 #include <vtkLookupTable.h>
 #include <vtkPolyDataMapper2D.h>
+#include <vtkTransform.h>
 
 #include <string>
 #include <vector>
@@ -34,6 +35,9 @@ namespace vtkn
         // The title is highlighted on its own, as it is edited on its own
         Rect GetHighlightRectangle(int x, int y) override;
 
+    protected:
+        void ApplyPixelScale() override;
+
     private:
         void GenerateGeometry();
         void GenerateBarBorders(double boxWidth, double boxHeight);
@@ -43,6 +47,7 @@ namespace vtkn
 
         vtkSmartPointer<vtkPolyData> BarBorderPolyData;
         vtkSmartPointer<vtkActor2D> BarBorderActor;
+        vtkSmartPointer<vtkTransform> BarBorderTransform;
         vtkSmartPointer<vtkPolyData> BarColorsPolyData;
         vtkSmartPointer<vtkPolyDataMapper2D> BarColorsMapper;
         vtkSmartPointer<vtkActor2D> BarColorsActor;

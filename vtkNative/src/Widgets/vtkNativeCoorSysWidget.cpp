@@ -44,9 +44,7 @@ namespace vtkn
 
     CoorSysWidget::CoorSysWidget()
     {
-        double side = 2 * (Geometry.GetShaftLength() + Geometry.GetConeRadius() + 2);
-        Size[0] = side;
-        Size[1] = side;
+        UpdateSize();
         // Labels
         const char* labels[NumOfAxes] = { "X", "Y", "Z" };
         vtkNew<vtkTextProperty> textProperty;
@@ -71,7 +69,7 @@ namespace vtkn
         ShaftPolyData->SetLines(ShaftLines);
         ShaftPolyData->GetCellData()->SetScalars(ShaftColors);
         ShaftActor = CreateColoredActor(ShaftPolyData);
-        ShaftActor->GetProperty()->SetLineWidth(2.0f);
+        ShaftActor->GetProperty()->SetLineWidth(static_cast<float>(UnscaledShaftLineWidth));
         // Ends
         EndPoints = vtkSmartPointer<vtkPoints>::New();
         EndPolygons = vtkSmartPointer<vtkCellArray>::New();
@@ -535,11 +533,39 @@ namespace vtkn
 
     void CoorSysWidget::SetTextStyle(const vtkn_text_style& style)
     {
+        TextStyle = style;
+        HasTextStyle = true;
         for (int i = 0; i < NumOfAxes; i++)
         {
-            TextWidget::ApplyTextStyle(LabelMappers[i]->GetTextProperty(), style);
+            TextWidget::ApplyTextStyle(LabelMappers[i]->GetTextProperty(), ScaleTextStyle(style));
             LabelSizeKnown[i] = false;
         }
         GenerateGeometry(true);
+    }
+
+    void CoorSysWidget::UpdateSize()
+    {
+        double side = 2 * (Geometry.GetShaftLength() + Geometry.GetConeRadius() + ScaledPixels(UnscaledSizeMargin));
+        Size[0] = side;
+        Size[1] = side;
+    }
+
+    void CoorSysWidget::ApplyPixelScale()
+    {
+        Geometry.SetShaftLength(ScaledPixels(CoorSysGeometry::DefaultShaftLength));
+        UpdateSize();
+        PositiveHitRadius = ScaledPixels(UnscaledPositiveHitRadius);
+        NegativeHitRadius = ScaledPixels(UnscaledNegativeHitRadius);
+        OriginHitRadius = ScaledPixels(UnscaledOriginHitRadius);
+        AxisHitHalfWidth = ScaledPixels(UnscaledAxisHitHalfWidth);
+        AxisHitMargin = ScaledPixels(UnscaledAxisHitMargin);
+        BoundsPadding = ScaledPixels(UnscaledBoundsPadding);
+        ShaftActor->GetProperty()->SetLineWidth(static_cast<float>(ScaledLineWidth(UnscaledShaftLineWidth)));
+        for (int i = 0; i < NumOfAxes; i++)
+        {
+            if (HasTextStyle) TextWidget::ApplyTextStyle(LabelMappers[i]->GetTextProperty(), ScaleTextStyle(TextStyle));
+            LabelSizeKnown[i] = false;
+        }
+        BorderWidget::ApplyPixelScale();
     }
 }

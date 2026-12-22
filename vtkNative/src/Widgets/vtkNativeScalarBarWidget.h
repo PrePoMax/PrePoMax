@@ -11,6 +11,7 @@
 #include <vtkFloatArray.h>
 #include <vtkLookupTable.h>
 #include <vtkPolyDataMapper2D.h>
+#include <vtkTransform.h>
 
 #include <string>
 #include <vector>
@@ -46,6 +47,7 @@ namespace vtkn
     protected:
         Rect GetDisplayRectangle() override;
         Rect GetHighlightRectangle(int x, int y) override;
+        void ApplyPixelScale() override;
 
     private:
         void GenerateGeometry();
@@ -66,6 +68,7 @@ namespace vtkn
         vtkSmartPointer<vtkCellArray> BarBorderLines;
         vtkSmartPointer<vtkPolyData> BarBorderPolyData;
         vtkSmartPointer<vtkActor2D> BarBorderActor;
+        vtkSmartPointer<vtkTransform> BarBorderTransform;
         vtkSmartPointer<vtkCoordinate> BarBorderActorCoordinate;
         vtkSmartPointer<vtkPoints> BarColorsPoints;
         vtkSmartPointer<vtkCellArray> BarColorsPolygons;
