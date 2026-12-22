@@ -52,17 +52,17 @@ namespace CaeMesh
         [NonSerialized] private Dictionary<string, double[]> _boundingBoxesBeforeExplodedViewOffset;
         [NonSerialized] private MeshVisibilityCache _visibilityCache;
         //
-        [PmxKey(0)] private MeshRepresentation _meshRepresentation;                             //ISerializable
-        [PmxKey(1)] private CaeGlobals.OrderedDictionary<string, MeshSetupItem> _meshSetupItems;           //ISerializable
-        [PmxKey(2)] private CaeGlobals.OrderedDictionary<string, BasePart> _parts;                         //ISerializable
-        [PmxKey(3)] private CaeGlobals.OrderedDictionary<string, FeNodeSet> _nodeSets;                     //ISerializable
-        [PmxKey(4)] private CaeGlobals.OrderedDictionary<string, FeElementSet> _elementSets;               //ISerializable
-        [PmxKey(5)] private CaeGlobals.OrderedDictionary<string, FeSurface> _surfaces;                     //ISerializable
-        [PmxKey(6)] private CaeGlobals.OrderedDictionary<string, FeReferencePoint> _referencePoints;       //ISerializable
-        [PmxKey(7)] private CaeGlobals.OrderedDictionary<string, CoordinateSystem> _coordinateSystems;     //ISerializable
-        [PmxKey(8)] private int _maxNodeId;                                                     //ISerializable
-        [PmxKey(9)] private int _maxElementId;                                                  //ISerializable
-        [PmxKey(10)] private BoundingBox _boundingBox;                                           //ISerializable
+        [PmxKey(0)] private MeshRepresentation _meshRepresentation;                                         //ISerializable
+        [PmxKey(1)] private CaeGlobals.OrderedDictionary<string, MeshSetupItem> _meshSetupItems;            //ISerializable
+        [PmxKey(2)] private CaeGlobals.OrderedDictionary<string, BasePart> _parts;                          //ISerializable
+        [PmxKey(3)] private CaeGlobals.OrderedDictionary<string, FeNodeSet> _nodeSets;                      //ISerializable
+        [PmxKey(4)] private CaeGlobals.OrderedDictionary<string, FeElementSet> _elementSets;                //ISerializable
+        [PmxKey(5)] private CaeGlobals.OrderedDictionary<string, FeSurface> _surfaces;                      //ISerializable
+        [PmxKey(6)] private CaeGlobals.OrderedDictionary<string, FeReferencePoint> _referencePoints;        //ISerializable
+        [PmxKey(7)] private CaeGlobals.OrderedDictionary<string, CoordinateSystem> _coordinateSystems;      //ISerializable
+        [PmxKey(8)] private int _maxNodeId;                                                                 //ISerializable
+        [PmxKey(9)] private int _maxElementId;                                                              //ISerializable
+        [PmxKey(10)] private BoundingBox _boundingBox;                                                      //ISerializable
 
 
         // Properties                                                                                                               

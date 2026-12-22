@@ -339,7 +339,6 @@
     </Compile>
     <Compile Update="Forms\FrmMain.Plotting.cs">
       <DependentUpon>FrmMain.cs</DependentUpon>
-      <SubType>Form</SubType>
     </Compile>
     <Compile Update="Forms\FrmMain.Designer.cs">
       <DependentUpon>FrmMain.cs</DependentUpon>
@@ -618,39 +617,20 @@
   <!-- PrePoMax.dll sits in lib with the assemblies it references. The apphost PrePoMax.exe in the output folder starts
        lib\PrePoMax.dll, so the host takes lib as the application folder and finds every assembly there through
        PrePoMax.deps.json. -->
-  <Target Name="CreateAppHostOfLibFolder" AfterTargets="_CreateAppHost"
-          Condition="'$(AppHostIntermediatePath)' != ''"
-          Inputs="@(IntermediateAssembly);$(AppHostSourcePath)" Outputs="$(IntermediateOutputPath)apphost.lib.stamp">
-    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
-                   AppHostDestinationPath="$(AppHostIntermediatePath)"
-                   AppBinaryName="lib\$(AssemblyName)$(TargetExt)"
-                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
-                   WindowsGraphicalUserInterface="$(_UseWindowsGraphicalUserInterface)"
-                   Retries="$(CopyRetryCount)"
-                   RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)"
-                   DisableCetCompat="$(_DisableCetCompat)" />
+  <Target Name="CreateAppHostOfLibFolder" AfterTargets="_CreateAppHost" Condition="'$(AppHostIntermediatePath)' != ''" Inputs="@(IntermediateAssembly);$(AppHostSourcePath)" Outputs="$(IntermediateOutputPath)apphost.lib.stamp">
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)" AppHostDestinationPath="$(AppHostIntermediatePath)" AppBinaryName="lib\$(AssemblyName)$(TargetExt)" IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')" WindowsGraphicalUserInterface="$(_UseWindowsGraphicalUserInterface)" Retries="$(CopyRetryCount)" RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)" DisableCetCompat="$(_DisableCetCompat)" />
     <Touch Files="$(IntermediateOutputPath)apphost.lib.stamp" AlwaysCreate="true" />
   </Target>
   <!-- PrePoMax.com is the same host made for the console subsystem: a command line run keeps the shell waiting, writes to
        its console and returns the exit code. PATHEXT resolves .com before .exe, so a bare prepomax starts it. -->
-  <Target Name="CreateConsoleAppHost" AfterTargets="CreateAppHostOfLibFolder"
-          Condition="'$(AppHostIntermediatePath)' != ''"
-          Inputs="@(IntermediateAssembly);$(AppHostSourcePath)" Outputs="$(IntermediateOutputPath)$(AssemblyName).com">
-    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
-                   AppHostDestinationPath="$(IntermediateOutputPath)$(AssemblyName).com"
-                   AppBinaryName="lib\$(AssemblyName)$(TargetExt)"
-                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
-                   WindowsGraphicalUserInterface="false"
-                   Retries="$(CopyRetryCount)"
-                   RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)"
-                   DisableCetCompat="$(_DisableCetCompat)" />
+  <Target Name="CreateConsoleAppHost" AfterTargets="CreateAppHostOfLibFolder" Condition="'$(AppHostIntermediatePath)' != ''" Inputs="@(IntermediateAssembly);$(AppHostSourcePath)" Outputs="$(IntermediateOutputPath)$(AssemblyName).com">
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)" AppHostDestinationPath="$(IntermediateOutputPath)$(AssemblyName).com" AppBinaryName="lib\$(AssemblyName)$(TargetExt)" IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')" WindowsGraphicalUserInterface="false" Retries="$(CopyRetryCount)" RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)" DisableCetCompat="$(_DisableCetCompat)" />
     <ItemGroup>
       <FileWrites Include="$(IntermediateOutputPath)$(AssemblyName).com" />
     </ItemGroup>
   </Target>
   <Target Name="CopyConsoleAppHost" AfterTargets="CopyFilesToOutputDirectory" Condition="Exists('$(IntermediateOutputPath)$(AssemblyName).com')">
-    <Copy SourceFiles="$(IntermediateOutputPath)$(AssemblyName).com" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
-          Retries="$(CopyRetryCount)" RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)" />
+    <Copy SourceFiles="$(IntermediateOutputPath)$(AssemblyName).com" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Retries="$(CopyRetryCount)" RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)" />
     <ItemGroup>
       <FileWrites Include="$(OutDir)$(AssemblyName).com" />
     </ItemGroup>
@@ -662,8 +642,7 @@
       <MoveRuntimesToLibFolder Include="$(OutputPath)runtimes\**\*" />
     </ItemGroup>
     <Move SourceFiles="@(MoveToLibFolder)" DestinationFolder="$(OutputPath)lib" OverwriteReadOnlyFiles="true" />
-    <Move SourceFiles="@(MoveRuntimesToLibFolder)" DestinationFiles="@(MoveRuntimesToLibFolder->'$(OutputPath)lib\runtimes\%(RecursiveDir)%(Filename)%(Extension)')"
-          OverwriteReadOnlyFiles="true" />
+    <Move SourceFiles="@(MoveRuntimesToLibFolder)" DestinationFiles="@(MoveRuntimesToLibFolder->'$(OutputPath)lib\runtimes\%(RecursiveDir)%(Filename)%(Extension)')" OverwriteReadOnlyFiles="true" />
     <RemoveDir Directories="$(OutputPath)runtimes" />
     <!-- No stored type or field may change its meaning - see PmxTool\SchemaSnapshot.cs -->
     <Exec Command="&quot;$(TargetDir)lib\PmxTool.exe&quot; schema --check &quot;$(SolutionDir)Schema_Snapshot.txt&quot;" />
