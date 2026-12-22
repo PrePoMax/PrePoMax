@@ -14,6 +14,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using NCalc.Exceptions;
 
 namespace CaeGlobals
 {
@@ -87,7 +88,7 @@ namespace CaeGlobals
             }
             catch (Exception ex)
             {
-                if (ex.Message.StartsWith("Parameter was not defined")) return ((EquationString)value).Equation + "; (Error)";
+                if (ex is NCalcParameterNotDefinedException) return ((EquationString)value).Equation + "; (Error)";
                 else throw ex;
             }
         }
