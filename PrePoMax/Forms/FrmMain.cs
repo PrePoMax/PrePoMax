@@ -12004,6 +12004,7 @@ namespace PrePoMax
             form.Owner = this;
             form.Move += itemForm_Move;
             form.VisibleChanged += itemForm_VisibleChanged;
+            UserControls.FormDpiScaler.Attach(form);
             _allForms.Add(form);
         }
         private void ShowForm(IFormBase form, string text, string itemToEditName)

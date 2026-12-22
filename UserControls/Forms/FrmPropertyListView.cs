@@ -27,6 +27,7 @@ namespace UserControls
         protected int _preselectIndex;
         //
         protected int _numItems;
+        private bool _dpiChanged;
         protected int _maxTopLvHeight;
         protected int _minTopLvHeight;
         protected int _initialFormHeight;
@@ -86,6 +87,7 @@ namespace UserControls
         protected override void OnDpiChanged(DpiChangedEventArgs e)
         {
             _numItems = -1;
+            _dpiChanged = true;
             //
             base.OnDpiChanged(e);
             //
@@ -101,7 +103,7 @@ namespace UserControls
             _minTopLvHeight += LogicalToDeviceUnits(4);
             // The rows of the list follow the font and the list the form, so a list that showed all its rows can lack a few pixels
             int missingHeight = _maxTopLvHeight - lvTypes.Height;
-            if (DeviceDpi != 96 && missingHeight > 0 && missingHeight <= LogicalToDeviceUnits(6))
+            if ((DeviceDpi != 96 || _dpiChanged) && missingHeight > 0 && missingHeight <= LogicalToDeviceUnits(6))
             {
                 gbType.Height += missingHeight;
                 gbProperties.Top += missingHeight;
