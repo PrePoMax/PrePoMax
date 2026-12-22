@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -56,10 +57,19 @@ namespace FileInOut.Output.Calculix
         public override string GetDataString()
         {
             StringBuilder sb = new StringBuilder();
-            //
-            WriteNodes(sb, _nodes);
-            //
-            WriteNodes(sb, _additionalNodes);
+            AppendData(sb, null, null);
+            return sb.ToString();
+        }
+        internal override void WriteData(TextWriter writer, Func<string, string> format)
+        {
+            StringBuilder sb = new StringBuilder();
+            AppendData(sb, writer, format);
+            FlushData(sb, writer, format);
+        }
+        private void AppendData(StringBuilder sb, TextWriter writer, Func<string, string> format)
+        {
+            WriteNodes(sb, _nodes, writer, format);
+            WriteNodes(sb, _additionalNodes, writer, format);
             //
             FeReferencePoint rp;
             foreach (var entry in _calReferencePoints)
@@ -94,11 +104,11 @@ namespace FileInOut.Output.Calculix
                     }
                 }
                 else throw new NotSupportedException();
+                if (writer != null && sb.Length >= DataChunkSize) FlushData(sb, writer, format);
             }
-            return sb.ToString();
         }
         //
-        private void WriteNodes(StringBuilder sb, IDictionary<int, FeNode> nodes)
+        private void WriteNodes(StringBuilder sb, IDictionary<int, FeNode> nodes, TextWriter writer, Func<string, string> format)
         {
             FeNode node;
             double[] def;
@@ -116,10 +126,11 @@ namespace FileInOut.Output.Calculix
                 }
                 //
                 if (_modelSpace == ModelSpaceEnum.ThreeD)
-                    sb.AppendFormat("{0}, {1:E8}, {2:E8}, {3:E8}", node.Id, node.X, node.Y, node.Z).AppendLine();
+                    sb.AppendLine($"{node.Id}, {node.X:E8}, {node.Y:E8}, {node.Z:E8}");
                 else if (_modelSpace.IsTwoD())
-                    sb.AppendFormat("{0}, {1:E8}, {2:E8}", node.Id, node.X, node.Y).AppendLine();
+                    sb.AppendLine($"{node.Id}, {node.X:E8}, {node.Y:E8}");
                 else throw new NotSupportedException();
+                if (writer != null && sb.Length >= DataChunkSize) FlushData(sb, writer, format);
             }
         }
     }

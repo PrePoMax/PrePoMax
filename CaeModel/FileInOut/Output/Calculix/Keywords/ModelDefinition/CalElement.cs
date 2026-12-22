@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -117,13 +118,24 @@ namespace FileInOut.Output.Calculix
         public override string GetDataString()
         {
             StringBuilder sb = new StringBuilder();
+            AppendData(sb, null, null);
+            return sb.ToString();
+        }
+        internal override void WriteData(TextWriter writer, Func<string, string> format)
+        {
+            StringBuilder sb = new StringBuilder();
+            AppendData(sb, writer, format);
+            FlushData(sb, writer, format);
+        }
+        private void AppendData(StringBuilder sb, TextWriter writer, Func<string, string> format)
+        {
             int count;
             // Sort
             List<FeElement> sortedElements = _elements.OrderBy(element => element.Id).ToList();
             //
             foreach (FeElement feElement in sortedElements)
             {
-                sb.AppendFormat("{0}", feElement.Id);
+                sb.Append(feElement.Id);
                 count = 1;
                 foreach (int nodeId in feElement.NodeIds)
                 {
@@ -135,12 +147,11 @@ namespace FileInOut.Output.Calculix
                         sb.Append(nodeId);
                     }
                     else
-                        sb.AppendFormat(", {0}", nodeId);
-
+                        sb.Append(", ").Append(nodeId);
                 }
                 sb.AppendLine();
+                if (writer != null && sb.Length >= DataChunkSize) FlushData(sb, writer, format);
             }
-            return sb.ToString();
         }
     }
 }

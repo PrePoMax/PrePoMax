@@ -10,6 +10,7 @@
 using CaeModel;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Text;
@@ -25,6 +26,7 @@ namespace FileInOut.Output.Calculix
         // Variables                                                                                                                
         // CalculiX reads this many characters of a line
         protected const int CalculixLineLength = 132;
+        protected const int DataChunkSize = 16384;
         [PmxKey(0)] protected List<CalculixKeyword> _keywords;          //ISerializable
         [PmxKey(1)] private bool _active;                               //ISerializable
 
@@ -68,6 +70,19 @@ namespace FileInOut.Output.Calculix
         }
         public abstract string GetKeywordString();
         public abstract string GetDataString();
+        internal virtual void WriteData(TextWriter writer, Func<string, string> format)
+        {
+            string data = GetDataString();
+            writer.Write(format == null ? data : format(data));
+        }
+        // Flush only at record boundaries so name shortening always sees complete lines.
+        protected static void FlushData(StringBuilder buffer, TextWriter writer, Func<string, string> format)
+        {
+            if (buffer.Length == 0) return;
+            if (format == null) writer.Write(buffer);
+            else writer.Write(format(buffer.ToString()));
+            buffer.Clear();
+        }
         //
         protected string GetComplexLoadCase(ComplexLoadTypeEnum complexLoadType)
         {

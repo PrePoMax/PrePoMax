@@ -43,8 +43,7 @@ namespace FileInOut.Output
             {
                 string header = keyword.GetKeywordString();
                 writer.Write(format == null ? header : format(header));
-                string data = keyword.GetDataString();
-                writer.Write(format == null ? data : format(data));
+                keyword.WriteData(writer, format);
                 WriteKeywords(writer, keyword.Keywords, format);
             }
         }
