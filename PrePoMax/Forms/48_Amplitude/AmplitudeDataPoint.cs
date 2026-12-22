@@ -22,27 +22,33 @@ namespace PrePoMax
     public class AmplitudeDataPoint
     {
         // Variables                                                                                                                
-        [PmxKey(0)] private double _time;
-        [PmxKey(1)] private double _amplitude;
+        [PmxKey(2)] private EquationContainer _time;
+        [PmxKey(3)] private EquationContainer _amplitude;
 
 
         // Properties                                                                                                               
         [DisplayName("Time [?]\nFrequency [?]")]
-        [TypeConverter(typeof(StringDoubleConverter))]
-        public double Time { get { return _time; } set { _time = value; } }
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
+        public EquationString TimeEq { get { return _time.Equation; } set { _time.Equation = value; } }
+        //
+        [Browsable(false)]
+        public EquationContainer Time { get { return _time; } set { _time = value; } }
         //
         [DisplayName("Amplitude\n[?]")]
-        [TypeConverter(typeof(StringDoubleConverter))]
-        public double Amplitude { get { return _amplitude; } set { _amplitude = value; } }
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
+        public EquationString AmplitudeEq { get { return _amplitude.Equation; } set { _amplitude.Equation = value; } }
+        //
+        [Browsable(false)]
+        public EquationContainer Amplitude { get { return _amplitude; } set { _amplitude = value; } }
 
 
         // Constructors                                                                                                             
         public AmplitudeDataPoint()
         {
-            _time = 0;
-            _amplitude = 0;
+            _time = new EquationContainer(typeof(StringDoubleConverter), 0);
+            _amplitude = new EquationContainer(typeof(StringDoubleConverter), 0);
         }
-        public AmplitudeDataPoint(double time, double amplitude)
+        public AmplitudeDataPoint(EquationContainer time, EquationContainer amplitude)
         {
             _time = time;
             _amplitude = amplitude;

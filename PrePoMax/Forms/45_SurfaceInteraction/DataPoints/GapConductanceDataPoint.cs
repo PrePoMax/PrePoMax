@@ -22,28 +22,35 @@ namespace PrePoMax
     public class GapConductanceDataPoint : TempDataPoint
     {
         // Variables                                                                                                                
-        [PmxKey(0)] private double _conductance;
-        [PmxKey(1)] private double _pressure;
+        [PmxKey(2)] private EquationContainer _conductance;
+        [PmxKey(3)] private EquationContainer _pressure;
 
 
         // Properties                                                                                                               
         [DisplayName("Conductance\n[?]")]
-        [TypeConverter(typeof(StringHeatTransferCoefficientFromConverter))]
-        public double Conductance { get { return _conductance; } set { _conductance = value; } }
+        [TypeConverter(typeof(EquationConverter<StringHeatTransferCoefficientFromConverter>))]
+        public EquationString ConductanceEq { get { return _conductance.Equation; } set { _conductance.Equation = value; } }
+        //
+        [Browsable(false)]
+        public EquationContainer Conductance { get { return _conductance; } set { _conductance = value; } }
         //
         [DisplayName("Pressure\n[?]")]
-        [TypeConverter(typeof(StringPressureFromConverter))]
-        public double Pressure { get { return _pressure; } set { _pressure = value; } }
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
+        public EquationString PressureEq { get { return _pressure.Equation; } set { _pressure.Equation = value; } }
+        //
+        [Browsable(false)]
+        public EquationContainer Pressure { get { return _pressure; } set { _pressure = value; } }
 
 
         // Constructors                                                                                                             
         public GapConductanceDataPoint()
             :base(0)
         {
-            _conductance = 0;
-            _pressure = 0;
+            // must not use FROM converter
+            _conductance = new EquationContainer(typeof(StringHeatTransferCoefficientConverter), 0);
+            _pressure = new EquationContainer(typeof(StringPressureConverter), 0);
         }
-        public GapConductanceDataPoint(double conductance, double pressure, EquationContainer temperature)
+        public GapConductanceDataPoint(EquationContainer conductance, EquationContainer pressure, EquationContainer temperature)
             :base(temperature)
         {
             _conductance = conductance;

@@ -240,10 +240,10 @@ namespace PrePoMax.Forms
         {
             string noUnit = "/";
             // Amplitude
-            SetGridViewUnit(nameof(AmplitudeDataPoint.Time), _controller.Model.UnitSystem.TimeUnitAbbreviation,
+            SetGridViewUnit(nameof(AmplitudeDataPoint.TimeEq), _controller.Model.UnitSystem.TimeUnitAbbreviation,
                             _controller.Model.UnitSystem.FrequencyUnitAbbreviation,
                             new StringDoubleConverter());
-            SetGridViewUnit(nameof(AmplitudeDataPoint.Amplitude), noUnit, null,
+            SetGridViewUnit(nameof(AmplitudeDataPoint.AmplitudeEq), noUnit, null,
                             new StringDoubleConverter());
             //
             dgvData.StartPlotAtZero = true;

@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using CaeMesh;
@@ -65,7 +66,12 @@ namespace CaeResults
             bw.Write(component.Name);
             bw.Write(component.Invariant);
             bw.Write(component.Values.Length);
-            for (int i = 0; i < component.Values.Length; i++) bw.Write(component.Values[i]);
+            if (BitConverter.IsLittleEndian && component.Values.Length <= int.MaxValue / sizeof(float))
+                bw.Write(MemoryMarshal.AsBytes(component.Values.AsSpan()));
+            else
+            {
+                foreach (float value in component.Values) bw.Write(value);
+            }
         }
         public static FieldComponent ReadFromBinaryReader(System.IO.BinaryReader br, int version)
         {

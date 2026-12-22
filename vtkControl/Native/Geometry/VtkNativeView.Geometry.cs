@@ -450,6 +450,12 @@ namespace vtkControl.Native
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_caption_position(Handle(), VtkNativeLibrary.ToUtf8(name),
                                                                                     position));
         }
+        public void SetPartPoints(string name, double[] coordinates, double[] edgeCoordinates)
+        {
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_part_points(Handle(), VtkNativeLibrary.ToUtf8(name),
+                                                                               coordinates, coordinates.Length / 3,
+                                                                               edgeCoordinates, edgeCoordinates.Length / 3));
+        }
         public void SetActorPoints(string name, VtkNativeLayer layer, double[][] coordinates, double[][] normals)
         {
             if (name == null) throw new ArgumentNullException("name");

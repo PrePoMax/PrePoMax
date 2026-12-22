@@ -131,6 +131,7 @@ namespace vtkn
         void SetIsPartHighlight(bool isPartHighlight) { PartHighlight = isPartHighlight; }
         bool IsPartHighlight() const { return PartHighlight; }
         // UpdateMeasurementActor: the points move and the cells stay; normals (or null) move with a symbol
+        void SetPartPoints(const double* coordinates, int count, const double* edgeCoordinates, int edgeCount);
         void SetPoints(const double* coordinates, int count, const double* normals);
         bool GetGeometryHiddenBySectionView() const { return GeometryHiddenBySectionView; }
         void SetGeometryHiddenBySectionView(bool hidden) { GeometryHiddenBySectionView = hidden; }

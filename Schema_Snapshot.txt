@@ -4316,11 +4316,11 @@ F 10396.2 #3004 _constraint
 T 10397 class PrePoMax.ViewTie
 F 10397.0 #3020 _tie
 T 10398 class PrePoMax.GapConductanceDataPoint
-F 10398.0 System.Double _conductance
-F 10398.1 System.Double _pressure
+F 10398.2 #1019 _conductance
+F 10398.3 #1019 _pressure
 T 10399 class PrePoMax.PressureOverclosureDataPoint
-F 10399.0 System.Double _pressure
-F 10399.1 System.Double _overclosure
+F 10399.2 #1019 _pressure
+F 10399.3 #1019 _overclosure
 T 10400 class PrePoMax.PropertyViews.ViewFriction
 F 10400.0 #3023 _friction
 T 10401 class PrePoMax.ViewGapConductance
@@ -4360,8 +4360,8 @@ T 10411 class PrePoMax.ViewMappedDistribution
 F 10411.0 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
 F 10411.1 #3034 _mappedDistribution
 T 10412 class PrePoMax.AmplitudeDataPoint
-F 10412.0 System.Double _time
-F 10412.1 System.Double _amplitude
+F 10412.2 #1019 _time
+F 10412.3 #1019 _amplitude
 T 10413 class PrePoMax.ViewAmplitude
 F 10413.0 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
 T 10414 class PrePoMax.ViewAmplitudeTabular
@@ -4954,6 +4954,12 @@ F 10558.0 #10557 _widgetSettings
 F 10558.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
 T 10559 class PrePoMax.Forms.ViewFaceMeshing
 F 10559.0 #2159 _faceMeshing
+R F 10398.0 System.Double _conductance
+R F 10398.1 System.Double _pressure
+R F 10399.0 System.Double _pressure
+R F 10399.1 System.Double _overclosure
+R F 10412.0 System.Double _time
+R F 10412.1 System.Double _amplitude
 R F 10531.8 System.Boolean _pointSmoothing
 R F 10531.9 System.Boolean _lineSmoothing
 R F 10481.2 System.Boolean _splitPeriodicFaces

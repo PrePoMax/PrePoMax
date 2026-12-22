@@ -13255,6 +13255,10 @@ namespace PrePoMax
             }
             InvokeIfRequired(_vtk.PreviewExplodedView, actorOffsets, animate, timeMs);
         }
+        public bool TryUpdateExplodedMesh(FeMesh mesh)
+        {
+            return InvokeIfRequired(() => _vtk.TryUpdateExplodedMesh(mesh));
+        }
         public void RemovePreviewedExplodedView(string[] partNames)
         {
             InvokeIfRequired(_vtk.RemovePreviewedExplodedView, _controller.GetActorNamesOfParts(partNames));

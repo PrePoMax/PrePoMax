@@ -8,6 +8,8 @@
 #  - A changed parameter changes the values of the items in the model.
 #  - An equation with a missing parameter makes the item invalid until the parameter is back.
 #  - A value set by a script, or reset by another property, loses the equation.
+#  - The cells of the amplitude, pressure-overclosure and gap conductance tables take equations too, which follow
+#    their rows, and a removed row takes its equations along.
 #  - A replayed face offset uses the present value of the parameter.
 #
 #  PrePoMax.com -f box_and_cylinder.brep -u MM_TON_S_C --script Test_Model_Property_Equations.py -g No -x Yes -w <dir>
@@ -232,6 +234,135 @@ def test_model_items():
     pmx.model.amplitudes.remove([amplitude_name])
 
 
+def set_cell(point, name, text):
+    descriptor = TypeDescriptor.GetProperties(point)[name]
+    descriptor.SetValue(point, descriptor.Converter.ConvertFrom(text))
+
+
+def get_cell(point, name):
+    return point.GetType().GetProperty(name).GetValue(point).Equation
+
+
+def view_item(view):
+    get_base = view.GetType().GetMethod("GetBase")
+    return get_base.Invoke(view, None) if get_base is not None else view.GetType().GetProperty("Base").GetValue(view)
+
+
+def rows_of(table):
+    return [list(row) for row in table]
+
+
+def add_row(points):
+    point = Activator.CreateInstance(points.GetType().GetGenericArguments()[0])
+    points.Add(point)
+    return point
+
+
+def check_rows(table, expected, message):
+    rows = rows_of(table)
+    check(len(rows) == len(expected), message + " has the rows " + str(rows))
+    for row, expected_row in zip(rows, expected):
+        for value, expected_value in zip(row, expected_row):
+            check_value(value, expected_value, message)
+
+
+def check_table(name, view_name, table_name, get_item, replace, columns):
+    # columns: the cells in the order of the table
+    table = lambda: getattr(get_item(), table_name)
+    first, second = columns[:2]
+    view = make_view(view_name, clone(get_item()))
+    points = view.DataPoints
+    points.Clear()
+    for i in range(3):
+        point = add_row(points)
+        for column in columns:
+            set_cell(point, column, str(i + 1))
+    set_cell(points[1], first, "10*" + PARAMETER)
+    set_cell(points[2], second, "=" + PARAMETER + "/4")
+    set_cell(points[2], first, "0.123456789012345")
+    replace(view_item(view))
+    rest = lambda value: [value] * (len(columns) - 2)
+    for value in (3, 4, 3):
+        set_parameter(value)
+        check_rows(table(), [[1, 1] + rest(1), [10 * value, 2] + rest(2), [0.123456789012345, value / 4.0] + rest(3)], name)
+    view = make_view(view_name, clone(get_item()))
+    check(get_cell(view.DataPoints[1], first) == "=10*" + PARAMETER, name + " shows " + get_cell(view.DataPoints[1], first))
+    # The equations follow their rows
+    view.DataPoints.RemoveAt(0)
+    replace(view_item(view))
+    set_parameter(4)
+    check_rows(table(), [[40, 2] + rest(2), [0.123456789012345, 1] + rest(3)], name + " without the first row")
+    check(get_item().PropertyEquations.Count == 2, name + " must have two equations")
+    set_parameter(3)
+    # A missing parameter keeps the last values, also when the item is edited meanwhile
+    pmx.model.parameters.remove([PARAMETER])
+    view = make_view(view_name, clone(get_item()))
+    check(get_cell(view.DataPoints[0], first) == "=10*" + PARAMETER, name + " lost the equation without its parameter")
+    check_rows(getattr(view_item(view), table_name), [[30, 2] + rest(2), [0.123456789012345, 0.75] + rest(3)], name)
+    pmx.model.parameters.add(PARAMETER, 3)
+    # A number replaces an equation, however small it is
+    view = make_view(view_name, clone(get_item()))
+    set_cell(view.DataPoints[0], first, "0")
+    replace(view_item(view))
+    view = make_view(view_name, clone(get_item()))
+    set_cell(view.DataPoints[0], first, "1E-14")
+    replace(view_item(view))
+    check(rows_of(table())[0][0] == 1E-14, name + " lost a small number")
+    check(get_item().PropertyEquations.Count == 1, name + " must have one equation")
+
+
+def set_enum(item, name, value_name):
+    item_property = item.GetType().GetProperty(name)
+    values = item_property.PropertyType.GetEnumValues()
+    item_property.SetValue(item, [value for value in values if str(value) == value_name][0])
+
+
+def test_tables():
+    amplitude_name = PREFIX + "Table"
+    pmx.model.amplitudes.add(amplitude_name, [[0, 0], [1, 1]])
+    amplitude = lambda: model().Amplitudes[amplitude_name]
+    check_table("the amplitude table", "ViewAmplitudeTabular", "TimeAmplitude", amplitude,
+                lambda item: call("ReplaceAmplitudeCommand", amplitude_name, item), ["TimeEq", "AmplitudeEq"])
+    # A table set by a script loses the equations it no longer matches
+    pmx.model.amplitudes.replace(amplitude_name, amplitude_name, [[0, 0]])
+    set_parameter(4)
+    check_rows(amplitude().TimeAmplitude, [[0, 0]], "the table of the script")
+    check(amplitude().PropertyEquations.Count == 0, "the table of the script must have no equations")
+    set_parameter(3)
+    #
+    interaction_name = PREFIX + "Tables"
+    pmx.model.surface_interactions.add(interaction_name, [
+        pmx.create.surface_behavior('Tabular', pressure_overclosure=[[0, 0], [1, 1]]),
+        pmx.create.gap_conductance(conductance_table=[[1, 0, 0], [2, 1, 0]])])
+    interaction = lambda: model().SurfaceInteractions[interaction_name]
+
+    def get_property(type_name):
+        return lambda: [item for item in interaction().Properties if item.GetType().Name == type_name][0]
+
+    def replace_property(changed):
+        copy = Activator.CreateInstance(interaction().GetType(), Array[Object]([interaction_name]))
+        for item in interaction().Properties:
+            copy.AddProperty(changed if item.GetType() == changed.GetType() else clone(item))
+        call("ReplaceSurfaceInteractionCommand", interaction_name, copy)
+
+    check_table("the pressure-overclosure table", "ViewSurfaceBehavior", "PressureOverclosure",
+                get_property("SurfaceBehavior"), replace_property, ["PressureEq", "OverclosureEq"])
+    check_table("the gap conductance table", "ViewGapConductance", "ConductnancePressureTemp",
+                get_property("GapConductance"), replace_property, ["ConductanceEq", "PressureEq", "TemperatureEq"])
+    # A constant conductance uses the first cell only
+    view = make_view("ViewGapConductance", clone(get_property("GapConductance")()))
+    set_enum(view, "GapConductanceType", "Constant")
+    set_text(view, "Conductance", "2*" + PARAMETER)
+    replace_property(view_item(view))
+    check(get_property("GapConductance")().PropertyEquations.Count == 1, "the conductance must have one equation")
+    set_parameter(4)
+    view = make_view("ViewGapConductance", get_property("GapConductance")())
+    check(get_text(view, "Conductance").startswith("=2*" + PARAMETER + "; (8"), get_text(view, "Conductance"))
+    set_parameter(3)
+    pmx.model.surface_interactions.remove([interaction_name])
+    pmx.model.amplitudes.remove([amplitude_name])
+
+
 def test_contact_pair():
     item_type = view_type("ViewContactPair").GetConstructors()[0].GetParameters()[0].ParameterType
     constructor = [constructor for constructor in item_type.GetConstructors() if len(constructor.GetParameters()) == 6][0]
@@ -280,6 +411,7 @@ def main():
         part = [part for part in pmx.model.geometry.parts if part.get_face_data().count == 6][0]
         test_mesh_setup(part)
         test_model_items()
+        test_tables()
         test_contact_pair()
         test_face_offset_replay(part)
     finally:

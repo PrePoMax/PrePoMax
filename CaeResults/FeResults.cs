@@ -12,7 +12,7 @@ using CaeMesh;
 using Octree;
 using System;
 using System.Collections;
-using System.Collections.Concurrent;
+using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
@@ -25,6 +25,7 @@ using System.Numerics;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.Serialization;
 using System.Security.AccessControl;
@@ -316,9 +317,15 @@ namespace CaeResults
                 using (BinaryWriter bw = new BinaryWriter(new MemoryStream()))
                 {
                     Dictionary<int, FeNode> tmp = results.Mesh.Nodes;
-                    results.Mesh.Nodes = results._undeformedNodes;
-                    FeMesh.WriteToBinaryWriter(results.Mesh, bw);
-                    results.Mesh.Nodes = tmp;
+                    try
+                    {
+                        results.Mesh.Nodes = results._undeformedNodes;
+                        FeMesh.WriteToBinaryWriter(results.Mesh, bw);
+                    }
+                    finally
+                    {
+                        results.Mesh.Nodes = tmp;
+                    }
                     // Node lookup
                     if (results._nodeIdsLookUp == null) bw.Write(-1);
                     else
@@ -332,16 +339,11 @@ namespace CaeResults
                             bw.Write(entry.Value);
                         }
                     }
-                    // Rewind the writer
                     bw.Flush();
-                    bw.BaseStream.Position = 0;
-                    // Compress the writer
-                    byte[] compressedData = compressBlocks ? Tools.Compress(bw.BaseStream, compressionLevel) :
-                                                            ((MemoryStream)bw.BaseStream).ToArray();
-                    // Write the length of the compressed data
-                    Tools.WriteIntToFileStream(fileStream, compressedData.Length);
-                    // Write the compressed data
-                    fileStream.Write(compressedData, 0, compressedData.Length);
+                    using (MemoryStream compressed = compressBlocks ? new MemoryStream() : null)
+                    {
+                        WriteBlock(fileStream, (MemoryStream)bw.BaseStream, compressed, compressionLevel);
+                    }
                 }
                 // Fields
                 if (results._fields == null)
@@ -353,41 +355,7 @@ namespace CaeResults
                 {
                     // Write the field state
                     Tools.WriteIntToFileStream(fileStream, 1);
-                    // Set complex to real
-                    ComplexResultTypeEnum prevComplexResultType = results._complexResultType;
-                    float prevComplexAngleDeg = results._complexAngleDeg;
-                    results.SetComplexResultTypeAndAngle(ComplexResultTypeEnum.Real, 0);
-                    // Delete complex results
-                    results.RemoveComplexResults();
-                    // Write the number of fields
-                    Tools.WriteIntToFileStream(fileStream, results._fields.Count);
-                    // Write fields separately to prevent BinaryWriter out of memory exception
-                    foreach (var entry in results._fields)
-                    {
-                        entry.Value.RemoveInvariants();
-                        //
-                        using (BinaryWriter bw = new BinaryWriter(new MemoryStream()))
-                        {
-                            FieldData.WriteToBinaryWriter(entry.Key, bw);
-                            Field.WriteToBinaryWriter(entry.Value, bw);
-                            // Rewind the writer
-                            bw.Flush();
-                            bw.BaseStream.Position = 0;
-                            // Compress the writer
-                            byte[] compressedData = compressBlocks ? Tools.Compress(bw.BaseStream, compressionLevel) :
-                                                                    ((MemoryStream)bw.BaseStream).ToArray();
-                            // Write the length of the compressed data
-                            Tools.WriteIntToFileStream(fileStream, compressedData.Length);
-                            // Write the compressed data
-                            fileStream.Write(compressedData, 0, compressedData.Length);
-                        }
-                        //
-                        entry.Value.ComputeInvariants();
-                    }
-                    // Prepare complex
-                    results.PrepareComplexResults();
-                    // Reset complex
-                    results.SetComplexResultTypeAndAngle(prevComplexResultType, prevComplexAngleDeg);
+                    results.WriteFields(fileStream, compressionLevel, compressBlocks);
                 }
                 // History
                 if (results._history == null)
@@ -401,6 +369,69 @@ namespace CaeResults
                     Tools.WriteIntToFileStream(fileStream, 1);
                     //
                     HistoryResults.WriteToFileStream(results._history, fileStream, compressionLevel, compressBlocks);
+                }
+            }
+        }
+        private static void WriteBlock(Stream destination, MemoryStream data, MemoryStream compressed, CompressionLevel level)
+        {
+            if (compressed != null)
+            {
+                compressed.SetLength(0);
+                using (DeflateStream compressor = new DeflateStream(compressed, level, true)) data.WriteTo(compressor);
+                data = compressed;
+            }
+            Tools.WriteIntToFileStream(destination, (int)data.Length);
+            data.WriteTo(destination);
+        }
+        private void WriteFields(Stream stream, CompressionLevel level, bool compress)
+        {
+            // Only the default and imaginary fields are persisted. When displaying a different complex
+            // representation, serialize its real source under the default name without changing the display.
+            HashSet<string> generated = new HashSet<string>();
+            Dictionary<string, string> realNames = new Dictionary<string, string>();
+            foreach (string[] names in ComplexFieldNames)
+            {
+                realNames.Add(names[0], names[1]);
+                for (int i = 1; i < names.Length; i++)
+                {
+                    if (i != 2) generated.Add(names[i]);
+                }
+            }
+            int count = 0;
+            foreach (var entry in _fields)
+            {
+                if (!generated.Contains(entry.Key.Name)) count++;
+            }
+            Tools.WriteIntToFileStream(stream, count);
+            using (MemoryStream buffer = new MemoryStream())
+            using (MemoryStream compressed = compress ? new MemoryStream() : null)
+            using (BinaryWriter writer = new BinaryWriter(buffer))
+            {
+                foreach (var entry in _fields)
+                {
+                    FieldData data = entry.Key;
+                    if (generated.Contains(data.Name)) continue;
+                    Field field = entry.Value;
+                    string name = field.Name;
+                    bool recompute = false;
+                    if (_complexResultType != ComplexResultTypeEnum.Real)
+                    {
+                        if (realNames.TryGetValue(data.Name, out string realName) &&
+                            _fieldIndex.TryGetValue((realName.ToUpper(), data.StepId, data.StepIncrementId), out var real))
+                        {
+                            data = new FieldData(real.Data);
+                            data.Name = entry.Key.Name;
+                            field = real.Field;
+                            name = data.Name;
+                        }
+                        recompute = _resultFieldOutputs.TryGetValue(data.Name, out ResultFieldOutput output) &&
+                                    output is ResultFieldOutputLimit;
+                    }
+                    buffer.SetLength(0);
+                    FieldData.WriteToBinaryWriter(data, writer);
+                    field.WriteOriginalComponents(writer, name, recompute);
+                    writer.Flush();
+                    WriteBlock(stream, buffer, compressed, level);
                 }
             }
         }
@@ -448,17 +479,11 @@ namespace CaeResults
                     if (exists == 1)
                     {
                         numItems = Tools.ReadIntFromFileStream(fileStream);
-                        ArraySegment<byte>[] fieldBlocks = new ArraySegment<byte>[numItems];
-                        for (int i = 0; i < numItems; i++)
-                        {
-                            numOfBytes = Tools.ReadIntFromFileStream(fileStream);
-                            fieldBlocks[i] = ReadBlock(fileStream, numOfBytes);
-                        }
-                        //
+                        if (numItems < 0 || (fileStream.CanSeek && 4L * numItems > fileStream.Length - fileStream.Position))
+                            throw new EndOfStreamException();
                         fieldDatas = new FieldData[numItems];
                         fields = new Field[numItems];
-                        Parallel.For(0, numItems, i => ReadField(fieldBlocks, i, blocksCompressed, version, fieldDatas,
-                                                                 fields));
+                        ReadFields(fileStream, blocksCompressed, version, fieldDatas, fields);
                     }
                 }
                 catch (AggregateException ex)
@@ -528,14 +553,61 @@ namespace CaeResults
             }
             return new ArraySegment<byte>(block);
         }
-        private static void ReadField(ArraySegment<byte>[] fieldBlocks, int i, bool blocksCompressed, int version,
-                                      FieldData[] fieldDatas, Field[] fields)
+        private static void ReadFields(Stream stream, bool compressed, int version, FieldData[] fieldDatas, Field[] fields)
         {
-            FieldData fieldData;
-            Field field;
-            ArraySegment<byte> block = fieldBlocks[i];
-            using (MemoryStream memoryStream = new MemoryStream(block.Array, block.Offset, block.Count, false, true))
-            using (BinaryReader br = new BinaryReader(blocksCompressed ? Tools.Decompress(memoryStream) : memoryStream))
+            // Bound the number of live input and decompression buffers regardless of increment count.
+            int width = Math.Min(fields.Length, Math.Min(Environment.ProcessorCount, 8));
+            ArraySegment<byte>[] blocks = new ArraySegment<byte>[width];
+            byte[][] buffers = new byte[width][];
+            MemoryStream[] decoded = new MemoryStream[width];
+            bool direct = stream is MemoryStream memory && memory.TryGetBuffer(out _);
+            try
+            {
+                for (int first = 0; first < fields.Length;)
+                {
+                    int count = Math.Min(width, fields.Length - first);
+                    for (int i = 0; i < count; i++)
+                    {
+                        int length = Tools.ReadIntFromFileStream(stream);
+                        if (direct) blocks[i] = ReadBlock(stream, length);
+                        else
+                        {
+                            if (length < 0 || (stream.CanSeek && length > stream.Length - stream.Position))
+                                throw new EndOfStreamException();
+                            if (buffers[i] == null || buffers[i].Length < length)
+                            {
+                                // A small margin accommodates neighbouring compressed blocks of similar size.
+                                int capacity = length + Math.Min(4096, int.MaxValue - length);
+                                buffers[i] = GC.AllocateUninitializedArray<byte>(capacity);
+                            }
+                            stream.ReadExactly(buffers[i], 0, length);
+                            blocks[i] = new ArraySegment<byte>(buffers[i], 0, length);
+                        }
+                    }
+                    Parallel.For(0, count, i =>
+                    {
+                        if (compressed && decoded[i] == null) decoded[i] = new MemoryStream();
+                        ReadField(blocks[i], decoded[i], version, out fieldDatas[first + i], out fields[first + i]);
+                    });
+                    first += count;
+                }
+            }
+            finally
+            {
+                foreach (MemoryStream buffer in decoded) buffer?.Dispose();
+            }
+        }
+        private static void ReadField(ArraySegment<byte> block, MemoryStream decoded, int version,
+                                      out FieldData fieldData, out Field field)
+        {
+            using MemoryStream input = new MemoryStream(block.Array, block.Offset, block.Count, false, true);
+            if (decoded != null)
+            {
+                decoded.SetLength(0);
+                using (DeflateStream decoder = new DeflateStream(input, CompressionMode.Decompress)) decoder.CopyTo(decoded);
+                decoded.Position = 0;
+            }
+            using (BinaryReader br = new BinaryReader(decoded ?? input, Encoding.UTF8, true))
             {
                 try
                 {
@@ -554,10 +626,7 @@ namespace CaeResults
                     field = null;
                 }
             }
-            if (field != null) field.ComputeInvariants();
-            fieldDatas[i] = fieldData;
-            fields[i] = field;
-            fieldBlocks[i] = default(ArraySegment<byte>);
+            if (field != null) field.PrepareInvariants();
         }
         // Uncompressed - old version
         public static void ReadFromBinaryReader(FeResults results, BinaryReader br, int version)
@@ -595,7 +664,7 @@ namespace CaeResults
                         if (field != null)
                         {
                             //
-                            field.ComputeInvariants();
+                            field.PrepareInvariants();
                             //
                             results.AddField(fieldData, field);
                         }
@@ -848,7 +917,10 @@ namespace CaeResults
         }
         public void Preprocess()
         {
-            ComputeVisibleFieldInvariants();
+            foreach (var entry in _fields)
+            {
+                if (FOFieldNames.IsVisible(entry.Key.Name)) entry.Value.PrepareInvariants();
+            }
             PrepareComplexResults();
         }
         // Mesh                                     
@@ -1040,15 +1112,6 @@ namespace CaeResults
         private bool TryGetResultNodeId(int nodeId, out int resultNodeId)
         {
             return _nodeIdsLookUp.TryGetResultNodeId(nodeId, out resultNodeId);
-        }
-        private bool TryGetResultNodeIds(int[] nodeIds, out int[] resultNodeIds)
-        {
-            resultNodeIds = new int[nodeIds.Length];
-            for (int i = 0; i < nodeIds.Length; i++)
-            {
-                if (!TryGetResultNodeId(nodeIds[i], out resultNodeIds[i])) return false;
-            }
-            return true;
         }
         private int GetFirstResultNodeId()
         {
@@ -4190,181 +4253,198 @@ namespace CaeResults
         }
         private float[][] FilterFieldValues(float[][] values, FieldResultFilter filter)
         {
-            // Build a map of node neighbours
-            var nodePairs = new List<(int, int)>();
-            HashSet<int> neighbours;
-            Dictionary<int, HashSet<int>> nodeNeighbours = new Dictionary<int, HashSet<int>>();
-            //
+            if (values.Length == 0) return values;
+            // Keep the cell order used by the original breadth-first search, including paths through geometry nodes.
+            List<int[]> cells = new List<int[]>();
             if (filter.SourceType == FieldResultFilterSourceTypeEnum.AllNodes)
             {
-                foreach (var entry in _mesh.Elements)
-                {
-                    foreach (var nodeId in entry.Value.NodeIds)
-                    {
-                        if (nodeNeighbours.TryGetValue(nodeId, out neighbours)) neighbours.UnionWith(entry.Value.NodeIds);
-                        else nodeNeighbours.Add(nodeId, new HashSet<int>(entry.Value.NodeIds));
-                    }
-                }
+                cells.EnsureCapacity(_mesh.Elements.Count);
+                foreach (var entry in _mesh.Elements) cells.Add(entry.Value.NodeIds);
             }
             else if (filter.SourceType == FieldResultFilterSourceTypeEnum.SurfaceNodes)
             {
-                foreach (var entry in _mesh.Parts)
-                {
-                    foreach (var cell in entry.Value.Visualization.Cells)
-                    {
-                        for (int i = 0; i < cell.Length; i++)
-                        {
-                            if (nodeNeighbours.TryGetValue(cell[i], out neighbours)) neighbours.UnionWith(cell);
-                            else nodeNeighbours.Add(cell[i], new HashSet<int>(cell));
-                        }
-                    }
-                }
+                foreach (var entry in _mesh.Parts) cells.AddRange(entry.Value.Visualization.Cells);
             }
-            // Expand neighbours to the specified number of layers
-            var nodeNeighboursConcu = new ConcurrentDictionary<int, HashSet<int>>();
-            Parallel.ForEach(nodeNeighbours, entry =>
+            //
+            BuildFilterRows(cells, filter, out int[] rows, out int[] offsets, out List<int> neighbours,
+                            out float[] weights, out float[] sums, out int maxCount);
+            ReadOnlySpan<int> adjacent = CollectionsMarshal.AsSpan(neighbours);
+            float[][] filtered = new float[values.Length][];
+            float[] median = filter.Type == FieldResultFilterTypeEnum.Median ? new float[maxCount] : null;
+            for (int c = 0; c < values.Length; c++)
             {
-                var neighboursEx = ExpandCandidates(nodeNeighbours, entry.Value, filter.NumberOfNeighbouringLayers - 1);
-                neighboursEx.Remove(entry.Key);
-                nodeNeighboursConcu[entry.Key] = neighboursEx;
-            });
-            nodeNeighbours = new Dictionary<int, HashSet<int>>(nodeNeighboursConcu);
-            // Renumber node neighbours to local ids
-            nodeNeighboursConcu = new ConcurrentDictionary<int, HashSet<int>>();
-            Parallel.ForEach(nodeNeighbours, entry =>
-            {
-                var localNeighbours = new HashSet<int>();
-                foreach (var neighbourId in entry.Value)
+                float[] source = values[c];
+                float[] result = new float[source.Length];
+                filtered[c] = result;
+                float[] scratch = filter.NumberOfIterations > 1 ? ArrayPool<float>.Shared.Rent(source.Length) : null;
+                try
                 {
-                    if (TryGetResultNodeId(neighbourId, out int localNeighbourId))
-                        localNeighbours.Add(localNeighbourId);
-                }
-                if (TryGetResultNodeId(entry.Key, out int localNodeId))
-                    nodeNeighboursConcu[localNodeId] = localNeighbours;
-            });
-            Dictionary<int, HashSet<int>> nodeNeighboursLocal = new Dictionary<int, HashSet<int>>(nodeNeighboursConcu);
-            // Create inverse node id look up
-            int[] inverseNodeIdsLookUp = new int[GetNumOfResultNodes()];
-            foreach (var item in _nodeIdsLookUp)
-            {
-                if (item.Value >= 0) inverseNodeIdsLookUp[item.Value] = item.Key;
-            }
-            // Iterate
-            for (int iterations = 0; iterations < filter.NumberOfIterations; iterations++)
-            {
-                float median;
-                float average;
-                //
-                float weightedSum;
-                float weightSum;
-                float alpha = 0.25f;
-                float power = 2.0f;
-                float eps = 1e-12f;
-                Vec3D n1;
-                Vec3D n2;
-                //
-                float nodeValue;
-                float[][] filteredValues = new float[values.Length][];
-                List<float> neighbourValues = new List<float>();
-                //
-                for (int i = 0; i < values.Length; i++)
-                {
-                    filteredValues[i] = new float[values[i].Length];
-                    for (int j = 0; j < values[i].Length; j++)
+                    for (int pass = filter.NumberOfIterations; pass > 0; pass--)
                     {
-                        if (nodeNeighboursLocal.TryGetValue(j, out neighbours))
+                        float[] target = pass % 2 == 1 ? result : scratch;
+                        // Nodes outside the filter region keep their input values.
+                        Array.Copy(source, target, result.Length);
+                        for (int row = 0; row < rows.Length; row++)
                         {
-                            // Median
-                            if (filter.Type == FieldResultFilterTypeEnum.Median)
+                            int id = rows[row];
+                            if (id < 0 || id >= result.Length) continue;
+                            int start = offsets[row];
+                            int end = offsets[row + 1];
+                            int count = end - start;
+                            if (filter.Type == FieldResultFilterTypeEnum.Smooth)
                             {
-                                nodeValue = values[i][j];
-                                neighbourValues.Clear();
-                                foreach (var nodeId in neighbours) neighbourValues.Add(values[i][nodeId]);
-                                //
-                                median = Tools.Median(neighbourValues);
-                                //
-                                filteredValues[i][j] = median;
+                                if (sums[row] <= 0 || float.IsNaN(sums[row])) continue;
+                                float weighted = 0;
+                                for (int j = start; j < end; j++) weighted += weights[j] * source[adjacent[j]];
+                                target[id] = (float)(0.75 * source[id] + 0.25f * (weighted / sums[row]));
                             }
-                            // Average
                             else if (filter.Type == FieldResultFilterTypeEnum.Average)
                             {
-                                nodeValue = values[i][j];
-                                neighbourValues.Clear();
-                                foreach (var nodeId in neighbours) neighbourValues.Add(values[i][nodeId]);
-                                //
-                                average = Tools.Average(neighbourValues);
-                                //
-                                filteredValues[i][j] = average;
+                                if (count == 0) throw new ArgumentException("Average: empty data.");
+                                float sum = 0;
+                                for (int j = start; j < end; j++) sum += source[adjacent[j]];
+                                target[id] = sum / count;
                             }
-                            // Distance weighted smooth
-                            else if (filter.Type == FieldResultFilterTypeEnum.Smooth)
+                            else if (filter.Type == FieldResultFilterTypeEnum.Median)
                             {
-                                int nodeId = inverseNodeIdsLookUp[j];
-                                neighbours = nodeNeighbours[nodeId];
-                                //
-                                weightedSum = 0;
-                                weightSum = 0;
-                                //
-                                n1 = new Vec3D(_undeformedNodes[nodeId].Coor);
-                                foreach (int nb in neighbours)
-                                {
-                                    if (nb == nodeId) continue;
-                                    if (!TryGetResultNodeId(nb, out int neighbourResultNodeId)) continue;
-                                    //
-                                    n2 = new Vec3D(_undeformedNodes[nb].Coor);
-                                    //
-                                    float d = (float)(n1 - n2).Len2;
-                                    float w = (float)(1.0 / (Math.Pow(d, power) + eps));
-                                    //
-                                    weightedSum += w * values[i][neighbourResultNodeId];
-                                    weightSum += w;
-                                }
-                                //
-                                if (weightSum > 0 && TryGetResultNodeId(nodeId, out int resultNodeId))
-                                {
-                                    float neighbourAverage = weightedSum / weightSum;
-                                    filteredValues[i][resultNodeId] =
-                                        (float)((1.0 - alpha) * values[i][resultNodeId] + alpha * neighbourAverage);
-                                }
-                                else filteredValues[i][j] = values[i][j];
+                                if (count == 0) throw new ArgumentException("Median: empty data.");
+                                for (int j = start; j < end; j++) median[j - start] = source[adjacent[j]];
+                                Array.Sort(median, 0, count);
+                                int mid = count / 2;
+                                target[id] = count % 2 == 0 ? (float)(0.5 * (median[mid - 1] + median[mid])) : median[mid];
                             }
                             else throw new NotSupportedException();
                         }
-                        else filteredValues[i][j] = values[i][j];
+                        source = target;
                     }
                 }
-                values = filteredValues;
-            }
-            // Average midside nodal values - very fast
-            for (int i = 0; i < values.Length; i++)
-            {
-                foreach (var entry in _mesh.Elements)
+                finally
                 {
-                    int[][] cells = entry.Value.GetAllVtkCells();
-                    foreach (var cell in cells)
+                    if (scratch != null) ArrayPool<float>.Shared.Return(scratch);
+                }
+            }
+            // Resolve each midside face once for all components.
+            Span<int> indices = stackalloc int[8];
+            foreach (var entry in _mesh.Elements)
+            {
+                if (!FeElement.IsParabolic(entry.Value)) continue;
+                foreach (int[] cell in entry.Value.GetAllVtkCells())
+                {
+                    if (cell.Length != 6 && cell.Length != 8) continue;
+                    int i = 0;
+                    while (i < cell.Length && TryGetResultNodeId(cell[i], out indices[i])) i++;
+                    if (i != cell.Length) continue;
+                    int corners = cell.Length / 2;
+                    foreach (float[] component in filtered)
                     {
-                        if (cell.Length == 6)
+                        for (int j = 0; j < corners; j++)
                         {
-                            if (!TryGetResultNodeIds(cell, out int[] n)) continue;
-                            //
-                            values[i][n[3]] = (values[i][n[0]] + values[i][n[1]]) / 2;
-                            values[i][n[4]] = (values[i][n[1]] + values[i][n[2]]) / 2;
-                            values[i][n[5]] = (values[i][n[2]] + values[i][n[0]]) / 2;
-                        }
-                        else if (cell.Length == 8)
-                        {
-                            if (!TryGetResultNodeIds(cell, out int[] n)) continue;
-                            //
-                            values[i][n[4]] = (values[i][n[0]] + values[i][n[1]]) / 2;
-                            values[i][n[5]] = (values[i][n[1]] + values[i][n[2]]) / 2;
-                            values[i][n[6]] = (values[i][n[2]] + values[i][n[3]]) / 2;
-                            values[i][n[7]] = (values[i][n[3]] + values[i][n[0]]) / 2;
+                            int next = (j + 1) % corners;
+                            component[indices[corners + j]] = (component[indices[j]] + component[indices[next]]) / 2;
                         }
                     }
                 }
+            }
+            return filtered;
+        }
+        private void BuildFilterRows(List<int[]> cells, FieldResultFilter filter, out int[] rows, out int[] offsets,
+                                     out List<int> neighbours, out float[] weights, out float[] sums, out int maxCount)
+        {
+            // Compress the cell labels and build the reverse node-to-cell ranges in insertion order.
+            Dictionary<int, int> local = new Dictionary<int, int>();
+            int[] cellOffsets = new int[cells.Count + 1];
+            for (int i = 0; i < cells.Count; i++)
+            {
+                cellOffsets[i + 1] = checked(cellOffsets[i] + cells[i].Length);
+                foreach (int label in cells[i]) local.TryAdd(label, local.Count);
+            }
+            int[] labels = local.Keys.ToArray();
+            int[] cellNodes = new int[cellOffsets[cells.Count]];
+            int[] starts = new int[labels.Length + 1];
+            int pos = 0;
+            foreach (int[] cell in cells)
+            {
+                foreach (int label in cell)
+                {
+                    int node = local[label];
+                    cellNodes[pos++] = node;
+                    starts[node]++;
+                }
+            }
+            for (int i = 1; i < starts.Length; i++) starts[i] += starts[i - 1];
+            int[] incident = new int[cellNodes.Length];
+            for (int i = cells.Count - 1; i >= 0; i--)
+            {
+                for (int j = cellOffsets[i]; j < cellOffsets[i + 1]; j++) incident[--starts[cellNodes[j]]] = i;
             }
             //
-            return values;
+            rows = new int[labels.Length];
+            for (int i = 0; i < labels.Length; i++)
+            {
+                if (!TryGetResultNodeId(labels[i], out rows[i])) rows[i] = -1;
+            }
+            offsets = new int[rows.Length + 1];
+            neighbours = new List<int>(cellNodes.Length);
+            int[] visited = new int[rows.Length];
+            int[] visitedCells = new int[cells.Count];
+            int[] queue = new int[rows.Length];
+            maxCount = 0;
+            for (int root = 0; root < rows.Length; root++)
+            {
+                int stamp = root + 1;
+                queue[0] = root;
+                visited[root] = stamp;
+                int head = 0;
+                int tail = 1;
+                for (int layer = 0; layer < filter.NumberOfNeighbouringLayers && head < tail && rows[root] >= 0; layer++)
+                {
+                    int end = tail;
+                    while (head < end)
+                    {
+                        int node = queue[head++];
+                        for (int j = starts[node]; j < starts[node + 1]; j++)
+                        {
+                            int cell = incident[j];
+                            if (visitedCells[cell] == stamp) continue;
+                            visitedCells[cell] = stamp;
+                            for (int k = cellOffsets[cell]; k < cellOffsets[cell + 1]; k++)
+                            {
+                                int next = cellNodes[k];
+                                if (visited[next] == stamp) continue;
+                                visited[next] = stamp;
+                                queue[tail++] = next;
+                                if (rows[next] >= 0) neighbours.Add(next);
+                            }
+                        }
+                    }
+                }
+                offsets[root + 1] = neighbours.Count;
+                maxCount = Math.Max(maxCount, neighbours.Count - offsets[root]);
+            }
+            // Store weights once per directed edge before replacing local labels with result indices.
+            bool smooth = filter.Type == FieldResultFilterTypeEnum.Smooth;
+            weights = smooth ? new float[neighbours.Count] : null;
+            sums = smooth ? new float[rows.Length] : null;
+            for (int row = 0; row < rows.Length; row++)
+            {
+                if (offsets[row] == offsets[row + 1]) continue;
+                FeNode node = smooth ? _undeformedNodes[labels[row]] : default;
+                for (int i = offsets[row]; i < offsets[row + 1]; i++)
+                {
+                    int next = neighbours[i];
+                    if (smooth)
+                    {
+                        FeNode other = _undeformedNodes[labels[next]];
+                        double x = node.X - other.X;
+                        double y = node.Y - other.Y;
+                        double z = node.Z - other.Z;
+                        float distanceSquared = (float)(x * x + y * y + z * z);
+                        weights[i] = (float)(1.0 / (Math.Pow(distanceSquared, 2.0) + 1e-12f));
+                        sums[row] += weights[i];
+                    }
+                    neighbours[i] = rows[next];
+                }
+            }
         }
         public static HashSet<int> ExpandCandidates(Dictionary<int, HashSet<int>> nodeNeighbours, IEnumerable<int> nodeIds,
                                                     int levels = 1)

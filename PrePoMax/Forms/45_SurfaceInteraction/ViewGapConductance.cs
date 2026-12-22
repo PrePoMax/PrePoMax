@@ -38,17 +38,14 @@ namespace PrePoMax
         {
             get
             {
-                int i = 0;
-                double[][] conductancePressureTemp = new double[_points.Count][];
-                foreach (GapConductanceDataPoint point in _points)
-                {
-                    conductancePressureTemp[i] = new double[3];
-                    conductancePressureTemp[i][0] = point.Conductance;
-                    conductancePressureTemp[i][1] = point.Pressure;
-                    conductancePressureTemp[i][2] = point.Temperature.Value;
-                    i++;
-                }
-                _gapConductance.ConductnancePressureTemp = conductancePressureTemp;
+                // A constant conductance uses only the first cell
+                bool tabular = _gapConductance.GapConductanceType == CaeModel.GapConductanceEnum.Tabular;
+                EquationContainer[][] cells =
+                    _points.Select(point => new EquationContainer[]
+                                            { point.Conductance, point.Pressure, point.Temperature }).ToArray();
+                _gapConductance.PropertyEquations.SetTable(_gapConductance,
+                                                           nameof(CaeModel.GapConductance.ConductnancePressureTemp), cells,
+                                                           (row, column) => tabular || (row == 0 && column == 0));
                 //
                 return _gapConductance;
             }
@@ -70,17 +67,17 @@ namespace PrePoMax
         [OrderedDisplayName(1, 10, "Conductance")]
         [Description("The conductance is the ratio of the heat flow across the contact location and the temperature difference " +
                      "between the corresponding slave and master surfaces.")]
-        [TypeConverter(typeof(StringHeatTransferCoefficientConverter))]
-        public double Conductance
+        [TypeConverter(typeof(EquationConverter<StringHeatTransferCoefficientConverter>))]
+        public EquationString Conductance
         {
             get
             {
-                if (_points != null && _points.Count > 0) return _points[0].Conductance;
-                else return 0;
+                if (_points != null && _points.Count > 0) return _points[0].ConductanceEq;
+                else return new EquationString("0");
             }
             set
             {
-                if (_points != null && _points.Count > 0) _points[0].Conductance = value;
+                if (_points != null && _points.Count > 0) _points[0].ConductanceEq = value;
             }
         }
 
@@ -91,12 +88,11 @@ namespace PrePoMax
             _gapConductance = gapConductance;
             //
             _points = new List<GapConductanceDataPoint>();
-            for (int i = 0; i < _gapConductance.ConductnancePressureTemp.Length; i++)
-            {
-                _points.Add(new GapConductanceDataPoint(_gapConductance.ConductnancePressureTemp[i][0],
-                                                        _gapConductance.ConductnancePressureTemp[i][1],
-                    new EquationContainer(typeof(StringTemperatureConverter), _gapConductance.ConductnancePressureTemp[i][2])));
-            }
+            EquationContainer[][] cells = _gapConductance.PropertyEquations.GetTable(
+                _gapConductance, nameof(CaeModel.GapConductance.ConductnancePressureTemp),
+                typeof(StringHeatTransferCoefficientConverter), typeof(StringPressureConverter),
+                typeof(StringTemperatureConverter));
+            foreach (var row in cells) _points.Add(new GapConductanceDataPoint(row[0], row[1], row[2]));
             //
             base.DynamicCustomTypeDescriptor = ProviderInstaller.Install(this);
             //

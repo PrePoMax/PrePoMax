@@ -41,16 +41,12 @@ namespace PrePoMax
         {
             get
             {
-                int i = 0;
-                double[][] pressureOverclosure = new double[_points.Count][];
-                foreach (PressureOverclosureDataPoint point in _points)
-                {
-                    pressureOverclosure[i] = new double[2];
-                    pressureOverclosure[i][0] = point.Pressure;
-                    pressureOverclosure[i][1] = point.Overclosure;
-                    i++;
-                }
-                _surfaceBehavior.PressureOverclosure = pressureOverclosure;
+                bool tabular = _surfaceBehavior.PressureOverclosureType == CaeModel.PressureOverclosureEnum.Tabular;
+                EquationContainer[][] cells =
+                    _points.Select(point => new EquationContainer[] { point.Pressure, point.Overclosure }).ToArray();
+                _surfaceBehavior.PropertyEquations.SetTable(_surfaceBehavior,
+                                                            nameof(CaeModel.SurfaceBehavior.PressureOverclosure), cells,
+                                                            (row, column) => tabular);
                 //
                 return _surfaceBehavior;
             }
@@ -117,11 +113,10 @@ namespace PrePoMax
             _surfaceBehavior = surfaceBehavior;
             //
             _points = new List<PressureOverclosureDataPoint>();
-            for (int i = 0; i < _surfaceBehavior.PressureOverclosure.Length; i++)
-            {
-                _points.Add(new PressureOverclosureDataPoint(_surfaceBehavior.PressureOverclosure[i][0],
-                                                             _surfaceBehavior.PressureOverclosure[i][1]));
-            }
+            EquationContainer[][] cells = _surfaceBehavior.PropertyEquations.GetTable(
+                _surfaceBehavior, nameof(CaeModel.SurfaceBehavior.PressureOverclosure),
+                typeof(StringPressureConverter), typeof(StringLengthConverter));
+            foreach (var row in cells) _points.Add(new PressureOverclosureDataPoint(row[0], row[1]));
             //
             base.DynamicCustomTypeDescriptor = ProviderInstaller.Install(this);
             //

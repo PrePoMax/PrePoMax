@@ -40,17 +40,10 @@ namespace PrePoMax
         [Browsable(false)]
         public override Amplitude GetBase()
         {
-            int i = 0;
-            double[][] timeAmplitude = new double[_points.Count][];
-            //
-            foreach (AmplitudeDataPoint point in _points)
-            {
-                timeAmplitude[i] = new double[2];
-                timeAmplitude[i][0] = point.Time;
-                timeAmplitude[i][1] = point.Amplitude;
-                i++;
-            }
-            _amplitudeTabular.TimeAmplitude = timeAmplitude;
+            EquationContainer[][] cells =
+                _points.Select(point => new EquationContainer[] { point.Time, point.Amplitude }).ToArray();
+            _amplitudeTabular.PropertyEquations.SetTable(_amplitudeTabular, nameof(AmplitudeTabular.TimeAmplitude), cells,
+                                                         (row, column) => true);
             //
             return _amplitudeTabular;
         }
@@ -65,11 +58,10 @@ namespace PrePoMax
             _amplitudeTabular = amplitudeTabular;
             //
             _points = new List<AmplitudeDataPoint>();
-            for (int i = 0; i < amplitudeTabular.TimeAmplitude.Length; i++)
-            {
-                _points.Add(new AmplitudeDataPoint(amplitudeTabular.TimeAmplitude[i][0],
-                                                   amplitudeTabular.TimeAmplitude[i][1]));
-            }
+            EquationContainer[][] cells = _amplitudeTabular.PropertyEquations.GetTable(
+                _amplitudeTabular, nameof(AmplitudeTabular.TimeAmplitude),
+                typeof(StringDoubleConverter), typeof(StringDoubleConverter));
+            foreach (var row in cells) _points.Add(new AmplitudeDataPoint(row[0], row[1]));
             //
             DynamicCustomTypeDescriptor = ProviderInstaller.Install(this);
         }

@@ -295,6 +295,51 @@ namespace vtkControl
                 _nativeMirror.SetViewParameters(moved);
             });
         }
+        public bool TryUpdateExplodedMesh(CaeMesh.FeMesh mesh)
+        {
+            if (!IsNativeGeometryOn()) return false;
+            foreach (var entry in mesh.Parts)
+            {
+                if (entry.Value.Labels.Length == 0) continue;
+                if (!_actors.TryGetValue(entry.Key, out vtkMaxActor actor) || !actor.IsAPart || !_nativeActors.Contains(actor) ||
+                    actor.Data == null || actor.ModelEdgesToDraw != null) return false;
+            }
+            //
+            bool updated = false;
+            RunNative("UpdateExplodedMesh", () =>
+            {
+                foreach (var entry in mesh.Parts)
+                {
+                    if (entry.Value.Labels.Length == 0) continue;
+                    vtkMaxActor actor = _actors[entry.Key];
+                    double[] points = UpdateMeshPoints(mesh, actor.Data.Geometry.Nodes);
+                    double[] edges = UpdateMeshPoints(mesh, actor.Data.ModelEdges?.Nodes);
+                    _nativeMirror.SetPartPoints(entry.Key, points, edges);
+                    actor.ExplodedOffset = new double[3];
+                    _nativeVolumeGrids?.Remove(entry.Key);
+                }
+                string[] names = mesh.Parts.Keys.ToArray();
+                _nativeMirror.SetExplodedViewOffsets(names, names.Select(name => new double[3]).ToArray());
+                updated = true;
+            });
+            if (updated) RenderScene();
+            return updated;
+        }
+        // Read the committed coordinates for every display point, including nodes repeated on adjoining faces.
+        private static double[] UpdateMeshPoints(CaeMesh.FeMesh mesh, NodesExchangeData nodes)
+        {
+            if (nodes == null || nodes.Ids == null) return Array.Empty<double>();
+            double[] points = new double[3 * nodes.Ids.Length];
+            for (int i = 0; i < nodes.Ids.Length; i++)
+            {
+                CaeMesh.FeNode node = mesh.Nodes[nodes.Ids[i]];
+                double[] coor = nodes.Coor[i];
+                points[3 * i] = coor[0] = node.X;
+                points[3 * i + 1] = coor[1] = node.Y;
+                points[3 * i + 2] = coor[2] = node.Z;
+            }
+            return points;
+        }
         // PreviewExplodedView and RemovePreviewedExplodedView: the positions the parts have reached
         private void SetNativeExplodedViewOffsets(IEnumerable<string> partNames)
         {

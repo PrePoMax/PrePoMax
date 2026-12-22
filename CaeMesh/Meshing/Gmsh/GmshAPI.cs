@@ -225,7 +225,8 @@ namespace CaeMesh
                 _thread = new Thread(new ThreadStart(() => action()));
                 _thread.Start();
                 // The worker cannot be aborted and gmsh must not be finalized under it, so it is waited for in any
-                // case. An error of the log or of an event handled meanwhile is kept and the window stays alive
+                // case. An error of the log or of an event handled meanwhile is kept, the window stays alive and
+                // the error is reported when the worker has ended, since the output itself can be what fails
                 string waitError = null;
                 int count = 0;
                 while (!_thread.Join(100))
@@ -237,16 +238,12 @@ namespace CaeMesh
                     }
                     catch (Exception ex)
                     {
-                        if (waitError == null)
-                        {
-                            waitError = ex.Message;
-                            _writeOutput?.Invoke(waitError);
-                        }
+                        if (waitError == null) waitError = ex.Message;
                     }
                 }
                 //
-                if (waitError != null) _error = waitError;
-                else WriteLog();
+                if (waitError != null) throw new CaeException(waitError);
+                WriteLog();
                 //
                 return _error;
             }
