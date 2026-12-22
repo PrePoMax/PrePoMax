@@ -271,6 +271,18 @@ namespace APIs.Python
             _documentService.ExportResults(part_names, fileName, formatText, resultName, step_id, increment_id,
                                            deformation_factor);
         }
+
+        [PythonAPI("Exports the undeformed mesh and stored nodal field results of a loaded result to a CalculiX " +
+                   ".frd file using command history. By default uses the current result. The result name can be a " +
+                   "name from pmx.results.get_names() or the file name of one loaded result.",
+                   Arguments = "file_name: str, result_name: str = None", Returns = "None",
+                   Example = "pmx.export_frd('exported.frd')")]
+        public void export_frd(object file_name, object result_name = null)
+        {
+            string fileName = PythonValueConverter.ToText(file_name, "file_name", false);
+            string resultName = PythonValueConverter.ToText(result_name, "result_name", true);
+            _documentService.ExportFrd(fileName, resultName);
+        }
         public override string ToString()
         {
             return "PrePoMaxAPI(model=" + (_model.is_open() ? "open" : "none") +

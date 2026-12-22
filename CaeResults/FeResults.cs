@@ -1109,8 +1109,13 @@ namespace CaeResults
             _stepId = -1;
             _stepIncrementId = -1;
         }
-        private bool TryGetResultNodeId(int nodeId, out int resultNodeId)
+        internal bool TryGetResultNodeId(int nodeId, out int resultNodeId)
         {
+            if (_nodeIdsLookUp == null)
+            {
+                resultNodeId = -1;
+                return false;
+            }
             return _nodeIdsLookUp.TryGetResultNodeId(nodeId, out resultNodeId);
         }
         private int GetFirstResultNodeId()

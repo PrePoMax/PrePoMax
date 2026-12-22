@@ -2613,6 +2613,32 @@ namespace PrePoMax
                 ExceptionTools.Show(this, ex);
             }
         }
+        private async void tsmiExportFrd_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                if (_controller.CurrentResult == null || _controller.CurrentResult.Mesh == null)
+                    throw new CaeException("No results to export.");
+                string resultName = _controller.AllResults.GetCurrentResultName();
+                using (SaveFileDialog dialog = new SaveFileDialog())
+                {
+                    dialog.Filter = "CalculiX results (*.frd)|*.frd";
+                    dialog.FileName = Path.GetFileNameWithoutExtension(resultName) + "_export.frd";
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    string fileName = dialog.FileName;
+                    SetStateWorking(Globals.ExportingText);
+                    await Task.Run(() => _controller.ExportFrdCommand(fileName, resultName));
+                }
+            }
+            catch (Exception ex)
+            {
+                ExceptionTools.Show(this, ex);
+            }
+            finally
+            {
+                SetStateReady(Globals.ExportingText);
+            }
+        }
         private void tsmiExportDeformedParts_Click(object sender, EventArgs e)
         {
             try

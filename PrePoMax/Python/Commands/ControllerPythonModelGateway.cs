@@ -192,6 +192,17 @@ namespace PrePoMax.Python
             _controller.ExportResultPartsCommand(partNames, fileName, format, resultName, stepIdValue, incrementIdValue,
                                                  deformationFactorValue);
         }
+        public void ExportFrd(string fileName, string resultName)
+        {
+            try
+            {
+                _controller.ExportFrdCommand(fileName, resultName);
+            }
+            catch (CaeException ex)
+            {
+                throw new PythonAPIException(ex.Message);
+            }
+        }
         // Model properties
         public void SetNewModelProperties(ModelSpaceEnum modelSpace, UnitSystemType unitSystemType)
         {

@@ -755,6 +755,7 @@ model item.
 | `pmx.export_mesh(part_names, file_name, format=None)` | Exports the nodes and elements of the named mesh parts; the extension picks .inp (CalculiX, or `format="Abaqus"`), .msh (Gmsh), .mesh (Mmg) or .stl. |
 | `pmx.export_model(file_name, format=None)` | Exports the whole model as a solver input deck; .inp is CalculiX unless `format="Abaqus"`. |
 | `pmx.export_results(part_names, file_name, format=None, result_name=None, step_id=None, increment_id=None, deformation_factor=None)` | Exports the named parts of a result in their deformed shape; the extension picks .inp (CalculiX mesh) or .stl. The result, its increment and the deformation scale factor are the ones the view shows unless given. |
+| `pmx.export_frd(file_name, result_name=None)` | Exports the undeformed mesh and stored nodal field results of a loaded result to a CalculiX .frd file. Uses the current result by default. |
 
 The four source based exports mirror the **File - Export** menu, whose items are Geometry, Mesh, Model
 and Results: the item names what is exported and the save dialog's filter, or the extension typed,
@@ -782,6 +783,13 @@ increment and the scale factor the deformation type gives, an automatic one incl
 records the values it used, and the journal writes all four, so a regeneration or a replay writes
 the same file whatever the view shows then. An export recorded before it stored them exports what
 the view shows when it is regenerated, as it always did.
+
+`export_frd` writes the entire undeformed mesh and the stored solver fields across all steps and
+increments in the selected result. Give a .frd output file name. The export accepts the same
+`result_name` forms as `export_results` and records the result it used for regeneration and journal replay.
+The ASCII file uses CalculiX precision (normally six significant digits). PrePoMax recalculates
+invariants such as von Mises stress when reading the file. User-defined field outputs and history
+outputs are excluded. The original solver files are unnecessary when the .pmx contains the results.
 
 `"Step"` and `"Brep"` write one file per part, named `<file_name>_<part_name>`, and are what the
 extension alone selects. `"StepAssembly"` and `"BrepAssembly"` carry the same extensions but write

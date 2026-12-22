@@ -198,11 +198,7 @@ namespace APIs.Python.Model
             if (resultName == null) mesh = GetCurrentResultMesh();
             else
             {
-                storedResultName = _resultResolver == null ? null : _resultResolver.FindResultName(resultName);
-                if (storedResultName == null)
-                    throw new PythonAPIException("The result '" + resultName + "' is not loaded. The argument " +
-                                                 "'result_name' takes the name pmx.results.get_names() lists, or " +
-                                                 "the file name of one loaded result.");
+                storedResultName = ResolveExportResultName(resultName);
                 mesh = _resultResolver.ResolveResult(storedResultName).Mesh;
             }
             string[] names = PythonModelArgumentCheck.ToStoredPartNames(mesh, ToPartNames(partNames), "result");
@@ -230,6 +226,16 @@ namespace APIs.Python.Model
             EnsureCommandsAvailable();
             _modelGateway.ExportResults(names, fullFileName, formatValue, storedResultName, stepIdValue, incrementIdValue,
                                         factor);
+        }
+        public void ExportFrd(string fileName, string resultName)
+        {
+            string storedResultName = ResolveExportResultName(resultName);
+            string fullFileName = ResolveOutputFileName(fileName, "file_name");
+            if (!string.Equals(Path.GetExtension(fullFileName), ".frd", StringComparison.OrdinalIgnoreCase))
+                throw new PythonAPIException("The argument 'file_name' must have the extension .frd.");
+            //
+            EnsureCommandsAvailable();
+            _modelGateway.ExportFrd(fullFileName, storedResultName);
         }
         //
         public string GetModelType()
@@ -674,6 +680,22 @@ namespace APIs.Python.Model
                 throw new PythonAPIException("No current result is selected.");
             //
             return mesh;
+        }
+        private string ResolveExportResultName(string resultName)
+        {
+            if (resultName == null)
+            {
+                string currentResultName = _resultResolver == null ? null : _resultResolver.GetCurrentResultName();
+                if (currentResultName == null) throw new PythonAPIException("No current result is selected.");
+                return currentResultName;
+            }
+            //
+            string storedResultName = _resultResolver == null ? null : _resultResolver.FindResultName(resultName);
+            if (storedResultName == null)
+                throw new PythonAPIException("The result '" + resultName + "' is not loaded. The argument " +
+                                             "'result_name' takes the name pmx.results.get_names() lists, or " +
+                                             "the file name of one loaded result.");
+            return storedResultName;
         }
         private string ResolveExistingFileName(string fileName, string argumentName)
         {

@@ -4961,6 +4961,9 @@ F 10558.0 #10557 _widgetSettings
 F 10558.1 DynamicTypeDescriptor.DynamicCustomTypeDescriptor _dctd
 T 10559 class PrePoMax.Forms.ViewFaceMeshing
 F 10559.0 #2159 _faceMeshing
+T 10560 class PrePoMax.Commands.CExportFrd
+F 10560.0 System.String _fileName
+F 10560.1 System.String _resultName
 R F 10398.0 System.Double _conductance
 R F 10398.1 System.Double _pressure
 R F 10399.0 System.Double _pressure

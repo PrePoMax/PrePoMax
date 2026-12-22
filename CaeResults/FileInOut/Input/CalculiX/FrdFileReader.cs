@@ -119,6 +119,24 @@ namespace CaeResults
             if (fieldData.StepType == StepTypeEnum.Buckling) return fieldData.Time != 0;
             return _massNormalizedModeStepTypes.Contains(fieldData.StepType);
         }
+        internal static double GetAxisymmetricExportFactor(FieldData fieldData, bool isThreeDimensional)
+        {
+            string fieldName = fieldData.Name;
+            if (!isThreeDimensional && _axisymmetricSegmentFieldNames.Contains(fieldName))
+                return 1.0 / _axisymmetricSegmentsPerRevolution;
+            if (!IsAxisymmetricMode(fieldData)) return 1;
+            if (_axisymmetricModeFieldNames.Contains(fieldName)) return Math.Sqrt(_axisymmetricSegmentsPerRevolution);
+            if (_axisymmetricModeEnergyFieldNames.Contains(fieldName)) return _axisymmetricSegmentsPerRevolution;
+            return 1;
+        }
+        internal static string GetFrdComponentName(string name)
+        {
+            foreach (var entry in componentNameMap)
+            {
+                if (entry.Value == name) return entry.Key;
+            }
+            return name;
+        }
         static public void ReadHeading(string fileName, out string hashName, out string modelSpace)
         {
             hashName = null;
@@ -322,8 +340,18 @@ namespace CaeResults
             {
                 ReadOnlySpan<char> record = line;
                 ReadOnlySpan<char> key = ReadToken(ref record);
-                if (key.SequenceEqual("1UDATE")) dateTime = DateTime.Parse(ReadToken(ref record));
-                else if (key.SequenceEqual("1UTIME")) time = DateTime.Parse(ReadToken(ref record));
+                if (key.SequenceEqual("1UDATE"))
+                {
+                    ReadOnlySpan<char> date = ReadToken(ref record);
+                    if (!DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out dateTime))
+                        dateTime = DateTime.Parse(date);
+                }
+                else if (key.SequenceEqual("1UTIME"))
+                {
+                    ReadOnlySpan<char> clock = ReadToken(ref record);
+                    if (!DateTime.TryParseExact(clock, "HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out time))
+                        time = DateTime.Parse(clock);
+                }
             }
             //
             dateTime = dateTime.AddHours(time.Hour);
@@ -707,6 +735,22 @@ namespace CaeResults
             IReadOnlyList<ReadOnlyMemory<byte>> records, ref int i)
         {
             ReadOnlySpan<byte> record = records[i].Span;
+            // In long ASCII records a full-width material number can touch the preceding group number.
+            if (record.Length == 28 &&
+                int.TryParse(record.Slice(3, 10), out int fixedId) &&
+                int.TryParse(record.Slice(13, 5), out int fixedDescriptor) &&
+                int.TryParse(record.Slice(23, 5), out int fixedMaterial))
+            {
+                FrdFeDescriptorId descriptor = (FrdFeDescriptorId)fixedDescriptor;
+                int[] fixedNodeIds = new int[GetNumberOfElementNodes(descriptor)];
+                int recordIndex = i;
+                if (TryReadLongConnectivity(records, ref recordIndex, fixedNodeIds))
+                {
+                    i = recordIndex;
+                    return (fixedId, descriptor, fixedMaterial, fixedNodeIds);
+                }
+            }
+            //
             ReadToken(ref record); // -1
             int id = int.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
             FrdFeDescriptorId feDescriptorId = (FrdFeDescriptorId)int.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
@@ -739,6 +783,21 @@ namespace CaeResults
                 }
             }
             return (id, feDescriptorId, materialID, frdNodeIds);
+        }
+        static private bool TryReadLongConnectivity(IReadOnlyList<ReadOnlyMemory<byte>> records, ref int index, int[] nodeIds)
+        {
+            for (int first = 0; first < nodeIds.Length; first += 10)
+            {
+                if (++index >= records.Count) return false;
+                ReadOnlySpan<byte> record = records[index].Span;
+                int count = Math.Min(10, nodeIds.Length - first);
+                if (!record.StartsWith(" -2"u8) || record.Length != 3 + count * 10) return false;
+                for (int i = 0; i < count; i++)
+                {
+                    if (!int.TryParse(record.Slice(3 + 10 * i, 10), out nodeIds[first + i])) return false;
+                }
+            }
+            return true;
         }
         static private Dictionary<int, FeElement> GetElementsBinary(FrdDataSet dataSet, int count,
                                                                     HashSet<int> gapMaterialIds,
@@ -1195,11 +1254,20 @@ namespace CaeResults
             record = lines[lineNum++];
             int position = record.IndexOf("CL", StringComparison.Ordinal) + 2;
             globalIncrementId = int.Parse(record.Slice(position, 5)) - 100;
-            record = record.Slice(position + 5);
-            time = float.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
-            numOfVal = int.Parse(ReadToken(ref record));
-            methodId = int.Parse(ReadToken(ref record));
-            ReadOnlySpan<char> step = ReadToken(ref record);
+            string step;
+            // Both the increment number and the method can fill their fixed fields without a separating space.
+            if (record.Length >= 75 && position == 7 &&
+                float.TryParse(record.Slice(12, 12), NumberStyles.Float, CultureInfo.InvariantCulture, out time) &&
+                int.TryParse(record.Slice(24, 12), out numOfVal) && int.TryParse(record.Slice(56, 2), out methodId))
+                step = record.Slice(58, 15).Trim().ToString();
+            else
+            {
+                record = record.Slice(position + 5);
+                time = float.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
+                numOfVal = int.Parse(ReadToken(ref record));
+                methodId = int.Parse(ReadToken(ref record));
+                step = ReadToken(ref record).ToString();
+            }
             // Steady state dynamics
             if (methodId == 1 && stepIncrementId == 0)
                 type = StepTypeEnum.SteadyStateDynamics;

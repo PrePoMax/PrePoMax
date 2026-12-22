@@ -1091,6 +1091,12 @@ namespace PrePoMax
             CExportMeshParts comm = new CExportMeshParts(partNames, fileName, format);
             _commands.AddAndExecute(comm);
         }
+        public void ExportFrdCommand(string fileName, string resultName)
+        {
+            if (!string.Equals(Path.GetExtension(fileName), ".frd", StringComparison.OrdinalIgnoreCase))
+                throw new CaeException("The CalculiX results file must have the extension .frd.");
+            _commands.AddAndExecute(new CExportFrd(fileName, resultName));
+        }
         // The export stores the result, the increment and the deformation scale factor the view shows, so that it is
         // replayed the way it was made
         public void ExportResultPartsCommand(string[] partNames, string fileName, ResultsExportFormatEnum format)
@@ -5046,6 +5052,13 @@ namespace PrePoMax
             }
         }
         //
+        public void ExportFrd(string fileName, string resultName)
+        {
+            string foundResultName = _allResults.FindResultName(resultName);
+            if (foundResultName == null) throw new CaeException("There is no result " + resultName + " to export.");
+            FeResults result = _allResults.GetResult(foundResultName);
+            FrdFileWriter.Write(fileName, result, IsAxisymmetricResult(result));
+        }
         public void ExportResultFieldOutput(string fileName, string resultName, FieldData fieldData)
         {
             FeResults result = _allResults.GetResult(resultName);

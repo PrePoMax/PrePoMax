@@ -43,6 +43,7 @@ namespace APIs.Python
         // A value that is not given is the one the view shows
         void ExportResults(string[] partNames, string fileName, ResultsExportFormatEnum format, string resultName,
                            int? stepId, int? incrementId, float? deformationFactor);
+        void ExportFrd(string fileName, string resultName);
         // Model properties
         void SetNewModelProperties(ModelSpaceEnum modelSpace, UnitSystemType unitSystemType);
         void ReplaceModelProperties(string newModelName, ModelProperties newModelProperties);

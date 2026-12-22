@@ -133,6 +133,7 @@ namespace PrePoMax
             this.tsmiExportMesh = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiExportModel = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiExportResults = new UserControls.DeferredLayoutToolStripMenuItem();
+            this.tsmiExportFrd = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiExportDeformedParts = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiExportFieldOutput = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmiExportHistoryOutput = new System.Windows.Forms.ToolStripMenuItem();
@@ -1565,6 +1566,7 @@ namespace PrePoMax
             // tsmiExportResults
             // 
             this.tsmiExportResults.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.tsmiExportFrd,
             this.tsmiExportDeformedParts,
             this.tsmiExportFieldOutput,
             this.tsmiExportHistoryOutput});
@@ -1572,6 +1574,13 @@ namespace PrePoMax
             this.tsmiExportResults.Size = new System.Drawing.Size(243, 22);
             this.tsmiExportResults.Text = "Results";
             // 
+            // tsmiExportFrd
+            //
+            this.tsmiExportFrd.Name = "tsmiExportFrd";
+            this.tsmiExportFrd.Size = new System.Drawing.Size(196, 22);
+            this.tsmiExportFrd.Text = "CalculiX results (*.frd)";
+            this.tsmiExportFrd.Click += new System.EventHandler(this.tsmiExportFrd_Click);
+            //
             // tsmiExportDeformedParts
             // 
             this.tsmiExportDeformedParts.Name = "tsmiExportDeformedParts";
@@ -5644,6 +5653,7 @@ namespace PrePoMax
         private System.Windows.Forms.ToolStripMenuItem tsmiExportMesh;
         private System.Windows.Forms.ToolStripMenuItem tsmiExportModel;
         private UserControls.DeferredLayoutToolStripMenuItem tsmiExportResults;
+        private System.Windows.Forms.ToolStripMenuItem tsmiExportFrd;
         private System.Windows.Forms.ToolStripMenuItem tsmiExportDeformedParts;
         private System.Windows.Forms.ToolStripMenuItem tsmiExportFieldOutput;
         private System.Windows.Forms.ToolStripMenuItem tsmiExportHistoryOutput;
