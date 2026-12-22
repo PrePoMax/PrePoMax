@@ -438,6 +438,17 @@ namespace UserControls
             Image[] images = new Image[_iconImages.Length];
             for (int i = 0; i < images.Length; i++)
             {
+                if (size == _iconImages[i].Width)
+                {
+                    images[i] = new Bitmap(_iconImages[i]);
+                    continue;
+                }
+                if (_iconKeys[i] == "Dots.ico" || _iconKeys[i] == "Dots_t.ico")
+                {
+                    images[i] = GetDottedLineIcon(size, _iconKeys[i] == "Dots_t.ico");
+                    continue;
+                }
+                //
                 Bitmap image = new Bitmap(size, size);
                 using (Graphics graphics = Graphics.FromImage(image))
                 {
@@ -452,6 +463,21 @@ namespace UserControls
             ilIcons.ColorDepth = ColorDepth.Depth32Bit;
             ilIcons.ImageSize = new Size(size, size);
             for (int i = 0; i < images.Length; i++) ilIcons.Images.Add(_iconKeys[i], images[i]);
+        }
+        private static Bitmap GetDottedLineIcon(int size, bool lineToChildren)
+        {
+            Color color = Color.FromArgb(102, 102, 102);
+            int row = size / 2;
+            int indent = size + 3;
+            int column = indent - indent / 2 - 2;
+            Bitmap image = new Bitmap(size, size);
+            //
+            for (int x = 1; x < size; x += 2) image.SetPixel(x, row, color);
+            if (lineToChildren)
+            {
+                for (int y = row + 2; y < size; y += 2) image.SetPixel(column, y, color);
+            }
+            return image;
         }
         protected override void OnDpiChangedAfterParent(EventArgs e)
         {
