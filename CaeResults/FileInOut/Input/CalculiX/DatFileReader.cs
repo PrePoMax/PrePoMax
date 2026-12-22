@@ -1465,16 +1465,15 @@ namespace CaeResults
             HistoryResults historyOutput = new HistoryResults("HistoryOutput");
             HistoryResultSet set;
             HistoryResultField field;
-            HistoryResultComponent component = null;
             HistoryResultEntries entries;
-            //
             DatDataSet repairedDataSet;
-            int offset;
-            string valueId;
-            string id;
+            var columns = Array.Empty<(HistoryResultComponent Component, double Factor)>();
+            var rowNames = Array.Empty<(long Id, long Point, string Name)>();
+            int previousOffset = 0;
+            Dictionary<HistoryResultField, double> latestTimes = new Dictionary<HistoryResultField, double>();
+            HashSet<HistoryResultEntries> toAverage = new HashSet<HistoryResultEntries>();
             double time;
             double factor;
-            double componentFactor;
             double[] values;
             //
             foreach (var dataSet in dataSets)
@@ -1500,93 +1499,87 @@ namespace CaeResults
                     field = new HistoryResultField(repairedDataSet.FieldName);
                     set.Fields.Add(field.Name, field);
                 }
-                // For each value line in data set: id x y z
+                if (repairedDataSet.Values.Length == 0) continue;
+                bool sumFaces = _contactFaceSumFieldNames.Contains(field.Name);
+                bool averageFaces = field.Name == HOFieldNames.RelativeContactDisplacement ||
+                                    field.Name == HOFieldNames.ContactStress;
+                bool checkTime = sumFaces || averageFaces || field.Name == HOFieldNames.TotalNumberOfContactElements;
+                // At a new maximum only the last sample can match. For out-of-order blocks retain the full search.
+                bool searchEarlier = false;
+                if (checkTime)
+                {
+                    if (double.IsNaN(time)) searchEarlier = true;
+                    else if (!latestTimes.TryGetValue(field, out double latest) || time > latest) latestTimes[field] = time;
+                    else searchEarlier = true;
+                }
+                string[] names = repairedDataSet.ComponentNames;
+                int offset = 0;
+                if (names.Length > 0 && names[0] == "Id") offset = names[1] == "Int.Pnt." ? 2 : 1;
+                bool surfaceLoads = axisymmetric && HOFieldNames.GetNoSuffixName(field.Name) == HOFieldNames.SurfaceLoads;
+                if (columns.Length < names.Length) columns = new (HistoryResultComponent, double)[names.Length];
+                int initialized = 0;
+                // Repeated increments usually list the same nodes or integration points in the same order.
+                if (offset > 0)
+                {
+                    if (rowNames.Length < repairedDataSet.Values.Length)
+                        rowNames = new (long, long, string)[Math.Max(repairedDataSet.Values.Length, rowNames.Length * 2)];
+                    else if (previousOffset != offset) Array.Clear(rowNames);
+                    previousOffset = offset;
+                }
                 for (int i = 0; i < repairedDataSet.Values.Length; i++)
                 {
                     values = repairedDataSet.Values[i];
-                    //
-                    if (repairedDataSet.ComponentNames.Length > 0 && repairedDataSet.ComponentNames[0] == "Id")
+                    string valueId = null;
+                    if (offset > 0)
                     {
-                        // The first column is id column
-                        if (repairedDataSet.ComponentNames[1] == "Int.Pnt.")
+                        ref var row = ref rowNames[i];
+                        long idBits = BitConverter.DoubleToInt64Bits(values[0]);
+                        long pointBits = offset == 2 ? BitConverter.DoubleToInt64Bits(values[1]) : 0;
+                        if (row.Name == null || row.Id != idBits || row.Point != pointBits)
                         {
-                            // The second column is In.Pnt. column
-                            valueId = values[0].ToString() + "_" + values[1].ToString();
-                            offset = 2;
+                            string name = offset == 2 ? $"{values[0]}_{values[1]}" : values[0].ToString();
+                            row = (idBits, pointBits, name);
                         }
-                        else
-                        {
-                            valueId = values[0].ToString();
-                            offset = 1;
-                        }
+                        valueId = row.Name;
                     }
-                    // There is no id
-                    else
-                    {
-                        valueId = null;
-                        offset = 0;
-                    }                    
-                    //                                                                                  
-                    // For each component
+                    // Resolve each column only when it first appears, including rows with missing trailing values.
                     for (int j = 0; j < values.Length - offset; j++)
                     {
-                        //19   1 - 8.604228E-16  1.101896E-14  5.000000E-01  2.171349E-16  2.768470E-16 - 1.250697E-15 _shell_0000000019
-
-                        // Get or create a component
-                        if (!field.Components.TryGetValue(repairedDataSet.ComponentNames[j + offset], out component))
+                        if (j == initialized)
                         {
-                            component = new HistoryResultComponent(repairedDataSet.ComponentNames[j + offset]);
-                            field.Components.Add(component.Name, component);
+                            string name = names[j + offset];
+                            if (!field.Components.TryGetValue(name, out HistoryResultComponent column))
+                            {
+                                column = new HistoryResultComponent(name);
+                                field.Components.Add(column.Name, column);
+                            }
+                            double scale = surfaceLoads && _axisymmetricMomentComponentNames.Contains(column.Name) ?
+                                           GetAxisymmetricModeFactor(repairedDataSet) : factor;
+                            columns[initialized++] = (column, scale);
                         }
-                        componentFactor = factor;
-                        if (axisymmetric && HOFieldNames.GetNoSuffixName(field.Name) == HOFieldNames.SurfaceLoads &&
-                            _axisymmetricMomentComponentNames.Contains(component.Name))
-                            componentFactor = GetAxisymmetricModeFactor(repairedDataSet);
-                        // For the case of total forces
-                        if (valueId == null) id = component.Name;
-                        else id = valueId;
+                        (HistoryResultComponent component, double componentFactor) = columns[j];
+                        string id = valueId ?? component.Name;
                         // Get or create historyValues as component entries
                         if (!component.Entries.TryGetValue(id, out entries))
                         {
                             entries = new HistoryResultEntries(id, repairedDataSet.Locals[i]);
                             component.Entries.Add(entries.Name, entries);
                         }
-                        // Sum - If the same Id exists for the same time: sum them together
-                        if ((field.Name == HOFieldNames.RelativeContactDisplacement ||
-                             field.Name == HOFieldNames.ContactStress ||
-                             field.Name == HOFieldNames.ContactPrintEnergy ||
-                             field.Name == HOFieldNames.ContactSpringEnergy) && entries.Time.Contains(time))
+                        if (checkTime && entries.Time.Count > 0 &&
+                            (entries.Time[^1].Equals(time) || (searchEarlier && entries.Time.Contains(time))))
                         {
-                            entries.SumValue(values[j + offset] * componentFactor);
+                            if (sumFaces || averageFaces)
+                            {
+                                entries.SumValue(values[j + offset] * componentFactor);
+                                if (averageFaces) toAverage.Add(entries);
+                            }
                         }
-                        // Skip repeating
-                        else if (field.Name == HOFieldNames.TotalNumberOfContactElements && entries.Time.Contains(time))
-                        { }
-                        // Add
-                        else
-                        {
-                            entries.Add(time, values[j + offset] * componentFactor);
-                        }
-                    }
-                }
-                //
-            }
-            // Average the summed values
-            foreach (var setEntry in historyOutput.Sets)
-            {
-                foreach (var fieldEntry in setEntry.Value.Fields)
-                {
-                    if (_contactFaceSumFieldNames.Contains(fieldEntry.Key)) continue;
-                    foreach (var componentEntry in fieldEntry.Value.Components)
-                    {
-                        foreach (var entry in componentEntry.Value.Entries)
-                        {
-                            entry.Value.ComputeAverage();
-                        }
+                        else entries.Add(time, values[j + offset] * componentFactor);
                     }
                 }
             }
-            //
+            // Only repeated contact values can have a count above one.
+            foreach (HistoryResultEntries entry in toAverage) entry.ComputeAverage();
             return historyOutput;
         }
         static private double GetAxisymmetricModeFactor(DatDataSet dataSet)
@@ -1813,6 +1806,14 @@ namespace CaeResults
                 }
             }
         }
+        static private List<double> AddDerivedValues(HistoryResultComponent component, string name, HistoryResultEntries source)
+        {
+            HistoryResultEntries entry = new HistoryResultEntries(name, false);
+            entry.Time = source.Time;
+            entry.Values.Capacity = source.Values.Count;
+            component.Entries.Add(name, entry);
+            return entry.Values;
+        }
         static private void AddStressComponents(HistoryResults historyOutput)
         {
             HistoryResultComponent vonMisesCom;
@@ -1838,15 +1839,7 @@ namespace CaeResults
                         prinMidCom = new HistoryResultComponent(HOComponentNames.PrincipalMid);
                         prinMinCom = new HistoryResultComponent(HOComponentNames.PrincipalMin);
                         //
-                        string[] entryNames = fieldEntry.Value.Components[HOComponentNames.S11].Entries.Keys.ToArray();
-                        double[][] values = new double[6][];
-                        double[] vmArray;
-                        double[] trescaArray;
-                        double[] sgnMaxAbsPrinArray;
-                        double[] prinMaxArray;
-                        double[] prinMidArray;
-                        double[] prinMinArray;
-                        HistoryResultEntries hrEntries;
+                        List<double>[] values = new List<double>[6];
                         //
                         double s11;
                         double s22;
@@ -1859,25 +1852,26 @@ namespace CaeResults
                         double I3;
                         double sp1, sp2, sp3;                        
                         //
-                        foreach (var entryName in entryNames)
+                        foreach (var source in fieldEntry.Value.Components[HOComponentNames.S11].Entries)
                         {
-                            values[0] = fieldEntry.Value.Components[HOComponentNames.S11].Entries[entryName].Values.ToArray();
-                            values[1] = fieldEntry.Value.Components[HOComponentNames.S22].Entries[entryName].Values.ToArray();
-                            values[2] = fieldEntry.Value.Components[HOComponentNames.S33].Entries[entryName].Values.ToArray();
-                            values[3] = fieldEntry.Value.Components[HOComponentNames.S12].Entries[entryName].Values.ToArray();
-                            values[4] = fieldEntry.Value.Components[HOComponentNames.S23].Entries[entryName].Values.ToArray();
-                            values[5] = fieldEntry.Value.Components[HOComponentNames.S13].Entries[entryName].Values.ToArray();
+                            string entryName = source.Key;
+                            values[0] = source.Value.Values;
+                            values[1] = fieldEntry.Value.Components[HOComponentNames.S22].Entries[entryName].Values;
+                            values[2] = fieldEntry.Value.Components[HOComponentNames.S33].Entries[entryName].Values;
+                            values[3] = fieldEntry.Value.Components[HOComponentNames.S12].Entries[entryName].Values;
+                            values[4] = fieldEntry.Value.Components[HOComponentNames.S23].Entries[entryName].Values;
+                            values[5] = fieldEntry.Value.Components[HOComponentNames.S13].Entries[entryName].Values;
                             //
-                            vmArray = new double[values[0].Length];
-                            trescaArray = new double[values[0].Length];
-                            sgnMaxAbsPrinArray = new double[values[0].Length];
-                            prinMaxArray = new double[values[0].Length];
-                            prinMidArray = new double[values[0].Length];
-                            prinMinArray = new double[values[0].Length];
+                            List<double> mises = AddDerivedValues(vonMisesCom, entryName, source.Value);
+                            List<double> tresca = AddDerivedValues(trescaCom, entryName, source.Value);
+                            List<double> signedMax = AddDerivedValues(sgnMaxAbsPrinCom, entryName, source.Value);
+                            List<double> maximum = AddDerivedValues(prinMaxCom, entryName, source.Value);
+                            List<double> middle = AddDerivedValues(prinMidCom, entryName, source.Value);
+                            List<double> minimum = AddDerivedValues(prinMinCom, entryName, source.Value);
                             //
-                            for (int i = 0; i < vmArray.Length; i++)
+                            for (int i = 0; i < values[0].Count; i++)
                             {
-                                vmArray[i] = Math.Sqrt(0.5 * (
+                                mises.Add(Math.Sqrt(0.5 * (
                                                                Math.Pow(values[0][i] - values[1][i], 2)
                                                              + Math.Pow(values[1][i] - values[2][i], 2)
                                                              + Math.Pow(values[2][i] - values[0][i], 2)
@@ -1887,7 +1881,7 @@ namespace CaeResults
                                                                     + Math.Pow(values[5][i], 2)
                                                                    )
                                                             )
-                                                     );
+                                                     ));
                                 //
                                 s11 = values[0][i];
                                 s22 = values[1][i];
@@ -1910,43 +1904,13 @@ namespace CaeResults
                                 if (double.IsNaN(sp2)) sp2 = 0;
                                 if (double.IsNaN(sp3)) sp3 = 0;
                                 //
-                                sgnMaxAbsPrinArray[i] = Math.Abs(sp1) > Math.Abs(sp3) ? (float)sp1 : (float)sp3;
-                                prinMaxArray[i] = sp1;
-                                prinMidArray[i] = sp2;
-                                prinMinArray[i] = sp3;
+                                signedMax.Add(Math.Abs(sp1) > Math.Abs(sp3) ? (float)sp1 : (float)sp3);
+                                maximum.Add(sp1);
+                                middle.Add(sp2);
+                                minimum.Add(sp3);
                                 //
-                                trescaArray[i] = sp1 - sp3;
+                                tresca.Add(sp1 - sp3);
                             }
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.S11].Entries[entryName].Time;
-                            hrEntries.Values = vmArray.ToList();
-                            vonMisesCom.Entries.Add(entryName, hrEntries);
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.S11].Entries[entryName].Time;
-                            hrEntries.Values = trescaArray.ToList();
-                            trescaCom.Entries.Add(entryName, hrEntries);
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.S11].Entries[entryName].Time;
-                            hrEntries.Values = sgnMaxAbsPrinArray.ToList();
-                            sgnMaxAbsPrinCom.Entries.Add(entryName, hrEntries);
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.S11].Entries[entryName].Time;
-                            hrEntries.Values = prinMaxArray.ToList();
-                            prinMaxCom.Entries.Add(entryName, hrEntries);
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.S11].Entries[entryName].Time;
-                            hrEntries.Values = prinMidArray.ToList();
-                            prinMidCom.Entries.Add(entryName, hrEntries);
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.S11].Entries[entryName].Time;
-                            hrEntries.Values = prinMinArray.ToList();
-                            prinMinCom.Entries.Add(entryName, hrEntries);
                         }
                         //
                         fieldEntry.Value.Components.Insert(0, vonMisesCom.Name, vonMisesCom);
@@ -1977,15 +1941,7 @@ namespace CaeResults
                         HistoryResultComponent prinMidCom = new HistoryResultComponent(HOComponentNames.PrincipalMid);
                         HistoryResultComponent prinMinCom = new HistoryResultComponent(HOComponentNames.PrincipalMin);
                         //
-                        string[] entryNames = fieldEntry.Value.Components[HOComponentNames.E11].Entries.Keys.ToArray();
-                        double[][] values = new double[6][];
-                        double[] vmArray;
-                        double[] trescaArray;
-                        double[] sgnMaxAbsPrinArray;
-                        double[] prinMaxArray;
-                        double[] prinMidArray;
-                        double[] prinMinArray;
-                        HistoryResultEntries hrEntries;
+                        List<double>[] values = new List<double>[6];
                         //
                         double e11;
                         double e22;
@@ -1998,25 +1954,26 @@ namespace CaeResults
                         double I3;
                         double ep1, ep2, ep3;
                         //
-                        foreach (var entryName in entryNames)
+                        foreach (var source in fieldEntry.Value.Components[HOComponentNames.E11].Entries)
                         {
-                            values[0] = fieldEntry.Value.Components[HOComponentNames.E11].Entries[entryName].Values.ToArray();
-                            values[1] = fieldEntry.Value.Components[HOComponentNames.E22].Entries[entryName].Values.ToArray();
-                            values[2] = fieldEntry.Value.Components[HOComponentNames.E33].Entries[entryName].Values.ToArray();
-                            values[3] = fieldEntry.Value.Components[HOComponentNames.E12].Entries[entryName].Values.ToArray();
-                            values[4] = fieldEntry.Value.Components[HOComponentNames.E23].Entries[entryName].Values.ToArray();
-                            values[5] = fieldEntry.Value.Components[HOComponentNames.E13].Entries[entryName].Values.ToArray();
+                            string entryName = source.Key;
+                            values[0] = source.Value.Values;
+                            values[1] = fieldEntry.Value.Components[HOComponentNames.E22].Entries[entryName].Values;
+                            values[2] = fieldEntry.Value.Components[HOComponentNames.E33].Entries[entryName].Values;
+                            values[3] = fieldEntry.Value.Components[HOComponentNames.E12].Entries[entryName].Values;
+                            values[4] = fieldEntry.Value.Components[HOComponentNames.E23].Entries[entryName].Values;
+                            values[5] = fieldEntry.Value.Components[HOComponentNames.E13].Entries[entryName].Values;
                             //
-                            vmArray = new double[values[0].Length];
-                            trescaArray = new double[values[0].Length];
-                            sgnMaxAbsPrinArray = new double[values[0].Length];
-                            prinMaxArray = new double[values[0].Length];
-                            prinMidArray = new double[values[0].Length];
-                            prinMinArray = new double[values[0].Length];
+                            List<double> mises = AddDerivedValues(vonMisesCom, entryName, source.Value);
+                            List<double> tresca = AddDerivedValues(trescaCom, entryName, source.Value);
+                            List<double> signedMax = AddDerivedValues(sgnMaxAbsPrinCom, entryName, source.Value);
+                            List<double> maximum = AddDerivedValues(prinMaxCom, entryName, source.Value);
+                            List<double> middle = AddDerivedValues(prinMidCom, entryName, source.Value);
+                            List<double> minimum = AddDerivedValues(prinMinCom, entryName, source.Value);
                             //
-                            for (int i = 0; i < values[0].Length; i++)
+                            for (int i = 0; i < values[0].Count; i++)
                             {
-                                vmArray[i] = Math.Sqrt(0.5 * (
+                                mises.Add(Math.Sqrt(0.5 * (
                                                               Math.Pow(values[0][i] - values[1][i], 2)
                                                             + Math.Pow(values[1][i] - values[2][i], 2)
                                                             + Math.Pow(values[2][i] - values[0][i], 2)
@@ -2026,7 +1983,7 @@ namespace CaeResults
                                                                    + Math.Pow(values[5][i], 2)
                                                                   )
                                                            )
-                                                    );
+                                                    ));
                                 //
                                 e11 = values[0][i];
                                 e22 = values[1][i];
@@ -2049,43 +2006,13 @@ namespace CaeResults
                                 if (double.IsNaN(ep2)) ep2 = 0;
                                 if (double.IsNaN(ep3)) ep3 = 0;
                                 //
-                                sgnMaxAbsPrinArray[i] = Math.Abs(ep1) > Math.Abs(ep3) ? (float)ep1 : (float)ep3;
-                                prinMaxArray[i] = ep1;
-                                prinMidArray[i] = ep2;
-                                prinMinArray[i] = ep3;
+                                signedMax.Add(Math.Abs(ep1) > Math.Abs(ep3) ? (float)ep1 : (float)ep3);
+                                maximum.Add(ep1);
+                                middle.Add(ep2);
+                                minimum.Add(ep3);
                                 //
-                                trescaArray[i] = ep1 - ep3;
+                                tresca.Add(ep1 - ep3);
                             }
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.E11].Entries[entryName].Time;
-                            hrEntries.Values = vmArray.ToList();
-                            vonMisesCom.Entries.Add(entryName, hrEntries);
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.E11].Entries[entryName].Time;
-                            hrEntries.Values = trescaArray.ToList();
-                            trescaCom.Entries.Add(entryName, hrEntries);
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.E11].Entries[entryName].Time;
-                            hrEntries.Values = sgnMaxAbsPrinArray.ToList();
-                            sgnMaxAbsPrinCom.Entries.Add(entryName, hrEntries);
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.E11].Entries[entryName].Time;
-                            hrEntries.Values = prinMaxArray.ToList();
-                            prinMaxCom.Entries.Add(entryName, hrEntries);
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.E11].Entries[entryName].Time;
-                            hrEntries.Values = prinMidArray.ToList();
-                            prinMidCom.Entries.Add(entryName, hrEntries);
-                            //
-                            hrEntries = new HistoryResultEntries(entryName, false);
-                            hrEntries.Time = fieldEntry.Value.Components[HOComponentNames.E11].Entries[entryName].Time;
-                            hrEntries.Values = prinMinArray.ToList();
-                            prinMinCom.Entries.Add(entryName, hrEntries);
                         }
                         //
                         fieldEntry.Value.Components.Insert(0, vonMisesCom.Name, vonMisesCom);
