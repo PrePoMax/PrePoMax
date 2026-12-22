@@ -73,6 +73,11 @@ def mesh(part, pins, recombine, second_order, algorithm_2d, max_size=MAX_SIZE, m
     return elapsed, output
 
 
+def rounded(point):
+    """A baseline holds coordinates to nine decimals, so that the last bits of another runtime do not change it."""
+    return tuple(round(c, 9) + 0.0 for c in point)
+
+
 class FaceMesh:
     def __init__(self, part, project):
         meshed = pmx.model.parts[part.name]
@@ -109,8 +114,8 @@ class FaceMesh:
 
     def fingerprint(self, subset=None):
         points = self.xyz.values() if subset is None else (self.xyz[n] for n in {n for e in subset for n in e})
-        nodes = sorted(tuple(float(c).hex() for c in p) for p in points)
-        elements = sorted(tuple(sorted(self.xyz[node] for node in e))
+        nodes = sorted(rounded(p) for p in points)
+        elements = sorted(tuple(sorted(rounded(self.xyz[node]) for node in e))
                           for e in (self.elements if subset is None else subset))
         return hashlib.sha256(repr((nodes, elements)).encode("ascii")).hexdigest()
 
@@ -200,12 +205,12 @@ def fractions_lean(rows, height):
 
 def check_baseline(label, grid):
     fingerprints = {
-        "different shape": "f38987573725471903b8a480eb24d1d36fd215761ad774c5c94b054f6bcdc2af",
-        "filleted L with 46 elements": "6a0f9c122c557de3be235377662a64b752805ae6381e8fa9b37dda25559f0861",
-        "hole plate": "9a70daade7aa049577d0d3137d71f2e4f2fc79c2a531b59c86b56386162033b0",
-        "below threshold with fixed vertices": "6112b70cbf9f86544be1a2e3e3ec852c4a5f64c8844fd6afb359ea1e46fbc850",
-        "below threshold with a free neighbour": "6b6d169a22a7db65f868e428050c51715a0bfd1f1bf6e11c9d5023ed484920da",
-        "all edges fixed": "7719c0008b532c7572242f6cf7b104b882e1680fe5849bb0bc5c2410788e3c83",
+        "different shape": "974d6594ceef3d31693f8c01b4d7748e6b1ab8b1f09b242d664d80372de113eb",
+        "filleted L with 46 elements": "3c0f68516224996d81d87330bb7a6e73763e10e768078e3cc52e175bfbbd8542",
+        "hole plate": "27704b5976842c43b294ad59fd01e18a87e29ac62f3526e67eaa7e41e68ad9fa",
+        "below threshold with fixed vertices": "c09fb6c813bfcb01aaa91c43abd8d4eb3379123095f15bac00fa0b40dab77ea4",
+        "below threshold with a free neighbour": "a001ba791a35783240c64d0050af59b689b2a246845377e727023fc762477655",
+        "all edges fixed": "9df695b64c86a6abe5d0900017b5928e98aee9ccedff92151639971cc9a0930b",
     }
     check(grid.fingerprint() == fingerprints[label], label + " differs from its baseline mesh")
 
@@ -297,8 +302,8 @@ check_count(rows[0], 0, 30, 12)
 # The neighbour, a face of five corners, is laid as five blocks of quads around one inner node since the faces of five
 # to seven sides are (submapped with turns found by search before, and meshed free before 2026-12-06); the nodes of
 # its edges still move with the plate as those of a free face do
-free_neighbour_baseline = {"Simple": "2a06b986a79705624527314830dce0a1735531109cf3fc4478cd497fc85d5151",
-                           "QuadDominant": "2a06b986a79705624527314830dce0a1735531109cf3fc4478cd497fc85d5151"}
+free_neighbour_baseline = {"Simple": "d45ec17b9362666a6926a401ac5e0d8863147309b83583fede9817ad066f91a6",
+                           "QuadDominant": "d45ec17b9362666a6926a401ac5e0d8863147309b83583fede9817ad066f91a6"}
 for recombine in ("Simple", "QuadDominant"):
     grid, rows, lean, worst, output = case("free neighbour " + recombine, 1200, 12, recombine=recombine)
     plate = [element for element in grid.elements if max(grid.uv[node][1] for node in element) <= 40 + EPS]
@@ -327,7 +332,7 @@ check(worst > math.cos(math.radians(lean)) and lean > 60, "the wide plate has a 
 
 def fingerprint_rows(grid, ids):
     """Record the coordinates of a boundary that must stay in place."""
-    nodes = sorted(tuple(float(c).hex() for c in grid.xyz[node]) for node in set(ids))
+    nodes = sorted(rounded(grid.xyz[node]) for node in set(ids))
     return hashlib.sha256(repr(nodes).encode("ascii")).hexdigest()
 
 
@@ -433,7 +438,7 @@ check(grid.node_counts == {4} and not output, "the filleted L lost its submapped
 arc = boundary_nodes(parts[2850], lambda length, p, kind: kind == "Circle")
 check(len(arc) > 2, "the fillet has no interior nodes")
 print("  fillet boundary fingerprint " + fingerprint_rows(grid, arc))
-check(fingerprint_rows(grid, arc) == "28e8a7d49ea703fceb92a98b182a76a93c497946a4edada146251f8d7e47012f",
+check(fingerprint_rows(grid, arc) == "f3e53790668b74bef9401300891422311f5a4f7c5f26470411387edefb24d921",
       "the fillet's arc nodes moved")
 
 label = "filleted L with 46 elements"
@@ -577,7 +582,7 @@ def check_free_face_guard():
           "the face beside the chain changed its boundary")
     check(len(free) == 464 and abs(grid.worst_corner(free) - 0.707527) < EPS,
           "the face beside the chain changed its quads or quality")
-    check(grid.fingerprint(free) == "5e5e87e5bc6884d4852a26153e60ab6d4393771cc6a9bc9186925303a7ee6384",
+    check(grid.fingerprint(free) == "211695356bd5215a9adbf6944509c3164cabf56e31d8b6341de6cee8b20bb948",
           "the face beside the chain changed from its baseline mesh")
     check(len(submap) == 455 and abs(grid.worst_corner(submap) - 0.645252) < EPS,
           "the chain beside the face changed its grid")
@@ -588,7 +593,7 @@ check_free_face_guard()
 
 
 def check_round_rim(grid, cx, cy, radius, count, fingerprint):
-    rim = sorted((x, y) for x, y in grid.uv.values() if abs(math.hypot(x - cx, y - cy) - radius) < EPS)
+    rim = sorted(rounded((x, y)) for x, y in grid.uv.values() if abs(math.hypot(x - cx, y - cy) - radius) < EPS)
     found = hashlib.sha256(repr(rim).encode("ascii")).hexdigest()
     check(len(rim) == count and found == fingerprint,
           "the round rim moved from its baseline: " + str(len(rim)) + " nodes, " + found)
@@ -620,7 +625,7 @@ def check_round_strip(pin, total, plate_count, expected_quality):
     away = [grid.uv[n] for element in plate for n in element if abs(grid.uv[n][1] - 70) > 25]
     check(len(away) > 0 and all(min(abs(x - u) for u in top) < EPS for x, y in away),
           "the lines of the round-hole plate are not straight away from the hole")
-    check_round_rim(grid, 50, 70, 12, 24, "c0c8b6521df58c8e160217da0223bdf74c85207013c7144279f0bea8a4d6f7a5")
+    check_round_rim(grid, 50, 70, 12, 24, "6e26ff616afed09a796b3f381f3f850337a8a896b0d55a606cc2e18a833d5e7c")
     print("round strip pin %d lean %.6f, worst %.6f; round plate lean %.6f, worst %.6f" %
           (pin, strip_lean, grid.worst_corner(strip), plate_lean, quality))
 
@@ -651,7 +656,7 @@ def check_mixed_holes():
         match = intervals(edge, 23, 57)
         check(len(hole) == 9 and len(match) == 9 and max(abs(a - b) for a, b in zip(match, hole)) < EPS,
               "a vertical edge of the cornered hole did not align with the outer edge it faces")
-    check_round_rim(grid, 25, 40, 10, 24, "c24d18c003322ee3ea05222d5c12ea00151fa2ec963d4bcae25c5798724361ad")
+    check_round_rim(grid, 25, 40, 10, 24, "ca0f9874e057eaa42d684d707f328092334c318143478efe8b65551b5413ddc1")
     print("mixed holes: 292 quads, worst %.6f" % quality)
 
 
