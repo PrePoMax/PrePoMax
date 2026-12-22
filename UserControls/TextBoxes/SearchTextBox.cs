@@ -60,9 +60,8 @@ namespace UserControls
         // Methods                                                                                                                  
         public void ScaleHeight(float factor)
         {
-            if (factor == 1) return;
-            //
             int height = (int)Math.Round(22 * factor);
+            MinimumSize = Size.Empty;
             MaximumSize = new Size(0, height);
             MinimumSize = new Size(0, height);
             Height = height;
@@ -75,6 +74,11 @@ namespace UserControls
             tbSearchBox.Left = height - 1;
             tbSearchBox.Top = (pBackground.Height - tbSearchBox.Height) / 2;
             tbSearchBox.Width = pBackground.Width - (height - 2) - tbSearchBox.Left;
+        }
+        public void SetFontSize(float sizeInPoints)
+        {
+            Font = new Font(Font.FontFamily, sizeInPoints, Font.Style);
+            tbSearchBox.Font = new Font(tbSearchBox.Font.FontFamily, sizeInPoints, tbSearchBox.Font.Style);
         }
     }
 }

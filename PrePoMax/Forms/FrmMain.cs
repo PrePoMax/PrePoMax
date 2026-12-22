@@ -93,6 +93,10 @@ namespace PrePoMax
         private bool _startupCompleted;
         private bool _formsCreated;
         private bool _viewportTextEditorFontPending;
+        private int _startDpi;
+        private Dictionary<Control, float> _startFontSizes;
+        private Dictionary<ToolStrip, Size> _startImageScalingSizes;
+        private Dictionary<ToolStripItem, int> _startToolStripControlWidths;
         private Queue<Action> _dialogCreations;
         private System.Windows.Forms.Timer _dialogCreationTimer;
         private bool _dialogCreationFailed;
@@ -289,6 +293,7 @@ namespace PrePoMax
             {
                 InitializeComponent();
                 ScaleToolStripControlWidths();
+                SetStartToolStripSizes();
             }
             finally
             {
@@ -506,11 +511,7 @@ namespace PrePoMax
                 _modelTree.RenderingOff += () => _vtk.RenderingOn = false;
                 _modelTree.RenderingOn += () => _vtk.RenderingOn = true;
                 // Strip menus
-                tsFile.Location = new Point(0, 0);
-                tsViews.Location = new Point(tsFile.Left + tsFile.Width, 0);
-                tsSymbols.Location = new Point(tsViews.Left + tsViews.Width, 0);
-                tsResultDeformation.Location = new Point(0, tsFile.Height);
-                tsResults.Location = new Point(tsResultDeformation.Left + tsResultDeformation.Width, tsFile.Height);
+                SetToolStripLocations();
                 tscbSymbols.SelectedIndexChanged += tscbSymbols_SelectedIndexChanged;
                 tscbColorBy.SelectedIndex = 0;
                 tscbColorBy.SelectedIndexChanged += tscbColorBy_SelectedIndexChanged;
@@ -1053,6 +1054,8 @@ namespace PrePoMax
         {
             base.OnDpiChanged(e);
             //
+            ScaleToolStripsToDpi();
+            if (IsHandleCreated) BeginInvoke(new Action(ScaleToolStripsToDpi));
             UpdateVtkControlSize();
             _viewportTextEditorFontPending = true;
         }
@@ -1566,6 +1569,88 @@ namespace PrePoMax
                 if (form.Visible)
                 {
                     //form.Location = new Point(Left + _formLocation.X, Top + _formLocation.Y);
+                }
+            }
+        }
+        private void SetToolStripLocations()
+        {
+            tsFile.Location = new Point(0, 0);
+            tsViews.Location = new Point(tsFile.Left + tsFile.Width, 0);
+            tsSymbols.Location = new Point(tsViews.Left + tsViews.Width, 0);
+            tsResultDeformation.Location = new Point(0, tsFile.Height);
+            tsResults.Location = new Point(tsResultDeformation.Left + tsResultDeformation.Width, tsFile.Height);
+        }
+        private List<ToolStrip> GetMainToolStrips()
+        {
+            List<ToolStrip> toolStrips = new List<ToolStrip>() { menuStripMain, statusStripMain };
+            foreach (Control control in toolStripContainer1.TopToolStripPanel.Controls)
+            {
+                if (control is ToolStrip toolStrip) toolStrips.Add(toolStrip);
+            }
+            return toolStrips;
+        }
+        private void SetStartToolStripSizes()
+        {
+            _startDpi = DeviceDpi;
+            _startFontSizes = new Dictionary<Control, float>();
+            _startImageScalingSizes = new Dictionary<ToolStrip, Size>();
+            _startToolStripControlWidths = new Dictionary<ToolStripItem, int>();
+            //
+            _startFontSizes.Add(tbOutput, tbOutput.Font.SizeInPoints);
+            foreach (ToolStrip toolStrip in GetMainToolStrips())
+            {
+                _startFontSizes.Add(toolStrip, toolStrip.Font.SizeInPoints);
+                _startImageScalingSizes.Add(toolStrip, toolStrip.ImageScalingSize);
+                foreach (ToolStripItem item in toolStrip.Items)
+                {
+                    if (item is ToolStripControlHost) _startToolStripControlWidths.Add(item, item.Width);
+                }
+            }
+        }
+        private void ScaleToolStripsToDpi()
+        {
+            if (_startFontSizes == null || IsDisposed) return;
+            //
+            float factor = (float)DeviceDpi / _startDpi;
+            toolStripContainer1.TopToolStripPanel.SuspendLayout();
+            foreach (var entry in _startFontSizes)
+            {
+                Control control = entry.Key;
+                float fontSize = entry.Value * factor;
+                if (Math.Abs(control.Font.SizeInPoints - fontSize) > 0.01)
+                    control.Font = new Font(control.Font.FontFamily, fontSize, control.Font.Style);
+                //
+                if (control is ToolStrip toolStrip)
+                {
+                    Size size = _startImageScalingSizes[toolStrip];
+                    toolStrip.ImageScalingSize = new Size((int)Math.Round(size.Width * factor),
+                                                          (int)Math.Round(size.Height * factor));
+                    SetDropDownFonts(toolStrip.Items, toolStrip.Font);
+                    // The width of a button with an image follows the DPI of the system, not of the monitor
+                    foreach (ToolStripItem item in toolStrip.Items)
+                    {
+                        if (item is ToolStripButton button && button.DisplayStyle == ToolStripItemDisplayStyle.Image)
+                        {
+                            button.AutoSize = DeviceDpi == _startDpi;
+                            if (!button.AutoSize) button.Size = new Size(LogicalToDeviceUnits(23), LogicalToDeviceUnits(22));
+                        }
+                    }
+                }
+            }
+            foreach (var entry in _startToolStripControlWidths)
+            {
+                if (entry.Key != tscbResultNames) entry.Key.Width = (int)Math.Round(entry.Value * factor);
+            }
+            toolStripContainer1.TopToolStripPanel.ResumeLayout(true);
+        }
+        private void SetDropDownFonts(ToolStripItemCollection items, Font font)
+        {
+            foreach (ToolStripItem item in items)
+            {
+                if (item is ToolStripDropDownItem dropDownItem && dropDownItem.HasDropDownItems)
+                {
+                    dropDownItem.DropDown.Font = font;
+                    SetDropDownFonts(dropDownItem.DropDownItems, font);
                 }
             }
         }

@@ -130,6 +130,10 @@ namespace UserControls
         }
         // Variables                                                                                                                
         private bool _screenUpdating;
+        private int _startDpi;
+        private float _startFontSize;
+        private string[] _iconKeys;
+        private Image[] _iconImages;
         private int _updateBatchCount;
         private int _freezePaintingCount;
         private HashSet<TreeNode> _batchedParentNodes;
@@ -403,7 +407,7 @@ namespace UserControls
         private void ScaleSearchBoxes()
         {
             float factor = DeviceDpi / 96F;
-            if (factor == 1) return;
+            if (factor == 1 && _iconImages == null) return;
             //
             ScaleIcons(factor);
             //
@@ -419,18 +423,27 @@ namespace UserControls
         }
         private void ScaleIcons(float factor)
         {
-            int size = (int)Math.Round(ilIcons.ImageSize.Width * factor);
-            string[] keys = new string[ilIcons.Images.Count];
-            Image[] images = new Image[ilIcons.Images.Count];
+            if (_iconImages == null)
+            {
+                _iconKeys = new string[ilIcons.Images.Count];
+                _iconImages = new Image[ilIcons.Images.Count];
+                for (int i = 0; i < _iconImages.Length; i++)
+                {
+                    _iconKeys[i] = ilIcons.Images.Keys[i];
+                    _iconImages[i] = new Bitmap(ilIcons.Images[i]);
+                }
+            }
+            //
+            int size = (int)Math.Round(_iconImages[0].Width * factor);
+            Image[] images = new Image[_iconImages.Length];
             for (int i = 0; i < images.Length; i++)
             {
-                keys[i] = ilIcons.Images.Keys[i];
                 Bitmap image = new Bitmap(size, size);
                 using (Graphics graphics = Graphics.FromImage(image))
                 {
                     graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
                     graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
-                    graphics.DrawImage(ilIcons.Images[i], 0, 0, size, size);
+                    graphics.DrawImage(_iconImages[i], 0, 0, size, size);
                 }
                 images[i] = image;
             }
@@ -438,11 +451,31 @@ namespace UserControls
             ilIcons.Images.Clear();
             ilIcons.ColorDepth = ColorDepth.Depth32Bit;
             ilIcons.ImageSize = new Size(size, size);
-            for (int i = 0; i < images.Length; i++) ilIcons.Images.Add(keys[i], images[i]);
+            for (int i = 0; i < images.Length; i++) ilIcons.Images.Add(_iconKeys[i], images[i]);
+        }
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            //
+            if (IsHandleCreated) BeginInvoke(new Action(ApplyDpi));
+        }
+        private void ApplyDpi()
+        {
+            float fontSize = _startFontSize * DeviceDpi / _startDpi;
+            cltvGeometry.Font = new Font(cltvGeometry.Font.FontFamily, fontSize, cltvGeometry.Font.Style);
+            cltvModel.Font = new Font(cltvModel.Font.FontFamily, fontSize, cltvModel.Font.Style);
+            cltvResults.Font = new Font(cltvResults.Font.FontFamily, fontSize, cltvResults.Font.Style);
+            stbGeometrySearch.SetFontSize(fontSize);
+            stbModel.SetFontSize(fontSize);
+            stbResults.SetFontSize(fontSize);
+            //
+            ScaleSearchBoxes();
         }
         public ModelTree()
         {
             InitializeComponent();
+            _startDpi = DeviceDpi;
+            _startFontSize = cltvModel.Font.SizeInPoints;
             ScaleSearchBoxes();
             AssembleTreeContextMenu();
             //
