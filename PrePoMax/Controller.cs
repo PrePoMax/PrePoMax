@@ -4338,13 +4338,13 @@ namespace PrePoMax
                 }
             });
         }
-        private void UpdateGeometryBasedItems(bool feModelUpdate, bool applyValid)
+        private void UpdateGeometryBasedItems(bool feModelUpdate, bool applyValid, HashSet<int> inactiveNodeIds = null)
         {
             UpdateTreeInOneStep(() =>
             {
-                UpdateAllNodeSetsBasedOnCreationData(feModelUpdate, applyValid);
+                UpdateAllNodeSetsBasedOnCreationData(feModelUpdate, applyValid, inactiveNodeIds);
                 UpdateAllElementSetsBasedOnCreationData(feModelUpdate, applyValid);
-                UpdateAllSurfacesBasedOnCreationData(feModelUpdate, applyValid);
+                UpdateAllSurfacesBasedOnCreationData(feModelUpdate, applyValid, inactiveNodeIds);
                 UpdateAllModelReferencePointsBasedOnCreationData(feModelUpdate, applyValid);
                 UpdateAllModelCoordinateSystemsBasedOnCreationData(feModelUpdate, applyValid);
             });
@@ -18447,7 +18447,7 @@ namespace PrePoMax
             {
                 part.Active = active;
                 //
-                UpdateGeometryBasedItems(false, true);
+                UpdateGeometryBasedItems(false, true, _model.Mesh.GetInactiveNodeIds());
                 //
                 //_model.Mesh.UpdateMeshEntities();
                 //
@@ -18656,18 +18656,22 @@ namespace PrePoMax
         }
         public void ReplaceNodeSet(string oldNodeSetName, FeNodeSet nodeSet, bool feModelUpdate)
         {
+            ReplaceNodeSet(oldNodeSetName, nodeSet, feModelUpdate, null);
+        }
+        private void ReplaceNodeSet(string oldNodeSetName, FeNodeSet nodeSet, bool feModelUpdate, HashSet<int> inactiveNodeIds)
+        {
             UpdateTreeInOneStep(() =>
             {
                 // In order for the Regenerate history to work perform the selection
                 ReselectNodeSet(nodeSet);
                 //
-                _model.Mesh.UpdateNodeSetCenterOfGravity(nodeSet);
+                _model.Mesh.UpdateNodeSetCenterOfGravity(nodeSet, inactiveNodeIds);
                 //
                 _model.Mesh.NodeSets.Replace(oldNodeSetName, nodeSet.Name, nodeSet);
                 //
                 _form.UpdateTreeNode(ViewGeometryModelResults.Model, oldNodeSetName, nodeSet, null, feModelUpdate);
                 //
-                UpdateSurfacesBasedOnNodeSet(nodeSet.Name);
+                UpdateSurfacesBasedOnNodeSet(nodeSet.Name, inactiveNodeIds);
                 UpdateModelReferencePointsBasedOnNodeSet(nodeSet.Name);
                 //
                 if (feModelUpdate) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
@@ -18754,7 +18758,7 @@ namespace PrePoMax
                 _selection.Clear();
             }
         }
-        private void UpdateAllNodeSetsBasedOnCreationData(bool feModelUpdate, bool applyValid)
+        private void UpdateAllNodeSetsBasedOnCreationData(bool feModelUpdate, bool applyValid, HashSet<int> inactiveNodeIds)
         {
             if (_model != null && _model.Mesh != null)
             {
@@ -18763,7 +18767,7 @@ namespace PrePoMax
                     if (entry.Value.CreationData != null)
                     {
                         if (applyValid) entry.Value.Valid = true;
-                        ReplaceNodeSet(entry.Value.Name, entry.Value, feModelUpdate);   // redo the selection
+                        ReplaceNodeSet(entry.Value.Name, entry.Value, feModelUpdate, inactiveNodeIds);   // redo the selection
                     }
                 }
             }
@@ -19106,12 +19110,16 @@ namespace PrePoMax
         }
         public void ReplaceSurface(string oldSurfaceName, FeSurface surface, bool feModelUpdate)
         {
+            ReplaceSurface(oldSurfaceName, surface, feModelUpdate, null);
+        }
+        private void ReplaceSurface(string oldSurfaceName, FeSurface surface, bool feModelUpdate, HashSet<int> inactiveNodeIds)
+        {
             List<string> keys = _model.Mesh.Surfaces.Keys.ToList();     // copy
             RemoveSurfaceAndElementFacesFromModel(new string[] { oldSurfaceName });
             // In order for the Regenerate history to work perform the selection
             ReselectSurface(surface, false);
             //
-            AddSurfaceAndElementFaces(surface);
+            AddSurfaceAndElementFaces(surface, inactiveNodeIds);
             //
             int index = keys.IndexOf(oldSurfaceName);
             keys.RemoveAt(index);
@@ -19168,9 +19176,9 @@ namespace PrePoMax
                 if (update) FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
             });
         }
-        private void AddSurfaceAndElementFaces(FeSurface surface)
+        private void AddSurfaceAndElementFaces(FeSurface surface, HashSet<int> inactiveNodeIds = null)
         {
-            _model.Mesh.CreateSurfaceItems(surface);    // create faces or node set
+            _model.Mesh.CreateSurfaceItems(surface, inactiveNodeIds);    // create faces or node set
             if (surface.ElementFaces != null)
             {
                 foreach (var entry in surface.ElementFaces)
@@ -19213,7 +19221,7 @@ namespace PrePoMax
         {
             _model.Mesh.UpdateSurfaceArea(surface);
         }
-        private void UpdateSurfacesBasedOnNodeSet(string nodeSetName)
+        private void UpdateSurfacesBasedOnNodeSet(string nodeSetName, HashSet<int> inactiveNodeIds = null)
         {
             // use list not to throw collection modified
             List<FeSurface> changedSurfaces = new List<FeSurface>();
@@ -19229,11 +19237,12 @@ namespace PrePoMax
                 }
                 if (changedSurfaces.Count > 0)
                 {
-                    foreach (FeSurface surface in changedSurfaces) ReplaceSurface(surface.Name, surface, false);
+                    foreach (FeSurface surface in changedSurfaces)
+                        ReplaceSurface(surface.Name, surface, false, inactiveNodeIds);
                 }
             }
         }
-        private void UpdateAllSurfacesBasedOnCreationData(bool feModelUpdate, bool applyValid)
+        private void UpdateAllSurfacesBasedOnCreationData(bool feModelUpdate, bool applyValid, HashSet<int> inactiveNodeIds)
         {
             if (_model != null && _model.Mesh != null)
             {
@@ -19242,7 +19251,7 @@ namespace PrePoMax
                     if (entry.Value.CreationData != null)
                     {
                         if (applyValid) entry.Value.Valid = true;
-                        ReplaceSurface(entry.Value.Name, entry.Value, feModelUpdate);
+                        ReplaceSurface(entry.Value.Name, entry.Value, feModelUpdate, inactiveNodeIds);
                     }
                 }
             }

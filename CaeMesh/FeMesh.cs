@@ -7110,13 +7110,17 @@ namespace CaeMesh
         //
         public void CreateSurfaceItems(FeSurface surface)
         {
+            CreateSurfaceItems(surface, null);
+        }
+        public void CreateSurfaceItems(FeSurface surface, HashSet<int> inactiveNodeIds)
+        {
             surface.ClearElementFaces();     // area = 0;
             //
-            if (surface.Type == FeSurfaceType.Node) CreateSurfaceNodeSet(surface);
-            else if (surface.Type == FeSurfaceType.Element) CreateSurfaceFaces(surface);
+            if (surface.Type == FeSurfaceType.Node) CreateSurfaceNodeSet(surface, inactiveNodeIds);
+            else if (surface.Type == FeSurfaceType.Element) CreateSurfaceFaces(surface, inactiveNodeIds);
             else throw new CaeException("Surface type not supported.");
         }
-        private void CreateSurfaceNodeSet(FeSurface surface)
+        private void CreateSurfaceNodeSet(FeSurface surface, HashSet<int> inactiveNodeIds)
         {
             double area;
             int[] nodeIds;
@@ -7130,7 +7134,7 @@ namespace CaeMesh
                 string nodeSetName = GetNextFreeInternalName(_nodeSets, surface.Name);
                 FeNodeSet nodeSet = new FeNodeSet(nodeSetName, nodeIds);
                 nodeSet.Internal = true;
-                UpdateNodeSetCenterOfGravity(nodeSet);
+                UpdateNodeSetCenterOfGravity(nodeSet, inactiveNodeIds);
                 _nodeSets.Add(nodeSetName, nodeSet);
                 surface.NodeSetName = nodeSetName;
                 surface.SurfaceFaceTypes = surfaceFaceTypes;
@@ -7143,7 +7147,7 @@ namespace CaeMesh
             //
             surface.Area = 0;
         }
-        private void CreateSurfaceFaces(FeSurface surface)
+        private void CreateSurfaceFaces(FeSurface surface, HashSet<int> inactiveNodeIds)
         {
             double area;
             int[] nodeIds;
@@ -7176,7 +7180,7 @@ namespace CaeMesh
             string nodeSetName = GetNextFreeInternalName(_nodeSets, surface.Name);
             FeNodeSet nodeSet = new FeNodeSet(nodeSetName, nodeIds);
             nodeSet.Internal = true;
-            UpdateNodeSetCenterOfGravity(nodeSet);
+            UpdateNodeSetCenterOfGravity(nodeSet, inactiveNodeIds);
             _nodeSets.Add(nodeSetName, nodeSet);
             surface.NodeSetName = nodeSetName;
             // Element sets
@@ -10211,10 +10215,11 @@ namespace CaeMesh
         }
         public void UpdateNodeSetCenterOfGravity(FeNodeSet nodeSet)
         {
-            UpdateNodeSetCenterOfGravity(nodeSet, GetInactiveNodeIds());
+            UpdateNodeSetCenterOfGravity(nodeSet, null);
         }
-        private void UpdateNodeSetCenterOfGravity(FeNodeSet nodeSet, HashSet<int> inactiveNodeIds)
+        public void UpdateNodeSetCenterOfGravity(FeNodeSet nodeSet, HashSet<int> inactiveNodeIds)
         {
+            if (inactiveNodeIds == null) inactiveNodeIds = GetInactiveNodeIds();
             double[] coor;
             double[] centerOfGravity = new double[3];
             double[][] boundingBox = new double[3][];
