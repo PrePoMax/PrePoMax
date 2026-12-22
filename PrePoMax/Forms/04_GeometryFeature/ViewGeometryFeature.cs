@@ -20,7 +20,7 @@ using System.Threading.Tasks;
 namespace PrePoMax.Forms
 {
     [PmxType(10323)]
-    public abstract class ViewGeometryFeature : UserControls.IMissingPropertyValues
+    public abstract class ViewGeometryFeature : UserControls.IMissingPropertyValues, IPropertyEquationsView
     {
         // Variables
         public const string RegionSelectionName = "RegionSelection";
@@ -43,6 +43,10 @@ namespace PrePoMax.Forms
 
 
         // Methods
+        public IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return GetBase();
+        }
         public abstract GeometryFeature GetBase();
         public bool IsPropertyValueMissing(string propertyName)
         {

@@ -21,7 +21,7 @@ using System.Drawing.Design;
 namespace PrePoMax
 {
     [PmxType(10404)]
-    public class ViewContactPair : ViewMasterSlaveMultiRegion
+    public class ViewContactPair : ViewMasterSlaveMultiRegion, IPropertyEquationsView
     {
         // Variables                                                                                                                
         [PmxKey(0)] private string _selectionHidden;
@@ -173,6 +173,10 @@ namespace PrePoMax
 
 
         // Methods                                                                                                                  
+        public IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return _contactPair;
+        }
         public CaeModel.ContactPair GetBase()
         {
             return _contactPair;

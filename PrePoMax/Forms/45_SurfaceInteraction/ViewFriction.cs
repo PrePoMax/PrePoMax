@@ -63,5 +63,9 @@ namespace PrePoMax.PropertyViews
 
 
         // Methods                                                                                                                  
+        public override IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return _friction;
+        }
     }
 }

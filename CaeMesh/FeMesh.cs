@@ -634,6 +634,11 @@ namespace CaeMesh
             int partId;
             foreach (var entry in _meshSetupItems)
             {
+                // Check equations - an item made invalid by its equations can become valid again
+                bool wasValid = entry.Value.Valid;
+                if (entry.Value.PropertyEquations.CheckFailed) entry.Value.Valid = true;
+                bool equationsValid = entry.Value.TryCheckPropertyEquations();
+                //
                 if (entry.Value is MeshingParameters || entry.Value is ShellMmg)
                 {
                     MeshSetupItem parameters = entry.Value;
@@ -834,6 +839,13 @@ namespace CaeMesh
                     if (!valid && sm.Active) invalidItems.Add("Sweep mesh: " + sm.Name);
                 }
                 else throw new NotSupportedException("MeshSetupItemTypeException");
+                //
+                if (!equationsValid)
+                {
+                    entry.Value.Valid = false;
+                    invalidItems.Add("Mesh setup item: " + entry.Key);
+                }
+                if (entry.Value.Valid != wasValid) items.Add(new Tuple<NamedClass, string>(entry.Value, null));
                 //
                 if (IsMeshSetupItemProperlyDefined != null)
                 {

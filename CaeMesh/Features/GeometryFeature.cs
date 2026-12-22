@@ -18,7 +18,7 @@ using System.Threading.Tasks;
 namespace CaeMesh
 {
     [PmxType(2066)]
-    public abstract class GeometryFeature
+    public abstract class GeometryFeature : IContainsPropertyEquations
     {
         // Variables
         [PmxKey(0)] protected RegionTypeEnum _regionType;               //ISerializable
@@ -30,6 +30,7 @@ namespace CaeMesh
         [PmxKey(6)] protected Selection _splitterData;                  //ISerializable
         [PmxKey(7)] protected double _fuzzyValue;                       //ISerializable
         [PmxKey(8)] protected SplitToolSymbol _toolSymbol;              //ISerializable
+        [PmxKey(9)] protected PropertyEquations _propertyEquations;
 
 
         // Properties
@@ -56,6 +57,15 @@ namespace CaeMesh
         public SplitToolSymbol ToolSymbol { get { return _toolSymbol; } set { _toolSymbol = value; } }
         public abstract SplitGeometryToolTypeEnum ToolType { get; }
         public abstract string DisplayName { get; }
+        public PropertyEquations PropertyEquations
+        {
+            get
+            {
+                // Compatibility for version v3.0.0
+                if (_propertyEquations == null) _propertyEquations = new PropertyEquations();
+                return _propertyEquations;
+            }
+        }
 
 
         // Constructors

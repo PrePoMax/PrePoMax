@@ -38,7 +38,7 @@ namespace CaeModel
     }
 
     [PmxType(3022)]
-    public class ContactPair : NamedClass, IMasterSlaveMultiRegion
+    public class ContactPair : NamedClass, IMasterSlaveMultiRegion, IContainsPropertyEquations
     {
         // Static variables                                                                                                         
         public static readonly double InitialAdjustmentSize = 0.01;
@@ -64,6 +64,7 @@ namespace CaeModel
         [PmxKey(12)] private Selection _masterCreationData;
         //
         [PmxKey(13)] protected Color _masterColor;
+        [PmxKey(15)] private PropertyEquations _propertyEquations;
         [PmxKey(14)] protected Color _slaveColor;
 
 
@@ -125,6 +126,15 @@ namespace CaeModel
                 return _slaveColor;
             }
             set { _slaveColor = value; }
+        }
+        public PropertyEquations PropertyEquations
+        {
+            get
+            {
+                // Compatibility for version v3.0.0
+                if (_propertyEquations == null) _propertyEquations = new PropertyEquations();
+                return _propertyEquations;
+            }
         }
 
 

@@ -83,6 +83,7 @@ namespace PrePoMax
                               "element is generated. The default for c₀ is 0.001 (dimensionless). " + 
                               "Not needed for surface-to-surface contact.")]
         [TypeConverter(typeof(StringDoubleDefaultConverter))]
+        [EquationProperty("C0")]
         public double C0_lin
         {
             get
@@ -105,6 +106,7 @@ namespace PrePoMax
         [OrderedDisplayName(5, 10, "c₀")]
         [DescriptionAttribute("The clerance at which the contact pressure is decreased to 1 % of p₀ (c₀ > 0).")]
         [TypeConverter(typeof(StringLengthConverter))]
+        [EquationProperty("C0")]
         public double C0_exp { get { return _surfaceBehavior.C0; } set { _surfaceBehavior.C0 = value; } }
        
 
@@ -171,5 +173,12 @@ namespace PrePoMax
             else throw new NotSupportedException();
         }
 
+
+
+        // Methods                                                                                                                  
+        public override IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return _surfaceBehavior;
+        }
     }
 }

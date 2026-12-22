@@ -21,10 +21,12 @@ namespace CaeGlobals
     {
         // Variables                                                                                                                
         [PmxKey(0)] private OrderedDictionary<string, EquationContainer> _equations;
+        [PmxKey(1)] private bool _checkFailed;
 
 
         // Properties                                                                                                               
         public int Count { get { return _equations.Count; } }
+        public bool CheckFailed { get { return _checkFailed; } set { _checkFailed = value; } }
 
 
         // Constructors                                                                                                             
@@ -37,19 +39,21 @@ namespace CaeGlobals
         // Methods                                                                                                                  
         public static bool IsEquationProperty(object owner, string path)
         {
-            PropertyInfo property = GetProperty(ref owner, path);
-            return property != null && property.CanRead && property.CanWrite &&
-                   (property.PropertyType == typeof(double) || property.PropertyType == typeof(int));
+            int index;
+            PropertyInfo property = GetProperty(ref owner, path, out index);
+            if (property == null || !property.CanRead) return false;
+            if (index >= 0) return property.PropertyType == typeof(double[]);
+            return property.CanWrite && (property.PropertyType == typeof(double) || property.PropertyType == typeof(int));
         }
         public static object GetPropertyValue(double value, Type propertyType)
         {
             if (propertyType == typeof(int)) return (int)Math.Round(value, MidpointRounding.AwayFromZero);
             else return value;
         }
-        public EquationString GetEquation(string path)
+        public EquationString GetEquation(object owner, string path)
         {
             EquationContainer equation;
-            return _equations.TryGetValue(path, out equation) ? equation.Equation : null;
+            return _equations.TryGetValue(path, out equation) && !IsChanged(owner, path, equation) ? equation.Equation : null;
         }
         public void SetEquation(string path, EquationContainer equation)
         {
@@ -81,19 +85,33 @@ namespace CaeGlobals
         {
             foreach (var path in _equations.Keys.ToArray())
             {
-                try
-                {
-                    if (!IsValueOfEquation(owner, path, _equations[path])) _equations.Remove(path);
-                }
-                catch
-                {
-                    // An equation with a missing parameter is kept, and reported by the check
-                }
+                if (IsChanged(owner, path, _equations[path])) _equations.Remove(path);
             }
         }
         //
-        private static PropertyInfo GetProperty(ref object owner, string path)
+        private static bool IsChanged(object owner, string path, EquationContainer equation)
         {
+            try
+            {
+                return !IsValueOfEquation(owner, path, equation);
+            }
+            catch
+            {
+                // An equation with a missing parameter is kept, and reported by the check
+                return false;
+            }
+        }
+        private static PropertyInfo GetProperty(ref object owner, string path, out int index)
+        {
+            // Point[0] is the first item of an array
+            index = -1;
+            if (path.EndsWith("]"))
+            {
+                int start = path.LastIndexOf('[');
+                index = int.Parse(path.Substring(start + 1, path.Length - start - 2));
+                path = path.Substring(0, start);
+            }
+            //
             PropertyInfo property = null;
             string[] names = path.Split('.');
             for (int i = 0; i < names.Length; i++)
@@ -107,14 +125,27 @@ namespace CaeGlobals
         }
         private static bool IsValueOfEquation(object owner, string path, EquationContainer equation)
         {
-            PropertyInfo property = GetProperty(ref owner, path);
-            return property != null && Equals(property.GetValue(owner), GetPropertyValue(equation.Value, property.PropertyType));
+            int index;
+            PropertyInfo property = GetProperty(ref owner, path, out index);
+            if (property == null) return false;
+            //
+            object value = property.GetValue(owner);
+            if (index >= 0) value = ((double[])value)[index];
+            object equationValue = GetPropertyValue(equation.Value, property.PropertyType);
+            if (Equals(value, equationValue)) return true;
+            // A property that calculates its value, as 180 - angle, returns it with a round-off error
+            return value is double number && equationValue is double equationNumber &&
+                   Math.Abs(number - equationNumber) <= 1E-12 * Math.Max(Math.Abs(equationNumber), 1);
         }
         private static void SetValue(object owner, string path, double value)
         {
-            PropertyInfo property = GetProperty(ref owner, path);
-            if (property != null) property.SetValue(owner, GetPropertyValue(value, property.PropertyType),
-                                                    BindingFlags.DoNotWrapExceptions, null, null, null);
+            int index;
+            PropertyInfo property = GetProperty(ref owner, path, out index);
+            if (property == null) return;
+            //
+            if (index >= 0) ((double[])property.GetValue(owner))[index] = value;
+            else property.SetValue(owner, GetPropertyValue(value, property.PropertyType),
+                                   BindingFlags.DoNotWrapExceptions, null, null, null);
         }
     }
 }

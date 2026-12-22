@@ -44,6 +44,7 @@ namespace PrePoMax.Forms
         [DescriptionAttribute("X coordinate of the point on the splitting plane.")]
         [TypeConverter(typeof(StringLengthConverter))]
         [Id(1, 3)]
+        [EquationProperty("Point[0]")]
         public double X { get { return _splitByPointAndNormal.Point[0]; } set { _splitByPointAndNormal.Point[0] = value; } }
         //
         [CategoryAttribute("Point")]
@@ -51,6 +52,7 @@ namespace PrePoMax.Forms
         [DescriptionAttribute("Y coordinate of the point on the splitting plane.")]
         [TypeConverter(typeof(StringLengthConverter))]
         [Id(2, 3)]
+        [EquationProperty("Point[1]")]
         public double Y { get { return _splitByPointAndNormal.Point[1]; } set { _splitByPointAndNormal.Point[1] = value; } }
         //
         [CategoryAttribute("Point")]
@@ -58,24 +60,28 @@ namespace PrePoMax.Forms
         [DescriptionAttribute("Z coordinate of the point on the splitting plane.")]
         [TypeConverter(typeof(StringLengthConverter))]
         [Id(3, 3)]
+        [EquationProperty("Point[2]")]
         public double Z { get { return _splitByPointAndNormal.Point[2]; } set { _splitByPointAndNormal.Point[2] = value; } }
         //
         [CategoryAttribute("Normal")]
         [OrderedDisplayName(0, 10, "Nx")]
         [DescriptionAttribute("X component of the splitting plane normal.")]
         [Id(1, 4)]
+        [EquationProperty("Normal[0]")]
         public double Nx { get { return _splitByPointAndNormal.Normal[0]; } set { _splitByPointAndNormal.Normal[0] = value; } }
         //
         [CategoryAttribute("Normal")]
         [OrderedDisplayName(1, 10, "Ny")]
         [DescriptionAttribute("Y component of the splitting plane normal.")]
         [Id(2, 4)]
+        [EquationProperty("Normal[1]")]
         public double Ny { get { return _splitByPointAndNormal.Normal[1]; } set { _splitByPointAndNormal.Normal[1] = value; } }
         //
         [CategoryAttribute("Normal")]
         [OrderedDisplayName(2, 10, "Nz")]
         [DescriptionAttribute("Z component of the splitting plane normal.")]
         [Id(3, 4)]
+        [EquationProperty("Normal[2]")]
         public double Nz { get { return _splitByPointAndNormal.Normal[2]; } set { _splitByPointAndNormal.Normal[2] = value; } }
         //
         [CategoryAttribute("Plane")]

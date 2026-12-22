@@ -18,18 +18,28 @@ using System.Threading.Tasks;
 namespace CaeMesh
 {
     [PmxType(2065)]
-    public class FaceOffset
+    public class FaceOffset : IContainsPropertyEquations
     {
         // Variables                                                                                                                
         [PmxKey(0)] private int[] _creationIds;                         //ISerializable
         [PmxKey(1)] private Selection _creationData;                    //ISerializable
         [PmxKey(2)] private double _offset;                             //ISerializable
+        [PmxKey(3)] private PropertyEquations _propertyEquations;
 
 
         // Properties                                                                                                               
         public int[] CreationIds { get { return _creationIds; } set { _creationIds = value; } }
         public Selection CreationData { get { return _creationData; } set { _creationData = value; } }
         public double Offset { get { return _offset; } set { _offset = value; } }
+        public PropertyEquations PropertyEquations
+        {
+            get
+            {
+                // Compatibility for version v3.0.0
+                if (_propertyEquations == null) _propertyEquations = new PropertyEquations();
+                return _propertyEquations;
+            }
+        }
 
 
         // Constructors                                                                                                             

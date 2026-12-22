@@ -10,6 +10,7 @@
 using CaeMesh;
 using DynamicTypeDescriptor;
 using System;
+using CaeGlobals;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -18,7 +19,7 @@ using System.Xml.Linq;
 
 namespace PrePoMax.Forms
 {
-    public abstract class ViewMeshSetupItem : UserControls.IMissingPropertyValues
+    public abstract class ViewMeshSetupItem : UserControls.IMissingPropertyValues, IPropertyEquationsView
     {
         // Variables                                                                                                                
         protected DynamicCustomTypeDescriptor _dctd;
@@ -31,6 +32,10 @@ namespace PrePoMax.Forms
        
 
         // Methods
+        public IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return GetBase();
+        }
         public abstract MeshSetupItem GetBase();
         public void InitializeRegion()
         {

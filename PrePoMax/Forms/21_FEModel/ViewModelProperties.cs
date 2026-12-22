@@ -23,7 +23,7 @@ using System.Drawing.Design;
 namespace PrePoMax.Forms
 {
     [PmxType(10343)]
-    public class ViewModelProperties
+    public class ViewModelProperties : IPropertyEquationsView
     {
         // Variables                                                                                                                
         [PmxKey(0)] private string _name;
@@ -176,6 +176,10 @@ namespace PrePoMax.Forms
 
 
         // Methods                                                                                                                  
+        public IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return _modelProperties;
+        }
         public ModelProperties GetBase()
         {
             return _modelProperties;

@@ -19,7 +19,7 @@ using CaeGlobals;
 namespace PrePoMax
 {
     [PmxType(10403)]
-    public abstract class ViewSurfaceInteractionProperty
+    public abstract class ViewSurfaceInteractionProperty : IPropertyEquationsView
     {
         // Variables                                                                                                                
         [PmxKey(0)] private DynamicCustomTypeDescriptor _dctd;
@@ -31,5 +31,12 @@ namespace PrePoMax
         [Browsable(false)]
         public DynamicCustomTypeDescriptor DynamicCustomTypeDescriptor { get { return _dctd; } set { _dctd = value; } }
         public abstract CaeModel.SurfaceInteractionProperty Base { get; }
+
+
+        // Methods                                                                                                                  
+        public virtual IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return null;
+        }
     }
 }

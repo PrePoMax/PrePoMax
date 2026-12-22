@@ -20,7 +20,7 @@ using System.Threading.Tasks;
 namespace PrePoMax.Forms
 {
     [PmxType(10322)]
-    public class ViewFaceOffset : UserControls.IMissingPropertyValues
+    public class ViewFaceOffset : UserControls.IMissingPropertyValues, IPropertyEquationsView
     {
         // Variables                                                                                                                
         public const string RegionSelectionName = "RegionSelection";
@@ -70,6 +70,10 @@ namespace PrePoMax.Forms
 
 
         // Methods                                                                                                                  
+        public IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return _faceOffset;
+        }
         public FaceOffset GetBase()
         {
             return _faceOffset;

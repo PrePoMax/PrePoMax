@@ -20,7 +20,7 @@ using System.Threading.Tasks;
 namespace PrePoMax.Forms
 {
     [PmxType(10324)]
-    public class ViewGeometryRepair : UserControls.IMissingPropertyValues
+    public class ViewGeometryRepair : UserControls.IMissingPropertyValues, IPropertyEquationsView
     {
         // Variables                                                                                                                
         [PmxKey(0)] private GeometryRepair _geometryRepair;
@@ -121,6 +121,10 @@ namespace PrePoMax.Forms
 
 
         // Methods                                                                                                                  
+        public IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return _geometryRepair;
+        }
         public GeometryRepair GetBase()
         {
             return _geometryRepair;

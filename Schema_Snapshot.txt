@@ -220,6 +220,7 @@ F 1034.29 System.String _stefanBoltzmann
 F 1034.30 System.String _newtonGravity
 T 1035 class CaeGlobals.PropertyEquations
 F 1035.0 #1011<System.String,#1019> _equations
+F 1035.1 System.Boolean _checkFailed
 T 2000 class CaeMesh.BoundingBox
 F 2000.0 System.Double MinX
 F 2000.1 System.Double MinY
@@ -551,6 +552,7 @@ T 2065 class CaeMesh.FaceOffset
 F 2065.0 System.Int32[] _creationIds
 F 2065.1 #1025 _creationData
 F 2065.2 System.Double _offset
+F 2065.3 #1035 _propertyEquations
 T 2066 class CaeMesh.GeometryFeature
 F 2066.0 #1014 _regionType
 F 2066.1 #2062 _splitType
@@ -561,6 +563,7 @@ F 2066.5 System.Int32[] _splitterIds
 F 2066.6 #1025 _splitterData
 F 2066.7 System.Double _fuzzyValue
 F 2066.8 #2074 _toolSymbol
+F 2066.9 #1035 _propertyEquations
 T 2067 class CaeMesh.GeometryRepair
 F 2067.0 System.Int32[] _creationIds
 F 2067.1 #1025 _creationData
@@ -571,6 +574,7 @@ F 2067.5 System.Boolean _sewFaces
 F 2067.6 System.Boolean _fuseFaces
 F 2067.7 System.Boolean _joinEdges
 F 2067.8 System.Double _tolerance
+F 2067.9 #1035 _propertyEquations
 T 2068 class CaeMesh.PeriodicFaceSplit
 F 2068.0 System.Int32[] _creationIds
 F 2068.1 #1025 _creationData
@@ -733,6 +737,7 @@ F 2092.21 System.Boolean _mergeCells
 T 2093 class CaeMesh.MeshSetupItem
 F 2093.0 System.Int32[] _creationIds
 F 2093.1 #1025 _creationData
+F 2093.2 #1035 _propertyEquations
 T 2094 class CaeMesh.RemeshingParameters
 F 2094.0 #1014 _regionType
 F 2094.1 System.String _regionName
@@ -1247,6 +1252,7 @@ F 3001.0 #3000 _timeSpan
 F 3001.1 System.Double _shiftX
 F 3001.2 System.Double _shiftY
 F 3001.3 System.Double[][] _timeAmplitude
+F 3001.4 #1035 _propertyEquations
 T 3002 class CaeModel.AmplitudeTabular
 T 3003 class CaeModel.CompressionOnly
 F 3003.0 #1019 _clearance
@@ -1370,6 +1376,7 @@ F 3022.11 System.Int32[] _masterCreationIds
 F 3022.12 #1025 _masterCreationData
 F 3022.13 System.Drawing.Color _masterColor
 F 3022.14 System.Drawing.Color _slaveColor
+F 3022.15 #1035 _propertyEquations
 T 3023 class CaeModel.Friction
 F 3023.0 System.Double _coefficient
 F 3023.1 System.Double _stickSlope
@@ -1395,6 +1402,7 @@ F 3027.5 #3026 _pressureOverclosureType
 T 3028 class CaeModel.SurfaceInteraction
 F 3028.0 System.Collections.Generic.List`1<#3029> _properties
 T 3029 class CaeModel.SurfaceInteractionProperty
+F 3029.0 #1035 _propertyEquations
 T 3030 enum CaeModel.DistributionTypeEnum
 E 3030.0 member Scalar
 E 3030.1 member Vector
@@ -2035,6 +2043,7 @@ F 3190.7 System.Boolean _bdmRemeshing
 F 3190.8 System.Double _absoluteZero
 F 3190.9 System.Double _stefanBoltzmann
 F 3190.10 System.Double _newtonGravity
+F 3190.11 #1035 _propertyEquations
 T 3191 class CaeModel.MaterialOrientation
 F 3191.0 System.String _regionName
 F 3191.1 #1014 _regionType

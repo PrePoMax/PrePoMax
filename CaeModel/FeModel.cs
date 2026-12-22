@@ -375,6 +375,25 @@ namespace CaeModel
                 SetItemValidity(null, material, valid, items);
                 if (!valid && material.Active) invalidItems.Add("Material: " + material.Name);
             }
+            // Model properties
+            if (!_properties.TryCheckEquations()) invalidItems.Add("Model properties");
+            // Surface interactions
+            foreach (var entry in _surfaceInteractions)
+            {
+                valid = true;
+                foreach (var property in entry.Value.Properties) valid &= property.TryCheckPropertyEquations();
+                //
+                SetItemValidity(null, entry.Value, valid, items);
+                if (!valid && entry.Value.Active) invalidItems.Add("Surface interaction: " + entry.Key);
+            }
+            // Amplitudes
+            foreach (var entry in _amplitudes)
+            {
+                valid = entry.Value.TryCheckPropertyEquations();
+                //
+                SetItemValidity(null, entry.Value, valid, items);
+                if (!valid && entry.Value.Active) invalidItems.Add("Amplitude: " + entry.Key);
+            }
             // Sections
             Section section;
             foreach (var entry in _sections)
@@ -438,6 +457,8 @@ namespace CaeModel
                         && _mesh.Surfaces.ContainsValidKey(contactPair.SlaveRegionName)
                         && _mesh.Surfaces.ContainsValidKey(contactPair.MasterRegionName)
                         && IsElementSurface(contactPair.MasterRegionName);
+                // Check equations
+                valid &= contactPair.TryCheckPropertyEquations();
                 //
                 SetItemValidity(null, contactPair, valid, items);
                 if (!valid && contactPair.Active) invalidItems.Add("Contact pair: " + contactPair.Name);

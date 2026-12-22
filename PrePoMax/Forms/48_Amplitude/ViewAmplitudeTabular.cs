@@ -76,5 +76,9 @@ namespace PrePoMax
 
 
         // Methods                                                                                                                  
+        public override IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return _amplitudeTabular;
+        }
     }
 }

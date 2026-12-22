@@ -20,7 +20,7 @@ using DynamicTypeDescriptor;
 namespace PrePoMax
 {
     [PmxType(10413)]
-    public abstract class ViewAmplitude
+    public abstract class ViewAmplitude : IPropertyEquationsView
     {
         // Variables                                                                                                                
         [PmxKey(0)] private DynamicCustomTypeDescriptor _dctd;
@@ -60,6 +60,10 @@ namespace PrePoMax
 
 
         // Methods
+        public virtual IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return null;
+        }
        
     }
 }

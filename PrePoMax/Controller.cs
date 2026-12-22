@@ -8870,6 +8870,7 @@ namespace PrePoMax
                 annotationsBefore = _annotations.DeepClone();
             }
             //
+            RemoveChangedEquations(geometryFeature);
             CSplitGeometry comm = new CSplitGeometry(geometryFeature);
             _commands.AddAndExecute(comm);
             // Undoing the split steps the history back, so only a split that was recorded can be undone
@@ -8883,6 +8884,7 @@ namespace PrePoMax
         }
         public void OffsetFaceCommand(FaceOffset faceOffset)
         {
+            RemoveChangedEquations(faceOffset);
             COffsetFace comm = new COffsetFace(faceOffset);
             _commands.AddAndExecute(comm);
         }
@@ -8898,6 +8900,7 @@ namespace PrePoMax
         }
         public void RepairGeometryCommand(string[] partNames, GeometryRepair geometryRepair)
         {
+            RemoveChangedEquations(geometryRepair);
             CRepairGeometry comm = new CRepairGeometry(partNames, geometryRepair);
             _commands.AddAndExecute(comm);
         }
@@ -9215,6 +9218,7 @@ namespace PrePoMax
         }
         public void OffsetFace(FaceOffset faceOffset)
         {
+            CheckPropertyEquations(faceOffset);
             OffsetFace(faceOffset, false);
         }
         // The same face offset, drawn where it would land instead of being added to the model, so that an
@@ -9872,6 +9876,7 @@ namespace PrePoMax
         [NonSerialized] private bool _pickCompoundSubPartsSeparately;
         public void SplitGeometry(GeometryFeature geometryFeature)
         {
+            CheckPropertyEquations(geometryFeature);
             SplitGeometry(geometryFeature, false);
         }
         // The edges the split would make, drawn where it would make them, so that a tool can be judged
@@ -13258,6 +13263,8 @@ namespace PrePoMax
         /// </summary>
         public void RepairGeometry(string[] partNames, GeometryRepair geometryRepair)
         {
+            CheckPropertyEquations(geometryRepair);
+            //
             List<string> skippedPartNames;
             string[] repairedPartNames = GetRepairGeometryPartNames(partNames, geometryRepair, out skippedPartNames);
             //
@@ -15930,11 +15937,13 @@ namespace PrePoMax
         #region Mesh Setup Items Menu  #############################################################################################
         public void AddMeshSetupItemCommand(MeshSetupItem meshSetupItem)
         {
+            RemoveChangedEquations(meshSetupItem);
             CAddMeshSetupItem comm = new CAddMeshSetupItem(meshSetupItem);
             _commands.AddAndExecute(comm);
         }
         public void ReplaceMeshSetupItemCommand(string oldMeshSetupItemName, MeshSetupItem newMeshSetupItem)
         {
+            RemoveChangedEquations(newMeshSetupItem);
             CReplaceMeshSetupItem comm = new CReplaceMeshSetupItem(oldMeshSetupItemName, newMeshSetupItem);
             _commands.AddAndExecute(comm);
         }
@@ -16846,6 +16855,7 @@ namespace PrePoMax
         // COMMANDS ********************************************************************************
         public void ReplaceModelPropertiesCommand(string newModelName, ModelProperties newModelProperties)
         {
+            RemoveChangedEquations(newModelProperties);
             CReplaceModelProperties comm = new CReplaceModelProperties(newModelName, newModelProperties);
             _commands.AddAndExecute(comm);
         }
@@ -16859,6 +16869,7 @@ namespace PrePoMax
             //
             _model.Name = newModelName;
             _model.Properties = newModelProperties;
+            _model.Properties.TryCheckEquations();
             //
             if (update)
             {
@@ -20969,11 +20980,13 @@ namespace PrePoMax
         // COMMANDS ********************************************************************************
         public void AddSurfaceInteractionCommand(SurfaceInteraction surfaceInteraction)
         {
+            foreach (var property in surfaceInteraction.Properties) RemoveChangedEquations(property);
             Commands.CAddSurfaceInteraction comm = new Commands.CAddSurfaceInteraction(surfaceInteraction);
             _commands.AddAndExecute(comm);
         }
         public void ReplaceSurfaceInteractionCommand(string oldSurfaceInteractionName, SurfaceInteraction newSurfaceInteraction)
         {
+            foreach (var property in newSurfaceInteraction.Properties) RemoveChangedEquations(property);
             Commands.CReplaceSurfaceInteraction comm = new Commands.CReplaceSurfaceInteraction(oldSurfaceInteractionName,
                                                                                                newSurfaceInteraction);
             _commands.AddAndExecute(comm);
@@ -21063,11 +21076,13 @@ namespace PrePoMax
         // COMMANDS ********************************************************************************
         public void AddContactPairCommand(ContactPair contactPair, bool update = true)
         {
+            RemoveChangedEquations(contactPair);
             CAddContactPair comm = new CAddContactPair(contactPair, update);
             _commands.AddAndExecute(comm);
         }
         public void ReplaceContactPairCommand(string oldContactPairName, ContactPair newContactPair)
         {
+            RemoveChangedEquations(newContactPair);
             CReplaceContactPair comm = new CReplaceContactPair(oldContactPairName, newContactPair);
             _commands.AddAndExecute(comm);
         }
@@ -21643,11 +21658,13 @@ namespace PrePoMax
         // COMMANDS ********************************************************************************
         public void AddAmplitudeCommand(Amplitude amplitude)
         {
+            RemoveChangedEquations(amplitude);
             CAddAmplitude comm = new CAddAmplitude(amplitude);
             _commands.AddAndExecute(comm);
         }
         public void ReplaceAmplitudeCommand(string oldAmplitudeName, Amplitude newAmplitude)
         {
+            RemoveChangedEquations(newAmplitude);
             CReplaceAmplitude comm = new CReplaceAmplitude(oldAmplitudeName, newAmplitude);
             _commands.AddAndExecute(comm);
         }
@@ -22026,6 +22043,13 @@ namespace PrePoMax
             using (PutModelUnitSystemInForce())
             {
                 item.PropertyEquations.RemoveChangedEquations(item);
+            }
+        }
+        private void CheckPropertyEquations(IContainsPropertyEquations item)
+        {
+            using (PutModelUnitSystemInForce())
+            {
+                item.CheckPropertyEquations();
             }
         }
         public string[] GetStepNames()
@@ -23801,9 +23825,12 @@ namespace PrePoMax
             //
             if (update)
             {
+                // The model keeps the values of the equations of its numbers, so it is checked in every view
                 if (_currentView == ViewGeometryModelResults.Model)
                     FeModelUpdate(UpdateType.Check | UpdateType.RedrawSymbols);
-                else if (_currentView == ViewGeometryModelResults.Results)
+                else FeModelUpdate(UpdateType.Check);
+                //
+                if (_currentView == ViewGeometryModelResults.Results)
                     FeResultsUpdate(UpdateType.Check | UpdateType.RedrawSymbols | UpdateType.DrawResults);
             }
         }

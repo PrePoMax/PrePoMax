@@ -1787,8 +1787,8 @@ namespace DynamicTypeDescriptor
         }
         private EquationString GetEquation(object component)
         {
-            PropertyEquations equations = ((IPropertyEquationsView)m_owner).GetPropertyEquationsOwner().PropertyEquations;
-            EquationString equation = equations.GetEquation(m_equationPath);
+            IContainsPropertyEquations equationsOwner = ((IPropertyEquationsView)m_owner).GetPropertyEquationsOwner();
+            EquationString equation = equationsOwner.PropertyEquations.GetEquation(equationsOwner, m_equationPath);
             if (equation != null) return equation;
             else return new EquationString((string)m_numberConverter.ConvertTo(m_pd.GetValue(component), typeof(string)));
         }

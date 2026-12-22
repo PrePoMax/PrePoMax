@@ -18,7 +18,7 @@ using System.Threading.Tasks;
 namespace CaeMesh
 {
     [PmxType(2067)]
-    public class GeometryRepair
+    public class GeometryRepair : IContainsPropertyEquations
     {
         // Variables                                                                                                                
         [PmxKey(0)] private int[] _creationIds;                         //ISerializable
@@ -30,6 +30,7 @@ namespace CaeMesh
         [PmxKey(6)] private bool _fuseFaces;                            //ISerializable
         [PmxKey(7)] private bool _joinEdges;                            //ISerializable
         [PmxKey(8)] private double _tolerance;                          //ISerializable
+        [PmxKey(9)] private PropertyEquations _propertyEquations;
 
 
         // Properties                                                                                                               
@@ -55,6 +56,15 @@ namespace CaeMesh
             {
                 return (_fixShape ? 1 : 0) + (_removeSmallEdges ? 2 : 0) + (_removeSmallFaces ? 4 : 0) +
                        (_sewFaces ? 8 : 0) + (_fuseFaces ? 16 : 0) + (_joinEdges ? 32 : 0);
+            }
+        }
+        public PropertyEquations PropertyEquations
+        {
+            get
+            {
+                // Compatibility for version v3.0.0
+                if (_propertyEquations == null) _propertyEquations = new PropertyEquations();
+                return _propertyEquations;
             }
         }
 

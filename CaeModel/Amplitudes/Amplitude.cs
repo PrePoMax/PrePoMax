@@ -28,12 +28,13 @@ namespace CaeModel
         TotalTime
     }
     [PmxType(3001)]
-    public abstract class Amplitude : NamedClass
+    public abstract class Amplitude : NamedClass, IContainsPropertyEquations
     {
         // Variables                                                                                                                
         [PmxKey(0)] private AmplitudeTimeSpanEnum _timeSpan;
         [PmxKey(1)] private double _shiftX;
         [PmxKey(2)] private double _shiftY;
+        [PmxKey(4)] protected PropertyEquations _propertyEquations;
         [PmxKey(3)] protected double[][] _timeAmplitude;
         public const string DefaultAmplitudeName = "Default";
 
@@ -43,6 +44,16 @@ namespace CaeModel
         public double ShiftX { get { return _shiftX; } set { _shiftX = value; } }
         public double ShiftY { get { return _shiftY; } set { _shiftY = value; } }
         public double[][] TimeAmplitude { get { return _timeAmplitude; } set { _timeAmplitude = value; } }
+        public PropertyEquations PropertyEquations
+        {
+            get
+            {
+                // Compatibility for version v3.0.0
+                if (_propertyEquations == null) _propertyEquations = new PropertyEquations();
+                return _propertyEquations;
+            }
+        }
+
 
         // Constructors                                                                                                             
         public Amplitude(string name)

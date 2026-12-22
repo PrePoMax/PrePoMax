@@ -142,7 +142,7 @@ namespace CaeModel
     }
     //
     [PmxType(3190)]
-    public class ModelProperties : IContainsEquations
+    public class ModelProperties : IContainsEquations, IContainsPropertyEquations
     {
         // Variables                                                                                                                
         [PmxKey(0)] private ModelSpaceEnum _modelSpace;                 //ISerializable
@@ -159,6 +159,7 @@ namespace CaeModel
         [PmxKey(8)] private double _absoluteZero;                       //ISerializable
         [PmxKey(9)] private double _stefanBoltzmann;                    //ISerializable
         [PmxKey(10)] private double _newtonGravity;                      //ISerializable
+        [PmxKey(11)] private PropertyEquations _propertyEquations;
 
 
         // Properties                                                                                                               
@@ -180,6 +181,15 @@ namespace CaeModel
         public double AbsoluteZero { get { return _absoluteZero; } set { _absoluteZero = value; } }
         public double StefanBoltzmann { get { return _stefanBoltzmann; } set { _stefanBoltzmann = value; } }
         public double NewtonGravity { get { return _newtonGravity; } set { _newtonGravity = value; } }
+        public PropertyEquations PropertyEquations
+        {
+            get
+            {
+                // Compatibility for version v3.0.0
+                if (_propertyEquations == null) _propertyEquations = new PropertyEquations();
+                return _propertyEquations;
+            }
+        }
 
 
         // Constructors                                                                                                             
@@ -295,6 +305,7 @@ namespace CaeModel
         public virtual void CheckEquations()
         {
             _numOfSmoothingSteps.CheckEquation();
+            this.CheckPropertyEquations();
         }
         public virtual bool TryCheckEquations()
         {
