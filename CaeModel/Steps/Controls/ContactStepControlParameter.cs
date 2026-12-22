@@ -46,6 +46,8 @@ namespace CaeModel
         // Methods                                                                                                                  
         public override void Reset()
         {
+            _propertyEquations = null;
+            //
             _delcon = 0.001;
             _alea = 0.1;
             _kscalemax = 100;

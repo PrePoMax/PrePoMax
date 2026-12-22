@@ -54,6 +54,8 @@ namespace CaeModel
         // Methods                                                                                                                  
         public override void Reset()
         {
+            _propertyEquations = null;
+            //
             _rna = 0.005;
             _cna = 0.01;
             _q0a = double.NaN;

@@ -6,6 +6,7 @@
 #  - Every number the dialogs of the step types show takes an equation and keeps it, and the model gets its value.
 #  - A changed parameter changes the values, also when one of them limits another one.
 #  - A value set by a script, and a value the step limits, lose the equation.
+#  - The step controls keep their equations in the same way, and Reset removes them.
 #  - An equation with a missing parameter makes the step invalid until the parameter is back.
 #
 #  PrePoMax.com -f cube.inp -u MM_TON_S_C --script Test_Model_Step_Equations.py -g No -x Yes -w <dir>
@@ -176,12 +177,80 @@ def test_limits_and_errors():
     check(call("GetStep", name).Valid and static_values(name)[0] == 12, "the step must be valid again")
 
 
+def make_control_view(name, parameter):
+    return Activator.CreateInstance(view_type("PropertyViews." + name), Array[Object]([parameter]))
+
+
+def clone(item):
+    extensions = call("GetStep", PREFIX + "Controls").PropertyEquations.GetType().Assembly.GetType("CaeGlobals.ExtensionMethods")
+    return extensions.GetMethod("DeepClone").MakeGenericMethod(item.GetType()).Invoke(None, Array[Object]([item]))
+
+
+def test_step_controls():
+    name = PREFIX + "Controls"
+    pmx.model.steps.add_static(name)
+    step = pmx.model.steps[name]
+    step.set_controls([pmx.create.time_incrementation_control(), pmx.create.field_control(), pmx.create.contact_control()])
+    views = ["ViewTimeIncrementationStepControlParameter", "ViewFieldStepControlParameter", "ViewContactStepControlParameter"]
+    parameters = lambda: list(call("GetStep", name).StepControls.Parameters)
+    # Every number of the dialog takes an equation
+    count = 0
+    controls = clone(call("GetStep", name).StepControls)
+    expected = {}
+    for view_name, parameter in zip(views, controls.Parameters):
+        view = make_control_view(view_name, parameter)
+        for view_property in view.GetType().GetProperties():
+            if view_property.PropertyType.Name not in ("Double", "Int32") or not view_property.CanWrite:
+                continue
+            item = view_property.Name
+            check(grid_property(view, item).PropertyType.Name == "EquationString", item + " takes no equation")
+            factor = 7 if view_property.PropertyType.Name == "Int32" else 0.01
+            set_text(view, item, repr(factor) + "*" + PARAMETER)
+            expected[(view_name, item)] = factor
+            count += 1
+    check(count == 24, "24 step control values were expected: " + str(count))
+    call("ReplaceStepControlsCommand", name, controls)
+    for value in (3, 5, 3):
+        set_parameter(value)
+        for view_name, parameter in zip(views, parameters()):
+            view = make_control_view(view_name, parameter)
+            for (owner, item), factor in expected.items():
+                if owner != view_name:
+                    continue
+                check(abs(raw_value(view, item) - factor * value) < 1E-12, item + " is " + str(raw_value(view, item)))
+                check(get_text(view, item).startswith("=" + repr(factor) + "*"), item + " shows " + get_text(view, item))
+    # The controls replaced before a parameter was changed get its present value
+    set_parameter(4)
+    call("ReplaceStepControls", name, clone(controls))
+    check(parameters()[0].I0 == 28, "the replaced controls have the old value " + str(parameters()[0].I0))
+    # A missing parameter
+    pmx.model.parameters.remove([PARAMETER])
+    check(not call("GetStep", name).Valid, "a step with a missing parameter in the controls must be invalid")
+    pmx.model.parameters.add(PARAMETER, 3)
+    check(call("GetStep", name).Valid and parameters()[0].I0 == 21, "the step must be valid again")
+    # Reset removes the equations
+    controls = clone(call("GetStep", name).StepControls)
+    view = make_control_view(views[0], controls.Parameters[0])
+    set_text(view, "I0", PARAMETER + "+1")
+    check(raw_value(view, "I0") == 4, "I0 is " + str(raw_value(view, "I0")))
+    controls.Parameters[0].Reset()
+    check(controls.Parameters[0].PropertyEquations.Count == 0, "the reset controls must have no equations")
+    check(get_text(view, "I0") == "4", "the reset I0 shows " + get_text(view, "I0"))
+    # Controls set by a script
+    step = pmx.model.steps[name]
+    step.set_controls([pmx.create.time_incrementation_control(i0=9)])
+    set_parameter(5)
+    check(parameters()[0].I0 == 9, "the controls of the script have the value " + str(parameters()[0].I0))
+    set_parameter(3)
+
+
 def main():
     pmx.model.parameters.add(PARAMETER, 3)
     try:
         test_every_view()
         test_parameter_change()
         test_limits_and_errors()
+        test_step_controls()
     finally:
         for step in [step.name for step in pmx.model.steps if step.name.startswith(PREFIX)]:
             pmx.model.steps.remove([step])

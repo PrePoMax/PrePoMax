@@ -14,7 +14,7 @@ using CaeGlobals;
 namespace CaeModel
 {
     [PmxType(3006)]
-    public class CyclicSymmetry : Tie, IMultiRegion // ISerializable must be here
+    public class CyclicSymmetry : Tie, IMultiRegion, IContainsPropertyEquations // ISerializable must be here
     {
         // Variables                                                                                                                
         [PmxKey(0)] private string _regionName;                         //ISerializable
@@ -30,6 +30,7 @@ namespace CaeModel
         [PmxKey(10)] private EquationContainer _n1;                     //ISerializable
         [PmxKey(11)] private EquationContainer _n2;                     //ISerializable
         [PmxKey(12)] private EquationContainer _n3;                     //ISerializable
+        [PmxKey(13)] private PropertyEquations _propertyEquations;
 
 
         // Properties                                                                                                               
@@ -51,6 +52,15 @@ namespace CaeModel
         public EquationContainer N2 { get { return _n2; } set { SetN2(value); } }
         public EquationContainer N3 { get { return _n3; } set { SetN3(value); } }
         public double SectorAngleDeg { get { return 360.0 / _numberOfSectors; } }
+        public PropertyEquations PropertyEquations
+        {
+            get
+            {
+                // Compatibility for version v3.0.0
+                if (_propertyEquations == null) _propertyEquations = new PropertyEquations();
+                return _propertyEquations;
+            }
+        }
 
 
         // Constructors                                                                                                             
@@ -230,6 +240,7 @@ namespace CaeModel
             _n1.CheckEquation();
             _n2.CheckEquation();
             _n3.CheckEquation();
+            this.CheckPropertyEquations();
             //
             CheckAxisDirection();
         }

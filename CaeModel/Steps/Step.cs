@@ -245,6 +245,11 @@ namespace CaeModel
         public virtual void CheckEquations()
         {
             PropertyEquations.CheckEquations(this);
+            //
+            if (_stepControls != null)
+            {
+                foreach (var parameter in _stepControls.Parameters) parameter.CheckPropertyEquations();
+            }
         }
         public virtual bool TryCheckEquations()
         {

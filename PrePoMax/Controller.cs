@@ -20351,11 +20351,15 @@ namespace PrePoMax
         // COMMANDS ********************************************************************************
         public void AddConstraintCommand(Constraint constraint, bool update = true)
         {
+            constraint = constraint.DeepClone();
+            if (constraint is IContainsPropertyEquations item) RemoveChangedEquations(item);
             CAddConstraint comm = new CAddConstraint(constraint, update);
             _commands.AddAndExecute(comm);
         }
         public void ReplaceConstraintCommand(string oldConstraintName, Constraint newConstraint)
         {
+            newConstraint = newConstraint.DeepClone();
+            if (newConstraint is IContainsPropertyEquations item) RemoveChangedEquations(item);
             CReplaceConstraint comm = new CReplaceConstraint(oldConstraintName, newConstraint);
             _commands.AddAndExecute(comm);
         }
@@ -22054,6 +22058,8 @@ namespace PrePoMax
         //
         public void ReplaceStepControlsCommand(string stepName, StepControls stepControls)
         {
+            stepControls = stepControls.DeepClone();
+            foreach (var parameter in stepControls.Parameters) RemoveChangedEquations(parameter);
             CReplaceStepControls comm = new CReplaceStepControls(stepName, stepControls);
             _commands.AddAndExecute(comm);
         }
@@ -22173,6 +22179,8 @@ namespace PrePoMax
             step.StepControls = stepControls;
             //
             _form.UpdateTreeNode(ViewGeometryModelResults.Model, step.Name, step, null);
+            //
+            FeModelUpdate(UpdateType.Check);
         }
 
         #endregion #################################################################################################################
