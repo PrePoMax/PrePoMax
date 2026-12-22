@@ -6147,7 +6147,7 @@ namespace CaeMesh
             if (nodesMoved)
             {
                 UpdateCompoundPartBoundingBoxes();
-                foreach (var entry in _nodeSets) UpdateNodeSetCenterOfGravity(entry.Value);
+                UpdateNodeSetCentersOfGravity();
                 foreach (var entry in _referencePoints) UpdateReferencePoint(entry.Value);
             }
         }
@@ -6255,7 +6255,7 @@ namespace CaeMesh
             if (nodesMoved)
             {
                 UpdateCompoundPartBoundingBoxes();
-                foreach (var entry in _nodeSets) UpdateNodeSetCenterOfGravity(entry.Value);
+                UpdateNodeSetCentersOfGravity();
                 foreach (var entry in _referencePoints) UpdateReferencePoint(entry.Value);
             }
             return partOffsets;
@@ -10203,12 +10203,21 @@ namespace CaeMesh
                 UpdateReferencePoint(entry.Value);
             }
         }
+        private void UpdateNodeSetCentersOfGravity()
+        {
+            if (_nodeSets.Count == 0) return;
+            HashSet<int> inactiveNodeIds = GetInactiveNodeIds();
+            foreach (var entry in _nodeSets) UpdateNodeSetCenterOfGravity(entry.Value, inactiveNodeIds);
+        }
         public void UpdateNodeSetCenterOfGravity(FeNodeSet nodeSet)
+        {
+            UpdateNodeSetCenterOfGravity(nodeSet, GetInactiveNodeIds());
+        }
+        private void UpdateNodeSetCenterOfGravity(FeNodeSet nodeSet, HashSet<int> inactiveNodeIds)
         {
             double[] coor;
             double[] centerOfGravity = new double[3];
             double[][] boundingBox = new double[3][];
-            HashSet<int> inactiveNodeIds = GetInactiveNodeIds();
             //
             for (int i = 0; i < 3; i++) boundingBox[i] = new double[2];
             //
