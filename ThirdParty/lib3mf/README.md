@@ -9,8 +9,8 @@ The library of the 3MF Consortium that reads and writes 3MF files, loaded by `Th
 
 The unmodified `lib3mf.dll` of the release 2.4.1 (2,386,432 bytes, SHA-256
 `7d59bc34ac8d27f458e9d4dffcc8ec45eb888e3ca41c30202cdf6ce1850c9196`) from
-https://github.com/3MFConsortium/lib3mf/releases/tag/v2.4.1. It is the file that earlier came with the base
-folder of a released PrePoMax.
+https://github.com/3MFConsortium/lib3mf/releases/tag/v2.4.1: `bin\lib3mf.dll` of `lib3mf-2.4.1-Windows.zip`, the same
+file as in `lib3mf_sdk_v2.4.1.zip` and in the Python wheel of the release.
 
 Upstream: https://github.com/3MFConsortium/lib3mf - BSD-2-Clause. The license texts that ship alongside the binary
 are in `Licenses/lib3mf/`, not here.
