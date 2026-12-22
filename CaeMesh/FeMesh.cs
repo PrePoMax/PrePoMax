@@ -1148,7 +1148,7 @@ namespace CaeMesh
         public void UpdateNodeIdElementIds()
         {
             HashSet<int> elementIds;
-            Dictionary<int, HashSet<int>> nodeIdElementIds = new Dictionary<int, HashSet<int>>();
+            Dictionary<int, HashSet<int>> nodeIdElementIds = new Dictionary<int, HashSet<int>>(_nodes.Count);
             foreach (var entry in _elements)
             {
                 foreach (var nodeId in entry.Value.NodeIds)
@@ -1911,19 +1911,23 @@ namespace CaeMesh
             Dictionary<int, HashSet<int>> existingPartNodeIds = new Dictionary<int, HashSet<int>>();
             Dictionary<int, List<int>> existingPartElementIds = new Dictionary<int, List<int>>();
             Dictionary<int, HashSet<Type>> existingPartElementTypes = new Dictionary<int, HashSet<Type>>();
-            Dictionary<int, List<FeElement>> nodeElements = new Dictionary<int, List<FeElement>>(_nodes.Count);
+            Dictionary<int, List<FeElement>> nodeElements = null;
             //
             foreach (var entry in _elements)
             {
                 element = entry.Value;
                 //
-                foreach (var nodeId in element.NodeIds)
+                // Flood fill only visits elements without a part.
+                if (element.PartId == -1)
                 {
-                    if (nodeElements.TryGetValue(nodeId, out var list)) list.Add(element);
-                    else nodeElements.Add(nodeId, new List<FeElement>() { element });
+                    if (nodeElements == null) nodeElements = new Dictionary<int, List<FeElement>>(_nodes.Count);
+                    foreach (var nodeId in element.NodeIds)
+                    {
+                        if (nodeElements.TryGetValue(nodeId, out var list)) list.Add(element);
+                        else nodeElements.Add(nodeId, new List<FeElement>() { element });
+                    }
                 }
-                // Get existing part data
-                if (element.PartId != -1)
+                else
                 {
                     existingPartIds.Add(element.PartId);
                     //
@@ -2223,7 +2227,6 @@ namespace CaeMesh
             //
             int n1;
             int n2;
-            int edgeId;
             int numOfEdges = 0;
             int[] cell;
             (int, int) key;
@@ -2238,7 +2241,8 @@ namespace CaeMesh
                     if (n1 == n2) continue;
                     //
                     key = n1 < n2 ? (n1, n2) : (n2, n1);
-                    if (edgeKeyEdgeId.TryGetValue(key, out edgeId))
+                    ref int edgeId = ref CollectionsMarshal.GetValueRefOrAddDefault(edgeKeyEdgeId, key, out bool exists);
+                    if (exists)
                     {
                         if (edgeNumOfCells[edgeId] == 1) edgeSecondCellIds[edgeId] = i;
                         else
@@ -2255,7 +2259,6 @@ namespace CaeMesh
                     else
                     {
                         edgeId = numOfEdges++;
-                        edgeKeyEdgeId.Add(key, edgeId);
                         edgeNodeIds[edgeId] = new int[] { n1, n2 };
                         edgeFirstCellIds[edgeId] = i;
                         edgeNumOfCells[edgeId] = 1;
@@ -2420,7 +2423,7 @@ namespace CaeMesh
             // Get only edges where cells meet at an angle > input angle
             // Get free surface edges
             double phi;
-            int[] cellsIds;
+            ReadOnlySpan<int> cellsIds;
             CellEdgeData data;
             int visualizationCell1i;
             int visualizationCell2i;
@@ -2440,7 +2443,7 @@ namespace CaeMesh
             {
                 // Free and error edges
                 data = entry.Value;
-                cellsIds = data.CellIds.ToArray();      // for faster loops
+                cellsIds = CollectionsMarshal.AsSpan(data.CellIds);
                 if (cellsIds.Length != 2)
                 {
                     edgeCells.Add(data.NodeIds);
@@ -2523,7 +2526,7 @@ namespace CaeMesh
             List<int[]>[] cellIdCellIdEdgeNodeIds = new List<int[]>[cells.Length];
             foreach (var entry in allEdges)
             {
-                cellsIds = entry.Value.CellIds.ToArray();   // for faster loops 
+                cellsIds = CollectionsMarshal.AsSpan(entry.Value.CellIds);
                 // Free edges
                 if (cellsIds.Length == 1)
                 {
@@ -8259,7 +8262,7 @@ namespace CaeMesh
             Dictionary<int, FeElement> elementsToIterate;
             if (elementIds.Count < _elements.Count / 10)
             {
-                elementsToIterate = new Dictionary<int, FeElement>();
+                elementsToIterate = new Dictionary<int, FeElement>(elementIds.Count);
                 foreach (var elementId in elementIds)
                 {
                     elementsToIterate.Add(elementId, _elements[elementId]);
@@ -11872,7 +11875,6 @@ namespace CaeMesh
         public void GetVisualizationNodesAndCells(BasePart part, out int[] nodeIds, out double[][] nodeCoor, out int[] cellIds,
                                                   out int[][] cells, out int[] cellTypes)
         {
-            cellIds = part.Visualization.CellIds.ToArray();
             int[][] visualizationCells = part.Visualization.Cells;
             //
             List<int> nodeIdsList = new List<int>();
@@ -12068,15 +12070,13 @@ namespace CaeMesh
         {
             int[] nodeIds = GetSortedUniqueIds(cells);
             // Get all node coordinates and prepare re-numbering map
-            Dictionary<int, int> oldIds = new Dictionary<int, int>();   // the order of items is not retained
-            int[] orderedNodeIds = new int[nodeIds.Length];
+            Dictionary<int, int> oldIds = new Dictionary<int, int>(nodeIds.Length);
             nodeCoor = new double[nodeIds.Length][];
             int count = 0;
             foreach (int nodeId in nodeIds)
             {
                 nodeCoor[count] = _nodes[nodeId].Coor;
                 oldIds.Add(nodeId, count);
-                orderedNodeIds[count] = nodeId;
                 count++;
             }
             //
@@ -12088,7 +12088,7 @@ namespace CaeMesh
                 }
             }
             //
-            return orderedNodeIds;       // return ordered node ids for the node coordinates
+            return nodeIds;
         }
         public int[][] GetFreeEdgesFromVisualizationCells(int[][] cells, ElementFaceType[] elementFaceTypes)
         {

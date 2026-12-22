@@ -14,6 +14,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO.Ports;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms.VisualStyles;
@@ -402,8 +403,8 @@ namespace CaeMesh
                 visualizationCells[count++] = elements[id].GetVtkNodeIds();
             }
             // Save
-            _cells = visualizationCells.ToArray();
-            _cellIds = visualizationCellsIds.ToArray();
+            _cells = visualizationCells;
+            _cellIds = visualizationCellsIds;
         }
         public void SetCellsAndCellIds(int[][] cells, int[] cellIds)
         {
@@ -422,8 +423,10 @@ namespace CaeMesh
                 {
                     var key = new SortedIntKey(cell);
                     //
-                    if (cellNeighboursOverCell.TryGetValue(key, out var neighbour)) neighbour.Id2 = id;
-                    else cellNeighboursOverCell.Add(key, new CellNeighbour(id, -1, cell));
+                    ref CellNeighbour neighbour = ref CollectionsMarshal.GetValueRefOrAddDefault(cellNeighboursOverCell, key,
+                                                                                               out bool exists);
+                    if (exists) neighbour.Id2 = id;
+                    else neighbour = new CellNeighbour(id, -1, cell);
                 }
             }
             //
@@ -1369,7 +1372,6 @@ namespace CaeMesh
             }
             );
             //
-            CellEdgeData data;
             CompareIntArray comparer = new CompareIntArray();
             Dictionary<int[], CellEdgeData> allEdges = new Dictionary<int[], CellEdgeData>(comparer);
             for (int i = 0; i < cellEdgeData.Length; i++)
@@ -1378,8 +1380,10 @@ namespace CaeMesh
                 {
                     if (cellEdgeData[i][j] != null) // check for manifold geometry
                     {
-                        if (allEdges.TryGetValue(cellEdgeData[i][j].Key, out data)) data.CellIds.Add(i);
-                        else allEdges.Add(cellEdgeData[i][j].Key, cellEdgeData[i][j]);
+                        int[] key = cellEdgeData[i][j].Key;
+                        ref CellEdgeData data = ref CollectionsMarshal.GetValueRefOrAddDefault(allEdges, key, out bool exists);
+                        if (exists) data.CellIds.Add(i);
+                        else data = cellEdgeData[i][j];
                     }
                 }
             }
