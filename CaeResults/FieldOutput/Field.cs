@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using CaeMesh;
 using CaeGlobals;
@@ -50,6 +51,7 @@ namespace CaeResults
     public class Field : NamedClass
     {
         // Variables                                                                                                                
+        [NonSerialized] private float[][] _invariantInputs;
         [PmxKey(0)] private DataTypeEnum _dataType;                                     // add to binary writer/reader
         [PmxKey(1)] private CaeGlobals.OrderedDictionary<string,  FieldComponent> _components;     // add to binary writer/reader
         [PmxKey(2)] private bool _complex;                                              // add to binary writer/reader
@@ -86,6 +88,7 @@ namespace CaeResults
             _components = new CaeGlobals.OrderedDictionary<string, FieldComponent>("Components");
             if (copyComponents)
             {
+                field.MaterializeInvariants();
                 foreach (var entry in field._components) _components.Add(entry.Key, new FieldComponent(entry.Value));
             }
             //
@@ -96,6 +99,16 @@ namespace CaeResults
 
 
         // Static methods                                                                                                           
+        internal void WriteOriginalComponents(System.IO.BinaryWriter writer, string name, bool recompute)
+        {
+            // The component list is private to the writer. Its value arrays are read only during the write.
+            Field stored = new Field(this, false);
+            stored.Name = name;
+            if (recompute) stored.DataState = DataStateEnum.UpdateResultFieldOutput;
+            foreach (var entry in _components) stored.AddComponent(entry.Value);
+            stored.RemoveInvariants();
+            WriteToBinaryWriter(stored, writer);
+        }
         public static void WriteToBinaryWriter(Field field, System.IO.BinaryWriter bw)
         {
             if (field == null)
@@ -106,6 +119,7 @@ namespace CaeResults
             {
                 bw.Write((int)1);
                 // Name
+                field.MaterializeInvariants();
                 bw.Write(field._name);
                 // Components
                 if (field._components == null) bw.Write((int)0);
@@ -171,10 +185,12 @@ namespace CaeResults
         // Methods                                                                                                                  
         public void AddComponent(FieldComponent component)
         {
+            MaterializeInvariants();
             _components.Add(component.Name, component);
         }
         public void AddComponent(string name, float[] values, bool invariant = false)
         {
+            MaterializeInvariants();
             _components.Add(name, new FieldComponent(name, values, invariant));
         }
         public string[] GetComponentNames()
@@ -191,37 +207,40 @@ namespace CaeResults
         }
         public float[] GetComponentValues(string name)
         {
-            if (_components.ContainsKey(name)) return _components[name].Values;
-            else return null;
+            if (!_components.TryGetValue(name, out FieldComponent component)) return null;
+            return ResolveComponent(component).Values;
         }
         public float GetComponentAbsMax(string name)
         {
-            float max = Math.Abs(_components[name].Max.Value);
-            float min = Math.Abs(_components[name].Min.Value);
+            FieldComponent component = ResolveComponent(_components[name]);
+            float max = Math.Abs(component.Max.Value);
+            float min = Math.Abs(component.Min.Value);
             return Math.Max(min, max);
         }
         public float GetComponentMax(string name)
         {
-            return _components[name].Max.Value;
+            return ResolveComponent(_components[name]).Max.Value;
         }
         public int GetComponentMaxId(string name)
         {
-            return _components[name].Max.Id;
+            return ResolveComponent(_components[name]).Max.Id;
         }
         public float GetComponentMin(string name)
         {
-            return _components[name].Min.Value;
+            return ResolveComponent(_components[name]).Min.Value;
         }
         public int GetComponentMinId(string name)
         {
-            return _components[name].Min.Id;
+            return ResolveComponent(_components[name]).Min.Id;
         }
         public void ReplaceComponent(string name, FieldComponent newComponent)
         {
+            MaterializeInvariants();
             _components.Replace(name, name, newComponent);
         }
         public void ScaleComponentValues(float factor)
         {
+            MaterializeInvariants();
             foreach (var entry in _components)
             {
                 if (entry.Value.Values == null) continue;
@@ -231,6 +250,7 @@ namespace CaeResults
         }
         public FieldComponent RemoveComponent(string name)
         {
+            MaterializeInvariants();
             FieldComponent removedComponent;
             _components.TryRemove(name, out removedComponent);
             return removedComponent;
@@ -238,6 +258,7 @@ namespace CaeResults
         //
         public void RemoveInvariants()
         {
+            _invariantInputs = null;
             int count = 0;
             if (_dataType == DataTypeEnum.Vector)
             {
@@ -269,8 +290,95 @@ namespace CaeResults
                 }
             }
         }
+        // Register derived component names in display order without allocating their value arrays.
+        internal void PrepareInvariants()
+        {
+            bool vector = _dataType == DataTypeEnum.Vector;
+            if (!vector && _dataType != DataTypeEnum.Tensor) return;
+            RemoveInvariants();
+            int count = vector ? 3 : 6;
+            if (_components.Count != count || !ContainsAllNecessaryComponents())
+            {
+                ComputeInvariants();
+                return;
+            }
+            float[][] inputs = new float[count][];
+            int i = 0;
+            foreach (var entry in _components)
+            {
+                float[] values = entry.Value.Values;
+                if (entry.Value.Invariant || values == null || values.Length == 0 || (i > 0 && values.Length != inputs[0].Length))
+                {
+                    ComputeInvariants();
+                    return;
+                }
+                inputs[i++] = values;
+            }
+            if (vector) _components.Insert(0, FOComponentNames.All, new FieldComponent(FOComponentNames.All, null, true));
+            else
+            {
+                bool strain = FOFieldNames.IsStrain(_name);
+                string name = strain ? FOComponentNames.Equivalent : FOComponentNames.Mises;
+                _components.Insert(0, name, new FieldComponent(name, null, true));
+                if (!strain) _components.Insert(1, FOComponentNames.Tresca, new FieldComponent(FOComponentNames.Tresca, null, true));
+                AddComponent(FOComponentNames.SgnMaxAbsPri, null, true);
+                AddComponent(FOComponentNames.PrincipalMax, null, true);
+                AddComponent(FOComponentNames.PrincipalMid, null, true);
+                AddComponent(FOComponentNames.PrincipalMin, null, true);
+            }
+            _invariantInputs = inputs;
+        }
+        private void MaterializeInvariants()
+        {
+            if (_invariantInputs == null) return;
+            foreach (var entry in _components) ResolveComponent(entry.Value);
+            _invariantInputs = null;
+        }
+        private FieldComponent ResolveComponent(FieldComponent component)
+        {
+            float[][] inputs = _invariantInputs;
+            if (inputs == null || !component.Invariant || Volatile.Read(ref component.Values) != null) return component;
+            // Keep the ordered component dictionary stable during concurrent reads. Publish extrema before values.
+            lock (inputs)
+            {
+                if (component.Values != null) return component;
+                if (component.Name == FOComponentNames.All)
+                {
+                    float[] magnitude = new float[inputs[0].Length];
+                    ComputeMagnitude(inputs, magnitude);
+                    PublishInvariant(component, magnitude);
+                }
+                else if (component.Name == FOComponentNames.Mises || component.Name == FOComponentNames.Equivalent)
+                {
+                    float[] equivalent = new float[inputs[0].Length];
+                    ComputeEquivalent(inputs, equivalent, component.Name == FOComponentNames.Equivalent);
+                    PublishInvariant(component, equivalent);
+                }
+                else
+                {
+                    FieldComponent max = _components[FOComponentNames.PrincipalMax];
+                    FieldComponent min = _components[FOComponentNames.PrincipalMin];
+                    if (max.Values == null) ComputeAndAddPrincipalInvariants(inputs);
+                    if (component.Name == FOComponentNames.Tresca)
+                    {
+                        float[] tresca = new float[inputs[0].Length];
+                        ComputeTresca(max.Values, min.Values, tresca);
+                        PublishInvariant(component, tresca);
+                    }
+                }
+            }
+            return component;
+        }
+        private static void PublishInvariant(FieldComponent component, float[] values)
+        {
+            FieldComponent calculated = new FieldComponent(component.Name, values, true);
+            component.Min = calculated.Min;
+            component.Max = calculated.Max;
+            Volatile.Write(ref component.Values, values);
+        }
         public void ComputeInvariants()
         {
+            _invariantInputs = null;
             if (_dataType == DataTypeEnum.Vector) ComputeVectorFieldInvariant();
             else if (_dataType == DataTypeEnum.Tensor) ComputeTensorFieldInvariant();
         }
@@ -446,7 +554,8 @@ namespace CaeResults
             float[] s2 = new float[values[0].Length];
             float[] s3 = new float[values[0].Length];
             //
-            const int blockSize = 16384;
+            // Deferred requests typically cover a single increment, with no parallelism across fields.
+            int blockSize = _invariantInputs == null ? 16384 : 2048;
             if (s1.Length < 4 * blockSize) ComputePrincipalValues(values, s0, s1, s2, s3, 0, s1.Length);
             else
             {
@@ -458,10 +567,20 @@ namespace CaeResults
                 });
             }
             //
-            AddComponent(FOComponentNames.SgnMaxAbsPri, s0, true);
-            AddComponent(FOComponentNames.PrincipalMax, s1, true);
-            AddComponent(FOComponentNames.PrincipalMid, s2, true);
-            AddComponent(FOComponentNames.PrincipalMin, s3, true);
+            if (_invariantInputs == null)
+            {
+                AddComponent(FOComponentNames.SgnMaxAbsPri, s0, true);
+                AddComponent(FOComponentNames.PrincipalMax, s1, true);
+                AddComponent(FOComponentNames.PrincipalMid, s2, true);
+                AddComponent(FOComponentNames.PrincipalMin, s3, true);
+            }
+            else
+            {
+                PublishInvariant(_components[FOComponentNames.SgnMaxAbsPri], s0);
+                PublishInvariant(_components[FOComponentNames.PrincipalMax], s1);
+                PublishInvariant(_components[FOComponentNames.PrincipalMid], s2);
+                PublishInvariant(_components[FOComponentNames.PrincipalMin], s3);
+            }
         }
         private static void ComputePrincipalValues(float[][] values, float[] s0, float[] s1, float[] s2, float[] s3,
                                                    int start, int end)
@@ -502,6 +621,7 @@ namespace CaeResults
         //
         public void RemoveNonInvariants()
         {
+            MaterializeInvariants();
             HashSet<string> componentNames = new HashSet<string>(_components.Keys);
             //
             if (_dataType == DataTypeEnum.Vector)
@@ -523,10 +643,12 @@ namespace CaeResults
         }
         public void SetComponentValuesToZero()
         {
+            MaterializeInvariants();
             foreach (var entr in _components) entr.Value.SetValuesToZero();
         }
         public void SetComponentValuesTo(float value)
         {
+            MaterializeInvariants();
             foreach (var entr in _components) entr.Value.SetValuesTo(value);
         }
         public bool ContainsAllNecessaryComponents()
@@ -557,6 +679,7 @@ namespace CaeResults
         }
         internal Field CreateComplexOutput(string name, bool extrema, float initialValue = 0)
         {
+            MaterializeInvariants();
             // Filter a temporary list of references before allocating any component arrays.
             Field selected = new Field(this, false);
             foreach (var entry in _components) selected.AddComponent(entry.Value);
@@ -575,6 +698,7 @@ namespace CaeResults
         }
         internal void UpdateComponentExtrema()
         {
+            MaterializeInvariants();
             foreach (var entry in _components) entry.Value.UpdateMaxMin();
         }
         internal static void ComputeComplexExtrema(Field magnitude, Field phase, Field max, Field maxAngle,
@@ -668,6 +792,9 @@ namespace CaeResults
         }
         public static void FindMax(Field fieldMax, Field fieldAng, Field currentField, float angleDeg)
         {
+            fieldMax.MaterializeInvariants();
+            fieldAng.MaterializeInvariants();
+            currentField.MaterializeInvariants();
             bool update;
             FieldComponent fieldMaxComponent;
             FieldComponent fieldAngComponent;
@@ -703,6 +830,9 @@ namespace CaeResults
         }
         public static void FindMin(Field fieldMin, Field fieldAng, Field currentField, float angleDeg)
         {
+            fieldMin.MaterializeInvariants();
+            fieldAng.MaterializeInvariants();
+            currentField.MaterializeInvariants();
             bool update;
             FieldComponent fieldMinComponent;
             FieldComponent fieldAngComponent;
