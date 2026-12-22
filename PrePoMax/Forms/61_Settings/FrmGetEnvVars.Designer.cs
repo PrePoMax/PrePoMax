@@ -96,7 +96,8 @@ namespace PrePoMax.Forms
             // 
             // FrmGetEnvVars
             // 
-            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.None;
+            this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
+            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.CancelButton = this.btnCancel;
             this.ClientSize = new System.Drawing.Size(404, 211);
             this.Controls.Add(this.btnOK);
