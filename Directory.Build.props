@@ -26,6 +26,12 @@
     <Deterministic>false</Deterministic>
     <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
+  <!-- A Release build is the one that is packaged: its executables carry the .NET runtime in lib and run without an
+       installed runtime. -p:PrePoMaxSelfContained=true or false overrides it for either configuration -->
+  <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(PrePoMaxSelfContained)' == ''">
+    <PrePoMaxSelfContained Condition="'$(Configuration)' == 'Release'">true</PrePoMaxSelfContained>
+    <PrePoMaxSelfContained Condition="'$(Configuration)' != 'Release'">false</PrePoMaxSelfContained>
+  </PropertyGroup>
   <!-- The SDK appends TRACE to DefineConstants after this file -->
   <PropertyGroup Condition="'$(UsingMicrosoftNETSdk)' == 'true' And '$(Configuration)' == 'Debug'">
     <DefineConstants>DEBUG</DefineConstants>

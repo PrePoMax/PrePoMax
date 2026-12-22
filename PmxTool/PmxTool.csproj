@@ -5,6 +5,7 @@
     <OutputType>Exe</OutputType>
     <Deterministic>true</Deterministic>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <RuntimeIdentifier Condition="'$(PrePoMaxSelfContained)' == 'true'">win-x64</RuntimeIdentifier>
     <SelfContained Condition="'$(PrePoMaxSelfContained)' == 'true'">true</SelfContained>
   </PropertyGroup>

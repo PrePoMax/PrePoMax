@@ -57,9 +57,10 @@ Use `-p:Configuration=Release` for a release build. The output is `PrePoMax\bin\
 `PrePoMax.com` are small hosts that start `lib\PrePoMax.dll`, the first as a window application and the second as a
 console application for command line runs, which keeps the shell waiting and returns the exit code; they need the .NET 10 Windows Desktop runtime (x64) installed.
 
-Add `-p:PrePoMaxSelfContained=true` for a build that carries the .NET runtime in `lib` and so runs on a computer
-without an installed runtime. It adds about 210 files and 110 MB to `lib`. The next build without the switch removes the
-runtime from `lib` again.
+A Release build is self-contained: it carries the .NET runtime in `lib`, about 210 files and 110 MB, and so runs on a
+computer without an installed runtime. It is the build that is packaged. A Debug build uses the installed runtime.
+`-p:PrePoMaxSelfContained=true` or `false` overrides this for either configuration; a build that is not self-contained
+removes the runtime from `lib` again.
 Settings that all projects share are in [Directory.Build.props](Directory.Build.props).
 
 Compiling PrePoMax produces a working meshing setup on its own. The Netgen, Mmg and Gmsh binaries

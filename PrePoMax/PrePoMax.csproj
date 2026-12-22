@@ -10,8 +10,12 @@
          outputs are not copied beside PrePoMax.exe -->
     <AddSyntheticProjectReferencesForSolutionDependencies>false</AddSyntheticProjectReferencesForSolutionDependencies>
   </PropertyGroup>
-  <!-- -p:PrePoMaxSelfContained=true builds PrePoMax, GmshCaller and PmxTool with the .NET runtime in lib, so that the
-       output runs without an installed runtime -->
+  <!-- PrePoMaxSelfContained, which Directory.Build.props sets for a Release build, builds PrePoMax, GmshCaller and
+       PmxTool with the .NET runtime in lib, so that the output runs without an installed runtime. The runtime
+       identifier is restored for every configuration, so that a change of the configuration needs no new restore -->
+  <PropertyGroup>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(PrePoMaxSelfContained)' == 'true'">
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
