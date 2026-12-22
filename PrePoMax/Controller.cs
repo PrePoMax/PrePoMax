@@ -126,6 +126,7 @@ namespace PrePoMax
         [NonSerialized] protected GeometrySelectModeEnum _geometrySelectMode;
         [NonSerialized] protected double _selectAngle;
         [NonSerialized] protected Selection _selection;
+        [NonSerialized] private Dictionary<BasePart, SurfaceAngleMap> _surfaceAngleMaps;
         [NonSerialized] protected SelectionCache _selectionCache;
         // Annotations
         protected AnnotationContainer _annotations;
@@ -18460,7 +18461,17 @@ namespace PrePoMax
             }
             if (parts.Count == 0) return;
             // Resolve selections against the final part state. Surface creation also builds internal node sets.
-            UpdateGeometryBasedItems(false, true, mesh.GetInactiveNodeIds());
+            // Only reuse face angles while replaying selections on this unchanged mesh.
+            Dictionary<BasePart, SurfaceAngleMap> previousMaps = _surfaceAngleMaps;
+            _surfaceAngleMaps = new Dictionary<BasePart, SurfaceAngleMap>();
+            try
+            {
+                UpdateGeometryBasedItems(false, true, mesh.GetInactiveNodeIds());
+            }
+            finally
+            {
+                _surfaceAngleMaps = previousMaps;
+            }
             foreach (BasePart part in parts) _form.UpdateTreeNode(ViewGeometryModelResults.Model, part.Name, part, null, false);
             FeModelUpdate(UpdateType.Check);
             //
@@ -28207,7 +28218,7 @@ namespace PrePoMax
             //
             _form.GetGeometryPickProperties(point, out elementId, out cellFaceNodeIds, partNames);
             bool shellFrontFace = mesh.IsShellElementFrontFaceSelected(elementId, selectionDirection);
-            return mesh.GetGeometrySurfaceIdsByAngle(elementId, cellFaceNodeIds, shellFrontFace, angle);
+            return mesh.GetGeometrySurfaceIdsByAngle(elementId, cellFaceNodeIds, shellFrontFace, angle, _surfaceAngleMaps);
         }
         // Get mouse selection from id selection
         private Selection GetMouseSelectionFromSelectionNodeIds(Selection selectionIn)

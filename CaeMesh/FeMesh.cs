@@ -8901,6 +8901,10 @@ namespace CaeMesh
         /// </summary>
         public Dictionary<int[], double[]> GetSurfaceIdPairAngles(BasePart part)
         {
+            return GetSurfaceIdPairAngles(part, true);
+        }
+        private Dictionary<int[], double[]> GetSurfaceIdPairAngles(BasePart part, bool degrees)
+        {
             Dictionary<int[], double[]> facePairAngles = new Dictionary<int[], double[]>(new CompareIntArray());
             VisualizationData vis = part.Visualization;
             if (vis == null || vis.Cells == null || vis.CellIdsByFace == null ||
@@ -8929,7 +8933,8 @@ namespace CaeMesh
                     face2Id = faceIdOfCell[cell2Id];
                     if (face1Id == face2Id) continue;
                     //
-                    alpha = ComputeAngleInRadFromCellIndices(cells[cell1Id], cells[cell2Id]) * 180 / Math.PI;
+                    alpha = ComputeAngleInRadFromCellIndices(cells[cell1Id], cells[cell2Id]);
+                    if (degrees) alpha = alpha * 180 / Math.PI;
                     facePair = new int[] { Math.Min(face1Id, face2Id), Math.Max(face1Id, face2Id) };
                     if (facePairAngles.TryGetValue(facePair, out minAngle))
                     {
@@ -8993,110 +8998,25 @@ namespace CaeMesh
         }
         public int[] GetGeometrySurfaceIdsByAngle(int elementId, int[] cellFaceNodeIds, bool shellFrontFace, double angle)
         {
+            return GetGeometrySurfaceIdsByAngle(elementId, cellFaceNodeIds, shellFrontFace, angle, null);
+        }
+        public int[] GetGeometrySurfaceIdsByAngle(int elementId, int[] cellFaceNodeIds, bool shellFrontFace, double angle,
+                                                   Dictionary<BasePart, SurfaceAngleMap> angleMaps)
+        {
             BasePart part;
             int faceId;
             if (GetFaceId(elementId, cellFaceNodeIds, out part, out faceId))
             {
-                int count;
-                HashSet<int> surfaceIds = new HashSet<int>();
-                surfaceIds.Add(faceId);
-                //
+                HashSet<int> surfaceIds = new HashSet<int>() { faceId };
                 if (angle >= 0)
                 {
-                    int[][] cells = part.Visualization.Cells;
-                    count = 0;
-                    int[] faceIdOfCells = new int[cells.Length];
-                    // Create array of face ids for all cells
-                    foreach (int[] faceCellIds in part.Visualization.CellIdsByFace)
+                    SurfaceAngleMap map;
+                    if (angleMaps == null || !angleMaps.TryGetValue(part, out map))
                     {
-                        foreach (int cellId in faceCellIds)
-                        {
-                            faceIdOfCells[cellId] = count;
-                        }
-                        count++;
+                        map = new SurfaceAngleMap(GetSurfaceIdPairAngles(part, false));
+                        if (angleMaps != null) angleMaps.Add(part, map);
                     }
-                    //
-                    int cell1Id;
-                    int cell2Id;
-                    int face1Id;
-                    int face2Id;
-                    int[] edgeHash;
-                    double alpha;
-                    double[] minAngle;  // Array for easier/faster assignment of new values                
-                    HashSet<int> faceNeighbours;
-                    Dictionary<int, HashSet<int>> allFaceNeighbours = new Dictionary<int, HashSet<int>>();
-                    CompareIntArray comparer = new CompareIntArray();
-                    Dictionary<int[], double[]> edgeAngles = new Dictionary<int[], double[]>(comparer);
-                    // Create a face neighbours map and compute edge angles
-                    for (int i = 0; i < part.Visualization.Cells.Length; i++)
-                    {
-                        cell1Id = i;
-                        face1Id = faceIdOfCells[cell1Id];
-                        for (int j = 0; j < part.Visualization.CellNeighboursOverCellEdge[i].Length; j++)
-                        {
-                            cell2Id = part.Visualization.CellNeighboursOverCellEdge[i][j];
-                            if (cell2Id == -1) continue;
-                            //
-                            face2Id = faceIdOfCells[cell2Id];
-                            // Compute angle only for edge cells
-                            if (face1Id != face2Id)
-                            {
-                                if (allFaceNeighbours.TryGetValue(face1Id, out faceNeighbours)) faceNeighbours.Add(face2Id);
-                                else allFaceNeighbours.Add(face1Id, new HashSet<int>() { face2Id });
-                                //
-                                if (allFaceNeighbours.TryGetValue(face2Id, out faceNeighbours)) faceNeighbours.Add(face1Id);
-                                else allFaceNeighbours.Add(face2Id, new HashSet<int>() { face1Id });
-                                //
-                                alpha = ComputeAngleInRadFromCellIndices(cells[cell1Id], cells[cell2Id]);
-                                edgeHash = new int[] { Math.Min(face1Id, face2Id), Math.Max(face1Id, face2Id) };
-                                //
-                                if (edgeAngles.TryGetValue(edgeHash, out minAngle))
-                                {
-                                    if (alpha < minAngle[0]) minAngle[0] = alpha;
-                                }
-                                else edgeAngles.Add(edgeHash, new double[] { alpha });
-                            }
-                        }
-                    }
-                    //
-                    angle *= Math.PI / 180;
-                    HashSet<int> notVisitedSurfaceIds = new HashSet<int>();
-                    HashSet<int> newSurfaceIds = new HashSet<int>();
-                    notVisitedSurfaceIds.Add(faceId);
-                    // Spread
-                    do
-                    {
-                        if (allFaceNeighbours.Count == 0) break;    // for shells with 1 surface there is no neighbours
-                                                                    // Find new surface candidates
-                        newSurfaceIds.Clear();
-                        foreach (var notVisitedSurfaceId in notVisitedSurfaceIds)
-                        {
-                            if (allFaceNeighbours.TryGetValue(notVisitedSurfaceId, out faceNeighbours))
-                            {
-                                foreach (var neighbourId in faceNeighbours)
-                                {
-                                    if (!surfaceIds.Contains(neighbourId) && !newSurfaceIds.Contains(neighbourId))
-                                    {
-                                        alpha = edgeAngles[new int[] { Math.Min(notVisitedSurfaceId, neighbourId),
-                                                                   Math.Max(notVisitedSurfaceId, neighbourId) }][0];
-                                        if (alpha <= angle)
-                                        {
-                                            newSurfaceIds.Add(neighbourId);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Add new surface candidates to surfaces and to surfaces to visit
-                        notVisitedSurfaceIds.Clear();
-                        foreach (var newSurfaceId in newSurfaceIds)
-                        {
-                            surfaceIds.Add(newSurfaceId);
-                            notVisitedSurfaceIds.Add(newSurfaceId);
-                        }
-                    }
-                    while (newSurfaceIds.Count > 0);
+                    map.AddConnectedFaces(faceId, angle * (Math.PI / 180), surfaceIds);
                 }
                 // Get geometry ids
                 int partId = part.PartId;
@@ -9110,7 +9030,7 @@ namespace CaeMesh
                     typeId = (int)GeometryType.SolidSurface;
                 else throw new NotSupportedException();
                 //
-                count = 0;
+                int count = 0;
                 int[] geometryIds = new int[surfaceIds.Count];
                 foreach (int surfaceId in surfaceIds)
                 {
