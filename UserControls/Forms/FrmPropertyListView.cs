@@ -78,24 +78,36 @@ namespace UserControls
         {
             if (Visible)
             {
-                // Set max list view height based on number of items
-                _maxTopLvHeight = 0;
-                foreach (ListViewItem item in lvTypes.Items) _maxTopLvHeight += item.Bounds.Height;
-                _minTopLvHeight = _maxTopLvHeight / lvTypes.Items.Count * 3;    // show at least three items
-                _maxTopLvHeight += 4;
-                _minTopLvHeight += 4;
-                _maxTopLvHeight = Math.Max(_maxTopLvHeight, lvTypes.Height);
-                //
-                _initialFormHeight = Height;
-                _initialTopGbHeight = gbType.Height;
-                _initialTopLvHeight = lvTypes.Height;
-                _initialBetweenHeight = gbProperties.Top - gbType.Bottom;
-                _initialBottomGbHeight = gbProperties.Height;
-                //
-                _numItems = lvTypes.Items.Count;
+                SetInitialHeights();
                 //
                 OnListViewTypeSelectedIndexChanged();
             }
+        }
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            _numItems = -1;
+            //
+            base.OnDpiChanged(e);
+            //
+            if (Visible) SetInitialHeights();
+        }
+        private void SetInitialHeights()
+        {
+            // Set max list view height based on number of items
+            _maxTopLvHeight = 0;
+            foreach (ListViewItem item in lvTypes.Items) _maxTopLvHeight += item.Bounds.Height;
+            _minTopLvHeight = _maxTopLvHeight / lvTypes.Items.Count * 3;    // show at least three items
+            _maxTopLvHeight += LogicalToDeviceUnits(4);
+            _minTopLvHeight += LogicalToDeviceUnits(4);
+            _maxTopLvHeight = Math.Max(_maxTopLvHeight, lvTypes.Height);
+            //
+            _initialFormHeight = Height;
+            _initialTopGbHeight = gbType.Height;
+            _initialTopLvHeight = lvTypes.Height;
+            _initialBetweenHeight = gbProperties.Top - gbType.Bottom;
+            _initialBottomGbHeight = gbProperties.Height;
+            //
+            _numItems = lvTypes.Items.Count;
         }
         private void lvTypes_SelectedIndexChanged(object sender, EventArgs e)
         {
