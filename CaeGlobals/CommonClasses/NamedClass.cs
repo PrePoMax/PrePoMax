@@ -224,7 +224,7 @@ namespace CaeGlobals
             if (char.IsDigit(name[0])) name = prefix + "-" + name;
             if (name[0] == '_') name = prefix + name;
             //
-            byte[] bytes = Encoding.GetEncoding("ISO-8859-8").GetBytes(name);
+            byte[] bytes = CodePagesEncodingProvider.Instance.GetEncoding("ISO-8859-8").GetBytes(name);
             name = Encoding.UTF8.GetString(bytes);
             //
             string newName = "";
