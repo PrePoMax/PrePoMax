@@ -53,6 +53,11 @@ namespace CaeResults
             { "TEM(%)", "TEM"},
             { "STR(%)", "STR"}
         };
+        // Keep the temporary node and element arrays bounded even for very large ASCII blocks.
+        private const int RowsPerRange = 512;
+        private const int ParallelThreshold = 2048;
+        private const int MaxBatchSize = 16384;
+        //
         private static readonly string _materialName = "MATERIAL_";
         private static readonly string _gapMaterialName = "MATERIAL_GAP";
         private static readonly string _springMaterialName = "MATERIAL_SPRING";
@@ -532,41 +537,84 @@ namespace CaeResults
                 default: throw new Exception("The element type " + feDescriptorId.ToString() + " is not supported.");
             }
         }
+        static private bool UseParallelParsing(int count)
+        {
+            return count >= ParallelThreshold && Environment.ProcessorCount > 1;
+        }
+        static private void ParseRanges(int count, Action<int, int> parseRange)
+        {
+            if (!UseParallelParsing(count))
+            {
+                parseRange(0, count);
+                return;
+            }
+            int ranges = (count - 1) / RowsPerRange + 1;
+            Parallel.For(0, ranges, range =>
+            {
+                int first = range * RowsPerRange;
+                parseRange(first, first + Math.Min(RowsPerRange, count - first));
+            });
+        }
         static private Dictionary<int, FeNode> GetNodes(IReadOnlyList<ReadOnlyMemory<byte>> records,
                                                         bool constantWidth, out Dictionary<int, int> nodeIdsLookUp)
         {
             int count = records.Count;
             Dictionary<int, FeNode> nodes = new Dictionary<int, FeNode>(count);
             nodeIdsLookUp = new Dictionary<int, int>(count);
-            for (int i = 0; i < count; i++)
+            if (!UseParallelParsing(count))
             {
-                ReadOnlySpan<byte> line = records[i].Span;
-                int id = int.Parse(line.Slice(3, 10), CultureInfo.InvariantCulture);
-                FeNode node = new FeNode();
-                node.Id = id;
-                if (constantWidth)
+                for (int i = 0; i < count; i++)
                 {
-                    node.X = double.Parse(line.Slice(13, 12), CultureInfo.InvariantCulture);
-                    node.Y = double.Parse(line.Slice(25, 12), CultureInfo.InvariantCulture);
-                    node.Z = double.Parse(line.Slice(37, 12), CultureInfo.InvariantCulture);
+                    FeNode node = ParseNode(records[i].Span, constantWidth);
+                    nodes.Add(node.Id, node);
+                    nodeIdsLookUp.Add(node.Id, i);
                 }
-                else
+                return nodes;
+            }
+            // Only parsing is parallel. Publish the nodes in file order and reuse the batch for large meshes.
+            FeNode[] batch = new FeNode[Math.Min(count, MaxBatchSize)];
+            for (int start = 0; start < count; )
+            {
+                int length = Math.Min(batch.Length, count - start);
+                ParseRanges(length, (first, end) =>
                 {
-                    // With three exponent digits a negative coordinate needs an extra column.
-                    int start = 13;
-                    int width = line[start] == '-' ? 13 : 12;
-                    node.X = double.Parse(line.Slice(start, width), CultureInfo.InvariantCulture);
-                    start += width;
-                    width = line[start] == '-' ? 13 : 12;
-                    node.Y = double.Parse(line.Slice(start, width), CultureInfo.InvariantCulture);
-                    start += width;
-                    width = line[start] == '-' ? 13 : 12;
-                    node.Z = double.Parse(line.Slice(start, width), CultureInfo.InvariantCulture);
+                    for (int i = first; i < end; i++) batch[i] = ParseNode(records[start + i].Span, constantWidth);
+                });
+                for (int i = 0; i < length; i++)
+                {
+                    FeNode node = batch[i];
+                    nodes.Add(node.Id, node);
+                    nodeIdsLookUp.Add(node.Id, start + i);
                 }
-                nodes.Add(id, node);
-                nodeIdsLookUp.Add(id, i);
+                start += length;
             }
             return nodes;
+        }
+        static private FeNode ParseNode(ReadOnlySpan<byte> line, bool constantWidth)
+        {
+            int id = int.Parse(line.Slice(3, 10), CultureInfo.InvariantCulture);
+            FeNode node = new FeNode();
+            node.Id = id;
+            if (constantWidth)
+            {
+                node.X = double.Parse(line.Slice(13, 12), CultureInfo.InvariantCulture);
+                node.Y = double.Parse(line.Slice(25, 12), CultureInfo.InvariantCulture);
+                node.Z = double.Parse(line.Slice(37, 12), CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                // With three exponent digits a negative coordinate needs an extra column.
+                int start = 13;
+                int width = line[start] == '-' ? 13 : 12;
+                node.X = double.Parse(line.Slice(start, width), CultureInfo.InvariantCulture);
+                start += width;
+                width = line[start] == '-' ? 13 : 12;
+                node.Y = double.Parse(line.Slice(start, width), CultureInfo.InvariantCulture);
+                start += width;
+                width = line[start] == '-' ? 13 : 12;
+                node.Z = double.Parse(line.Slice(start, width), CultureInfo.InvariantCulture);
+            }
+            return node;
         }
         static private Dictionary<int, FeNode> GetNodesBinary(FrdDataSet dataSet, out Dictionary<int, int> nodeIdsLookUp)
         {
@@ -616,47 +664,81 @@ namespace CaeResults
             // -2       483       489       481       482
             // Each element has a header and one or two connectivity lines.
             Dictionary<int, FeElement> elements = new Dictionary<int, FeElement>(records.Count / 2);
-            for (int i = 0; i < records.Count; i++)
+            void StoreElement((int Id, FrdFeDescriptorId Type, int MaterialId, int[] NodeIds) item)
             {
-                ReadOnlySpan<byte> record = records[i].Span;
-                ReadToken(ref record); // -1
-                int id = int.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
-                FrdFeDescriptorId feDescriptorId = (FrdFeDescriptorId)int.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
-                ReadToken(ref record); // Group
-                // ResultsForLastIterations can omit the material.
-                ReadOnlySpan<byte> material = ReadToken(ref record);
-                int materialID = -1;
-                if (!material.IsEmpty && record.TrimStart((byte)' ').IsEmpty)
-                    materialID = int.Parse(material, CultureInfo.InvariantCulture);
-                //
-                int numOfNodes = GetNumberOfElementNodes(feDescriptorId);
-                record = records[++i].Span;
-                ReadToken(ref record); // -2
-                int[] frdNodeIds = new int[numOfNodes];
-                if (feDescriptorId == FrdFeDescriptorId.BeamLinear)
-                {
-                    if (!int.TryParse(ReadToken(ref record), out frdNodeIds[0]) ||
-                        !int.TryParse(ReadToken(ref record), out frdNodeIds[1])) continue;
-                }
-                else
-                {
-                    for (int j = 0; j < numOfNodes; j++)
-                    {
-                        if (j == 10)
-                        {
-                            record = records[++i].Span;
-                            ReadToken(ref record); // -2
-                        }
-                        frdNodeIds[j] = int.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
-                    }
-                }
-                if (IsReferencePointResultElement(feDescriptorId, frdNodeIds)) continue;
-                //
-                AddMaterialElementId(id, materialID, gapMaterialIds, springMaterialIds, massMaterialIds, materialIdElementIds);
-                AddElement(elements, id, feDescriptorId, frdNodeIds, beamNodeIds);
+                if (item.NodeIds == null || IsReferencePointResultElement(item.Type, item.NodeIds)) return;
+                AddMaterialElementId(item.Id, item.MaterialId, gapMaterialIds, springMaterialIds, massMaterialIds,
+                                     materialIdElementIds);
+                AddElement(elements, item.Id, item.Type, item.NodeIds, beamNodeIds);
             }
             //
+            if (!UseParallelParsing(records.Count / 2))
+            {
+                for (int i = 0; i < records.Count; i++) StoreElement(ParseElement(records, ref i));
+                return elements;
+            }
+            // Index the headers first so a continuation record always belongs to the same worker as its element.
+            int capacity = Math.Min(records.Count / 2, MaxBatchSize);
+            int[] headers = new int[capacity];
+            var batch = new (int Id, FrdFeDescriptorId Type, int MaterialId, int[] NodeIds)[capacity];
+            int next = 0;
+            while (next < records.Count)
+            {
+                int length = 0;
+                while (length < capacity && next < records.Count)
+                {
+                    headers[length++] = next;
+                    next += 2;
+                    if (next < records.Count && records[next].Span.TrimStart((byte)' ').StartsWith("-2"u8)) next++;
+                }
+                ParseRanges(length, (first, end) =>
+                {
+                    for (int i = first; i < end; i++)
+                    {
+                        int header = headers[i];
+                        batch[i] = ParseElement(records, ref header);
+                    }
+                });
+                for (int i = 0; i < length; i++) StoreElement(batch[i]);
+            }
             return elements;
+        }
+        static private (int Id, FrdFeDescriptorId Type, int MaterialId, int[] NodeIds) ParseElement(
+            IReadOnlyList<ReadOnlyMemory<byte>> records, ref int i)
+        {
+            ReadOnlySpan<byte> record = records[i].Span;
+            ReadToken(ref record); // -1
+            int id = int.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
+            FrdFeDescriptorId feDescriptorId = (FrdFeDescriptorId)int.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
+            ReadToken(ref record); // Group
+            // ResultsForLastIterations can omit the material.
+            ReadOnlySpan<byte> material = ReadToken(ref record);
+            int materialID = -1;
+            if (!material.IsEmpty && record.TrimStart((byte)' ').IsEmpty)
+                materialID = int.Parse(material, CultureInfo.InvariantCulture);
+            //
+            int numOfNodes = GetNumberOfElementNodes(feDescriptorId);
+            record = records[++i].Span;
+            ReadToken(ref record); // -2
+            int[] frdNodeIds = new int[numOfNodes];
+            if (feDescriptorId == FrdFeDescriptorId.BeamLinear)
+            {
+                if (!int.TryParse(ReadToken(ref record), out frdNodeIds[0]) ||
+                    !int.TryParse(ReadToken(ref record), out frdNodeIds[1])) return default;
+            }
+            else
+            {
+                for (int j = 0; j < numOfNodes; j++)
+                {
+                    if (j == 10)
+                    {
+                        record = records[++i].Span;
+                        ReadToken(ref record); // -2
+                    }
+                    frdNodeIds[j] = int.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
+                }
+            }
+            return (id, feDescriptorId, materialID, frdNodeIds);
         }
         static private Dictionary<int, FeElement> GetElementsBinary(FrdDataSet dataSet, int count,
                                                                     HashSet<int> gapMaterialIds,
@@ -1216,8 +1298,6 @@ namespace CaeResults
             float[][] values = new float[componentsCount][];
             for (int i = 0; i < values.Length; i++) values[i] = new float[nodeIdsLookUp.Count];
             //
-            int width;
-            //
             if (constantWidth)
             {
                 // -1         1-2.70834E-01-1.05325E-01-1.05325E-01 6.25207E-02 1.80015E-08-1.33740E-02
@@ -1240,47 +1320,35 @@ namespace CaeResults
                 while (numDataLines < records.Count && records[numDataLines].Span.TrimStart((byte)' ').StartsWith("-2"u8))
                     numDataLines++;
                 //
-                width = 12;
-                //
-                Parallel.For(0, numOfVal, i =>
+                void ParseFieldRange(int startRow, int endRow)
                 {
-                    int lineId;
-                    int nodeId;
-                    int nodeValueId;
-                    int start;
-                    ReadOnlySpan<byte> line;
-                    //
-                    lineId = i * numDataLines;
-                    line = records[lineId].Span;
-                    nodeId = int.Parse(line.Slice(3, 10), CultureInfo.InvariantCulture);
-                    nodeValueId = GetNodeValueId(nodeId, nodeIdsLookUp, firstNodeId);
-                    // Values
-                    start = 13;
-                    for (int j = 0; j < componentsCount; j++)
+                    for (int i = startRow; i < endRow; i++)
                     {
-                        // Is line to short - do results continue in the next line?
-                        if (start + width > line.Length)
+                        int lineId = i * numDataLines;
+                        ReadOnlySpan<byte> line = records[lineId].Span;
+                        int nodeId = int.Parse(line.Slice(3, 10), CultureInfo.InvariantCulture);
+                        int nodeValueId = GetNodeValueId(nodeId, nodeIdsLookUp, firstNodeId);
+                        if (nodeValueId < 0) continue;
+                        //
+                        int start = 13;
+                        for (int j = 0; j < componentsCount; j++)
                         {
-                            if (lineId + 1 < records.Count && records[lineId + 1].Span.TrimStart((byte)' ').StartsWith("-2"u8))
+                            if (start + 12 > line.Length)
                             {
-                                lineId++;
-                                line = records[lineId].Span;
+                                if (lineId + 1 >= records.Count || !records[lineId + 1].Span.TrimStart((byte)' ').StartsWith("-2"u8))
+                                    break;
+                                line = records[++lineId].Span;
                                 start = 13;
                             }
-                            // No continuation found
-                            else continue;
-                        }
-                        //
-                        if (nodeValueId != -1)
-                        {
-                            if (!float.TryParse(line.Slice(start, width), NumberStyles.Float,
+                            if (!float.TryParse(line.Slice(start, 12), NumberStyles.Float,
                                                 CultureInfo.InvariantCulture, out float value)) value = float.NaN;
                             values[j][nodeValueId] = value;
+                            start += 12;
                         }
-                        start += width;
                     }
                 }
-                );
+                //
+                ParseRanges(numOfVal, ParseFieldRange);
             }
             else
             {
@@ -1290,7 +1358,7 @@ namespace CaeResults
                 // -1         4-9.84216E-0035.62909E-003-2.73047E-001
                 // -1         53.91981E-0031.22846E-002-2.98849E-001
                 // -1         6-1.16413E-0027.22403E-003-2.74940E-001
-                int lineId;
+                int width;
                 int nodeId;
                 int nodeValueId;
                 int start;
@@ -1298,8 +1366,7 @@ namespace CaeResults
                 //
                 for (int i = 0; i < numOfVal; i++)
                 {
-                    lineId = i;
-                    line = records[lineId].Span;
+                    line = records[i].Span;
                     nodeId = int.Parse(line.Slice(3, 10), CultureInfo.InvariantCulture);
                     nodeValueId = GetNodeValueId(nodeId, nodeIdsLookUp, firstNodeId);
                     // Values
