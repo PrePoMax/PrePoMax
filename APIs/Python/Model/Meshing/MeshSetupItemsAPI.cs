@@ -91,9 +91,9 @@ namespace APIs.Python.Model
             {
                 names.Add("mesh_type", new string[] { "type" });
                 if (((FaceMeshing)item).Type == FaceMeshingTypeEnum.Transfinite &&
-                    ((FaceMeshing)item).SurfaceElements != SurfaceElementsEnum.Pyramids)
+                    ((FaceMeshing)item).VolumeElements != VolumeElementsEnum.Pyramids)
                     ModelItemValueReader.AddArguments(names, "triangle_pattern");
-                ModelItemValueReader.AddArguments(names, "surface_elements");
+                ModelItemValueReader.AddArguments(names, "volume_elements");
             }
             else if (item is ShellMmg)
             {
@@ -323,27 +323,29 @@ namespace APIs.Python.Model
             return Replace(oldName, nameText, item, selectionValue);
         }
 
-        [PythonAPI("Adds a face meshing item, which says how the selected CAD surfaces are meshed whatever the mesher " +
-                   "item of their part asks. mesh_type is 'Transfinite', a structured grid on a surface with 3 or 4 " +
-                   "sides, or 'Free', no structured grid of any kind. triangle_pattern is 'AlternateLeft' (default), " +
-                   "'AlternateRight', 'Left' or 'Right', used only with 'Transfinite'; it changes triangles only, " +
-                   "by gmsh and by Netgen alike. surface_elements is 'ByMesher' (default), the elements the mesher item makes, " +
-                   "'Pyramids', used only with 'Transfinite' and without a triangle_pattern, which combines the triangles " +
-                   "to quadrilaterals with a pyramid on each of them, on a solid part meshed by a Netgen or a tetrahedral " +
-                   "gmsh item and on the tetrahedral cells of a swept compound, or 'Triangles', triangles only, which " +
-                   "turns the quadrilaterals of a quad-dominated Netgen mesh off. " +
-                   "A surface that cannot be meshed as asked is refused by generate, with the reason.",
+        [PythonAPI("Adds a face meshing item, which says how the selected CAD surfaces are meshed whatever the " +
+                   "mesher item of their part asks. mesh_type is 'Transfinite', a structured grid on a surface with" +
+                   " 3 or 4 sides, or 'Free', no structured grid of any kind. triangle_pattern is 'AlternateLeft' " +
+                   "(default), 'AlternateRight', 'Left' or 'Right', used only with 'Transfinite'; it changes " +
+                   "triangles only, by gmsh and by Netgen alike. volume_elements, the elements that stand on the " +
+                   "surfaces, is 'PartSettings' (default), those the mesher item of the part makes, 'Pyramids', " +
+                   "used only with 'Transfinite' and without a triangle_pattern, which combines the triangles to " +
+                   "quadrilaterals with a pyramid on each of them, on a solid part meshed by a Netgen or a " +
+                   "tetrahedral gmsh item and on the tetrahedral cells of a swept compound, or 'Tetrahedra', which " +
+                   "keeps the triangles and the tetrahedra on them and turns the quadrilaterals of a quad-dominated" +
+                   " Netgen shell off. A surface that cannot be meshed as asked is refused by generate, with the " +
+                   "reason.",
                    Arguments = "name: str, selection: Selection, mesh_type: str = 'Transfinite', " +
-                               "triangle_pattern: str = None, surface_elements: str = 'ByMesher'", Returns = "MeshSetupItem",
+                               "triangle_pattern: str = None, volume_elements: str = 'PartSettings'", Returns = "MeshSetupItem",
                    Example = "pmx.model.mesh.setup_items.add_face_meshing('Face_Meshing-1', selection, mesh_type='Free')")]
         public MeshSetupItemAPI add_face_meshing(object name, object selection, object mesh_type = null,
-                                                 object triangle_pattern = null, object surface_elements = null)
+                                                 object triangle_pattern = null, object volume_elements = null)
         {
             string nameText = PythonValueConverter.ToText(name, "name", false);
             SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", false);
             _service.ValidateNewName(nameText);
             FaceMeshing item = new FaceMeshing(nameText);
-            ApplyFaceMeshing(item, mesh_type, triangle_pattern, surface_elements);
+            ApplyFaceMeshing(item, mesh_type, triangle_pattern, volume_elements);
             _service.Add(item, nameText, selectionValue);
             return this[nameText];
         }
@@ -351,16 +353,16 @@ namespace APIs.Python.Model
         [PythonAPI("Replaces a face meshing item, keeping every value that is not given.",
                    Arguments = "old_name: str, name: str = None, selection: Selection = None, " +
                                "mesh_type: str = None, triangle_pattern: str = None, " +
-                               "surface_elements: str = None", Returns = "MeshSetupItem")]
+                               "volume_elements: str = None", Returns = "MeshSetupItem")]
         public MeshSetupItemAPI replace_face_meshing(object old_name, object name = null, object selection = null,
                                                      object mesh_type = null, object triangle_pattern = null,
-                                                     object surface_elements = null)
+                                                     object volume_elements = null)
         {
             string oldName = PythonValueConverter.ToText(old_name, "old_name", false);
             string nameText = PythonValueConverter.ToText(name, "name", true);
             SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", true);
             FaceMeshing item = _service.CloneItem<FaceMeshing>(oldName);
-            ApplyFaceMeshing(item, mesh_type, triangle_pattern, surface_elements);
+            ApplyFaceMeshing(item, mesh_type, triangle_pattern, volume_elements);
             return Replace(oldName, nameText, item, selectionValue);
         }
 
@@ -1003,19 +1005,19 @@ namespace APIs.Python.Model
             }
         }
         private static void ApplyFaceMeshing(FaceMeshing item, object meshType, object trianglePattern,
-                                             object surfaceElements)
+                                             object volumeElements)
         {
             FaceMeshingTypeEnum type = item.Type;
             if (meshType != null)
                 type = PythonValueConverter.ToEnum<FaceMeshingTypeEnum>(
                     PythonValueConverter.ToText(meshType, "mesh_type", false), "mesh_type");
-            SurfaceElementsEnum elements = item.SurfaceElements;
-            if (surfaceElements != null)
-                elements = PythonValueConverter.ToEnum<SurfaceElementsEnum>(
-                    PythonValueConverter.ToText(surfaceElements, "surface_elements", false), "surface_elements");
-            bool pyramids = elements == SurfaceElementsEnum.Pyramids;
+            VolumeElementsEnum elements = item.VolumeElements;
+            if (volumeElements != null)
+                elements = PythonValueConverter.ToEnum<VolumeElementsEnum>(
+                    PythonValueConverter.ToText(volumeElements, "volume_elements", false), "volume_elements");
+            bool pyramids = elements == VolumeElementsEnum.Pyramids;
             if (pyramids && type == FaceMeshingTypeEnum.Free)
-                throw new PythonAPIException("surface_elements='Pyramids'" + (surfaceElements == null ? ", which the item " +
+                throw new PythonAPIException("volume_elements='Pyramids'" + (volumeElements == null ? ", which the item " +
                                              "keeps," : "") + " is used only with mesh_type='Transfinite'" +
                                              (meshType == null ? ", and the item keeps mesh_type='Free'." : "."));
             if (trianglePattern != null)
@@ -1026,13 +1028,13 @@ namespace APIs.Python.Model
                                                  "mesh_type='Free'." : "."));
                 if (pyramids)
                     throw new PythonAPIException("The argument 'triangle_pattern' is not used with " +
-                                                 "surface_elements='Pyramids'" + (surfaceElements == null ?
+                                                 "volume_elements='Pyramids'" + (volumeElements == null ?
                                                  ", which the item keeps." : "."));
                 item.TrianglePattern = PythonValueConverter.ToEnum<TrianglePatternEnum>(
                     PythonValueConverter.ToText(trianglePattern, "triangle_pattern", false), "triangle_pattern");
             }
             item.Type = type;
-            item.SurfaceElements = elements;
+            item.VolumeElements = elements;
         }
         private static void ApplyMeshingParameters(MeshingParameters item, object maxSize, object minSize,
                                                    object grading, object elementsPerEdge,

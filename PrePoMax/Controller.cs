@@ -16102,7 +16102,7 @@ namespace PrePoMax
                 if (entry.Value.CreationIds != null) sb.Append(string.Join(",", entry.Value.CreationIds));
                 if (entry.Value is FaceMeshing faceMeshing)
                     sb.Append('|').Append(faceMeshing.Type).Append('|').Append(faceMeshing.TrianglePattern)
-                      .Append('|').Append(faceMeshing.SurfaceElements);
+                      .Append('|').Append(faceMeshing.VolumeElements);
                 sb.Append(';');
             }
             return sb.ToString();

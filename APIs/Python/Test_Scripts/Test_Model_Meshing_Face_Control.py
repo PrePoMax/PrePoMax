@@ -637,10 +637,10 @@ def check_box_pyramids(solid, bottom, side, what):
         generate_ok(solid, what + " of second order with pyramids")
         check_pyramids(solid.name, number, what + " of second order with pyramids")
     items().replace_meshing_parameters("Size", second_order=False)
-    items().replace_face_meshing("Face", surface_elements="ByMesher")
+    items().replace_face_meshing("Face", volume_elements="PartSettings")
     generate_ok(solid, what + " without pyramids")
     check(count_elements(solid.name, "Pyramid") == 0, what + " without pyramids has pyramids")
-    items().replace_face_meshing("Face", surface_elements="Pyramids")
+    items().replace_face_meshing("Face", volume_elements="Pyramids")
 
 
 def test_netgen_compound(folder):
@@ -652,7 +652,7 @@ def test_netgen_compound(folder):
     shared = (2, 6.0)
     items().add_meshing_parameters("Size", select_parts([compound]), relative_size=False, max_size=1.5, min_size=0.1,
                                    second_order=False)
-    items().add_face_meshing("Face", select_faces(cells[0], [shared]), surface_elements="Pyramids")
+    items().add_face_meshing("Face", select_faces(cells[0], [shared]), volume_elements="Pyramids")
     generate_ok(compound, "the Netgen boxes with pyramids")
     for cell in cells[:2]:
         check_pyramids(cell.name, count_cells(cell.name, shared), "the Netgen boxes with pyramids")
@@ -674,7 +674,7 @@ def test_triangles(folder):
     generate_ok(shell, "the quad-dominated rectangle")
     check(count_shapes(shell.name)[1] == 0 and count_shapes(shell.name)[0] > 0, "the rectangle has no quadrilaterals")
     for mesh_type in ["Transfinite", "Free"]:
-        items().replace_face_meshing("Face", mesh_type=mesh_type, surface_elements="Triangles")
+        items().replace_face_meshing("Face", mesh_type=mesh_type, volume_elements="Tetrahedra")
         generate_ok(shell, "the %s rectangle of triangles" % mesh_type)
         quads, triangles = count_shapes(shell.name)
         print("%s: %d quadrilaterals, %d triangles" % (mesh_type, quads, triangles))
@@ -691,7 +691,7 @@ def test_triangles(folder):
     solid = parts().first()
     items().add_meshing_parameters("Size", select_parts([solid]), relative_size=False, max_size=1.5, min_size=0.1,
                                    second_order=False)
-    items().add_face_meshing("Face", select_faces(solid, [(2, 0.0)]), surface_elements="Triangles")
+    items().add_face_meshing("Face", select_faces(solid, [(2, 0.0)]), volume_elements="Tetrahedra")
     generate_refused(solid, [solid.name, "triangles", "quadrilaterals"], "triangles on a box of hexahedra")
     items().add_tetrahedral_gmsh("Mesher", select_parts([solid]))
     generate_ok(solid, "triangles on a box of tetrahedra")
@@ -703,8 +703,8 @@ def test_pyramids(folder):
     bottom, side = (2, 0.0), (0, 0.0)
     items().add_meshing_parameters("Size", select_parts([solid]), relative_size=False, max_size=1.5, min_size=0.1,
                                    second_order=False)
-    items().add_face_meshing("Face", select_faces(solid, [bottom, side]), surface_elements="Pyramids")
-    check(dict(items()["Face"].get_settings()) == {"mesh_type": "Transfinite", "surface_elements": "Pyramids"},
+    items().add_face_meshing("Face", select_faces(solid, [bottom, side]), volume_elements="Pyramids")
+    check(dict(items()["Face"].get_settings()) == {"mesh_type": "Transfinite", "volume_elements": "Pyramids"},
           "the settings with pyramids are " + str(dict(items()["Face"].get_settings())))
     generate_refused(solid, [solid.name, "pyramids", "structured"], "pyramids on the box meshed by default")
     items().add_sweep_mesh("Mesher", select_faces(solid, [bottom]))
@@ -726,7 +726,7 @@ def test_pyramids(folder):
     generate_ok(compound, "the mixed boxes")
     base = count_elements(upper.name, "Pyramid")
     check(base > 0, "the upper box is not left to tetrahedra")
-    items().add_face_meshing("Face", select_faces(upper, [top]), surface_elements="Pyramids")
+    items().add_face_meshing("Face", select_faces(upper, [top]), volume_elements="Pyramids")
     generate_ok(compound, "the mixed boxes with pyramids")
     check(is_grid(upper.name, top), "the top with pyramids is no grid")
     check_pyramids(upper.name, base + count_cells(upper.name, top), "the mixed boxes with pyramids")
@@ -741,19 +741,19 @@ def test_item(folder):
     item = items().add_face_meshing("Face", select_faces(shell, [(2, 0.0)]))
     check(item.item_type == "face_meshing", "item_type is " + item.item_type)
     check(dict(item.get_settings()) == {"mesh_type": "Transfinite", "triangle_pattern": "AlternateLeft",
-                                        "surface_elements": "ByMesher"},
+                                        "volume_elements": "PartSettings"},
           "the default settings are " + str(dict(item.get_settings())))
     items().replace_face_meshing("Face", name="Face_2", triangle_pattern="Right")
     item = items().replace_face_meshing("Face_2", mesh_type="Free")
-    check(dict(item.get_settings()) == {"mesh_type": "Free", "surface_elements": "ByMesher"},
+    check(dict(item.get_settings()) == {"mesh_type": "Free", "volume_elements": "PartSettings"},
           "the settings of a free item are " + str(dict(item.get_settings())))
     for call in [lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), mesh_type="Free",
                                                   triangle_pattern="Left"),
                  lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), mesh_type="Free",
-                                                  surface_elements="Pyramids"),
+                                                  volume_elements="Pyramids"),
                  lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), triangle_pattern="Left",
-                                                  surface_elements="Pyramids"),
-                 lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), surface_elements="Pyramids"),
+                                                  volume_elements="Pyramids"),
+                 lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), volume_elements="Pyramids"),
                  lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), mesh_type="Submapped"),
                  lambda: items().add_face_meshing("Bad", select_parts([shell]))]:
         try:
@@ -766,7 +766,7 @@ def test_item(folder):
     items().replace_face_meshing("Face_2", mesh_type="Transfinite", triangle_pattern="Left")
     item = items()["Face_2"]
     check(dict(item.get_settings()) == {"mesh_type": "Transfinite", "triangle_pattern": "Left",
-                                        "surface_elements": "ByMesher"},
+                                        "volume_elements": "PartSettings"},
           "the replaced settings are " + str(dict(item.get_settings())))
 
 

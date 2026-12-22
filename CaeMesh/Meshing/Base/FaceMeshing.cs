@@ -43,20 +43,20 @@ namespace CaeMesh
     }
 
     /// <summary>
-    /// The elements of the selected faces: those the mesher makes, quadrilaterals with a pyramid on each of them in a solid,
-    /// or triangles only.
+    /// The elements that stand on the selected faces: those of the part settings, pyramids on the triangles combined to
+    /// quadrilaterals, or tetrahedra on the triangles. A shell has only the triangles of the last one.
     /// </summary>
     [PmxType(2172)]
-    public enum SurfaceElementsEnum
+    public enum VolumeElementsEnum
     {
-        [StandardValue("ByMesher", DisplayName = "As the mesher sets")]
-        ByMesher,
+        [StandardValue("PartSettings", DisplayName = "Use part settings")]
+        PartSettings,
         //
-        [StandardValue("Pyramids", DisplayName = "Combined to pyramids")]
+        [StandardValue("Pyramids", DisplayName = "Pyramids")]
         Pyramids,
         //
-        [StandardValue("Triangles", DisplayName = "Triangles only")]
-        Triangles
+        [StandardValue("Tetrahedra", DisplayName = "Tetrahedra")]
+        Tetrahedra
     }
 
     /// <summary>
@@ -69,13 +69,13 @@ namespace CaeMesh
         // Variables
         [PmxKey(0)] private FaceMeshingTypeEnum _type;
         [PmxKey(1)] private TrianglePatternEnum _trianglePattern;
-        [PmxKey(2)] private SurfaceElementsEnum _surfaceElements;
+        [PmxKey(2)] private VolumeElementsEnum _volumeElements;
 
 
         // Properties
         public FaceMeshingTypeEnum Type { get { return _type; } set { _type = value; } }
         public TrianglePatternEnum TrianglePattern { get { return _trianglePattern; } set { _trianglePattern = value; } }
-        public SurfaceElementsEnum SurfaceElements { get { return _surfaceElements; } set { _surfaceElements = value; } }
+        public VolumeElementsEnum VolumeElements { get { return _volumeElements; } set { _volumeElements = value; } }
 
 
         // Constructors
@@ -91,7 +91,7 @@ namespace CaeMesh
             //
             _type = faceMeshing._type;
             _trianglePattern = faceMeshing._trianglePattern;
-            _surfaceElements = faceMeshing._surfaceElements;
+            _volumeElements = faceMeshing._volumeElements;
         }
 
 
@@ -102,7 +102,7 @@ namespace CaeMesh
             //
             _type = FaceMeshingTypeEnum.Transfinite;
             _trianglePattern = TrianglePatternEnum.AlternateLeft;
-            _surfaceElements = SurfaceElementsEnum.ByMesher;
+            _volumeElements = VolumeElementsEnum.PartSettings;
         }
     }
 }

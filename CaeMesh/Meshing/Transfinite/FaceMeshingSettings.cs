@@ -23,7 +23,7 @@ namespace CaeMesh
         // Variables
         private readonly Dictionary<int, FaceMeshing> _faceIdItem = new Dictionary<int, FaceMeshing>();
         private readonly HashSet<int> _undetectedFaceIds = new HashSet<int>();
-        private readonly Dictionary<int, SurfaceElementsEnum> _faceIdElements = new Dictionary<int, SurfaceElementsEnum>();
+        private readonly Dictionary<int, VolumeElementsEnum> _faceIdElements = new Dictionary<int, VolumeElementsEnum>();
 
 
         // Properties
@@ -41,8 +41,8 @@ namespace CaeMesh
             }
         }
         // Only the selected faces: the mesh is carried along a sweep, the elements are asked for where they were selected
-        public HashSet<int> PyramidFaceIds { get { return GetFaceIds(SurfaceElementsEnum.Pyramids); } }
-        public HashSet<int> TriangleFaceIds { get { return GetFaceIds(SurfaceElementsEnum.Triangles); } }
+        public HashSet<int> PyramidFaceIds { get { return GetFaceIds(VolumeElementsEnum.Pyramids); } }
+        public HashSet<int> TriangleFaceIds { get { return GetFaceIds(VolumeElementsEnum.Tetrahedra); } }
         public Dictionary<int, int> TransfiniteFaceIdPattern
         {
             get
@@ -83,7 +83,7 @@ namespace CaeMesh
 
 
         // Methods
-        private HashSet<int> GetFaceIds(SurfaceElementsEnum elements)
+        private HashSet<int> GetFaceIds(VolumeElementsEnum elements)
         {
             return new HashSet<int>(_faceIdElements.Where(entry => entry.Value == elements).Select(entry => entry.Key));
         }
@@ -91,11 +91,11 @@ namespace CaeMesh
         {
             FaceMeshing other;
             if (_faceIdItem.TryGetValue(faceId, out other) &&
-                (!AskTheSame(other, item) || other.SurfaceElements != item.SurfaceElements))
+                (!AskTheSame(other, item) || other.VolumeElements != item.VolumeElements))
                 throw new CaeException("The mesh setup items " + other.Name + " and " + item.Name + " ask for different " +
                                        "meshes on " + GetFaceName(faceId, partIdPart) + ". Keep the surface in one of them.");
             _faceIdItem[faceId] = item;
-            if (item.SurfaceElements != SurfaceElementsEnum.ByMesher) _faceIdElements[faceId] = item.SurfaceElements;
+            if (item.VolumeElements != VolumeElementsEnum.PartSettings) _faceIdElements[faceId] = item.VolumeElements;
         }
         private static string GetFaceName(int faceId, Dictionary<int, BasePart> partIdPart)
         {
@@ -193,7 +193,7 @@ namespace CaeMesh
         }
         private static bool HasPyramids(FaceMeshing item)
         {
-            return item.Type == FaceMeshingTypeEnum.Transfinite && item.SurfaceElements == SurfaceElementsEnum.Pyramids;
+            return item.Type == FaceMeshingTypeEnum.Transfinite && item.VolumeElements == VolumeElementsEnum.Pyramids;
         }
         /// <summary>
         /// Leaves the faces whose mesh is not decided by the detection of structured faces - the sides and the targets of
@@ -236,9 +236,9 @@ namespace CaeMesh
         /// </summary>
         public bool HasQuads(int faceId, BasePart part, bool mesherQuads)
         {
-            SurfaceElementsEnum elements;
+            VolumeElementsEnum elements;
             if (!_faceIdElements.TryGetValue(FeMesh.GmshTopologyId(faceId, part.PartId), out elements)) return mesherQuads;
-            return elements == SurfaceElementsEnum.Pyramids;
+            return elements == VolumeElementsEnum.Pyramids;
         }
         /// <summary>
         /// Refuses the triangles asked for on a face of the parts by a mesher that makes only quadrilaterals.
@@ -253,8 +253,9 @@ namespace CaeMesh
         }
         public static string GetTrianglesRefusal(string faceName, string reason)
         {
-            return Char.ToUpper(faceName[0]) + faceName.Substring(1) + " cannot be meshed by triangles only, as its face " +
-                   "meshing item asks: " + reason + ". Mesh the part by Netgen or without the recombination of its mesher.";
+            return Char.ToUpper(faceName[0]) + faceName.Substring(1) + " cannot be meshed by triangles, as its face meshing " +
+                   "item set to tetrahedra asks: " + reason + ". Mesh the part by Netgen or without the " +
+                   "recombination of its mesher.";
         }
         public TrianglePatternEnum GetTrianglePattern(int faceId, BasePart part)
         {

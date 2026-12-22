@@ -48,8 +48,8 @@ namespace PrePoMax.Forms
             set
             {
                 _faceMeshing.Type = value;
-                if (value == FaceMeshingTypeEnum.Free && _faceMeshing.SurfaceElements == SurfaceElementsEnum.Pyramids)
-                    _faceMeshing.SurfaceElements = SurfaceElementsEnum.ByMesher;
+                if (value == FaceMeshingTypeEnum.Free && _faceMeshing.VolumeElements == VolumeElementsEnum.Pyramids)
+                    _faceMeshing.VolumeElements = VolumeElementsEnum.PartSettings;
                 UpdateVisibility();
             }
         }
@@ -68,16 +68,17 @@ namespace PrePoMax.Forms
         //
         [CategoryAttribute("Surface mesh")]
         [OrderedDisplayName(2, 10, "Elements")]
-        [DescriptionAttribute("Select the elements of the surfaces. As the mesher sets keeps the elements of the mesher. " +
-                              "Combined to pyramids makes quadrilaterals with a pyramid on each of them and tetrahedra " +
-                              "behind, on solid parts meshed by the Netgen or the Tetrahedral gmsh item, and on the " +
-                              "tetrahedral cells of a swept compound. Triangles only turns the quadrilaterals of a " +
-                              "quad-dominated Netgen mesh off.")]
+        [DescriptionAttribute("Select the elements that stand on the surfaces. Use part settings keeps the elements" +
+                              " the mesh setup item of the part makes. Pyramids combines the triangles of the " +
+                              "surfaces to quadrilaterals with a pyramid on each of them, on solid parts meshed by " +
+                              "the Netgen or the Tetrahedral gmsh item, and on the tetrahedral cells of a swept " +
+                              "compound. Tetrahedra keeps the triangles and the tetrahedra on them; a " +
+                              "quad-dominated Netgen shell gets triangles on the surfaces.")]
         [Id(3, 3)]
-        public SurfaceElementsEnum SurfaceElements
+        public VolumeElementsEnum VolumeElements
         {
-            get { return _faceMeshing.SurfaceElements; }
-            set { _faceMeshing.SurfaceElements = value; UpdateVisibility(); }
+            get { return _faceMeshing.VolumeElements; }
+            set { _faceMeshing.VolumeElements = value; UpdateVisibility(); }
         }
 
 
@@ -101,9 +102,9 @@ namespace PrePoMax.Forms
         {
             bool transfinite = _faceMeshing.Type == FaceMeshingTypeEnum.Transfinite;
             _dctd.GetProperty(nameof(TrianglePattern)).SetIsBrowsable(transfinite &&
-                                                                        SurfaceElements != SurfaceElementsEnum.Pyramids);
-            foreach (var value in _dctd.GetProperty(nameof(SurfaceElements)).StatandardValues)
-                if (Equals(value.Value, SurfaceElementsEnum.Pyramids)) value.Visible = transfinite;
+                                                                        VolumeElements != VolumeElementsEnum.Pyramids);
+            foreach (var value in _dctd.GetProperty(nameof(VolumeElements)).StatandardValues)
+                if (Equals(value.Value, VolumeElementsEnum.Pyramids)) value.Visible = transfinite;
         }
     }
 }

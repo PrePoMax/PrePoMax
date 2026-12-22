@@ -300,7 +300,7 @@ namespace APIs.Python
             types.Add("symmetry", typeof(SweepSymmetryEnum));
             types.Add("mesh_type", typeof(FaceMeshingTypeEnum));
             types.Add("triangle_pattern", typeof(TrianglePatternEnum));
-            types.Add("surface_elements", typeof(SurfaceElementsEnum));
+            types.Add("volume_elements", typeof(VolumeElementsEnum));
             types.Add("transfinite_three_sided", typeof(TransfiniteThreeSidedEnum));
             types.Add("nodes_to_keep", typeof(NodesToKeepEnum));
             types.Add("metric", typeof(ElementQualityMetricEnum));

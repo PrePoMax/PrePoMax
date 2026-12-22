@@ -1233,7 +1233,7 @@ E 2158.3 member Right
 T 2159 class CaeMesh.FaceMeshing
 F 2159.0 #2157 _type
 F 2159.1 #2158 _trianglePattern
-F 2159.2 #2172 _surfaceElements
+F 2159.2 #2172 _volumeElements
 T 2170 enum CaeMesh.GmshBoundaryLayerEnum
 E 2170.0 member None
 E 2170.1 member Holes
@@ -1247,10 +1247,10 @@ E 2171.3 member Revolve
 E 2171.4 member Tetrahedral
 E 2171.5 member Free
 E 2171.6 member Other
-T 2172 enum CaeMesh.SurfaceElementsEnum
-E 2172.0 member ByMesher
+T 2172 enum CaeMesh.VolumeElementsEnum
+E 2172.0 member PartSettings
 E 2172.1 member Pyramids
-E 2172.2 member Triangles
+E 2172.2 member Tetrahedra
 T 3000 enum CaeModel.AmplitudeTimeSpanEnum
 E 3000.0 member StepTime
 E 3000.1 member TotalTime
