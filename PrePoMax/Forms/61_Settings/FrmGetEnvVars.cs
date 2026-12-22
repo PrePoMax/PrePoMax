@@ -49,6 +49,7 @@ namespace PrePoMax.Forms
             
 
             InitializeComponent();
+            UserControls.FormDpiScaler.Attach(this);
             // The empty part of a grid is ControlDark on .NET 9 and later, AppWorkspace on .NET Framework
             dgvEnvironmentVariables.BackgroundColor = System.Drawing.SystemColors.AppWorkspace;
 

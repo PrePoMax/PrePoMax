@@ -43,6 +43,7 @@ namespace UserControls
         public FrmDiagramView()
         {
             InitializeComponent();
+            UserControls.FormDpiScaler.Attach(this);
             //
             XAxisTitle = "X axis";
             YAxisTitle = "Data";

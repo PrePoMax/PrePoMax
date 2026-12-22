@@ -18,44 +18,92 @@ namespace UserControls
     public static class FormDpiScaler
     {
         // Variables                                                                                                                
-        private static readonly ConditionalWeakTable<PropertyGrid, object> _propertyGridMargins =
-            new ConditionalWeakTable<PropertyGrid, object>();
+        private static readonly ConditionalWeakTable<Form, object> _attachedForms = new ConditionalWeakTable<Form, object>();
+        private static readonly ConditionalWeakTable<Control, object> _containerBounds =
+            new ConditionalWeakTable<Control, object>();
 
 
         // Methods                                                                                                                  
         public static void Attach(Form form)
         {
-            form.DpiChanged += Form_DpiChanged;
-            form.Load += Form_Load;
-            SetPropertyGridMargins(form);
+            if (!_attachedForms.TryGetValue(form, out _))
+            {
+                _attachedForms.Add(form, null);
+                form.DpiChanged += Form_DpiChanged;
+                form.Load += Form_Load;
+            }
+            SetContainerBounds(form);
         }
         private static void Form_Load(object sender, EventArgs e)
         {
-            SetPropertyGridMargins((Form)sender);
+            SetContainerBounds((Form)sender);
         }
-        // A property grid in a form can come to the change with bounds that are already changed, so the distances it keeps
-        // to its parent are taken while the form is at rest
-        private static void SetPropertyGridMargins(Form form)
+        // A container in a form, as a property grid, can come to the change with bounds that are already changed, so its
+        // size and the distances it keeps to its parent are taken while the form is at rest: the left and top distance
+        // and the size in the rectangle, the right and bottom distance in the padding
+        private static void SetContainerBounds(Form form)
         {
-            List<Control> controls = new List<Control>();
-            AddControls(form, controls);
-            foreach (Control control in controls)
+            foreach (Control control in GetContainers(form))
             {
-                if (control is PropertyGrid propertyGrid && control.Dock == DockStyle.None && control.Parent != null)
-                {
-                    Size size = control.Parent.ClientSize;
-                    Padding margins = new Padding(control.Left, control.Top, size.Width - control.Right,
-                                                  size.Height - control.Bottom);
-                    _propertyGridMargins.Remove(propertyGrid);
-                    _propertyGridMargins.Add(propertyGrid, margins);
-                }
+                Size size = control.Parent.ClientSize;
+                Tuple<Rectangle, Padding> bounds = new Tuple<Rectangle, Padding>(
+                    control.Bounds, new Padding(0, 0, size.Width - control.Right, size.Height - control.Bottom));
+                _containerBounds.Remove(control);
+                _containerBounds.Add(control, bounds);
             }
         }
-        private static Rectangle GetPropertyGridBounds(PropertyGrid propertyGrid, Padding margins)
+        private static List<Control> GetContainers(Form form)
         {
-            Size size = propertyGrid.Parent.ClientSize;
-            return new Rectangle(margins.Left, margins.Top, size.Width - margins.Left - margins.Right,
-                                 size.Height - margins.Top - margins.Bottom);
+            List<Control> containers = new List<Control>();
+            AddContainers(form, containers);
+            return containers;
+        }
+        private static void AddContainers(Control control, List<Control> containers)
+        {
+            foreach (Control child in control.Controls)
+            {
+                if (child is ContainerControl)
+                {
+                    if (child.Dock == DockStyle.None) containers.Add(child);
+                }
+                else AddContainers(child, containers);
+            }
+        }
+        private static void ScaleContainerBounds(Control control, SizeF factor)
+        {
+            if (!_containerBounds.TryGetValue(control, out object value)) return;
+            //
+            Tuple<Rectangle, Padding> bounds = (Tuple<Rectangle, Padding>)value;
+            Rectangle rectangle = new Rectangle((int)Math.Round(bounds.Item1.X * factor.Width),
+                                                (int)Math.Round(bounds.Item1.Y * factor.Height),
+                                                (int)Math.Round(bounds.Item1.Width * factor.Width),
+                                                (int)Math.Round(bounds.Item1.Height * factor.Height));
+            Padding padding = new Padding(0, 0, (int)Math.Round(bounds.Item2.Right * factor.Width),
+                                          (int)Math.Round(bounds.Item2.Bottom * factor.Height));
+            _containerBounds.Remove(control);
+            _containerBounds.Add(control, new Tuple<Rectangle, Padding>(rectangle, padding));
+        }
+        private static bool TryGetContainerBounds(Control control, out Rectangle rectangle)
+        {
+            rectangle = Rectangle.Empty;
+            if (control.Parent == null || !_containerBounds.TryGetValue(control, out object value)) return false;
+            //
+            Tuple<Rectangle, Padding> bounds = (Tuple<Rectangle, Padding>)value;
+            Size size = control.Parent.ClientSize;
+            AnchorStyles anchor = control.Anchor;
+            bool left = (anchor & AnchorStyles.Left) != 0;
+            bool right = (anchor & AnchorStyles.Right) != 0;
+            bool top = (anchor & AnchorStyles.Top) != 0;
+            bool bottom = (anchor & AnchorStyles.Bottom) != 0;
+            //
+            rectangle = bounds.Item1;
+            if (left && right) rectangle.Width = size.Width - rectangle.X - bounds.Item2.Right;
+            else if (right) rectangle.X = size.Width - bounds.Item2.Right - rectangle.Width;
+            else if (!left) rectangle.X = control.Left;
+            if (top && bottom) rectangle.Height = size.Height - rectangle.Y - bounds.Item2.Bottom;
+            else if (bottom) rectangle.Y = size.Height - bounds.Item2.Bottom - rectangle.Height;
+            else if (!top) rectangle.Y = control.Top;
+            return true;
         }
         // The scaling of the framework applies the anchors of the controls twice, so the form is scaled here: the fonts by
         // the ratio of the DPI and, with the layout suspended, the bounds by the ratio of the measured fonts
@@ -74,13 +122,11 @@ namespace UserControls
             //
             List<Control> controls = new List<Control>();
             AddControls(form, controls);
+            List<Control> containers = GetContainers(form);
             Dictionary<ContainerControl, AutoScaleMode> modes = new Dictionary<ContainerControl, AutoScaleMode>();
-            List<PropertyGrid> propertyGrids = new List<PropertyGrid>();
             foreach (Control control in controls)
             {
                 if (control is ContainerControl container) modes.Add(container, container.AutoScaleMode);
-                if (control is PropertyGrid propertyGrid && _propertyGridMargins.TryGetValue(propertyGrid, out _))
-                    propertyGrids.Add(propertyGrid);
             }
             //
             for (int i = controls.Count - 1; i >= 0; i--) controls[i].SuspendLayout();
@@ -100,18 +146,11 @@ namespace UserControls
                     form.MaximumSize = Size.Empty;
                     SizeF factor = new SizeF(newDimensions.Width / oldDimensions.Width, newDimensions.Height / oldDimensions.Height);
                     form.Scale(factor);
-                    // A container in the form is not scaled the same way in every form
-                    foreach (PropertyGrid propertyGrid in propertyGrids)
+                    //
+                    foreach (Control container in containers)
                     {
-                        _propertyGridMargins.TryGetValue(propertyGrid, out object value);
-                        Padding margins = (Padding)value;
-                        margins = new Padding((int)Math.Round(margins.Left * factor.Width),
-                                              (int)Math.Round(margins.Top * factor.Height),
-                                              (int)Math.Round(margins.Right * factor.Width),
-                                              (int)Math.Round(margins.Bottom * factor.Height));
-                        _propertyGridMargins.Remove(propertyGrid);
-                        _propertyGridMargins.Add(propertyGrid, margins);
-                        propertyGrid.Bounds = GetPropertyGridBounds(propertyGrid, margins);
+                        ScaleContainerBounds(container, factor);
+                        if (TryGetContainerBounds(container, out Rectangle bounds)) container.Bounds = bounds;
                     }
                 }
                 //
@@ -143,23 +182,22 @@ namespace UserControls
             }
             form.Location = e.SuggestedRectangle.Location;
             for (int i = controls.Count - 1; i >= 0; i--) controls[i].PerformLayout();
-            // A property grid scales its parts once more when it is told of the change, and lays them out on a resize
-            if (form.IsHandleCreated && scaleBounds) form.BeginInvoke(new Action(() => LayoutPropertyGrids(form, propertyGrids)));
+            // A container scales its parts once more when it is told of the change, and lays them out on a resize
+            if (form.IsHandleCreated && scaleBounds) form.BeginInvoke(new Action(() => LayoutContainers(form, containers)));
         }
-        private static void LayoutPropertyGrids(Form form, List<PropertyGrid> propertyGrids)
+        private static void LayoutContainers(Form form, List<Control> containers)
         {
             if (form.IsDisposed) return;
             //
-            foreach (PropertyGrid propertyGrid in propertyGrids)
+            foreach (Control container in containers)
             {
-                if (propertyGrid.Parent == null || !_propertyGridMargins.TryGetValue(propertyGrid, out object value)) continue;
+                if (!TryGetContainerBounds(container, out Rectangle bounds)) continue;
                 //
-                Rectangle bounds = GetPropertyGridBounds(propertyGrid, (Padding)value);
-                AnchorStyles anchor = propertyGrid.Anchor;
-                propertyGrid.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-                propertyGrid.Bounds = new Rectangle(bounds.X, bounds.Y, bounds.Width + 1, bounds.Height + 1);
-                propertyGrid.Bounds = bounds;
-                propertyGrid.Anchor = anchor;
+                AnchorStyles anchor = container.Anchor;
+                container.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                container.Bounds = new Rectangle(bounds.X, bounds.Y, bounds.Width + 1, bounds.Height + 1);
+                container.Bounds = bounds;
+                container.Anchor = anchor;
             }
         }
         private static Size ScaleSize(Size size, Size oldFormSize, Size newFormSize)

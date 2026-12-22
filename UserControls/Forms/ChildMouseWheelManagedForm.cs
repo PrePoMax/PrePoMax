@@ -44,6 +44,7 @@ namespace UserControls
             managed = false;
             //
             StartPosition = FormStartPosition.Manual;
+            FormDpiScaler.Attach(this);
             //
             if (start) ManagedMouseWheelStart();
         }

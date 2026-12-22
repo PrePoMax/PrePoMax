@@ -46,6 +46,7 @@ namespace PrePoMax.Forms
         public FrmParametersEditor(Controller controller)
         {
             InitializeComponent();
+            UserControls.FormDpiScaler.Attach(this);
             //
             dgvData.EnableDragAndDropRows();
             _controller = controller;

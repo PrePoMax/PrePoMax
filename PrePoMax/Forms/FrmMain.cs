@@ -1055,7 +1055,7 @@ namespace PrePoMax
             base.OnDpiChanged(e);
             //
             ScaleToolStripsToDpi();
-            if (IsHandleCreated) BeginInvoke(new Action(ScaleToolStripsToDpi));
+            if (IsHandleCreated) BeginInvoke(new Action(ScaleAndPlaceToolStripsToDpi));
             UpdateVtkControlSize();
             _viewportTextEditorFontPending = true;
         }
@@ -1642,6 +1642,21 @@ namespace PrePoMax
                 if (entry.Key != tscbResultNames) entry.Key.Width = (int)Math.Round(entry.Value * factor);
             }
             toolStripContainer1.TopToolStripPanel.ResumeLayout(true);
+        }
+        private void ScaleAndPlaceToolStripsToDpi()
+        {
+            if (_startFontSizes == null || IsDisposed) return;
+            //
+            ScaleToolStripsToDpi();
+            // The panel keeps the tool strips at the places and widths of the previous scale, so they are added again
+            ToolStripPanel panel = toolStripContainer1.TopToolStripPanel;
+            Control[] toolStrips = new Control[panel.Controls.Count];
+            panel.Controls.CopyTo(toolStrips, 0);
+            panel.SuspendLayout();
+            panel.Controls.Clear();
+            panel.Controls.AddRange(toolStrips);
+            panel.ResumeLayout(true);
+            SetToolStripLocations();
         }
         private void SetDropDownFonts(ToolStripItemCollection items, Font font)
         {
