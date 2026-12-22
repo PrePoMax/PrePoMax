@@ -19,9 +19,10 @@ namespace CaeMesh
     /// Temporary plane surfaces share the original boundary curves or their pieces, and one curve per cut. Only the parent
     /// is exported. Its own mesh remains available until the complete union has passed validation.
     /// </summary>
-    internal class GmshPatchRegions
+    internal partial class GmshPatchRegions
     {
         // Variables                                                                                                                
+        private const int NumOfCurveParts = 48;
         private int _parent;
         private int[] _boundary;
         private List<int> _surfaces = new List<int>();
@@ -46,6 +47,7 @@ namespace CaeMesh
         public HashSet<int> Chamfers { get; private set; } = new HashSet<int>();
         public HashSet<int> IslandSurfaces { get; private set; } = new HashSet<int>();
         public bool HasPerforatedCut { get; private set; }
+        public bool IsPartial { get; private set; }
         public bool HasProjectedPads { get { return _padBores.Count > 0; } }
         public bool HasProjectedCuts { get { return _cutPoints.Count > 0; } }
         public IEnumerable<int> Surfaces { get { return _surfaces; } }
@@ -56,9 +58,12 @@ namespace CaeMesh
                                               Func<int, bool> canSplit)
         {
             SubmapFace[] children = regions.ToArray();
+            Dictionary<int, double[]> stations = new Dictionary<int, double[]>();
+            foreach (var station in children.Where(child => child.Stations != null).SelectMany(child => child.Stations))
+                stations[station.Key] = station.Value;
             Gmsh.Model.GetBoundary(new[] { Tuple.Create(2, parent) }, out Tuple<int, int>[] boundary, false, false, false);
             int[] edges = boundary.Select(tag => tag.Item2).OrderBy(id => id).ToArray();
-            if (!GetSplits(parent, children, canSplit, out var splits)) return null;
+            if (!GetSplits(parent, children, canSplit, stations, out var splits)) return null;
             IEnumerable<int> expected = edges.Concat(splits.Select(split => split.Edge)).OrderBy(id => id);
             if (!expected.SequenceEqual(children.SelectMany(r => r.AllEdgeIds).Where(id => id != PatchNeckPartition.Cut)
                                                 .OrderBy(id => id))) return null;
@@ -103,6 +108,7 @@ namespace CaeMesh
             }
             GmshPatchRegions group = new GmshPatchRegions();
             group._parent = parent;
+            group.IsPartial = children.Any(child => child.Stations != null);
             Dictionary<int, int> points = new Dictionary<int, int>();
             var pieces = new Dictionary<Tuple<int, int>, int>();
             foreach (var chain in splits.GroupBy(split => split.Edge))
@@ -112,7 +118,7 @@ namespace CaeMesh
                 int[] ends = chain.First().Endpoints;
                 int a = ends[0];
                 double start = 0;
-                bool circle = ends[0] == ends[1];
+                string type = Gmsh.Model.GetType(1, chain.Key);
                 var parts = new List<int>();
                 // Create one ordered chain per source curve. Two cuts can land on the same wall,
                 // so the middle piece may have no original CAD vertex at either end.
@@ -126,10 +132,13 @@ namespace CaeMesh
                 }
                 AddPiece(ends[1]);
                 group._splitEdges.Add(chain.Key, (parts.ToArray(), ends));
+                group._splitStations.Add(chain.Key, chain.OrderBy(item => item.Parameter).Select(item => item.Vertex).ToArray());
                 void AddPiece(int b, double end = 1)
                 {
                     int id;
-                    if (circle)
+                    if (type == "Line") id = Gmsh.Model.OCC.AddLine(a, b);
+                    else if (type != "Circle") id = AddCurvePart(chain.Key, a, b, start, end, group._cutPoints);
+                    else
                     {
                         Gmsh.Model.GetParametrizationBounds(1, chain.Key, out double[] min, out double[] max);
                         double t = min[0] + (start + end) / 2 * (max[0] - min[0]);
@@ -137,9 +146,8 @@ namespace CaeMesh
                         int middle = Gmsh.Model.OCC.AddPoint(mid[0], mid[1], mid[2]);
                         group._cutPoints.Add(middle);
                         id = Gmsh.Model.OCC.AddCircleArc(a, middle, b, false);
-                        start = end;
                     }
-                    else id = Gmsh.Model.OCC.AddLine(a, b);
+                    start = end;
                     parts.Add(id);
                     pieces.Add(Edge(a, b), id);
                     a = b;
@@ -221,7 +229,7 @@ namespace CaeMesh
                             if (group._windowCuts.Contains(edge)) group._padBores.Add((edge, inner[0].EdgeIds));
                     }
                 }
-                submapped.Add(child);
+                if (!group.IsPartial) submapped.Add(child);
             }
             // A long strip and its free neighbour must use comparable pitch on the same
             // window. Leave coupled bore counts alone when any perforated pad is mapped.
@@ -287,6 +295,7 @@ namespace CaeMesh
             return candidate;
         }
         private static bool GetSplits(int parent, SubmapFace[] regions, Func<int, bool> canSplit,
+                                      Dictionary<int, double[]> stations,
                                       out List<(int Edge, int Vertex, int[] Endpoints, double[] Point, double Parameter)> splits)
         {
             splits = new List<(int, int, int[], double[], double)>();
@@ -322,27 +331,30 @@ namespace CaeMesh
             {
                 var cuts = entry.Value.Where(use => use.Edge == PatchNeckPartition.Cut).ToArray();
                 var rim = entry.Value.Where(use => use.Edge != PatchNeckPartition.Cut).ToArray();
-                if (cuts.Length != 2 || cuts[0].Other < 0 || cuts[0].Other != cuts[1].Other || rim.Length != 2 ||
+                double[] station = null;
+                bool given = stations.TryGetValue(entry.Key, out station);
+                if (cuts.Length != 2 || cuts[0].Other < 0 && !given || cuts[0].Other != cuts[1].Other || rim.Length != 2 ||
                     rim[0].Edge != rim[1].Edge || rim[0].Other == rim[1].Other) return false;
                 int edge = rim[0].Edge;
                 if (!canSplit(edge)) return false;
                 string type = Gmsh.Model.GetType(1, edge);
                 Gmsh.Model.GetAdjacencies(1, edge, out int[] faces, out int[] endpoints);
                 if (!faces.Contains(parent)) return false;
-                if (faces.Length != 1 && (faces.Length != 2 || type != "Line")) return false;
+                if (faces.Length != 1 && (faces.Length != 2 || type != "Line" && !given)) return false;
                 if (type == "Circle" && endpoints.Length == 1) endpoints = new[] { endpoints[0], endpoints[0] };
                 if (endpoints.Length != 2) return false;
+                if (given)
+                {
+                    if (!GetFraction(edge, station, out double[] landing, out double share)) return false;
+                    splits.Add((edge, entry.Key, endpoints, landing, share));
+                    continue;
+                }
                 Gmsh.Model.GetValue(0, endpoints[0], Array.Empty<double>(), out double[] a);
                 Gmsh.Model.GetValue(0, endpoints[1], Array.Empty<double>(), out double[] b);
                 Gmsh.Model.GetValue(0, cuts[0].Other, Array.Empty<double>(), out double[] anchor);
                 if (type == "Circle" && endpoints[0] == endpoints[1])
                 {
-                    Gmsh.Model.GetClosestPoint(1, edge, anchor, out double[] projected, out _);
-                    Gmsh.Model.GetParametrization(1, edge, projected, out double[] parameter);
-                    Gmsh.Model.GetParametrizationBounds(1, edge, out double[] min, out double[] max);
-                    if (projected.Length != 3 || parameter.Length != 1) return false;
-                    double fraction = (parameter[0] - min[0]) / (max[0] - min[0]);
-                    if (!(fraction > 1E-8 && fraction < 1 - 1E-8)) return false;
+                    if (!GetFraction(edge, anchor, out double[] projected, out double fraction)) return false;
                     splits.Add((edge, entry.Key, endpoints, projected, fraction));
                     continue;
                 }
@@ -399,13 +411,43 @@ namespace CaeMesh
             }
             return requiredSpan.Count == 0;
         }
+        // The nearest point of a curve and its share of the parameter range, counted from the first endpoint
+        private static bool GetFraction(int edge, double[] point, out double[] projected, out double fraction)
+        {
+            fraction = 0;
+            Gmsh.Model.GetClosestPoint(1, edge, point, out projected, out _);
+            if (projected.Length != 3) return false;
+            Gmsh.Model.GetParametrization(1, edge, projected, out double[] parameter);
+            Gmsh.Model.GetParametrizationBounds(1, edge, out double[] min, out double[] max);
+            if (parameter.Length != 1) return false;
+            fraction = (parameter[0] - min[0]) / (max[0] - min[0]);
+            return fraction > 1E-8 && fraction < 1 - 1E-8;
+        }
+        // A part of a curve without a primitive of its own, through points of the curve. The nodes laid on it go to the
+        // curve by their parameters (GetBoundaryTransfers).
+        private static int AddCurvePart(int edge, int a, int b, double start, double end, List<int> points)
+        {
+            Gmsh.Model.GetParametrizationBounds(1, edge, out double[] min, out double[] max);
+            double[] parameters = Enumerable.Range(1, NumOfCurveParts - 1)
+                .Select(k => min[0] + (start + (end - start) * k / NumOfCurveParts) * (max[0] - min[0])).ToArray();
+            Gmsh.Model.GetValue(1, edge, parameters, out double[] xyz);
+            int[] tags = new int[NumOfCurveParts + 1];
+            tags[0] = a;
+            tags[NumOfCurveParts] = b;
+            for (int k = 1; k < NumOfCurveParts; k++)
+            {
+                tags[k] = Gmsh.Model.OCC.AddPoint(xyz[3 * k - 3], xyz[3 * k - 2], xyz[3 * k - 1]);
+                points.Add(tags[k]);
+            }
+            return Gmsh.Model.OCC.AddBSpline(tags, -1, 1, new double[0]);
+        }
 
 
         // Methods                                                                                                                  
         public void MatchSharedDivisions(Dictionary<int, int> counts, Dictionary<int, int> targets, Func<int, double> length,
                                          double size, ref HashSet<int> pins)
         {
-            if (_sharedEdges.Count == 0 || !(size > 0)) return;
+            if (IsPartial || _sharedEdges.Count == 0 || !(size > 0)) return;
             pins = new HashSet<int>(pins);
             foreach (int id in _sharedEdges)
             {
@@ -643,6 +685,21 @@ namespace CaeMesh
                 }
             }
         }
+        public void Remove()
+        {
+            Tuple<int, int>[] faces = _surfaces.Select(id => Tuple.Create(2, id)).ToArray();
+            Tuple<int, int>[] edges = OwnEdgeIds.Select(id => Tuple.Create(1, id)).ToArray();
+            Gmsh.Model.Mesh.Clear(faces);
+            Gmsh.Model.RemoveEntities(faces, false);
+            Gmsh.Model.Mesh.Clear(edges);
+            Gmsh.Model.RemoveEntities(edges, false);
+            if (_cutPoints.Count > 0)
+            {
+                Tuple<int, int>[] points = _cutPoints.Select(id => Tuple.Create(0, id)).ToArray();
+                Gmsh.Model.Mesh.Clear(points);
+                Gmsh.Model.RemoveEntities(points, false);
+            }
+        }
         private static bool ValidDivisions(SubmapFace face, Dictionary<int, int> counts)
         {
             return face.GetIndivisibleCountReason(counts) == null && face.AreCountsValid(counts, out _);
@@ -658,7 +715,7 @@ namespace CaeMesh
         }
         public void SetCutTargets(Dictionary<int, int> targets, Func<int, double> length, double maxSize)
         {
-            if (!(maxSize > 0) || _cutPoints.Count == 0 && _windowCuts.Count == 0) return;
+            if (IsPartial || !(maxSize > 0) || _cutPoints.Count == 0 && _windowCuts.Count == 0) return;
             // Keep the pitch comparable on both sides of a T junction. Give the free cells at the
             // projection three intervals per two target lengths, subject to the parity constraints.
             double pitch = maxSize * (2.0 / 3);
@@ -790,19 +847,7 @@ namespace CaeMesh
             }
             finally
             {
-                Tuple<int, int>[] faces = _surfaces.Select(id => Tuple.Create(2, id)).ToArray();
-                Tuple<int, int>[] edges = _cuts.Values.Concat(_splitEdges.Values.SelectMany(split => split.Pieces))
-                                                     .Select(id => Tuple.Create(1, id)).ToArray();
-                Gmsh.Model.Mesh.Clear(faces);
-                Gmsh.Model.RemoveEntities(faces, false);
-                Gmsh.Model.Mesh.Clear(edges);
-                Gmsh.Model.RemoveEntities(edges, false);
-                if (_cutPoints.Count > 0)
-                {
-                    Tuple<int, int>[] points = _cutPoints.Select(id => Tuple.Create(0, id)).ToArray();
-                    Gmsh.Model.Mesh.Clear(points);
-                    Gmsh.Model.RemoveEntities(points, false);
-                }
+                Remove();
                 structured.ExceptWith(_surfaces);
             }
         }
@@ -977,7 +1022,7 @@ namespace CaeMesh
                 if (QuadSmoothing.GetElementScaledJacobian(uv, cell, 0, 1) < 0) Array.Reverse(cell);
                 for (int k = 0; k < cell.Length; k++)
                 {
-                    if (!(QuadSmoothing.GetElementScaledJacobian(uv, cell, k, 1) >= 0.20) ||
+                    if (!(QuadSmoothing.GetElementScaledJacobian(uv, cell, k, 1) >= (IsPartial ? 0.05 : 0.20)) ||
                         !directed.Add((cell[k], cell[(k + 1) % cell.Length]))) return false;
                 }
             }
@@ -991,7 +1036,7 @@ namespace CaeMesh
             if (joined.All(cell => cell.Length == 4) && !Sweep(ref uv, ref joined, boundary.Count)) return false;
             int[] free = Enumerable.Range(boundary.Count, uv.Length - boundary.Count).ToArray();
             double quality = QuadSmoothing.SmoothRegion(uv, joined, free, 1, 12, 0.70);
-            if (_cutPoints.Count > 0 && mappedCells.Count < cells.Count)
+            if (!IsPartial && _cutPoints.Count > 0 && mappedCells.Count < cells.Count)
             {
                 double limit = quality >= 0.60 ? 5 : 4;
                 if (joined.Any(cell => EdgeRatio(uv, cell) > limit))
@@ -1005,7 +1050,14 @@ namespace CaeMesh
             // A narrow free junction may already be the limiting corner on the uncut face.
             // Compare against that mesh before transferring any nodes. Keep the usual floor
             // for the mapped children and reject pervasive distortion or long, thin cells.
-            if (!(quality >= 0.60))
+            if (IsPartial)
+            {
+                GmshBoundaryRows.PushIrregularNodesInward(_parent, uv, joined, boundary.Count);
+                RelaxJunctions(uv, joined, boundary.Count, Math.Min(0.60, QuadSmoothing.GetMinScaledJacobian(uv, joined, 1)),
+                               GmshBoundaryRows.MaxLayoutRatio);
+                if (!GmshBoundaryRows.IsBetterLayout(_parent, uv, joined)) return false;
+            }
+            else if (!(quality >= 0.60))
             {
                 if (_cutPoints.Count == 0 || !(quality >= 0.30) || joined.Any(cell => cell.Length != 4) ||
                     !(mappedMinimum >= 0.60) ||
@@ -1061,6 +1113,12 @@ namespace CaeMesh
                 double[] coordinates = nodes.SelectMany(n => xyz[n]).ToArray();
                 Gmsh.Model.GetParametrization(1, entry.Key, coordinates, out double[] parameters);
                 if (parameters.Length != nodes.Length || parameters.Any(t => double.IsInfinity(t) || double.IsNaN(t))) return false;
+                string type = Gmsh.Model.GetType(1, entry.Key);
+                if (type != "Line" && type != "Circle")
+                {
+                    Gmsh.Model.GetValue(1, entry.Key, parameters, out double[] exact);
+                    for (int k = 0; k < nodes.Length; k++) Array.Copy(exact, 3 * k, xyz[nodes[k]], 0, 3);
+                }
                 IntPtr[] ends = new IntPtr[2];
                 for (int k = 0; k < ends.Length; k++)
                 {

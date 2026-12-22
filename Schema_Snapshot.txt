@@ -1137,6 +1137,7 @@ F 2148.8 System.Boolean _hasUnequalRoundEdges
 F 2148.9 System.Boolean _hasSearchedTurns
 F 2148.10 #2148 BeforeRefinement
 F 2148.11 System.Int32 RefinementCount
+F 2148.12 System.Collections.Generic.Dictionary`2<System.Int32,System.Double[]> Stations
 T 2149 class CaeMesh.RingFace
 F 2149.0 System.Int32 _faceId
 F 2149.1 System.Int32[] _outerVertexNodeIds

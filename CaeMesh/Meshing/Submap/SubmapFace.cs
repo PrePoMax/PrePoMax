@@ -56,6 +56,8 @@ namespace CaeMesh
         // Only the first child of an optional, contiguous group carries its unsplit parent.
         [PmxKey(10)] internal SubmapFace BeforeRefinement;
         [PmxKey(11)] internal int RefinementCount;
+        // A region of a partial layout: the points of its vertices inside an edge of the face, by their negative ids
+        [PmxKey(12)] internal Dictionary<int, double[]> Stations;
         [NonSerialized] private bool _withoutArcStrips;
         /// <summary>
         /// How far from a right angle a corner a strip of rows ends at may lie, and from a straight one a vertex along

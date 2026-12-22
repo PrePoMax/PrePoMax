@@ -5535,6 +5535,8 @@ namespace CaeMesh
                 // One left without patches takes a less even grid whose turn two rows follow along an arc
                 gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
                     GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData, null, shellGmsh.TransfiniteAngleDeg)).ToArray();
+                // and one left without a grid too is split so that patches cover the most of it, the rest meshed freely
+                if (windowTolerance.HasValue) AddPartialPatchRegionsForGmsh(partNames, gmshData, windowTolerance.Value);
             }
             // So are the sources of a sweep
             if (sweepMesh != null && sweepMesh.BlockSourceSurfaceIds != null)
@@ -5638,16 +5640,7 @@ namespace CaeMesh
                                                               HashSet<int> faceTopologyIds,
                                                               double? arcStripAngleDeg = null)
         {
-            HashSet<int> foundFaceIds = new HashSet<int>();
-            if (gmshData.FreeFaceIds != null) foundFaceIds.UnionWith(gmshData.FreeFaceIds);
-            if (gmshData.PatchFaces != null) foundFaceIds.UnionWith(gmshData.PatchFaces.Select(f => f.FaceId));
-            if (gmshData.TransfiniteFaces != null) foundFaceIds.UnionWith(gmshData.TransfiniteFaces.Select(f => f.FaceId));
-            if (gmshData.SubmapFaces != null) foundFaceIds.UnionWith(gmshData.SubmapFaces.Select(f => f.FaceId));
-            if (gmshData.RingFaces != null) foundFaceIds.UnionWith(gmshData.RingFaces.Select(f => f.FaceId));
-            if (gmshData.TubeFaces != null) foundFaceIds.UnionWith(gmshData.TubeFaces.Select(f => f.FaceId));
-            if (gmshData.CapFaces != null) foundFaceIds.UnionWith(gmshData.CapFaces.Select(f => f.FaceId));
-            if (gmshData.LensFaces != null) foundFaceIds.UnionWith(gmshData.LensFaces.Select(f => f.FaceId));
-            if (gmshData.PatchRegions != null) foundFaceIds.UnionWith(gmshData.PatchRegions.Select(f => f.FaceId));
+            HashSet<int> foundFaceIds = GetFoundFaceIds(gmshData);
             List<SubmapFace> submapFaces = new List<SubmapFace>();
             foreach (var partName in partNames)
             {
@@ -5667,13 +5660,10 @@ namespace CaeMesh
             return submapFaces.ToArray();
         }
         /// <summary>
-        /// The faces of the shells that none of the detectors found a grid for and that are split into submapped patches
-        /// (PatchFaceDetector), with gmsh topology ids; where faceTopologyIds is given, those faces of any part.
+        /// The faces with gmsh topology ids that are set free or that a detector already found a mapping for.
         /// </summary>
-        private PatchFace[] GetPatchFacesForGmsh(string[] partNames, GmshData gmshData,
-                                                 HashSet<int> faceTopologyIds = null, double? windowTolerance = null)
+        private static HashSet<int> GetFoundFaceIds(GmshData gmshData)
         {
-            List<SubmapFace> regions = new List<SubmapFace>();
             HashSet<int> foundFaceIds = new HashSet<int>();
             if (gmshData.FreeFaceIds != null) foundFaceIds.UnionWith(gmshData.FreeFaceIds);
             if (gmshData.PatchFaces != null) foundFaceIds.UnionWith(gmshData.PatchFaces.Select(f => f.FaceId));
@@ -5684,6 +5674,42 @@ namespace CaeMesh
             if (gmshData.CapFaces != null) foundFaceIds.UnionWith(gmshData.CapFaces.Select(f => f.FaceId));
             if (gmshData.LensFaces != null) foundFaceIds.UnionWith(gmshData.LensFaces.Select(f => f.FaceId));
             if (gmshData.PatchRegions != null) foundFaceIds.UnionWith(gmshData.PatchRegions.Select(f => f.FaceId));
+            return foundFaceIds;
+        }
+        /// <summary>
+        /// Adds the regions of the plane faces of the shells that none of the detectors found a mapping for and that cuts
+        /// split so that patches cover the most of them (PatchNeckPartition.SplitPartly).
+        /// </summary>
+        private void AddPartialPatchRegionsForGmsh(string[] partNames, GmshData gmshData, double tolerance)
+        {
+            HashSet<int> foundFaceIds = GetFoundFaceIds(gmshData);
+            List<SubmapFace> regions = new List<SubmapFace>();
+            foreach (var partName in partNames)
+            {
+                BasePart part = _parts[partName];
+                VisualizationData vis = part.Visualization;
+                if (part.PartType != PartType.Shell || vis == null || vis.FaceTypes == null) continue;
+                for (int i = 0; i < vis.FaceCount && i < vis.FaceTypes.Length; i++)
+                {
+                    int id = GmshTopologyId(i, part.PartId);
+                    if (foundFaceIds.Contains(id) || vis.FaceTypes[i] != GeomFaceType.Plane) continue;
+                    SubmapFace[] pieces = PatchNeckPartition.SplitPartly(this, vis, i, id, tolerance,
+                                                                         edge => GmshTopologyId(edge, part.PartId));
+                    if (pieces != null) regions.AddRange(pieces);
+                }
+            }
+            if (regions.Count == 0) return;
+            gmshData.PatchRegions = (gmshData.PatchRegions ?? Array.Empty<SubmapFace>()).Concat(regions).ToArray();
+        }
+        /// <summary>
+        /// The faces of the shells that none of the detectors found a grid for and that are split into submapped patches
+        /// (PatchFaceDetector), with gmsh topology ids; where faceTopologyIds is given, those faces of any part.
+        /// </summary>
+        private PatchFace[] GetPatchFacesForGmsh(string[] partNames, GmshData gmshData,
+                                                 HashSet<int> faceTopologyIds = null, double? windowTolerance = null)
+        {
+            List<SubmapFace> regions = new List<SubmapFace>();
+            HashSet<int> foundFaceIds = GetFoundFaceIds(gmshData);
             List<PatchFace> patchFaces = new List<PatchFace>();
             foreach (var partName in partNames)
             {
