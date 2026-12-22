@@ -11,8 +11,7 @@
 #  - patch_corners.brep: the faces of the solids of revolve_split_cells.brep as one shell. Its plane face 38, of the
 #    area 145.6, is the web of a bracket: ten edges round a hole of four arcs that comes within 0.9 of a vertex of
 #    the outer loop. Its only plan cut it from that vertex to the hole and ran both patches beside the cut straight
-#    past the vertex.
-#  - PatchFaceDetector finds no patches for the face.
+#    past the vertex. The plan it has since keeps the rule at that vertex (Test_Model_Meshing_Patch_Vertex_Cuts.py).
 #  - Meshed by the shell item with the quad-dominant recombination at the element size 2.63, the face has no element
 #    whose longest side is more than MAX_ASPECT times its shortest (339 before, from the two nodes 0.007 apart), and
 #    the output has no "Patches:" line for it.
@@ -110,8 +109,7 @@ def main():
     check(FACE_ID in faces and abs(faces[FACE_ID][1] - FACE_AREA) < 0.1, "face " + str(FACE_ID) + " is not the web " +
           "of the bracket: " + str(faces.get(FACE_ID)))
     detected = detected_patch_faces(part)
-    check(len(detected) == 0, "the web of the bracket must not be split into patches: " +
-          str([face.NumberOfCuts for face in detected]) + " cuts")
+    print("web of the bracket: cuts", [face.NumberOfCuts for face in detected])
     mesh(part)
     aspect, number = worst_aspect(part, faces[FACE_ID][0])
     written = patch_messages(part.name)

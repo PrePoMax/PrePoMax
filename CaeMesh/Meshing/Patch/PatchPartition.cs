@@ -97,6 +97,7 @@ namespace CaeMesh
         private const double MaxNeckRatio = 0.5;
         private const int MaxNumOfNecks = 6;
         private const int MaxNumOfMoves = 32;
+        private const int MaxNumOfVertexCuts = 32;
         private const int MaxNumOfTrialGrids = 6;
         private const int MaxNumOfAssignments = 4000;
         private const int NumOfAnnulusDivisions = 48;
@@ -532,7 +533,7 @@ namespace CaeMesh
             if (cuts == null)
             {
                 _evaluationsAtStart = _evaluations.Count;
-                PatchSolution solution = Solve(graph, regions[0], 0);
+                PatchSolution solution = SolveByLevels(graph, regions[0], MaxDepth);
                 if (solution == null) return null;
                 cuts = solution.Cuts;
             }
@@ -574,7 +575,7 @@ namespace CaeMesh
                 double x = points.Average(point => point[0]) - line[0][0];
                 double y = points.Average(point => point[1]) - line[0][1];
                 if (line[1][0] * y - line[1][1] * x < 0) continue;
-                PatchSolution solution = Solve(halves, region, 1);
+                PatchSolution solution = SolveByLevels(halves, region, MaxDepth - 1);
                 if (solution == null) return null;
                 halfCuts.AddRange(solution.Cuts);
             }
@@ -597,18 +598,48 @@ namespace CaeMesh
                 return _evaluations.Count - _evaluationsAtStart > MaxNumOfEvaluations;
             }
         }
-        private PatchSolution Solve(PatchGraph graph, PatchRegion region, int depth)
+        /// <summary>
+        /// The best solution of a region of the fewest levels of cuts that give one, so that the regions a search may try
+        /// are not used up below the first cuts. Another level is searched while the solution is only fair or its
+        /// lattices turn along an edge, and the last level made it better.
+        /// </summary>
+        private PatchSolution SolveByLevels(PatchGraph graph, PatchRegion region, int maxNumOfLevels)
         {
+            PatchSolution best = null;
+            for (int numOfLevels = 1; numOfLevels <= maxNumOfLevels; numOfLevels++)
+            {
+                PatchSolution solution = Solve(graph, region, numOfLevels);
+                if (solution != null)
+                {
+                    if (best != null && !IsBetter(graph, solution, best)) break;
+                    best = solution;
+                    if (best.MinQuality >= GoodPatchQuality && best.NumOfEdgeTurns == 0) break;
+                }
+                if (IsOverBudget) break;
+            }
+            return best;
+        }
+        private static bool IsBetter(PatchGraph graph, PatchSolution solution, PatchSolution best)
+        {
+            return solution != best && GetBest(graph, new List<PatchSolution> { best, solution }) == solution;
+        }
+        /// <summary>
+        /// The best solution of a region of at most the given number of levels of cuts, each splitting the regions the
+        /// level before left; null when there is none.
+        /// </summary>
+        private PatchSolution Solve(PatchGraph graph, PatchRegion region, int numOfLevels)
+        {
+            string key = numOfLevels + " " + region.Key;
             PatchSolution best;
-            if (_solutions.TryGetValue(region.Key, out best)) return best;
+            if (_solutions.TryGetValue(key, out best)) return best;
             if (!_solving.Add(region.Key)) return null;
-            bool isWholeFace = depth == 0;
+            bool isWholeFace = graph.Cuts.Count == 0;
             PatchEvaluation direct = isWholeFace ? null : Evaluate(region);
             List<PatchSolution> candidates = new List<PatchSolution>();
             if (direct != null)
                 candidates.Add(new PatchSolution(new List<PatchCut>(), direct.MinQuality, direct.MeanQuality, region.Area,
                                                  GetNumOfEdgeTurns(region, direct)) { FlowCost = direct.FlowCost });
-            if (depth < MaxDepth && !(direct != null && direct.MinQuality >= GoodPatchQuality))
+            if (numOfLevels > 0 && !(direct != null && direct.MinQuality >= GoodPatchQuality))
             {
                 HashSet<string> otherKeys = new HashSet<string>(graph.GetRegions().Select(other => other.Key));
                 otherKeys.Remove(region.Key);
@@ -630,7 +661,7 @@ namespace CaeMesh
                     bool solved = true;
                     foreach (var part in parts)
                     {
-                        PatchSolution partSolution = Solve(next, part, depth + 1);
+                        PatchSolution partSolution = Solve(next, part, numOfLevels - 1);
                         if (partSolution == null)
                         {
                             solved = false;
@@ -651,7 +682,8 @@ namespace CaeMesh
             }
             best = GetBest(graph, candidates);
             _solving.Remove(region.Key);
-            _solutions[region.Key] = best;
+            // The region may have a solution that the search did not come to
+            if (best != null || !IsOverBudget) _solutions[key] = best;
             return best;
         }
         /// <summary>
@@ -701,9 +733,10 @@ namespace CaeMesh
         {
             List<List<PatchCut>> moves = new List<List<PatchCut>>();
             HashSet<string> keys = new HashSet<string>();
+            int maxNumOfMoves = MaxNumOfMoves;
             Action<List<PatchCut>> add = move =>
             {
-                if (move.Count == 0 || moves.Count >= MaxNumOfMoves) return;
+                if (move.Count == 0 || moves.Count >= maxNumOfMoves) return;
                 string key = string.Join("|", move.Select(cut => cut.ToString()).OrderBy(text => text));
                 if (keys.Add(key)) moves.Add(move);
             };
@@ -719,6 +752,8 @@ namespace CaeMesh
             AddTangentNormals(graph, region, add);
             foreach (var neck in necks)
                 if (neck.Count == 1) add(neck);
+            maxNumOfMoves = moves.Count + MaxNumOfVertexCuts;
+            AddVertexCuts(graph, region, add);
             return moves;
         }
         private void AddReflexCuts(PatchGraph graph, PatchRegion region, Action<List<PatchCut>> add)
