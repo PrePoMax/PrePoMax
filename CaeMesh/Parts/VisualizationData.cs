@@ -373,22 +373,60 @@ namespace CaeMesh
         // Methods                                                                                                                  
         public void ExtractVisualizationCellsFromElements3D(Dictionary<int, FeElement> elements, int[] elementIds)
         {
-            Dictionary<SortedIntKey, CellNeighbour> cellNeighboursOverCell = ExtractCellNeighboursOverCell(elements, elementIds);
-            //
-            List<int[]> visualizationCells = new List<int[]>();
-            List<int> visualizationCellsIds = new List<int>();
-            // Extract free faces
-            foreach (var entry in cellNeighboursOverCell)
+            Dictionary<Type, int[][]> localFaces = new Dictionary<Type, int[][]>();
+            Dictionary<SortedIntKey, (int ElementId, int FaceIndex)> faces = new Dictionary<SortedIntKey, (int, int)>();
+            int[][] buffers = new int[9][]; // Up to eight nodes per face
+            int freeFaceCount = 0;
+            foreach (int id in elementIds)
             {
-                if (entry.Value.Id2 == -1)
+                FeElement3D element = (FeElement3D)elements[id];
+                if (!localFaces.TryGetValue(element.GetType(), out int[][] indices))
                 {
-                    visualizationCells.Add(entry.Value.Cell1.ToArray());    // copy!
-                    visualizationCellsIds.Add(entry.Value.Id1);
+                    indices = GetLocalFaceIndices(element);
+                    localFaces.Add(element.GetType(), indices);
+                    // Most faces are shared by two elements. Allow another 10% for the boundary.
+                    if (localFaces.Count == 1) faces.EnsureCapacity((int)(elementIds.Length * 0.55 * indices.Length));
+                    foreach (int[] face in indices)
+                    {
+                        if (buffers[face.Length] == null) buffers[face.Length] = new int[face.Length];
+                    }
+                }
+                for (int i = 0; i < indices.Length; i++)
+                {
+                    int[] face = indices[i];
+                    int[] buffer = buffers[face.Length];
+                    for (int j = 0; j < face.Length; j++) buffer[j] = element.NodeIds[face[j]];
+                    SortedIntKey key = new SortedIntKey(buffer);
+                    ref var owner = ref CollectionsMarshal.GetValueRefOrAddDefault(faces, key, out bool exists);
+                    if (!exists)
+                    {
+                        owner = (id, i);
+                        freeFaceCount++;
+                    }
+                    else if (owner.FaceIndex >= 0)
+                    {
+                        // A shared face stays internal even if more than two elements meet here.
+                        owner.FaceIndex = -1;
+                        freeFaceCount--;
+                    }
                 }
             }
-            // Save
-            _cells = visualizationCells.ToArray();
-            _cellIds = visualizationCellsIds.ToArray();
+            // Materialize only free faces, in first encounter order and with the original VTK winding.
+            int[][] cells = new int[freeFaceCount][];
+            int[] cellIds = new int[freeFaceCount];
+            int count = 0;
+            foreach (var owner in faces.Values)
+            {
+                if (owner.FaceIndex < 0) continue;
+                FeElement element = elements[owner.ElementId];
+                int[] face = localFaces[element.GetType()][owner.FaceIndex];
+                int[] cell = new int[face.Length];
+                for (int j = 0; j < face.Length; j++) cell[j] = element.NodeIds[face[j]];
+                cells[count] = cell;
+                cellIds[count++] = owner.ElementId;
+            }
+            _cells = cells;
+            _cellIds = cellIds;
         }
         public void ExtractVisualizationCellsFromElements2D(Dictionary<int, FeElement> elements, int[] elementIds)
         {
@@ -411,26 +449,12 @@ namespace CaeMesh
             _cells = cells;
             _cellIds = cellIds;
         }
-        private static Dictionary<SortedIntKey, CellNeighbour> ExtractCellNeighboursOverCell(Dictionary<int, FeElement> elements,
-                                                                                  int[] elementIds)
+        private static int[][] GetLocalFaceIndices(FeElement3D element)
         {
-            Dictionary<SortedIntKey, CellNeighbour> cellNeighboursOverCell =
-                new Dictionary<SortedIntKey, CellNeighbour>(elementIds.Length * 6);
-            //
-            foreach (var id in elementIds)
-            {
-                foreach (int[] cell in ((FeElement3D)elements[id]).GetAllVtkCells())
-                {
-                    var key = new SortedIntKey(cell);
-                    //
-                    ref CellNeighbour neighbour = ref CollectionsMarshal.GetValueRefOrAddDefault(cellNeighboursOverCell, key,
-                                                                                               out bool exists);
-                    if (exists) neighbour.Id2 = id;
-                    else neighbour = new CellNeighbour(id, -1, cell);
-                }
-            }
-            //
-            return cellNeighboursOverCell;
+            // Ask the element for its VTK ordering once per type, using local indices instead of node ids.
+            FeElement copy = element.DeepCopy();
+            for (int i = 0; i < copy.NodeIds.Length; i++) copy.NodeIds[i] = i;
+            return copy.GetAllVtkCells();
         }
         //
         public void RenumberNodes(Dictionary<int, int> newIds)
