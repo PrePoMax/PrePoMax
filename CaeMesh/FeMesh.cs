@@ -1447,6 +1447,15 @@ namespace CaeMesh
                                           elNodes[7].Id, elNodes[8].Id, elNodes[9].Id };
                     parElement = new ParabolicTetraElement(entry.Key, nodeIds);
                 }
+                else if (linElement is LinearPyramidElement)
+                {
+                    nodeIds = new int[13];
+                    Array.Copy(linElement.NodeIds, nodeIds, 5);
+                    foreach (var edge in _pyramidEdgeMidNodeIndices)
+                        nodeIds[edge[2]] = GetOrCreateMidNode(nodes[nodeIds[edge[0]]], nodes[nodeIds[edge[1]]],
+                                                              ref midNodes, ref maxNodeId).Id;
+                    parElement = new ParabolicPyramidElement(entry.Key, nodeIds);
+                }
                 else throw new NotSupportedException();
                 //
                 parElement.PartId = linElement.PartId;
@@ -1454,10 +1463,30 @@ namespace CaeMesh
             }
             // Add nodes
             Dictionary<int, FeNode> nodesOut = new Dictionary<int, FeNode>(nodes);
-            foreach (var entry in midNodes) nodesOut.Add(entry.Value.Id, entry.Value);
+            foreach (var entry in midNodes) nodesOut[entry.Value.Id] = entry.Value;
             //
             nodes = nodesOut;
             elements = elementsOut;
+        }
+        /// <summary>
+        /// Makes the linear pyramids of a mesh of second order parabolic by the middle nodes of the elements beside them.
+        /// </summary>
+        public static void ConvertPyramidsToParabolic(ref Dictionary<int, FeNode> nodes, Dictionary<int, FeElement> elements)
+        {
+            Dictionary<int, FeElement> pyramids = elements.Where(entry => entry.Value is LinearPyramidElement)
+                                                          .ToDictionary(entry => entry.Key, entry => entry.Value);
+            if (pyramids.Count == 0) return;
+            //
+            Dictionary<(int, int), FeNode> midNodes = new Dictionary<(int, int), FeNode>();
+            foreach (var element in elements.Values.Where(FeElement.IsParabolic))
+            {
+                foreach (var edge in GetEdgeMidNodeIndices(element))
+                    midNodes[GetEdgeKey(element.NodeIds[edge[0]], element.NodeIds[edge[1]])] = nodes[element.NodeIds[edge[2]]];
+            }
+            if (midNodes.Count == 0) return;
+            //
+            LinearToParabolic(ref nodes, ref pyramids, -1, midNodes);
+            foreach (var entry in pyramids) elements[entry.Key] = entry.Value;
         }
         private static FeNode GetOrCreateMidNode(FeNode n1, FeNode n2, ref Dictionary<(int, int), FeNode> midNodes, ref int maxNodeId)
         {
@@ -5403,6 +5432,7 @@ namespace CaeMesh
                 gmshData.FreeFaceIds = faceMeshing.FreeFaceIds;
                 gmshData.TransfiniteFaceIdPattern = faceMeshing.TransfiniteFaceIdPattern;
                 gmshData.PyramidFaceIds = faceMeshing.PyramidFaceIds;
+                gmshData.TriangleFaceIds = faceMeshing.TriangleFaceIds;
             }
             // A shell is structured on the faces the one definition all meshers follow finds
             ShellGmsh shellGmsh = gmshData.GmshSetupItems?.OfType<ShellGmsh>().FirstOrDefault();

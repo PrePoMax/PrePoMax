@@ -123,7 +123,10 @@ swapping leaves an edge whose ring of elements does not close, which read unset 
 pyramid as the four tetrahedra its points span, which keeps the apex from being moved through the base. A pyramid is scaled by its own
 quadrilateral rather than by the coarser local mesh size, so that pyramids in an inside corner do not lean
 over one another, and a pyramid whose quadrilateral closes an angle sharper than a right one with another
-quadrilateral is lowered, so that the pyramid of the other face still fits. Its `BREP_COMPOUND` writes the
+quadrilateral is lowered, so that the pyramid of the other face still fits. The structured faces file of
+`BREP_MESH` may say for any face that it is meshed with quadrilaterals or with triangles only, whatever the rest
+of the mesh, and a solid gets a pyramid on every quadrilateral. Netgen has no pyramid of second order, so a
+second order mesh keeps its pyramids linear and PrePoMax completes them. Its `BREP_COMPOUND` writes the
 solid where parts overlap once - the general fuse lists it in the image of every part it lies in - and
 writes `<out.brep>.origins` beside the result, one line per solid listing every input solid it lies in,
 which is how a compound with a split part among its parts gathers its solids.

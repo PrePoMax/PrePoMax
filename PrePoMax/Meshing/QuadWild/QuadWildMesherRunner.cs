@@ -218,6 +218,7 @@ namespace PrePoMax
                 new FaceMeshingSettings(_controller.Model.Geometry,
                                         meshedPartNames.Select(name => _controller.Model.Geometry.Parts[name]).ToArray(),
                                         _controller.Model.Geometry.MeshSetupItems.Values);
+            faceMeshing.RefuseTriangles("QuadWild", meshedPartNames.Select(name => _controller.Model.Geometry.Parts[name]));
             if (faceMeshing.HasTransfiniteFaces && shellQuadWild.OldAlgorithm)
                 throw new CaeException("The old algorithm of QuadWild lays no structured grid, so it cannot mesh the " +
                                        "surfaces of " + part.Name + " set transfinite by a face meshing item.");

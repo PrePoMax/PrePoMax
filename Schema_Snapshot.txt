@@ -807,6 +807,7 @@ F 2098.36 System.Double[] LocalSizePointSizes
 F 2098.37 System.Collections.Generic.HashSet`1<System.Int32> FreeFaceIds
 F 2098.38 System.Collections.Generic.Dictionary`2<System.Int32,System.Int32> TransfiniteFaceIdPattern
 F 2098.39 System.Collections.Generic.HashSet`1<System.Int32> PyramidFaceIds
+F 2098.40 System.Collections.Generic.HashSet`1<System.Int32> TriangleFaceIds
 T 2099 class CaeMesh.GmshEdge
 F 2099.0 System.Int32 Id
 F 2099.1 System.Int32[] VertexIds
@@ -1232,7 +1233,7 @@ E 2158.3 member Right
 T 2159 class CaeMesh.FaceMeshing
 F 2159.0 #2157 _type
 F 2159.1 #2158 _trianglePattern
-F 2159.2 System.Boolean _combineToPyramids
+F 2159.2 #2172 _surfaceElements
 T 2170 enum CaeMesh.GmshBoundaryLayerEnum
 E 2170.0 member None
 E 2170.1 member Holes
@@ -1246,6 +1247,10 @@ E 2171.3 member Revolve
 E 2171.4 member Tetrahedral
 E 2171.5 member Free
 E 2171.6 member Other
+T 2172 enum CaeMesh.SurfaceElementsEnum
+E 2172.0 member ByMesher
+E 2172.1 member Pyramids
+E 2172.2 member Triangles
 T 3000 enum CaeModel.AmplitudeTimeSpanEnum
 E 3000.0 member StepTime
 E 3000.1 member TotalTime

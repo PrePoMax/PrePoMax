@@ -59,6 +59,8 @@ namespace CaeMesh
         [PmxKey(38)] public Dictionary<int, int> TransfiniteFaceIdPattern;
         // The transfinite faces whose triangles are combined to quadrilaterals with a pyramid on each of them
         [PmxKey(39)] public HashSet<int> PyramidFaceIds;
+        // The faces meshed by triangles only
+        [PmxKey(40)] public HashSet<int> TriangleFaceIds;
         // Sweep
         [PmxKey(15)] public HashSet<int>[] EdgeIdsBySweepLayer;
         [PmxKey(16)] public string QuadWildDirectory;

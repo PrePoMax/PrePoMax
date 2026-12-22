@@ -43,6 +43,23 @@ namespace CaeMesh
     }
 
     /// <summary>
+    /// The elements of the selected faces: those the mesher makes, quadrilaterals with a pyramid on each of them in a solid,
+    /// or triangles only.
+    /// </summary>
+    [PmxType(2172)]
+    public enum SurfaceElementsEnum
+    {
+        [StandardValue("ByMesher", DisplayName = "As the mesher sets")]
+        ByMesher,
+        //
+        [StandardValue("Pyramids", DisplayName = "Combined to pyramids")]
+        Pyramids,
+        //
+        [StandardValue("Triangles", DisplayName = "Triangles only")]
+        Triangles
+    }
+
+    /// <summary>
     /// Whether the selected faces are meshed by a structured grid or free, whatever the settings of the item that meshes
     /// their part. A face that cannot be meshed as asked refuses the meshing.
     /// </summary>
@@ -52,13 +69,13 @@ namespace CaeMesh
         // Variables
         [PmxKey(0)] private FaceMeshingTypeEnum _type;
         [PmxKey(1)] private TrianglePatternEnum _trianglePattern;
-        [PmxKey(2)] private bool _combineToPyramids;
+        [PmxKey(2)] private SurfaceElementsEnum _surfaceElements;
 
 
         // Properties
         public FaceMeshingTypeEnum Type { get { return _type; } set { _type = value; } }
         public TrianglePatternEnum TrianglePattern { get { return _trianglePattern; } set { _trianglePattern = value; } }
-        public bool CombineToPyramids { get { return _combineToPyramids; } set { _combineToPyramids = value; } }
+        public SurfaceElementsEnum SurfaceElements { get { return _surfaceElements; } set { _surfaceElements = value; } }
 
 
         // Constructors
@@ -74,7 +91,7 @@ namespace CaeMesh
             //
             _type = faceMeshing._type;
             _trianglePattern = faceMeshing._trianglePattern;
-            _combineToPyramids = faceMeshing._combineToPyramids;
+            _surfaceElements = faceMeshing._surfaceElements;
         }
 
 
@@ -85,7 +102,7 @@ namespace CaeMesh
             //
             _type = FaceMeshingTypeEnum.Transfinite;
             _trianglePattern = TrianglePatternEnum.AlternateLeft;
-            _combineToPyramids = false;
+            _surfaceElements = SurfaceElementsEnum.ByMesher;
         }
     }
 }

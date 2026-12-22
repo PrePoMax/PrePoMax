@@ -23,7 +23,7 @@ namespace CaeMesh
         // Variables
         private readonly Dictionary<int, FaceMeshing> _faceIdItem = new Dictionary<int, FaceMeshing>();
         private readonly HashSet<int> _undetectedFaceIds = new HashSet<int>();
-        private readonly HashSet<int> _pyramidFaceIds = new HashSet<int>();
+        private readonly Dictionary<int, SurfaceElementsEnum> _faceIdElements = new Dictionary<int, SurfaceElementsEnum>();
 
 
         // Properties
@@ -40,8 +40,9 @@ namespace CaeMesh
                                                    .Select(entry => entry.Key));
             }
         }
-        // Only the selected faces: the mesh is carried along a sweep, the pyramids stand where they were asked for
-        public HashSet<int> PyramidFaceIds { get { return new HashSet<int>(_pyramidFaceIds); } }
+        // Only the selected faces: the mesh is carried along a sweep, the elements are asked for where they were selected
+        public HashSet<int> PyramidFaceIds { get { return GetFaceIds(SurfaceElementsEnum.Pyramids); } }
+        public HashSet<int> TriangleFaceIds { get { return GetFaceIds(SurfaceElementsEnum.Triangles); } }
         public Dictionary<int, int> TransfiniteFaceIdPattern
         {
             get
@@ -82,15 +83,19 @@ namespace CaeMesh
 
 
         // Methods
+        private HashSet<int> GetFaceIds(SurfaceElementsEnum elements)
+        {
+            return new HashSet<int>(_faceIdElements.Where(entry => entry.Value == elements).Select(entry => entry.Key));
+        }
         private void Add(int faceId, FaceMeshing item, Dictionary<int, BasePart> partIdPart)
         {
             FaceMeshing other;
             if (_faceIdItem.TryGetValue(faceId, out other) &&
-                (!AskTheSame(other, item) || HasPyramids(other) != HasPyramids(item)))
+                (!AskTheSame(other, item) || other.SurfaceElements != item.SurfaceElements))
                 throw new CaeException("The mesh setup items " + other.Name + " and " + item.Name + " ask for different " +
                                        "meshes on " + GetFaceName(faceId, partIdPart) + ". Keep the surface in one of them.");
             _faceIdItem[faceId] = item;
-            if (HasPyramids(item)) _pyramidFaceIds.Add(faceId);
+            if (item.SurfaceElements != SurfaceElementsEnum.ByMesher) _faceIdElements[faceId] = item.SurfaceElements;
         }
         private static string GetFaceName(int faceId, Dictionary<int, BasePart> partIdPart)
         {
@@ -188,7 +193,7 @@ namespace CaeMesh
         }
         private static bool HasPyramids(FaceMeshing item)
         {
-            return item.Type == FaceMeshingTypeEnum.Transfinite && item.CombineToPyramids;
+            return item.Type == FaceMeshingTypeEnum.Transfinite && item.SurfaceElements == SurfaceElementsEnum.Pyramids;
         }
         /// <summary>
         /// Leaves the faces whose mesh is not decided by the detection of structured faces - the sides and the targets of
@@ -225,6 +230,31 @@ namespace CaeMesh
             FaceMeshing item;
             return _faceIdItem.TryGetValue(FeMesh.GmshTopologyId(faceId, part.PartId), out item) &&
                    item.Type == FaceMeshingTypeEnum.Transfinite;
+        }
+        /// <summary>
+        /// Whether a face is meshed with quadrilaterals by a mesher that makes them, or not, where nothing is asked of it.
+        /// </summary>
+        public bool HasQuads(int faceId, BasePart part, bool mesherQuads)
+        {
+            SurfaceElementsEnum elements;
+            if (!_faceIdElements.TryGetValue(FeMesh.GmshTopologyId(faceId, part.PartId), out elements)) return mesherQuads;
+            return elements == SurfaceElementsEnum.Pyramids;
+        }
+        /// <summary>
+        /// Refuses the triangles asked for on a face of the parts by a mesher that makes only quadrilaterals.
+        /// </summary>
+        public void RefuseTriangles(string mesherName, IEnumerable<BasePart> parts)
+        {
+            HashSet<int> faceIds = TriangleFaceIds;
+            if (faceIds.Count == 0) return;
+            throw new CaeException(GetTrianglesRefusal(GetFaceName(faceIds.Min(),
+                                                                   parts.ToDictionary(part => part.PartId, part => part)),
+                                                       mesherName + " meshes it with quadrilaterals"));
+        }
+        public static string GetTrianglesRefusal(string faceName, string reason)
+        {
+            return Char.ToUpper(faceName[0]) + faceName.Substring(1) + " cannot be meshed by triangles only, as its face " +
+                   "meshing item asks: " + reason + ". Mesh the part by Netgen or without the recombination of its mesher.";
         }
         public TrianglePatternEnum GetTrianglePattern(int faceId, BasePart part)
         {

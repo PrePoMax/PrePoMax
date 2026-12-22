@@ -58,9 +58,10 @@ namespace PrePoMax.Python.Journal
             {
                 arguments.Add("mesh_type=" + PythonValueFormatter.Text(faceMeshing.Type.ToString()));
                 bool isTransfinite = faceMeshing.Type == FaceMeshingTypeEnum.Transfinite;
-                if (isTransfinite && (replace || faceMeshing.CombineToPyramids))
-                    arguments.Add("combine_to_pyramids=" + PythonValueFormatter.Format(faceMeshing.CombineToPyramids));
-                if (isTransfinite && !faceMeshing.CombineToPyramids &&
+                if (replace || faceMeshing.SurfaceElements != SurfaceElementsEnum.ByMesher)
+                    arguments.Add("surface_elements=" +
+                                  PythonValueFormatter.Text(faceMeshing.SurfaceElements.ToString()));
+                if (isTransfinite && faceMeshing.SurfaceElements != SurfaceElementsEnum.Pyramids &&
                     (replace || faceMeshing.TrianglePattern != TrianglePatternEnum.AlternateLeft))
                     arguments.Add("triangle_pattern=" +
                                   PythonValueFormatter.Text(faceMeshing.TrianglePattern.ToString()));

@@ -76,8 +76,8 @@ items.add_face_meshing('%(face_free)s', pmx.create.selection_by_ids('geometry', 
 items.replace_face_meshing('%(face_free)s', mesh_type='Free')
 items.add_face_meshing('%(face_pattern)s', pmx.create.selection_by_ids('geometry', 'geometry_surfaces', 'surfaces',
                                                                        {box.id: [2, 3]}), triangle_pattern='Right')
-items.replace_face_meshing('%(face_pattern)s', combine_to_pyramids=True)
-items.replace_face_meshing('%(face_pattern)s', combine_to_pyramids=False, triangle_pattern='Right')
+items.replace_face_meshing('%(face_pattern)s', surface_elements='Pyramids')
+items.replace_face_meshing('%(face_pattern)s', surface_elements='Triangles', triangle_pattern='Right')
 steps = pmx.model.steps
 steps.add_heat_transfer('%(heat_transfer)s')
 steps.add_uncoupled_temp_disp('%(uncoupled)s', deltmx=5.0)

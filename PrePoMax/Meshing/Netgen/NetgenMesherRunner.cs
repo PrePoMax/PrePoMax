@@ -350,12 +350,10 @@ namespace PrePoMax
             FaceMeshingSettings faceMeshing =
                 new FaceMeshingSettings(_controller.Model.Geometry, parts,
                                         (meshSetupItems ?? _controller.Model.Geometry.MeshSetupItems).Values);
-            if (faceMeshing.PyramidFaceIds.Count > 0)
-                throw new CaeException("Netgen cannot combine the triangles of the surfaces of " + part.Name + " to pyramids, " +
-                                       "as a face meshing item asks. Mesh the part by a tetrahedral gmsh mesh setup item.");
+            bool setTriangles = meshingParameters.QuadDominated && faceMeshing.TriangleFaceIds.Count > 0;
             bool transfinite = meshingParameters.IsTransfiniteThreeSided || meshingParameters.TransfiniteFourSided ||
                                faceMeshing.HasTransfiniteFaces;
-            if (!transfinite && pinnedEdgeCounts.Count == 0) return null;
+            if (!transfinite && !setTriangles && pinnedEdgeCounts.Count == 0) return null;
             //
             if (!NetgenTransfiniteFile.Write(fileName, _controller.Model.Geometry, parts,
                                              meshingParameters.TransfiniteThreeSided,
@@ -367,6 +365,10 @@ namespace PrePoMax
                     throw new CaeException("The surfaces of the compound part " + part.Name + " cannot be matched to the " +
                                            "solids Netgen meshes, so Netgen cannot mesh the surfaces set transfinite by " +
                                            "a face meshing item. Mesh the part by another mesher.");
+                if (setTriangles)
+                    throw new CaeException("The surfaces of the compound part " + part.Name + " cannot be matched to the " +
+                                           "ones Netgen meshes, so Netgen cannot mesh the surfaces set to triangles by a " +
+                                           "face meshing item. Mesh the part without the quad-dominated mesh.");
                 if (pinnedEdgeCounts.Count > 0)
                     throw new CaeException("The edges of the compound part " + part.Name + " cannot be matched to the " +
                                            "solids Netgen meshes, so Netgen cannot keep the numbers of elements set on " +

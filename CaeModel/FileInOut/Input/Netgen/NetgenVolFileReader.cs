@@ -67,6 +67,8 @@ namespace FileInOut.Input
                 }
                 //
                 MergeEdgeElements(elements);
+                // Netgen has no pyramid of second order
+                FeMesh.ConvertPyramidsToParabolic(ref nodes, elements);
                 //
                 FeMesh mesh = new FeMesh(nodes, elements, MeshRepresentation.Mesh, null, null, convertToSecondOrder,
                                          ImportOptions.DetectEdges);
@@ -164,6 +166,9 @@ namespace FileInOut.Input
                 {
                     case 4:
                         element = GetLinearTetraElement(elementStartId, record);
+                        break;
+                    case 5:
+                        element = GetLinearPyramidElement(elementStartId, record);
                         break;
                     case 6:
                         element = GetLinearWedgeElement(elementStartId, record);
@@ -393,6 +398,20 @@ namespace FileInOut.Input
             nodes[3] = int.Parse(record[5]);
             //
             return new LinearTetraElement(id, partId, nodes);
+        }
+        static private LinearPyramidElement GetLinearPyramidElement(int id, string[] record)
+        {
+            int n = 5;
+            int partId = int.Parse(record[0]);
+            int[] nodes = new int[n];
+            //
+            nodes[0] = int.Parse(record[2]);
+            nodes[1] = int.Parse(record[5]);    // turn the base around
+            nodes[2] = int.Parse(record[4]);
+            nodes[3] = int.Parse(record[3]);
+            nodes[4] = int.Parse(record[6]);
+            //
+            return new LinearPyramidElement(id, partId, nodes);
         }
         static private LinearWedgeElement GetLinearWedgeElement(int id, string[] record)
         {

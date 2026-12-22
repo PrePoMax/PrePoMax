@@ -45,7 +45,13 @@ namespace PrePoMax.Forms
         public FaceMeshingTypeEnum Type
         {
             get { return _faceMeshing.Type; }
-            set { _faceMeshing.Type = value; UpdateVisibility(); }
+            set
+            {
+                _faceMeshing.Type = value;
+                if (value == FaceMeshingTypeEnum.Free && _faceMeshing.SurfaceElements == SurfaceElementsEnum.Pyramids)
+                    _faceMeshing.SurfaceElements = SurfaceElementsEnum.ByMesher;
+                UpdateVisibility();
+            }
         }
         //
         [CategoryAttribute("Surface mesh")]
@@ -61,15 +67,17 @@ namespace PrePoMax.Forms
         }
         //
         [CategoryAttribute("Surface mesh")]
-        [OrderedDisplayName(2, 10, "Combine to pyramids")]
-        [DescriptionAttribute("Select yes to combine the triangles of the surfaces to quadrilaterals and stand a pyramid on " +
-                              "each of them, with tetrahedra behind. It works on solid parts meshed by the Tetrahedral " +
-                              "gmsh item, and on the tetrahedral cells of a swept compound.")]
+        [OrderedDisplayName(2, 10, "Elements")]
+        [DescriptionAttribute("Select the elements of the surfaces. As the mesher sets keeps the elements of the mesher. " +
+                              "Combined to pyramids makes quadrilaterals with a pyramid on each of them and tetrahedra " +
+                              "behind, on solid parts meshed by the Netgen or the Tetrahedral gmsh item, and on the " +
+                              "tetrahedral cells of a swept compound. Triangles only turns the quadrilaterals of a " +
+                              "quad-dominated Netgen mesh off.")]
         [Id(3, 3)]
-        public bool CombineToPyramids
+        public SurfaceElementsEnum SurfaceElements
         {
-            get { return _faceMeshing.CombineToPyramids; }
-            set { _faceMeshing.CombineToPyramids = value; UpdateVisibility(); }
+            get { return _faceMeshing.SurfaceElements; }
+            set { _faceMeshing.SurfaceElements = value; UpdateVisibility(); }
         }
 
 
@@ -79,8 +87,6 @@ namespace PrePoMax.Forms
             _faceMeshing = faceMeshing;                                     // 1 command
             _dctd = ProviderInstaller.Install(this);                        // 2 command
             InitializeRegion();                                             // 3 command
-            //
-            _dctd.RenameBooleanPropertyToYesNo(nameof(CombineToPyramids));
             //
             UpdateVisibility();
         }
@@ -94,8 +100,10 @@ namespace PrePoMax.Forms
         public void UpdateVisibility()
         {
             bool transfinite = _faceMeshing.Type == FaceMeshingTypeEnum.Transfinite;
-            _dctd.GetProperty(nameof(TrianglePattern)).SetIsBrowsable(transfinite && !_faceMeshing.CombineToPyramids);
-            _dctd.GetProperty(nameof(CombineToPyramids)).SetIsBrowsable(transfinite);
+            _dctd.GetProperty(nameof(TrianglePattern)).SetIsBrowsable(transfinite &&
+                                                                        SurfaceElements != SurfaceElementsEnum.Pyramids);
+            foreach (var value in _dctd.GetProperty(nameof(SurfaceElements)).StatandardValues)
+                if (Equals(value.Value, SurfaceElementsEnum.Pyramids)) value.Visible = transfinite;
         }
     }
 }

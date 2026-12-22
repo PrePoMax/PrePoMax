@@ -17,8 +17,10 @@
 #  - the four triangle patterns lay the diagonals they name, the same by gmsh and by Netgen: on a rectangle started at
 #    each of its corners and turned over, a quarter of a cylinder, a polar triangle and all the faces of a box;
 #  - surfaces combined to pyramids hold a pyramid on every quadrilateral of their grid and the others only triangles,
-#    with nothing inverted: on a box in both orders and on a cell the sweep leaves to tetrahedra; Netgen, a
-#    shell and a solid with a structured mesh refuse them;
+#    with nothing inverted: on a box by gmsh and by Netgen in both orders, on both sides of the face two boxes meshed
+#    by Netgen share and on a cell the sweep leaves to tetrahedra; a shell and a solid with a structured mesh refuse them;
+#  - a surface set to triangles holds no quadrilateral on a quad-dominated Netgen shell, transfinite or free, and is
+#    refused by a recombined gmsh shell, by QuadWild and on a box of hexahedra;
 #  - the faces that cannot be meshed as asked are refused and the mesh there was is kept;
 #  - the item reads back and is replaced; Test_Journal_Mesh_Setup checks its journal.
 #
@@ -84,6 +86,15 @@ def mixed():
     OCC.Fragment(dimtags(3, [box(0, 0, 0, 10, 8, 6)]), dimtags(3, [bored]), None, None, True, True)
 
 
+def bored():
+    """Two boxes that two crossing bores each keep from being swept, which PrePoMax meshes by Netgen."""
+    pieces, _ = OCC.Fragment(dimtags(3, [box(0, 0, 6, 10, 8, 10), box(0, 0, -4, 10, 8, 10)]),
+                             dimtags(3, [box(0, 3, 8, 10, 2, 2), box(4, 0, 12, 2, 8, 2),
+                                         box(0, 3, 2, 10, 2, 2), box(4, 0, -2, 2, 8, 2)]), None, None, True, True)
+    volumes = sorted(set(t.Item2 for t in pieces if t.Item1 == 3), key=lambda volume: OCC.GetMass(3, volume, 0.0))
+    OCC.Remove(dimtags(3, volumes[:-2]), True)
+
+
 def stack():
     OCC.Fragment(dimtags(3, [box(0, 0, 0, 10, 8, 6)]), dimtags(3, [box(0, 0, 6, 10, 8, 6), box(0, 0, 12, 10, 8, 6)]),
                  None, None, True, True)
@@ -122,6 +133,7 @@ MODELS = {
     "ring": ring,
     "boxes": boxes,
     "mixed": mixed,
+    "bored": bored,
     "box": lambda: box(0, 0, 0, 10, 8, 6),
     "rectangle": lambda: face([(0, 0, 0), (8, 0, 0), (8, 4, 0), (0, 4, 0)]),
     "ell": lambda: face([(0, 0, 0), (12, 0, 0), (12, 5, 0), (5, 5, 0), (5, 12, 0), (0, 12, 0)]),
@@ -614,34 +626,93 @@ def check_pyramids(part_name, number, what):
         check(count_elements(part_name, shape, 0.15) == count, "%s has a poor %s" % (what, shape))
 
 
+def check_box_pyramids(solid, bottom, side, what):
+    generate_ok(solid, what + " with pyramids")
+    check(is_grid(solid.name, bottom) and is_grid(solid.name, side), what + " has a face with pyramids that is no grid")
+    number = count_cells(solid.name, bottom) + count_cells(solid.name, side)
+    check_pyramids(solid.name, number, what + " with pyramids")
+    items().replace_meshing_parameters("Size", second_order=True)
+    generate_ok(solid, what + " of second order with pyramids")
+    check_pyramids(solid.name, number, what + " of second order with pyramids")
+    items().replace_meshing_parameters("Size", second_order=False)
+    items().replace_face_meshing("Face", surface_elements="ByMesher")
+    generate_ok(solid, what + " without pyramids")
+    check(count_elements(solid.name, "Pyramid") == 0, what + " without pyramids has pyramids")
+    items().replace_face_meshing("Face", surface_elements="Pyramids")
+
+
+def test_netgen_compound(folder):
+    """Netgen stands pyramids on both sides of a face two solids share."""
+    open_model(folder, "bored")
+    compound = get_compound()
+    cells = get_cells(compound)
+    check(len(cells) == 2, "the bored boxes are %d cells" % len(cells))
+    shared = (2, 6.0)
+    items().add_meshing_parameters("Size", select_parts([compound]), relative_size=False, max_size=1.5, min_size=0.1,
+                                   second_order=False)
+    items().add_face_meshing("Face", select_faces(cells[0], [shared]), surface_elements="Pyramids")
+    generate_ok(compound, "the Netgen boxes with pyramids")
+    for cell in cells[:2]:
+        check_pyramids(cell.name, count_cells(cell.name, shared), "the Netgen boxes with pyramids")
+
+
+def count_shapes(part_name):
+    return [count_elements(part_name, shape) for shape in ["Quadrilateral", "Triangle"]]
+
+
+def test_triangles(folder):
+    """The quadrilaterals of a quad-dominated Netgen mesh are turned off surface by surface."""
+    open_model(folder, "rectangle")
+    shell = parts().first()
+    plane = (2, 0.0)
+    items().add_meshing_parameters("Size", select_parts([shell]), relative_size=False, max_size=1.0, min_size=0.1,
+                                   second_order=False)
+    items().add_face_meshing("Face", select_faces(shell, [plane]))
+    items().add_netgen_mesh("Mesher", select_parts([shell]), quad_dominated=True, transfinite_four_sided=False)
+    generate_ok(shell, "the quad-dominated rectangle")
+    check(count_shapes(shell.name)[1] == 0 and count_shapes(shell.name)[0] > 0, "the rectangle has no quadrilaterals")
+    for mesh_type in ["Transfinite", "Free"]:
+        items().replace_face_meshing("Face", mesh_type=mesh_type, surface_elements="Triangles")
+        generate_ok(shell, "the %s rectangle of triangles" % mesh_type)
+        quads, triangles = count_shapes(shell.name)
+        print("%s: %d quadrilaterals, %d triangles" % (mesh_type, quads, triangles))
+        check(quads == 0 and triangles > 0, "the %s rectangle is not of triangles only" % mesh_type)
+    items().remove(["Mesher"])
+    items().add_shell_gmsh("Mesher", select_parts([shell]), algorithm_recombine="None")
+    generate_ok(shell, "the gmsh rectangle of triangles")
+    items().replace_shell_gmsh("Mesher", algorithm_recombine="Blossom")
+    generate_refused(shell, [shell.name, "triangles", "recombines"], "triangles on a recombined gmsh shell")
+    items().remove(["Mesher"])
+    items().add_shell_quad_wild("Mesher", select_parts([shell]))
+    generate_refused(shell, [shell.name, "triangles", "QuadWild"], "triangles by QuadWild")
+    open_model(folder, "box")
+    solid = parts().first()
+    items().add_meshing_parameters("Size", select_parts([solid]), relative_size=False, max_size=1.5, min_size=0.1,
+                                   second_order=False)
+    items().add_face_meshing("Face", select_faces(solid, [(2, 0.0)]), surface_elements="Triangles")
+    generate_refused(solid, [solid.name, "triangles", "quadrilaterals"], "triangles on a box of hexahedra")
+    items().add_tetrahedral_gmsh("Mesher", select_parts([solid]))
+    generate_ok(solid, "triangles on a box of tetrahedra")
+
+
 def test_pyramids(folder):
     open_model(folder, "box")
     solid = parts().first()
     bottom, side = (2, 0.0), (0, 0.0)
     items().add_meshing_parameters("Size", select_parts([solid]), relative_size=False, max_size=1.5, min_size=0.1,
                                    second_order=False)
-    items().add_face_meshing("Face", select_faces(solid, [bottom, side]), combine_to_pyramids=True)
-    check(dict(items()["Face"].get_settings()) == {"mesh_type": "Transfinite", "combine_to_pyramids": True},
+    items().add_face_meshing("Face", select_faces(solid, [bottom, side]), surface_elements="Pyramids")
+    check(dict(items()["Face"].get_settings()) == {"mesh_type": "Transfinite", "surface_elements": "Pyramids"},
           "the settings with pyramids are " + str(dict(items()["Face"].get_settings())))
     generate_refused(solid, [solid.name, "pyramids", "structured"], "pyramids on the box meshed by default")
     items().add_sweep_mesh("Mesher", select_faces(solid, [bottom]))
     generate_refused(solid, [solid.name, "pyramids", "structured"], "pyramids on the swept box")
     items().remove(["Mesher"])
-    items().add_netgen_mesh("Mesher", select_parts([solid]))
-    generate_refused(solid, [solid.name, "pyramids", "gmsh"], "pyramids by Netgen")
+    items().add_netgen_mesh("Mesher", select_parts([solid]), transfinite_four_sided=False)
+    check_box_pyramids(solid, bottom, side, "the Netgen box")
     items().remove(["Mesher"])
     items().add_tetrahedral_gmsh("Mesher", select_parts([solid]), transfinite_four_sided=False)
-    generate_ok(solid, "the box with pyramids")
-    check(is_grid(solid.name, bottom) and is_grid(solid.name, side), "a face with pyramids is no grid")
-    number = count_cells(solid.name, bottom) + count_cells(solid.name, side)
-    check_pyramids(solid.name, number, "the box with pyramids")
-    items().replace_meshing_parameters("Size", second_order=True)
-    generate_ok(solid, "the second order box with pyramids")
-    check_pyramids(solid.name, number, "the second order box with pyramids")
-    items().replace_meshing_parameters("Size", second_order=False)
-    items().replace_face_meshing("Face", combine_to_pyramids=False)
-    generate_ok(solid, "the box without pyramids")
-    check(count_elements(solid.name, "Pyramid") == 0, "the box without pyramids has pyramids")
+    check_box_pyramids(solid, bottom, side, "the gmsh box")
     # The top of a cell the sweep leaves to tetrahedra gets pyramids beside those on the face shared with the swept cell
     open_model(folder, "mixed")
     compound = get_compound()
@@ -653,7 +724,7 @@ def test_pyramids(folder):
     generate_ok(compound, "the mixed boxes")
     base = count_elements(upper.name, "Pyramid")
     check(base > 0, "the upper box is not left to tetrahedra")
-    items().add_face_meshing("Face", select_faces(upper, [top]), combine_to_pyramids=True)
+    items().add_face_meshing("Face", select_faces(upper, [top]), surface_elements="Pyramids")
     generate_ok(compound, "the mixed boxes with pyramids")
     check(is_grid(upper.name, top), "the top with pyramids is no grid")
     check_pyramids(upper.name, base + count_cells(upper.name, top), "the mixed boxes with pyramids")
@@ -668,19 +739,19 @@ def test_item(folder):
     item = items().add_face_meshing("Face", select_faces(shell, [(2, 0.0)]))
     check(item.item_type == "face_meshing", "item_type is " + item.item_type)
     check(dict(item.get_settings()) == {"mesh_type": "Transfinite", "triangle_pattern": "AlternateLeft",
-                                        "combine_to_pyramids": False},
+                                        "surface_elements": "ByMesher"},
           "the default settings are " + str(dict(item.get_settings())))
     items().replace_face_meshing("Face", name="Face_2", triangle_pattern="Right")
     item = items().replace_face_meshing("Face_2", mesh_type="Free")
-    check(dict(item.get_settings()) == {"mesh_type": "Free"},
+    check(dict(item.get_settings()) == {"mesh_type": "Free", "surface_elements": "ByMesher"},
           "the settings of a free item are " + str(dict(item.get_settings())))
     for call in [lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), mesh_type="Free",
                                                   triangle_pattern="Left"),
                  lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), mesh_type="Free",
-                                                  combine_to_pyramids=True),
+                                                  surface_elements="Pyramids"),
                  lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), triangle_pattern="Left",
-                                                  combine_to_pyramids=True),
-                 lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), combine_to_pyramids=True),
+                                                  surface_elements="Pyramids"),
+                 lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), surface_elements="Pyramids"),
                  lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), mesh_type="Submapped"),
                  lambda: items().add_face_meshing("Bad", select_parts([shell]))]:
         try:
@@ -693,13 +764,13 @@ def test_item(folder):
     items().replace_face_meshing("Face_2", mesh_type="Transfinite", triangle_pattern="Left")
     item = items()["Face_2"]
     check(dict(item.get_settings()) == {"mesh_type": "Transfinite", "triangle_pattern": "Left",
-                                        "combine_to_pyramids": False},
+                                        "surface_elements": "ByMesher"},
           "the replaced settings are " + str(dict(item.get_settings())))
 
 
 folder = tempfile.mkdtemp(prefix="pytest_face_control_")
 try:
-    for test in [test_item, test_rectangle, test_patterns, test_ell, test_solids, test_pyramids, test_block, test_sweep_line]:
+    for test in [test_item, test_rectangle, test_patterns, test_ell, test_solids, test_pyramids, test_netgen_compound, test_triangles, test_block, test_sweep_line]:
         print("==== " + test.__name__)
         test(folder)
 finally:

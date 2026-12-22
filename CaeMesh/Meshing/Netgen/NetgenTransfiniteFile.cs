@@ -21,7 +21,8 @@ namespace CaeMesh
     /// every face as chains of edges in loop order, the numbers of elements the user set on edges and the names its
     /// messages use. A polar three-sided face names the side that starts at its collapsed corner, and a face set
     /// transfinite its triangle pattern, counted from its first or its collapsed corner as gmsh counts it. Netgen then
-    /// detects no structured faces of its own.
+    /// detects no structured faces of its own. A face, structured or not, whose elements a face meshing item sets says
+    /// whether they are quadrilaterals or triangles.
     /// </summary>
     public static class NetgenTransfiniteFile
     {
@@ -93,7 +94,8 @@ namespace CaeMesh
                     int faceKernelId = faceKernelIds[FeMesh.GmshTopologyId(face.FaceId, part.PartId)];
                     faceNames[faceKernelId] = "surface " + (face.FaceId + 1) + " of " + part.Name;
                     string pattern = "";
-                    if (!quads && faceMeshing != null && faceMeshing.IsTransfinite(face.FaceId, part))
+                    if (faceMeshing != null && faceMeshing.IsTransfinite(face.FaceId, part) &&
+                        !faceMeshing.HasQuads(face.FaceId, part, quads))
                     {
                         TrianglePatternEnum trianglePattern = faceMeshing.GetTrianglePattern(face.FaceId, part);
                         if (face.NumberOfSides == 4 || polarCornerIndex >= 0) pattern = " pattern " + trianglePattern;
@@ -157,6 +159,14 @@ namespace CaeMesh
             {
                 if (!pinnedCounts.TryGetValue(entry.Key, out count)) count = 0;
                 sb.AppendLine("edge " + entry.Key + " " + count + " " + entry.Value);
+            }
+            if (faceMeshing != null)
+            {
+                foreach (var entry in faceMeshing.PyramidFaceIds.Select(id => new { Id = id, Elements = "quads" })
+                                      .Concat(faceMeshing.TriangleFaceIds.Select(id => new { Id = id, Elements = "triangles" }))
+                                      .Where(entry => faceKernelIds.ContainsKey(entry.Id))
+                                      .GroupBy(entry => faceKernelIds[entry.Id]).OrderBy(group => group.Key))
+                    sb.AppendLine("elements " + entry.Key + " " + entry.First().Elements);
             }
             System.IO.File.WriteAllText(fileName, sb.ToString());
             return true;
