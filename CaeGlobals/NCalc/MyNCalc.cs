@@ -192,8 +192,7 @@ namespace CaeGlobals
             //
             try
             {
-                logicalExpression = LogicalExpressionFactory.Create(expression, _configuration.Parsing,
-                                                                    CultureInfo.InvariantCulture);
+                logicalExpression = ParseExpression(expression);
                 logicalExpression.Accept(new IntegerToDoubleVisitor());
             }
             catch (Exception ex)
@@ -204,6 +203,20 @@ namespace CaeGlobals
             if (_logicalExpressions.Count >= _maxNumberOfLogicalExpressions) _logicalExpressions.Clear();
             _logicalExpressions[expression] = logicalExpression;
             return logicalExpression;
+        }
+        static private LogicalExpression ParseExpression(string expression)
+        {
+            string powerExpression = EquationPower.Convert(expression);
+            try
+            {
+                return LogicalExpressionFactory.Create(powerExpression, _configuration.Parsing, CultureInfo.InvariantCulture);
+            }
+            catch when (powerExpression != expression)
+            {
+                // The position in the error must be the position in the equation of the user
+                LogicalExpressionFactory.Create(expression, _configuration.Parsing, CultureInfo.InvariantCulture);
+                throw;
+            }
         }
         static private object Evaluate(Expression e)
         {
