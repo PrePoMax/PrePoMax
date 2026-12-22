@@ -40,17 +40,6 @@ namespace PrePoMax.Forms
                 else _transfiniteMesh.AlgorithmRecombine = GmshAlgorithmRecombineEnum.None;
             }
         }
-        //
-        [CategoryAttribute("Experimental for pyramids")]
-        [OrderedDisplayName(0, 10, "Allow pyramid elements")]
-        [DescriptionAttribute("Select yes to allow the creation of pyramid elements.")]
-        [Id(1, 5)]
-        public bool AllowPrismElements
-        {
-            get { return _transfiniteMesh.AllowPyramidElements; }
-            set { _transfiniteMesh.AllowPyramidElements = value; }
-        }
-        //
 
 
         // Constructors                                                                                                             
@@ -60,7 +49,6 @@ namespace PrePoMax.Forms
             SetBase(_transfiniteMesh);
             //
             _dctd.RenameBooleanPropertyToYesNo(nameof(Recombine));
-            _dctd.RenameBooleanPropertyToYesNo(nameof(AllowPrismElements));
             //
             _dctd.GetProperty(nameof(AlgorithmMesh2D)).SetIsBrowsable(false);
             _dctd.GetProperty(nameof(AlgorithmMesh3D)).SetIsBrowsable(false);
@@ -69,6 +57,7 @@ namespace PrePoMax.Forms
             _dctd.GetProperty(nameof(RecombineMinQuality)).SetIsBrowsable(false);
             _dctd.GetProperty(nameof(TransfiniteFourSided)).SetIsBrowsable(false);
             _dctd.GetProperty(nameof(TransfiniteSubmapped)).SetIsBrowsable(false);
+            _dctd.GetProperty(nameof(TransfiniteMinAngleDeg)).SetIsBrowsable(false);
             //
             _dctd.GetProperty(nameof(OptimizeFirstOrderShell)).SetIsBrowsable(false);
             _dctd.GetProperty(nameof(OptimizeFirstOrderSolid)).SetIsBrowsable(false);
@@ -79,6 +68,15 @@ namespace PrePoMax.Forms
             _dctd.GetProperty(nameof(NumberOfElements)).SetIsBrowsable(false);
             _dctd.GetProperty(nameof(NormalizedLayerSizes)).SetIsBrowsable(false);
             _dctd.GetProperty(nameof(NumOfElementsPerLayer)).SetIsBrowsable(false);
+            //
+            CustomPropertyDescriptor threeSided = _dctd.GetProperty(nameof(TransfiniteThreeSided));
+            threeSided.SetDescription("Select how the 3-sided model faces are meshed with a structured grid: Polar collapses " +
+                                      "one corner, with triangles there and arcs around it as a revolution about it would " +
+                                      "make; Mapped meshes three blocks of quads around one inner node.");
+            foreach (StandardValueAttribute standardValue in threeSided.StatandardValues)
+            {
+                if (standardValue.Value.Equals(TransfiniteThreeSidedEnum.No)) standardValue.Visible = false;
+            }
             //
             UpdateVisibility();
         }

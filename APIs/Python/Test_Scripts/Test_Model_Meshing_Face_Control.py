@@ -19,6 +19,8 @@
 #  - surfaces combined to pyramids hold a pyramid on every quadrilateral of their grid and the others only triangles,
 #    with nothing inverted: on a box by gmsh and by Netgen in both orders, on both sides of the face two boxes meshed
 #    by Netgen share and on a cell the sweep leaves to tetrahedra; a shell and a solid with a structured mesh refuse them;
+#  - the transfinite mesh of a box under a box that is no block holds hexahedra in the first and tetrahedra in the other,
+#    with a pyramid on every quadrilateral they share when it recombines, and is refused on the other alone;
 #  - a surface set to triangles holds no quadrilateral on a quad-dominated Netgen shell, transfinite or free, and is
 #    refused by a recombined gmsh shell, by QuadWild and on a box of hexahedra;
 #  - the faces that cannot be meshed as asked are refused and the mesh there was is kept;
@@ -735,6 +737,38 @@ def test_pyramids(folder):
     check_pyramids(upper.name, base, "the mixed boxes with pyramids on the shared face")
 
 
+def test_transfinite_mixed(folder):
+    """One selected cell has to be a block; the others are filled by tetrahedra, which the output window says."""
+    open_model(folder, "mixed")
+    compound = get_compound()
+    cells = get_cells(compound)
+    upper = [cell for cell in cells if has_face(cell, (2, 16.0))][0]
+    lower = [cell for cell in cells if cell.name != upper.name][0]
+    shared = (2, 6.0)
+    items().add_meshing_parameters("Size", select_parts([compound]), relative_size=False, max_size=1.5, min_size=0.1,
+                                   second_order=False)
+    try:
+        items().add_transfinite_mesh("Mesher", select_parts([upper]))
+    except Exception as ex:
+        check("5 or 6 faces" in str(ex) and upper.name in str(ex), "the cell that is no block was refused by: " + str(ex))
+    else:
+        raise Exception("TEST FAILED: a transfinite mesh without a block was taken")
+    check("Mesher" not in list(items().get_names()), "the refused transfinite mesh was recorded")
+    items().add_transfinite_mesh("Mesher", select_parts(cells))
+    generate_ok(compound, "the transfinite mixed boxes")
+    check(set(len(ids) for ids in elements_of(pmx.model.parts[lower.name])) == {8}, "the block is not all hexahedra")
+    check(set(len(ids) for ids in elements_of(pmx.model.parts[upper.name])) == {4, 5},
+          "the cell that is no block is not all tetrahedra and pyramids")
+    # gmsh fills the cell and leaves a few flat tetrahedra, so their quality is not checked as that of a Netgen fill
+    pyramids = count_elements(upper.name, "Pyramid")
+    check(pyramids == count_cells(lower.name, shared), "the transfinite mixed boxes have " + str(pyramids) + " pyramids")
+    check(len(list(pmx.model.parts[upper.name].get_inverted_element_ids())) == 0, "a cell filled behind a block is inverted")
+    items().replace_transfinite_mesh("Mesher", recombine=False)
+    generate_ok(compound, "the transfinite mixed boxes of tetrahedra")
+    for cell in cells:
+        check(set(len(ids) for ids in elements_of(pmx.model.parts[cell.name])) == {4}, cell.name + " is not all tetrahedra")
+
+
 def test_item(folder):
     open_model(folder, "rectangle")
     shell = parts().first()
@@ -772,7 +806,7 @@ def test_item(folder):
 
 folder = tempfile.mkdtemp(prefix="pytest_face_control_")
 try:
-    for test in [test_item, test_rectangle, test_patterns, test_ell, test_solids, test_pyramids, test_netgen_compound, test_triangles, test_block, test_sweep_line]:
+    for test in [test_item, test_rectangle, test_patterns, test_ell, test_solids, test_pyramids, test_transfinite_mixed, test_netgen_compound, test_triangles, test_block, test_sweep_line]:
         print("==== " + test.__name__)
         test(folder)
 finally:

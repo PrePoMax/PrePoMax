@@ -6830,6 +6830,7 @@ namespace CaeMesh
                                               transfiniteAngleDeg);
             // The sources of a sweep are structured on the faces the one definition all meshers follow finds
             if (_sweepBlocks != null) SetStructuredSweepSources(surfaceIdSurface, surfaceIdsWithInternalCurves);
+            if (transfiniteVolume && !_gmshData.Preview) ReportTetrahedralVolumes(volumeIdVolume, recombine);
             // The caps of a five-faced volume mapped are meshed as three blocks of quads, and the volume by hexahedra
             if (transfiniteVolume && recombine && _transfiniteThreeSided == TransfiniteThreeSidedEnum.Mapped)
                 SetThreeBlockPrisms(surfaceIdSurface, volumeIdVolume, edgeIdEdge);
@@ -7041,6 +7042,19 @@ namespace CaeMesh
             {
                 if (entry.Value.Transfinite) Gmsh.Model.Mesh.SetTransfiniteVolume(entry.Key);
                 //Gmsh.Mesh.SetOutwardOrientation(volumeDimTag.Item2);
+            }
+        }
+        /// <summary>
+        /// Names the volumes of a transfinite mesh that are not structured.
+        /// </summary>
+        private void ReportTetrahedralVolumes(Dictionary<int, GmshVolume> volumeIdVolume, bool recombine)
+        {
+            bool pyramids = recombine && volumeIdVolume.Values.Any(volume => volume.Transfinite);
+            foreach (var volume in volumeIdVolume.Values.Where(volume => !volume.Transfinite).OrderBy(volume => volume.Id))
+            {
+                _writeOutput?.Invoke("Transfinite: " + GetVolumePartName(volume.Id) + " is meshed by tetrahedra - it is not a " +
+                                     "block with five or six 3-sided and 4-sided faces." +
+                                     (pyramids ? " Pyramids join it to the hexahedra it touches." : ""));
             }
         }
         /// <summary>

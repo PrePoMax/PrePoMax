@@ -15,6 +15,12 @@
 
 import os
 import sys
+import clr
+clr.AddReference("CaeGlobals")
+clr.AddReference("CaeMesh")
+from CaeGlobals import ObjectSerializer
+from CaeMesh import TransfiniteMesh, TransfiniteThreeSidedEnum
+from System.IO import MemoryStream
 
 MODELS = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "Models")
 PREFIX = "PyTest_Coverage_"
@@ -256,19 +262,39 @@ def test_gmsh_items(items, selection, shell_selection, box_selection):
           "an unused transfinite angle must be refused naming the transfinite settings: " + str(message))
     check(settings(items, PREFIX + "Shell") == values, "a refused replace changed the shell item")
     #
-    items.add_transfinite_mesh(PREFIX + "Transfinite", box_selection, recombine=True,
-                               allow_pyramid_elements=True)
-    items.replace_transfinite_mesh(PREFIX + "Transfinite", transfinite_min_angle_deg=70.0)
+    items.add_transfinite_mesh(PREFIX + "Transfinite", box_selection, recombine=True)
+    items.replace_transfinite_mesh(PREFIX + "Transfinite", transfinite_three_sided="Polar")
     values = settings(items, PREFIX + "Transfinite")
     check(values["recombine"] is True and "algorithm_recombine" not in values,
           "the omitted recombine switch was not kept, or not read back as the switch: " + str(values))
-    check(values["transfinite_min_angle_deg"] == 70.0, "the transfinite angle was not replaced")
-    check(values["allow_pyramid_elements"] is True, "the omitted pyramid element switch was not kept")
+    check(values["transfinite_three_sided"] == "Polar", "the 3-sided setting was not replaced")
+    check("transfinite_min_angle_deg" not in values, "a transfinite item read back an angle: " + str(values))
     # The read back switch goes straight back into the replace
     items.replace_transfinite_mesh(PREFIX + "Transfinite", recombine=values["recombine"],
-                                   transfinite_min_angle_deg=values["transfinite_min_angle_deg"],
-                                   allow_pyramid_elements=values["allow_pyramid_elements"])
+                                   transfinite_three_sided=values["transfinite_three_sided"])
     check(settings(items, PREFIX + "Transfinite")["recombine"] is True, "the read back switch did not round trip")
+    # Its volumes are structured whatever their angles, and not at all without the 3-sided faces, and whether cells
+    # that are no blocks may be selected is not asked
+    for arguments, names in [({"allow_pyramid_elements": True}, ["allow_pyramid_elements"]),
+                             ({"transfinite_min_angle_deg": 60.0}, ["transfinite_min_angle_deg"]),
+                             ({"transfinite_three_sided": "No"}, ["'transfinite_three_sided'", "'Mapped'", "'Polar'"])]:
+        for method, name in [(items.replace_transfinite_mesh, "Transfinite"), (items.add_transfinite_mesh, "Refused")]:
+            targets = [PREFIX + name] + ([box_selection] if name == "Refused" else [])
+            message = raised_message(lambda: method(*targets, **arguments))
+            check(message is not None and all(text in message for text in names),
+                  "a transfinite item took " + str(arguments) + ": " + str(message))
+    check(settings(items, PREFIX + "Transfinite") == values, "a refused replace changed the transfinite item")
+    check(PREFIX + "Refused" not in list(items.get_names()), "a refused transfinite item was added")
+    # An item stored with No is read as Mapped, and one stored with Polar as it was
+    for stored, read in [("No", "Mapped"), ("Polar", "Polar")]:
+        item = TransfiniteMesh("Stored")
+        item.TransfiniteThreeSided = getattr(TransfiniteThreeSidedEnum, stored)
+        stream = MemoryStream()
+        ObjectSerializer.Default.Serialize(stream, item)
+        stream.Position = 0
+        item = ObjectSerializer.Default.Deserialize(stream)
+        check(str(item.TransfiniteThreeSided) == read, "a transfinite item stored with " + stored + " was read with " +
+              str(item.TransfiniteThreeSided))
 
 
 def test_derived_arguments(items, selection):

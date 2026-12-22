@@ -56,7 +56,7 @@ items = pmx.model.mesh.setup_items
 items.add_tetrahedral_gmsh('%(tetrahedral)s', cylinder_selection, algorithm_recombine='Blossom',
                            recombine_min_quality=0.2, transfinite_four_sided=True, transfinite_min_angle_deg=30.0,
                            optimize_high_order='HighOrder')
-items.add_transfinite_mesh('%(transfinite)s', box_selection, recombine=True, transfinite_min_angle_deg=70.0)
+items.add_transfinite_mesh('%(transfinite)s', box_selection, recombine=True, transfinite_three_sided='Polar')
 items.add_transfinite_mesh('%(transfinite_off)s', box_selection, recombine=False)
 items.add_sweep_mesh('%(sweep)s', pmx.create.selection_by_ids('geometry', 'geometry_surfaces', 'surfaces',
                                                              {box.id: [5]}),
@@ -89,7 +89,7 @@ steps.replace_coupled_temp_disp('%(coupled)s', deltmx=float('inf'))
        "shell_model": os.path.join(MODELS, SHELL_MODEL)}
 CHECKED = [(TETRAHEDRAL, ["algorithm_recombine", "recombine_min_quality", "transfinite_four_sided",
                           "transfinite_min_angle_deg", "optimize_high_order"]),
-           (TRANSFINITE, ["recombine", "transfinite_min_angle_deg"]),
+           (TRANSFINITE, ["recombine", "transfinite_three_sided"]),
            (TRANSFINITE_OFF, ["recombine"]),
            (SWEEP, ["algorithm_2d", "algorithm_recombine", "recombine_min_quality", "optimize_first_order_shell",
                     "transfinite_four_sided", "transfinite_submapped", "transfinite_min_angle_deg"]),
