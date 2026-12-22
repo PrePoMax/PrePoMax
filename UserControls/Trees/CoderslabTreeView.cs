@@ -208,6 +208,7 @@ namespace UserControls
                     base.WndProc(ref m);
                     //
                     // The drop indicator is painted over the tree, so it is restored after every repaint.
+                    if (m.Msg == WM_PAINT && _lineToChildrenImageKey != null) DrawLinesToChildren();
                     if (m.Msg == WM_PAINT && _dropInsertionLineNode != null) DrawDropInsertionLine();
                     if (m.Msg == 277 || m.Msg == 276) OnAfterScroll();
                     if (m.Msg == WM_REFLECT_NOTIFY || TreeViewLabelEditHooks.Pending) TreeViewLabelEditHooks.Update(this);
@@ -229,6 +230,44 @@ namespace UserControls
             return new Point(
                 GetScrollPos((int)this.Handle, ScrollBarHorizontal),
                 GetScrollPos((int)this.Handle, ScrollBarVertical));
+        }
+        // Line to children
+        private string _lineToChildrenImageKey;
+        public string LineToChildrenImageKey
+        {
+            get { return _lineToChildrenImageKey; }
+            set { _lineToChildrenImageKey = value; Invalidate(); }
+        }
+        private void DrawLinesToChildren()
+        {
+            if (ImageList == null) return;
+            //
+            int imageSize = ImageList.ImageSize.Height;
+            int indent = Indent;
+            int column = indent - indent / 2 - 2;
+            int clientHeight = ClientSize.Height;
+            //
+            using (Graphics graphics = CreateGraphics())
+            using (SolidBrush brush = new SolidBrush(Color.FromArgb(102, 102, 102)))
+            {
+                TreeNode node = TopNode;
+                while (node != null)
+                {
+                    Rectangle bounds = node.Bounds;
+                    if (bounds.Top >= clientHeight) break;
+                    //
+                    if (node.IsExpanded && node.Nodes.Count > 0 && node.ImageKey == _lineToChildrenImageKey)
+                    {
+                        int x = bounds.Left - 3 - imageSize + column;
+                        int imageBottom = bounds.Top + (bounds.Height - imageSize) / 2 + imageSize;
+                        for (int y = imageBottom; y < bounds.Bottom; y++)
+                        {
+                            if ((y - bounds.Top) % 2 == 0) graphics.FillRectangle(brush, x, y, 1, 1);
+                        }
+                    }
+                    node = node.NextVisibleNode;
+                }
+            }
         }
         // Drag and drop indicator
         private const int WM_PAINT = 0x000F;

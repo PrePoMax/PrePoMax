@@ -463,6 +463,11 @@ namespace UserControls
             ilIcons.ColorDepth = ColorDepth.Depth32Bit;
             ilIcons.ImageSize = new Size(size, size);
             for (int i = 0; i < images.Length; i++) ilIcons.Images.Add(_iconKeys[i], images[i]);
+            //
+            string lineToChildrenImageKey = size == _iconImages[0].Width ? null : "Dots_t.ico";
+            cltvGeometry.LineToChildrenImageKey = lineToChildrenImageKey;
+            cltvModel.LineToChildrenImageKey = lineToChildrenImageKey;
+            cltvResults.LineToChildrenImageKey = lineToChildrenImageKey;
         }
         private static Bitmap GetDottedLineIcon(int size, bool lineToChildren)
         {
