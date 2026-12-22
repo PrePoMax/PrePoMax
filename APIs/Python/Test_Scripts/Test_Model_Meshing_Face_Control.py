@@ -631,9 +631,11 @@ def check_box_pyramids(solid, bottom, side, what):
     check(is_grid(solid.name, bottom) and is_grid(solid.name, side), what + " has a face with pyramids that is no grid")
     number = count_cells(solid.name, bottom) + count_cells(solid.name, side)
     check_pyramids(solid.name, number, what + " with pyramids")
-    items().replace_meshing_parameters("Size", second_order=True)
-    generate_ok(solid, what + " of second order with pyramids")
-    check_pyramids(solid.name, number, what + " of second order with pyramids")
+    # With the midside nodes on the geometry the mesher makes the second order, without it PrePoMax
+    for on_geometry in [False, True]:
+        items().replace_meshing_parameters("Size", second_order=True, midside_nodes_on_geometry=on_geometry)
+        generate_ok(solid, what + " of second order with pyramids")
+        check_pyramids(solid.name, number, what + " of second order with pyramids")
     items().replace_meshing_parameters("Size", second_order=False)
     items().replace_face_meshing("Face", surface_elements="ByMesher")
     generate_ok(solid, what + " without pyramids")
