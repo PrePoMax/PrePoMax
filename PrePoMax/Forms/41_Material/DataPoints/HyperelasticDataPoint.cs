@@ -42,121 +42,121 @@ namespace PrePoMax
 
         // Properties                                                                                                               
         [DisplayName("C10\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString C10Eq { get { return _c10.Equation; } set { _c10.Equation = value; } }
         [Browsable(false)]
         public EquationContainer C10 { get { return _c10; } set { _c10 = value; } }
         //
         [DisplayName("C01\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString C01Eq { get { return _c01.Equation; } set { _c01.Equation = value; } }
         [Browsable(false)]
         public EquationContainer C01 { get { return _c01; } set { _c01 = value; } }
         //
         [DisplayName("C20\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString C20Eq { get { return _c20.Equation; } set { _c20.Equation = value; } }
         [Browsable(false)]
         public EquationContainer C20 { get { return _c20; } set { _c20 = value; } }
         //
         [DisplayName("C11\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString C11Eq { get { return _c11.Equation; } set { _c11.Equation = value; } }
         [Browsable(false)]
         public EquationContainer C11 { get { return _c11; } set { _c11 = value; } }
         //
         [DisplayName("C02\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString C02Eq { get { return _c02.Equation; } set { _c02.Equation = value; } }
         [Browsable(false)]
         public EquationContainer C02 { get { return _c02; } set { _c02 = value; } }
         //
         [DisplayName("C30\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString C30Eq { get { return _c30.Equation; } set { _c30.Equation = value; } }
         [Browsable(false)]
         public EquationContainer C30 { get { return _c30; } set { _c30 = value; } }
         //
         [DisplayName("C21\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString C21Eq { get { return _c21.Equation; } set { _c21.Equation = value; } }
         [Browsable(false)]
         public EquationContainer C21 { get { return _c21; } set { _c21 = value; } }
         //
         [DisplayName("C12\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString C12Eq { get { return _c12.Equation; } set { _c12.Equation = value; } }
         [Browsable(false)]
         public EquationContainer C12 { get { return _c12; } set { _c12 = value; } }
         //
         [DisplayName("C03\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString C03Eq { get { return _c03.Equation; } set { _c03.Equation = value; } }
         [Browsable(false)]
         public EquationContainer C03 { get { return _c03; } set { _c03 = value; } }
         //
         [DisplayName("μ\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString MuEq { get { return _mu.Equation; } set { _mu.Equation = value; } }
         [Browsable(false)]
         public EquationContainer Mu { get { return _mu; } set { _mu = value; } }
         //
         [DisplayName("λm\n[?]")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString LambdaMEq { get { return _lambdaM.Equation; } set { _lambdaM.Equation = value; } }
         [Browsable(false)]
         public EquationContainer LambdaM { get { return _lambdaM; } set { _lambdaM = value; } }
         //
         [DisplayName("μ1\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString Mu1Eq { get { return _mu1.Equation; } set { _mu1.Equation = value; } }
         [Browsable(false)]
         public EquationContainer Mu1 { get { return _mu1; } set { _mu1 = value; } }
         //
         [DisplayName("α1\n[?]")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString Alpha1Eq { get { return _alpha1.Equation; } set { _alpha1.Equation = value; } }
         [Browsable(false)]
         public EquationContainer Alpha1 { get { return _alpha1; } set { _alpha1 = value; } }
         //
         [DisplayName("μ2\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString Mu2Eq { get { return _mu2.Equation; } set { _mu2.Equation = value; } }
         [Browsable(false)]
         public EquationContainer Mu2 { get { return _mu2; } set { _mu2 = value; } }
         //
         [DisplayName("α2\n[?]")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString Alpha2Eq { get { return _alpha2.Equation; } set { _alpha2.Equation = value; } }
         [Browsable(false)]
         public EquationContainer Alpha2 { get { return _alpha2; } set { _alpha2 = value; } }
         //
         [DisplayName("μ3\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString Mu3Eq { get { return _mu3.Equation; } set { _mu3.Equation = value; } }
         [Browsable(false)]
         public EquationContainer Mu3 { get { return _mu3; } set { _mu3 = value; } }
         //
         [DisplayName("α3\n[?]")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString Alpha3Eq { get { return _alpha3.Equation; } set { _alpha3.Equation = value; } }
         [Browsable(false)]
         public EquationContainer Alpha3 { get { return _alpha3; } set { _alpha3 = value; } }
         //
         [DisplayName("D1\n[?]")]
-        [TypeConverter(typeof(EquationCompressibilityFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringCompressibilityFromConverter>))]
         public EquationString D1Eq { get { return _d1.Equation; } set { _d1.Equation = value; } }
         [Browsable(false)]
         public EquationContainer D1 { get { return _d1; } set { _d1 = value; } }
         //
         [DisplayName("D2\n[?]")]
-        [TypeConverter(typeof(EquationCompressibilityFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringCompressibilityFromConverter>))]
         public EquationString D2Eq { get { return _d2.Equation; } set { _d2.Equation = value; } }
         [Browsable(false)]
         public EquationContainer D2 { get { return _d2; } set { _d2 = value; } }
         //
         [DisplayName("D3\n[?]")]
-        [TypeConverter(typeof(EquationCompressibilityFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringCompressibilityFromConverter>))]
         public EquationString D3Eq { get { return _d3.Equation; } set { _d3.Equation = value; } }
         [Browsable(false)]
         public EquationContainer D3 { get { return _d3; } set { _d3 = value; } }

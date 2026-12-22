@@ -90,7 +90,7 @@ namespace PrePoMax
         [OrderedDisplayName(2, 10, "Rotation angle")]
         [Id(3, 3)]
         [DescriptionAttribute("The angle that turns the projected axis about the shell normal.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         public EquationString RotationAngle
         {
             get { return _materialOrientation.RotationAngle.Equation; }

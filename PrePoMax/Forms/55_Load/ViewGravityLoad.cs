@@ -50,35 +50,35 @@ namespace PrePoMax
         [CategoryAttribute("Gravity components")]
         [OrderedDisplayName(0, 10, "F1")]
         [DescriptionAttribute("Value of the gravity component in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationAccelerationConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAccelerationConverter>))]
         [Id(1, 3)]
         public EquationString F1 { get { return _gLoad.F1.Equation; } set { _gLoad.F1.Equation = value; } }
         //
         [CategoryAttribute("Gravity components")]
         [OrderedDisplayName(1, 10, "F2")]
         [DescriptionAttribute("Value of the gravity component in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationAccelerationConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAccelerationConverter>))]
         [Id(2, 3)]
         public EquationString F2 { get { return _gLoad.F2.Equation; } set { _gLoad.F2.Equation = value; } }
         //
         [CategoryAttribute("Gravity components")]
         [OrderedDisplayName(2, 10, "F3")]
         [DescriptionAttribute("Value of the gravity component in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationAccelerationConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAccelerationConverter>))]
         [Id(3, 3)]
         public EquationString F3 { get { return _gLoad.F3.Equation; } set { _gLoad.F3.Equation = value; } }
         //
         [CategoryAttribute("Gravity magnitude")]
         [OrderedDisplayName(0, 10, "Magnitude")]
         [DescriptionAttribute("Value of the gravity load magnitude.")]
-        [TypeConverter(typeof(EquationAccelerationConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAccelerationConverter>))]
         [Id(1, 4)]
         public EquationString Magnitude { get { return _gLoad.Magnitude.Equation; } set { _gLoad.Magnitude.Equation = value; } }
         //
         [CategoryAttribute("Gravity phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Value of the gravity load phase.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 5)]
         public EquationString Phase { get { return _gLoad.PhaseDeg.Equation; } set { _gLoad.PhaseDeg.Equation = value; } }
         ////

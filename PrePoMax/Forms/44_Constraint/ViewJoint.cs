@@ -81,21 +81,21 @@ namespace PrePoMax
         [CategoryAttribute("Joint centre")]
         [OrderedDisplayName(1, 10, "X")]
         [DescriptionAttribute("X coordinate of the joint centre.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 4)]
         public EquationString X { get { return _joint.X.Equation; } set { _joint.X.Equation = value; } }
         //
         [CategoryAttribute("Joint centre")]
         [OrderedDisplayName(2, 10, "Y")]
         [DescriptionAttribute("Y coordinate of the joint centre.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 4)]
         public EquationString Y { get { return _joint.Y.Equation; } set { _joint.Y.Equation = value; } }
         //
         [CategoryAttribute("Joint centre")]
         [OrderedDisplayName(3, 10, "Z")]
         [DescriptionAttribute("Z coordinate of the joint centre.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(4, 4)]
         public EquationString Z { get { return _joint.Z.Equation; } set { _joint.Z.Equation = value; } }
         // AXIS --------------------------------------------------------------------------------------------------------------------
@@ -116,21 +116,21 @@ namespace PrePoMax
         [CategoryAttribute("Joint axis")]
         [OrderedDisplayName(1, 10, "N1")]
         [DescriptionAttribute("First component of the joint axis direction.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         [Id(2, 5)]
         public EquationString N1 { get { return _joint.N1.Equation; } set { _joint.N1.Equation = value; } }
         //
         [CategoryAttribute("Joint axis")]
         [OrderedDisplayName(2, 10, "N2")]
         [DescriptionAttribute("Second component of the joint axis direction.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         [Id(3, 5)]
         public EquationString N2 { get { return _joint.N2.Equation; } set { _joint.N2.Equation = value; } }
         //
         [CategoryAttribute("Joint axis")]
         [OrderedDisplayName(3, 10, "N3")]
         [DescriptionAttribute("Third component of the joint axis direction.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         [Id(4, 5)]
         public EquationString N3 { get { return _joint.N3.Equation; } set { _joint.N3.Equation = value; } }
         // SPRINGS -----------------------------------------------------------------------------------------------------------------
@@ -155,7 +155,7 @@ namespace PrePoMax
         [CategoryAttribute("Spring stiffness")]
         [OrderedDisplayName(1, 10, "Stiffness")]
         [DescriptionAttribute("Stiffness of each axial spring between a region node and a node on the joint axis.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(2, 6)]
         public EquationString Stiffness { get { return _joint.Stiffness.Equation; } set { _joint.Stiffness.Equation = value; } }
         // MASTER ------------------------------------------------------------------------------------------------------------------

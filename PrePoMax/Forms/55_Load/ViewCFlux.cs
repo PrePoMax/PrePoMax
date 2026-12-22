@@ -44,7 +44,7 @@ namespace PrePoMax
         [CategoryAttribute("Magnitude")]
         [OrderedDisplayName(0, 10, "Flux")]
         [DescriptionAttribute("Value of the flux per node.")]
-        [TypeConverter(typeof(EquationPowerConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPowerConverter>))]
         [Id(1, 3)]
         public EquationString Magnitude { get { return _cFlux.Magnitude.Equation; } set { _cFlux.Magnitude.Equation = value; } }
         //

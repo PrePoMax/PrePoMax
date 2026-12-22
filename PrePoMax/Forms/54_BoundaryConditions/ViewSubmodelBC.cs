@@ -36,7 +36,7 @@ namespace PrePoMax
         [CategoryAttribute("Data")]
         [OrderedDisplayName(9, 10, "Step number")]
         [DescriptionAttribute("Enter the global model step number from which to read the displacements.")]
-        [TypeConverter(typeof(EquationIntegerConverter))]
+        [TypeConverter(typeof(EquationConverter<StringIntegerConverter>))]
         [Id(2, 1)]
         public EquationString StepNumber
         {

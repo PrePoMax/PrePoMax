@@ -27,7 +27,7 @@ namespace PrePoMax
 
         // Properties                                                                                                               
         [DisplayName("Thermal expansion\n[?]")]
-        [TypeConverter(typeof(EquationThermalExpansionFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringThermalExpansionFromConverter>))]
         public EquationString ThermalExpansionEq
         {
             get { return _thermalExpansion.Equation; }

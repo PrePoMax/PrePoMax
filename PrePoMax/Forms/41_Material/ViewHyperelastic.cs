@@ -53,7 +53,7 @@ namespace PrePoMax
         [OrderedDisplayName(0, 9, "C10")]
         [Id(1, 2)]
         [DescriptionAttribute("The coefficient of the first deviatoric invariant.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString C10
         {
             get { return GetEquation(Hyperelastic.C10); }
@@ -64,7 +64,7 @@ namespace PrePoMax
         [OrderedDisplayName(1, 9, "C01")]
         [Id(2, 2)]
         [DescriptionAttribute("The coefficient of the second deviatoric invariant.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString C01
         {
             get { return GetEquation(Hyperelastic.C01); }
@@ -75,7 +75,7 @@ namespace PrePoMax
         [OrderedDisplayName(2, 9, "C20")]
         [Id(3, 2)]
         [DescriptionAttribute("The coefficient of the square of the first deviatoric invariant.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString C20
         {
             get { return GetEquation(Hyperelastic.C20); }
@@ -86,7 +86,7 @@ namespace PrePoMax
         [OrderedDisplayName(3, 9, "C11")]
         [Id(4, 2)]
         [DescriptionAttribute("The coefficient of the product of both deviatoric invariants.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString C11
         {
             get { return GetEquation(Hyperelastic.C11); }
@@ -97,7 +97,7 @@ namespace PrePoMax
         [OrderedDisplayName(4, 9, "C02")]
         [Id(5, 2)]
         [DescriptionAttribute("The coefficient of the square of the second deviatoric invariant.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString C02
         {
             get { return GetEquation(Hyperelastic.C02); }
@@ -108,7 +108,7 @@ namespace PrePoMax
         [OrderedDisplayName(5, 9, "C30")]
         [Id(6, 2)]
         [DescriptionAttribute("The coefficient of the cube of the first deviatoric invariant.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString C30
         {
             get { return GetEquation(Hyperelastic.C30); }
@@ -119,7 +119,7 @@ namespace PrePoMax
         [OrderedDisplayName(6, 9, "C21")]
         [Id(7, 2)]
         [DescriptionAttribute("The coefficient of the square of the first and the second deviatoric invariant.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString C21
         {
             get { return GetEquation(Hyperelastic.C21); }
@@ -130,7 +130,7 @@ namespace PrePoMax
         [OrderedDisplayName(7, 9, "C12")]
         [Id(8, 2)]
         [DescriptionAttribute("The coefficient of the first and the square of the second deviatoric invariant.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString C12
         {
             get { return GetEquation(Hyperelastic.C12); }
@@ -141,7 +141,7 @@ namespace PrePoMax
         [OrderedDisplayName(8, 9, "C03")]
         [Id(9, 2)]
         [DescriptionAttribute("The coefficient of the cube of the second deviatoric invariant.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString C03
         {
             get { return GetEquation(Hyperelastic.C03); }
@@ -152,7 +152,7 @@ namespace PrePoMax
         [OrderedDisplayName(0, 2, "μ")]
         [Id(1, 3)]
         [DescriptionAttribute("The initial shear modulus.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString Mu
         {
             get { return GetEquation(Hyperelastic.Mu); }
@@ -163,7 +163,7 @@ namespace PrePoMax
         [OrderedDisplayName(1, 2, "λm")]
         [Id(2, 3)]
         [DescriptionAttribute("The locking stretch, at which the chains are fully extended. It must be larger than 1.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString LambdaM
         {
             get { return GetEquation(Hyperelastic.LambdaM); }
@@ -174,7 +174,7 @@ namespace PrePoMax
         [OrderedDisplayName(0, 6, "μ1")]
         [Id(1, 4)]
         [DescriptionAttribute("The modulus of the first term.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString Mu1
         {
             get { return GetEquation(Hyperelastic.Mu1); }
@@ -185,7 +185,7 @@ namespace PrePoMax
         [OrderedDisplayName(1, 6, "α1")]
         [Id(2, 4)]
         [DescriptionAttribute("The stretch exponent of the first term.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString Alpha1
         {
             get { return GetEquation(Hyperelastic.Alpha1); }
@@ -196,7 +196,7 @@ namespace PrePoMax
         [OrderedDisplayName(2, 6, "μ2")]
         [Id(3, 4)]
         [DescriptionAttribute("The modulus of the second term.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString Mu2
         {
             get { return GetEquation(Hyperelastic.Mu2); }
@@ -207,7 +207,7 @@ namespace PrePoMax
         [OrderedDisplayName(3, 6, "α2")]
         [Id(4, 4)]
         [DescriptionAttribute("The stretch exponent of the second term.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString Alpha2
         {
             get { return GetEquation(Hyperelastic.Alpha2); }
@@ -218,7 +218,7 @@ namespace PrePoMax
         [OrderedDisplayName(4, 6, "μ3")]
         [Id(5, 4)]
         [DescriptionAttribute("The modulus of the third term.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString Mu3
         {
             get { return GetEquation(Hyperelastic.Mu3); }
@@ -229,7 +229,7 @@ namespace PrePoMax
         [OrderedDisplayName(5, 6, "α3")]
         [Id(6, 4)]
         [DescriptionAttribute("The stretch exponent of the third term.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString Alpha3
         {
             get { return GetEquation(Hyperelastic.Alpha3); }
@@ -240,7 +240,7 @@ namespace PrePoMax
         [OrderedDisplayName(0, 3, "D1")]
         [Id(1, 5)]
         [DescriptionAttribute("The compressibility of the first volumetric term, equal to 2/K0 for the initial bulk modulus K0. A value of 0 is replaced by the solver with 0.1/G0 for the initial shear modulus G0, the compressibility of an initial Poisson's ratio of about 0.475.")]
-        [TypeConverter(typeof(EquationCompressibilityConverter))]
+        [TypeConverter(typeof(EquationConverter<StringCompressibilityConverter>))]
         public EquationString D1
         {
             get { return GetEquation(Hyperelastic.D1); }
@@ -251,7 +251,7 @@ namespace PrePoMax
         [OrderedDisplayName(1, 3, "D2")]
         [Id(2, 5)]
         [DescriptionAttribute("The compressibility of the second volumetric term. A value of 0 is replaced by the solver with (0.1/G0)² for the initial shear modulus G0.")]
-        [TypeConverter(typeof(EquationCompressibilityConverter))]
+        [TypeConverter(typeof(EquationConverter<StringCompressibilityConverter>))]
         public EquationString D2
         {
             get { return GetEquation(Hyperelastic.D2); }
@@ -262,7 +262,7 @@ namespace PrePoMax
         [OrderedDisplayName(2, 3, "D3")]
         [Id(3, 5)]
         [DescriptionAttribute("The compressibility of the third volumetric term. A value of 0 is replaced by the solver with (0.1/G0)³ for the initial shear modulus G0.")]
-        [TypeConverter(typeof(EquationCompressibilityConverter))]
+        [TypeConverter(typeof(EquationConverter<StringCompressibilityConverter>))]
         public EquationString D3
         {
             get { return GetEquation(Hyperelastic.D3); }

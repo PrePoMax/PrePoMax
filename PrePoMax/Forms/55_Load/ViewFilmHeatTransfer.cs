@@ -39,7 +39,7 @@ namespace PrePoMax
         [CategoryAttribute("Parameters")]
         [OrderedDisplayName(0, 10, "Sink temperature")]
         [DescriptionAttribute("Value of the sink temperature.")]
-        [TypeConverter(typeof(EquationTemperatureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringTemperatureConverter>))]
         [Id(1, 3)]
         public EquationString SinkTemperature
         {
@@ -50,7 +50,7 @@ namespace PrePoMax
         [CategoryAttribute("Parameters")]
         [OrderedDisplayName(1, 10, "Film coefficient")]
         [DescriptionAttribute("Value of the film coefficient.")]
-        [TypeConverter(typeof(EquationHeatTransferCoefficientConverter))]
+        [TypeConverter(typeof(EquationConverter<StringHeatTransferCoefficientConverter>))]
         [Id(2, 3)]
         public EquationString FilmCoefficient
         {

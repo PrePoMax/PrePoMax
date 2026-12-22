@@ -43,28 +43,28 @@ namespace PrePoMax
         [CategoryAttribute("Moment components")]
         [OrderedDisplayName(0, 10, "M1")]
         [DescriptionAttribute("Value of the moment component per node in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationMomentConverter))]
+        [TypeConverter(typeof(EquationConverter<StringMomentConverter>))]
         [Id(1, 3)]
         public EquationString M1 { get { return _momentLoad.M1.Equation; } set { _momentLoad.M1.Equation = value; } }
         //
         [CategoryAttribute("Moment components")]
         [OrderedDisplayName(1, 10, "M2")]
         [DescriptionAttribute("Value of the moment component per node in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationMomentConverter))]
+        [TypeConverter(typeof(EquationConverter<StringMomentConverter>))]
         [Id(2, 3)]
         public EquationString M2 { get { return _momentLoad.M2.Equation; } set { _momentLoad.M2.Equation = value; } }
         //
         [CategoryAttribute("Moment components")]
         [OrderedDisplayName(2, 10, "M3")]
         [DescriptionAttribute("Value of the moment component per node in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationMomentConverter))]
+        [TypeConverter(typeof(EquationConverter<StringMomentConverter>))]
         [Id(3, 3)]
         public EquationString M3 { get { return _momentLoad.M3.Equation; } set { _momentLoad.M3.Equation = value; } }
         //
         [CategoryAttribute("Moment magnitude")]
         [OrderedDisplayName(3, 10, "Magnitude")]
         [DescriptionAttribute("Value of the moment load magnitude per node.")]
-        [TypeConverter(typeof(EquationMomentConverter))]
+        [TypeConverter(typeof(EquationConverter<StringMomentConverter>))]
         [Id(1, 4)]
         public EquationString Magnitude
         {
@@ -75,7 +75,7 @@ namespace PrePoMax
         [CategoryAttribute("Moment phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Value of the moment phase.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 5)]
         public EquationString Phase
         {

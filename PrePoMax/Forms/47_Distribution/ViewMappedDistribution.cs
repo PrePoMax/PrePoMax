@@ -44,7 +44,7 @@ namespace PrePoMax
         [CategoryAttribute("Scale factors")]
         [OrderedDisplayName(0, 10, "X")]
         [DescriptionAttribute("Scale factor in the X direction.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         [Id(1, 9)]
         public EquationString ScaleX
         {
@@ -55,7 +55,7 @@ namespace PrePoMax
         [CategoryAttribute("Scale factors")]
         [OrderedDisplayName(1, 10, "Y")]
         [DescriptionAttribute("Scale factor in the Y direction.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         [Id(2, 9)]
         public EquationString ScaleY
         {
@@ -66,7 +66,7 @@ namespace PrePoMax
         [CategoryAttribute("Scale factors")]
         [OrderedDisplayName(2, 10, "Z")]
         [DescriptionAttribute("Scale factor in the Z direction.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         [Id(3, 9)]
         public EquationString ScaleZ
         {
@@ -77,7 +77,7 @@ namespace PrePoMax
         [CategoryAttribute("Translations")]
         [OrderedDisplayName(0, 10, "X")]
         [DescriptionAttribute("Translation in the X direction.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(1, 10)]
         public EquationString TranslateX
         {
@@ -88,7 +88,7 @@ namespace PrePoMax
         [CategoryAttribute("Translations")]
         [OrderedDisplayName(1, 10, "Y")]
         [DescriptionAttribute("Translation in the Y direction.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 10)]
         public EquationString TranslateY
         {
@@ -99,7 +99,7 @@ namespace PrePoMax
         [CategoryAttribute("Translations")]
         [OrderedDisplayName(2, 10, "Z")]
         [DescriptionAttribute("Translation in the Z direction.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 10)]
         public EquationString TranslateZ
         {

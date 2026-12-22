@@ -36,7 +36,7 @@ namespace PrePoMax
         [CategoryAttribute("DOF")]
         [OrderedDisplayName(0, 10, "U1")]
         [DescriptionAttribute("Displacement in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationLengthDOFConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthDOFConverter>))]
         [Id(1, 3)]
         public EquationString U1
         {
@@ -51,7 +51,7 @@ namespace PrePoMax
         [CategoryAttribute("DOF")]
         [OrderedDisplayName(1, 10, "U2")]        
         [DescriptionAttribute("Displacement in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationLengthDOFConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthDOFConverter>))]
         [Id(2, 3)]
         public EquationString U2
         {
@@ -66,7 +66,7 @@ namespace PrePoMax
         [CategoryAttribute("DOF")]
         [OrderedDisplayName(2, 10, "U3")]
         [DescriptionAttribute("Displacement in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationLengthDOFConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthDOFConverter>))]
         [Id(3, 3)]
         public EquationString U3
         {
@@ -81,7 +81,7 @@ namespace PrePoMax
         [CategoryAttribute("DOF")]
         [OrderedDisplayName(3, 10, "UR1")]
         [DescriptionAttribute("Rotation around the first axis.")]
-        [TypeConverter(typeof(EquationAngleDOFConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDOFConverter>))]
         [Id(4, 3)]
         public EquationString UR1
         {
@@ -96,7 +96,7 @@ namespace PrePoMax
         [CategoryAttribute("DOF")]
         [OrderedDisplayName(4, 10, "UR2")]
         [DescriptionAttribute("Rotation around the second axis.")]
-        [TypeConverter(typeof(EquationAngleDOFConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDOFConverter>))]
         [Id(5, 3)]
         public EquationString UR2
         {
@@ -111,7 +111,7 @@ namespace PrePoMax
         [CategoryAttribute("DOF")]
         [OrderedDisplayName(5, 10, "UR3")]
         [DescriptionAttribute("Rotation around the third axis.")]
-        [TypeConverter(typeof(EquationAngleDOFConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDOFConverter>))]
         [Id(6, 3)]
         public EquationString UR3
         {
@@ -126,7 +126,7 @@ namespace PrePoMax
         [CategoryAttribute("Phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Value of the boundary condition phase.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 4)]
         public EquationString Phase
         {

@@ -34,7 +34,7 @@ namespace PrePoMax.PropertyViews
         [CategoryAttribute("Data")]
         [OrderedDisplayName(0, 5, "Young's modulus")]
         [DescriptionAttribute("The value of the Young's modulus.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString YoungsModulus
         {
             get { return _elasticWithDensity.YoungsModulus.Equation; }
@@ -44,7 +44,7 @@ namespace PrePoMax.PropertyViews
         [CategoryAttribute("Data")]
         [OrderedDisplayName(1, 5, "Poisson's ratio")]
         [DescriptionAttribute("The value of the Poisson's ratio.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString PoissonsRatio
         {
             get { return _elasticWithDensity.PoissonsRatio.Equation; }
@@ -54,7 +54,7 @@ namespace PrePoMax.PropertyViews
         [CategoryAttribute("Data")]
         [OrderedDisplayName(2, 5, "Density")]
         [DescriptionAttribute("The value of the density.")]
-        [TypeConverter(typeof(EquationDensityConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDensityConverter>))]
         public EquationString Density
         {
             get { return _elasticWithDensity.Density.Equation; }

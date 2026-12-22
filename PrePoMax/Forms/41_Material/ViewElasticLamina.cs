@@ -35,7 +35,7 @@ namespace PrePoMax
         [CategoryAttribute("Normal moduli")]
         [OrderedDisplayName(0, 2, "E1")]
         [DescriptionAttribute("Young's modulus in the material 1-direction.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString YoungsModulus1
         {
             get { return GetEquation(ElasticLamina.YoungsModulus1Id); }
@@ -45,7 +45,7 @@ namespace PrePoMax
         [CategoryAttribute("Normal moduli")]
         [OrderedDisplayName(1, 2, "E2")]
         [DescriptionAttribute("Young's modulus in the material 2-direction.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString YoungsModulus2
         {
             get { return GetEquation(ElasticLamina.YoungsModulus2Id); }
@@ -56,7 +56,7 @@ namespace PrePoMax
         [OrderedDisplayName(0, 1, "v12")]
         [DescriptionAttribute("Poisson's ratio v12: the negative ratio of strain in direction 2 to strain in direction 1 " +
                               "for uniaxial loading in direction 1.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString PoissonsRatio12
         {
             get { return GetEquation(ElasticLamina.PoissonsRatio12Id); }
@@ -66,7 +66,7 @@ namespace PrePoMax
         [CategoryAttribute("Shear moduli")]
         [OrderedDisplayName(0, 3, "G12")]
         [DescriptionAttribute("Shear modulus in the material 1-2 plane.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString ShearModulus12
         {
             get { return GetEquation(ElasticLamina.ShearModulus12Id); }
@@ -76,7 +76,7 @@ namespace PrePoMax
         [CategoryAttribute("Shear moduli")]
         [OrderedDisplayName(1, 3, "G13")]
         [DescriptionAttribute("Transverse shear modulus in the material 1-3 plane.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString ShearModulus13
         {
             get { return GetEquation(ElasticLamina.ShearModulus13Id); }
@@ -87,7 +87,7 @@ namespace PrePoMax
         [OrderedDisplayName(2, 3, "G23")]
         [DescriptionAttribute("Transverse shear modulus in the material 2-3 plane. The lamina is completed as transversely " +
                               "isotropic: E3 = E2, v13 = v12 and v23 = E2 / (2 G23) - 1.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString ShearModulus23
         {
             get { return GetEquation(ElasticLamina.ShearModulus23Id); }

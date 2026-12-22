@@ -38,7 +38,7 @@ namespace PrePoMax
         [CategoryAttribute("Data"),
         DisplayName("Thermal conductivity"),
         DescriptionAttribute("The value of the thermal conductivity coefficient.")]
-        [TypeConverter(typeof(EquationThermalConductivityConverter))]
+        [TypeConverter(typeof(EquationConverter<StringThermalConductivityConverter>))]
         public EquationString ThermalConductivity
         {
             get

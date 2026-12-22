@@ -39,7 +39,7 @@ namespace PrePoMax
         [OrderedDisplayName(2, 10, "Total thickness")]
         [DescriptionAttribute("The thickness of all layers, of the mirrored ones too for a symmetric layup. It can be " +
                               "set for a single layer that is not symmetric.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         public EquationString TotalThickness
         {
             get
@@ -60,7 +60,7 @@ namespace PrePoMax
         [OrderedDisplayName(3, 10, "Offset")]
         [DescriptionAttribute("Set the offset of the shell mid-surface in regard to the selected geometry. " +
                               "The unit is the total thickness.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString Offset
         {
             get { return _compositeShellSection.Offset.Equation; }

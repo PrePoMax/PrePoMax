@@ -29,7 +29,7 @@ namespace PrePoMax
         [CategoryAttribute("Data")]
         [OrderedDisplayName(2, 10, "Thickness")]
         [DescriptionAttribute("Set the shell thickness.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         public EquationString Thickness
         {
             get { return _shellSection.Thickness.Equation; }
@@ -40,7 +40,7 @@ namespace PrePoMax
         [OrderedDisplayName(3, 10, "Offset")]
         [DescriptionAttribute("Set the offset of the shell mid-surface in regard to the selected geometry. " +
                               "The unit is the shell thickness.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString Offset
         {
             get { return _shellSection.Offset.Equation; }

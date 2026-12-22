@@ -89,49 +89,49 @@ namespace PrePoMax
         [CategoryAttribute("Stiffness")]
         [OrderedDisplayName(0, 10, "K1")]
         [DescriptionAttribute("Value of the stiffness in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(1, 4)]
         public EquationString K1 { get { return _surfaceSpring.K1.Equation; } set { _surfaceSpring.K1.Equation = value; } }
         //
         [CategoryAttribute("Stiffness")]
         [OrderedDisplayName(1, 10, "K2")]
         [DescriptionAttribute("Value of the stiffness in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(2, 4)]
         public EquationString K2 { get { return _surfaceSpring.K2.Equation; } set { _surfaceSpring.K2.Equation = value; } }
         //
         [CategoryAttribute("Stiffness")]
         [OrderedDisplayName(2, 10, "K3")]
         [DescriptionAttribute("Value of the stiffness in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(3, 4)]
         public EquationString K3 { get { return _surfaceSpring.K3.Equation; } set { _surfaceSpring.K3.Equation = value; } }
         //
         [CategoryAttribute("Stiffness per area")]
         [OrderedDisplayName(0, 10, "K1")]
         [DescriptionAttribute("Value of the stiffness per area in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationForcePerVolumeConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerVolumeConverter>))]
         [Id(1, 4)]
         public EquationString K1A { get { return _surfaceSpring.K1.Equation; } set { _surfaceSpring.K1.Equation = value; } }
         //
         [CategoryAttribute("Stiffness per area")]
         [OrderedDisplayName(1, 10, "K2")]
         [DescriptionAttribute("Value of the stiffness per area in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationForcePerVolumeConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerVolumeConverter>))]
         [Id(2, 4)]
         public EquationString K2A { get { return _surfaceSpring.K2.Equation; } set { _surfaceSpring.K2.Equation = value; } }
         //
         [CategoryAttribute("Stiffness per area")]
         [OrderedDisplayName(2, 10, "K3")]
         [DescriptionAttribute("Value of the stiffness per area in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationForcePerVolumeConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerVolumeConverter>))]
         [Id(3, 4)]
         public EquationString K3A { get { return _surfaceSpring.K3.Equation; } set { _surfaceSpring.K3.Equation = value; } }
         // COMPRESSION ONLY --------------------------------------------------------------------------------------------------------
         [CategoryAttribute("Gap")]
         [OrderedDisplayName(0, 10, "Gap clearance")]
         [DescriptionAttribute("Value of the gap clearance.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(1, 5)]
         public EquationString Clearance
         {
@@ -142,7 +142,7 @@ namespace PrePoMax
         [CategoryAttribute("Gap")]
         [OrderedDisplayName(1, 10, "Spring stiffness")]
         [DescriptionAttribute("Value of the spring stiffness for the gap property definition.")]
-        [TypeConverter(typeof(EquationForcePerLengthDefaultConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthDefaultConverter>))]
         [Id(2, 5)]
         public EquationString SpringStiffness
         {
@@ -153,7 +153,7 @@ namespace PrePoMax
         [CategoryAttribute("Gap")]
         [OrderedDisplayName(2, 10, "Tensile force")]
         [DescriptionAttribute("Value of the tensile force for the gap property definition.")]
-        [TypeConverter(typeof(EquationForceDefaultConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForceDefaultConverter>))]
         [Id(3, 5)]
         public EquationString TensileForceAtNegativeInfinity
         {
@@ -164,7 +164,7 @@ namespace PrePoMax
         [CategoryAttribute("Gap")]
         [OrderedDisplayName(3, 10, "Offset")]
         [DescriptionAttribute("The value for which one gap element node will be offset from the selected region.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(4, 5)]
         public EquationString Offset
         {

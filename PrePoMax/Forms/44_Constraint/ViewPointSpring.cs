@@ -50,21 +50,21 @@ namespace PrePoMax
         [CategoryAttribute("Stiffness")]
         [OrderedDisplayName(0, 10, "K1")]
         [DescriptionAttribute("Value of the stiffness per node in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(1, 3)]
         public EquationString K1 { get { return _pointSpring.K1.Equation; } set { _pointSpring.K1.Equation = value; } }
         //
         [CategoryAttribute("Stiffness")]
         [OrderedDisplayName(1, 10, "K2")]
         [DescriptionAttribute("Value of the stiffness per node in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(2, 3)]
         public EquationString K2 { get { return _pointSpring.K2.Equation; } set { _pointSpring.K2.Equation = value; } }
         //
         [CategoryAttribute("Stiffness")]
         [OrderedDisplayName(2, 10, "K3")]
         [DescriptionAttribute("Value of the stiffness per node in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(3, 3)]
         public EquationString K3 { get { return _pointSpring.K3.Equation; } set { _pointSpring.K3.Equation = value; } }
         //

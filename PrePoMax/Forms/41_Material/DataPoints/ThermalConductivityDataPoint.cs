@@ -28,7 +28,7 @@ namespace PrePoMax
 
         // Properties                                                                                                               
         [DisplayName("Thermal conductivity\n[?]")]
-        [TypeConverter(typeof(EquationThermalConductivityFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringThermalConductivityFromConverter>))]
         public EquationString ThermalConductivityEq
         {
             get { return _thermalConductivity.Equation; }

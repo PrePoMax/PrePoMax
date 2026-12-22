@@ -67,28 +67,28 @@ namespace PrePoMax
         [CategoryAttribute("First point coordinates")]
         [OrderedDisplayName(1, 10, "X")]
         [DescriptionAttribute("X coordinate of the first point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 3)]
         public EquationString X1 { get { return _hpLoad.X1.Equation; } set { _hpLoad.X1.Equation = value; } }
         //
         [CategoryAttribute("First point coordinates")]
         [OrderedDisplayName(2, 10, "Y")]
         [DescriptionAttribute("Y coordinate of the first point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 3)]
         public EquationString Y1 { get { return _hpLoad.Y1.Equation; } set { _hpLoad.Y1.Equation = value; } }
         //
         [CategoryAttribute("First point coordinates")]
         [OrderedDisplayName(3, 10, "Z")]
         [DescriptionAttribute("Z coordinate of the first point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(4, 3)]
         public EquationString Z1 { get { return _hpLoad.Z1.Equation; } set { _hpLoad.Z1.Equation = value; } }
         //                                                                                                              
         [CategoryAttribute("First point pressure magnitude")]
         [OrderedDisplayName(0, 10, "Magnitude")]
         [DescriptionAttribute("Pressure magnitude at the first point.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         [Id(1, 4)]
         public EquationString FirstPointPressure
         {
@@ -114,28 +114,28 @@ namespace PrePoMax
         [CategoryAttribute("Second point coordinates")]    // must be a different name than for the first point !!!
         [OrderedDisplayName(1, 10, "X ")]
         [DescriptionAttribute("X coordinate of the second point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 5)]
         public EquationString X2 { get { return _hpLoad.X2.Equation; } set { _hpLoad.X2.Equation = value; } }
         //
         [CategoryAttribute("Second point coordinates")]    // must be a different name than for the first point !!!
         [OrderedDisplayName(2, 10, "Y ")]
         [DescriptionAttribute("Y coordinate of the second point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 5)]
         public EquationString Y2 { get { return _hpLoad.Y2.Equation; } set { _hpLoad.Y2.Equation = value; } }
         //
         [CategoryAttribute("Second point coordinates")]    // must be a different name than for the first point !!!
         [OrderedDisplayName(3, 10, "Z ")]
         [DescriptionAttribute("Z coordinate of the second point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(4, 5)]
         public EquationString Z2 { get { return _hpLoad.Z2.Equation; } set { _hpLoad.Z2.Equation = value; } }
         //                                                                                                                          
         [CategoryAttribute("Second point pressure magnitude")]        // must be a different name than for the first point !!!
         [OrderedDisplayName(0, 10, "Magnitude ")]
         [DescriptionAttribute("Pressure magnitude at the second point.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         [Id(1, 6)]
         public EquationString SecondPointPressure
         {
@@ -161,28 +161,28 @@ namespace PrePoMax
         [CategoryAttribute("Pressure change direction")]
         [OrderedDisplayName(0, 10, "N1")]
         [DescriptionAttribute("Direction component in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 7)]
         public EquationString N1 { get { return _hpLoad.N1.Equation; } set { _hpLoad.N1.Equation = value; } }
         //
         [CategoryAttribute("Pressure change direction")]
         [OrderedDisplayName(1, 10, "N2")]
         [DescriptionAttribute("Direction component in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 7)]
         public EquationString N2 { get { return _hpLoad.N2.Equation; } set { _hpLoad.N2.Equation = value; } }
         //
         [CategoryAttribute("Pressure change direction")]
         [OrderedDisplayName(2, 10, "N3")]
         [DescriptionAttribute("Direction component in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(4, 7)]
         public EquationString N3 { get { return _hpLoad.N3.Equation; } set { _hpLoad.N3.Equation = value; } }
         //
         [CategoryAttribute("Pressure phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Value of the pressure phase.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 8)]
         public EquationString Phase { get { return _hpLoad.PhaseDeg.Equation; } set { _hpLoad.PhaseDeg.Equation = value; } }
         //

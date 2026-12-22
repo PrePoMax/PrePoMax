@@ -39,7 +39,7 @@ namespace PrePoMax
         [CategoryAttribute("Edge load magnitude")]
         [OrderedDisplayName(0, 10, "Magnitude")]
         [DescriptionAttribute("Magnitude of the edge load.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(1, 3)]
         public EquationString Magnitude
         {
@@ -50,7 +50,7 @@ namespace PrePoMax
         [CategoryAttribute("Edge load phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Phase of the edge load.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 4)]
         public EquationString Phase
         {

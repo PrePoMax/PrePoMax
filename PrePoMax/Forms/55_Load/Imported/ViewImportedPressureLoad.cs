@@ -108,7 +108,7 @@ namespace PrePoMax
         [CategoryAttribute("Pressure magnitude")]
         [OrderedDisplayName(4, 10, "Magnitude factor")]
         [DescriptionAttribute("Value of the pressure magnitude scale factor.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         [Id(5, 3)]
         public EquationString MagnitudeFactor
         {
@@ -119,7 +119,7 @@ namespace PrePoMax
         [CategoryAttribute("Pressure phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Value of the pressure phase.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 4)]
         public EquationString Phase
         {
@@ -130,7 +130,7 @@ namespace PrePoMax
         [CategoryAttribute("Imported geometry")]
         [OrderedDisplayName(0, 10, "Scale factor")]
         [DescriptionAttribute("Value of the imported geometry scale factor.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         [Id(1, 5)]
         public EquationString GeometryScaleFactor
         {

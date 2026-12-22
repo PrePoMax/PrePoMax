@@ -81,28 +81,28 @@ namespace PrePoMax
         [CategoryAttribute("Pre-tension direction")]
         [OrderedDisplayName(1, 10, "X")]
         [DescriptionAttribute("X component of the pre-tension direction.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 3)]
         public EquationString X { get { return _preTenLoad.X.Equation; } set { _preTenLoad.X.Equation = value; } }
         //
         [CategoryAttribute("Pre-tension direction")]
         [OrderedDisplayName(2, 10, "Y")]
         [DescriptionAttribute("Y component of the pre-tension direction.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 3)]
         public EquationString Y { get { return _preTenLoad.Y.Equation; } set { _preTenLoad.Y.Equation = value; } }
         //
         [CategoryAttribute("Pre-tension direction")]
         [OrderedDisplayName(3, 10, "Z")]
         [DescriptionAttribute("Z component of the pre-tension direction.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(4, 3)]
         public EquationString Z { get { return _preTenLoad.Z.Equation; } set { _preTenLoad.Z.Equation = value; } }
         //
         [CategoryAttribute("Magnitude")]
         [OrderedDisplayName(0, 10, "Force")]
         [DescriptionAttribute("Value of the force for the pre-tension load.")]
-        [TypeConverter(typeof(EquationForceConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForceConverter>))]
         [Id(1, 4)]
         public EquationString ForceMagnitude
         {
@@ -113,7 +113,7 @@ namespace PrePoMax
         [CategoryAttribute("Magnitude")]
         [OrderedDisplayName(0, 10, "Displacement")]
         [DescriptionAttribute("Value of the displacement for the pre-tension load.")]
-        [TypeConverter(typeof(EquationLengthFixedDOFConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthFixedDOFConverter>))]
         [Id(1, 5)]
         public EquationString DisplacementMagnitude
         {

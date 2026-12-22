@@ -57,7 +57,7 @@ namespace PrePoMax
         [CategoryAttribute("Interpolation")]
         [OrderedDisplayName(1, 10, "Interpolator radius")]
         [DescriptionAttribute("Set the value of the interpolator kernel radius.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 3)]
         public EquationString InterpolatorRadius
         {

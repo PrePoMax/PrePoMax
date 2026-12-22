@@ -54,28 +54,28 @@ namespace PrePoMax
         [CategoryAttribute("Velocity components")]
         [OrderedDisplayName(0, 10, "V1")]
         [DescriptionAttribute("Value of the velocity component in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationVelocityConverter))]
+        [TypeConverter(typeof(EquationConverter<StringVelocityConverter>))]
         [Id(1, 3)]
         public EquationString V1 { get { return _initialVelocity.V1.Equation; } set { _initialVelocity.V1.Equation = value; } }
         //
         [CategoryAttribute("Velocity components")]
         [OrderedDisplayName(1, 10, "V2")]
         [DescriptionAttribute("Value of the velocity component in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationVelocityConverter))]
+        [TypeConverter(typeof(EquationConverter<StringVelocityConverter>))]
         [Id(2, 3)]
         public EquationString V2 { get { return _initialVelocity.V2.Equation; } set { _initialVelocity.V2.Equation = value; } }
         //
         [CategoryAttribute("Velocity components")]
         [OrderedDisplayName(2, 10, "V3")]
         [DescriptionAttribute("Value of the velocity component in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationVelocityConverter))]
+        [TypeConverter(typeof(EquationConverter<StringVelocityConverter>))]
         [Id(3, 3)]
         public EquationString V3 { get { return _initialVelocity.V3.Equation; } set { _initialVelocity.V3.Equation = value; } }
         //
         [CategoryAttribute("Velocity magnitude")]
         [OrderedDisplayName(3, 10, "Magnitude")]
         [DescriptionAttribute("Value of the velocity magnitude.")]
-        [TypeConverter(typeof(EquationVelocityConverter))]
+        [TypeConverter(typeof(EquationConverter<StringVelocityConverter>))]
         [Id(1, 4)]
         public EquationString Magnitude
         {

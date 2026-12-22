@@ -28,14 +28,14 @@ namespace PrePoMax
 
         // Properties                                                                                                               
         [DisplayName("Yield stress\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString StressEq { get { return _stress.Equation; } set { _stress.Equation = value; } }
         //
         [Browsable(false)]
         public EquationContainer Stress { get { return _stress; } set { _stress = value; } }
         //
         [DisplayName("Plastic strain\n[?]")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString StrainEq { get { return _strain.Equation; } set { _strain.Equation = value; } }
         //
         [Browsable(false)]

@@ -54,7 +54,7 @@ namespace PrePoMax
         [DescriptionAttribute("Value of the force per length normal to the edge, in the plane of the shell or of the " +
                               "two dimensional part. A positive value points into the part, as a pressure does. With a " +
                               "distribution the value multiplies the distribution value.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(1, 5)]
         public EquationString Normal { get { return _edgeLoad.Normal.Equation; } set { _edgeLoad.Normal.Equation = value; } }
         //
@@ -62,7 +62,7 @@ namespace PrePoMax
         [OrderedDisplayName(0, 10, "F1")]
         [DescriptionAttribute("Value of the force per length component in the direction of the first axis. With a " +
                               "distribution the value multiplies the distribution value.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(1, 4)]
         public EquationString F1 { get { return _edgeLoad.F1.Equation; } set { _edgeLoad.F1.Equation = value; } }
         //
@@ -70,7 +70,7 @@ namespace PrePoMax
         [OrderedDisplayName(1, 10, "F2")]
         [DescriptionAttribute("Value of the force per length component in the direction of the second axis. With a " +
                               "distribution the value multiplies the distribution value.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(2, 4)]
         public EquationString F2 { get { return _edgeLoad.F2.Equation; } set { _edgeLoad.F2.Equation = value; } }
         //
@@ -78,14 +78,14 @@ namespace PrePoMax
         [OrderedDisplayName(2, 10, "F3")]
         [DescriptionAttribute("Value of the force per length component in the direction of the third axis. With a " +
                               "distribution the value multiplies the distribution value.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(3, 4)]
         public EquationString F3 { get { return _edgeLoad.F3.Equation; } set { _edgeLoad.F3.Equation = value; } }
         //
         [CategoryAttribute("Force per length magnitude")]
         [OrderedDisplayName(0, 10, "Magnitude")]
         [DescriptionAttribute("Value of the edge load magnitude.")]
-        [TypeConverter(typeof(EquationForcePerLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerLengthConverter>))]
         [Id(1, 6)]
         public EquationString Magnitude
         {
@@ -96,7 +96,7 @@ namespace PrePoMax
         [CategoryAttribute("Force phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Value of the edge load phase.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 7)]
         public EquationString Phase { get { return _edgeLoad.PhaseDeg.Equation; } set { _edgeLoad.PhaseDeg.Equation = value; } }
         //

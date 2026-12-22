@@ -67,7 +67,7 @@ namespace PrePoMax
         [CategoryAttribute("Parameters")]
         [OrderedDisplayName(0, 10, "Sink temperature")]
         [DescriptionAttribute("Value of the sink temperature.")]
-        [TypeConverter(typeof(EquationTemperatureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringTemperatureConverter>))]
         [Id(1, 3)]
         public EquationString SinkTemperature
         {
@@ -78,7 +78,7 @@ namespace PrePoMax
         [CategoryAttribute("Parameters")]
         [OrderedDisplayName(1, 10, "Emissivity")]
         [DescriptionAttribute("Value of the surface emissivity (blackbody radiation is characterized by 1).")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         [Id(2, 3)]
         public EquationString Emissivity
         {

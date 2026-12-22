@@ -38,7 +38,7 @@ namespace CaeGlobals
         {
             if (value is string valueString)
             {
-                double result = Convert.ToDouble(ConvertFrom(context, culture, valueString));
+                object result = ConvertFrom(context, culture, valueString);
                 string resultStr = (string)ConvertTo(context, culture, result, typeof(string));
                 if (valueString.Contains("=")) return EquationText.RemoveSpaces(valueString) + "; (" + resultStr + ")";
                 else return resultStr;
@@ -73,7 +73,7 @@ namespace CaeGlobals
             {
                 if (destinationType == typeof(string) && value is EquationString equationString)
                 {
-                    double result = Convert.ToDouble(ConvertFrom(context, culture, equationString.Equation));
+                    object result = ConvertFrom(context, culture, equationString.Equation);
                     string resultStr = (string)ConvertTo(context, culture, result, typeof(string));
                     //
                     if (equationString.IsEquation())

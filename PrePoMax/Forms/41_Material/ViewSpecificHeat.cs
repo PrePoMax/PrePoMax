@@ -38,7 +38,7 @@ namespace PrePoMax
         [CategoryAttribute("Data"),
         DisplayName("Specific heat"),
         DescriptionAttribute("The value of the specific heat.")]
-        [TypeConverter(typeof(EquationSpecificHeatConverter))]
+        [TypeConverter(typeof(EquationConverter<StringSpecificHeatConverter>))]
         public EquationString SpecificHeat
         {
             get

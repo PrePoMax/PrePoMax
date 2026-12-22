@@ -139,7 +139,7 @@ namespace PrePoMax
         [CategoryAttribute("Axis point coordinates")]
         [OrderedDisplayName(1, 10, "X")]
         [DescriptionAttribute("X coordinate of a point on the cyclic symmetry axis.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 6)]
         public EquationString X
         {
@@ -150,7 +150,7 @@ namespace PrePoMax
         [CategoryAttribute("Axis point coordinates")]
         [OrderedDisplayName(2, 10, "Y")]
         [DescriptionAttribute("Y coordinate of a point on the cyclic symmetry axis.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 6)]
         public EquationString Y
         {
@@ -161,7 +161,7 @@ namespace PrePoMax
         [CategoryAttribute("Axis point coordinates")]
         [OrderedDisplayName(3, 10, "Z")]
         [DescriptionAttribute("Z coordinate of a point on the cyclic symmetry axis.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(4, 6)]
         public EquationString Z
         {
@@ -172,7 +172,7 @@ namespace PrePoMax
         [CategoryAttribute("Axis direction components")]
         [OrderedDisplayName(0, 10, "N1")]
         [DescriptionAttribute("First component of the positive cyclic symmetry axis direction.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(1, 7)]
         public EquationString N1
         {
@@ -183,7 +183,7 @@ namespace PrePoMax
         [CategoryAttribute("Axis direction components")]
         [OrderedDisplayName(1, 10, "N2")]
         [DescriptionAttribute("Second component of the positive cyclic symmetry axis direction.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 7)]
         public EquationString N2
         {
@@ -194,7 +194,7 @@ namespace PrePoMax
         [CategoryAttribute("Axis direction components")]
         [OrderedDisplayName(2, 10, "N3")]
         [DescriptionAttribute("Third component of the positive cyclic symmetry axis direction.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 7)]
         public EquationString N3
         {

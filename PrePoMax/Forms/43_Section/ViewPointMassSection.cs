@@ -30,7 +30,7 @@ namespace PrePoMax
         [CategoryAttribute("Data")]
         [OrderedDisplayName(6, 10, "Mass")]
         [DescriptionAttribute("Enter the mass to be applied to each selected node.")]
-        [TypeConverter(typeof(EquationMassConverter))]
+        [TypeConverter(typeof(EquationConverter<StringMassConverter>))]
         public EquationString Mass
         {
             get { return _massSection.Mass.Equation; }

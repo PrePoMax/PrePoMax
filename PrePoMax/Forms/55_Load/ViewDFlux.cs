@@ -39,7 +39,7 @@ namespace PrePoMax
         [CategoryAttribute("Magnitude")]
         [OrderedDisplayName(0, 10, "Flux per area")]
         [DescriptionAttribute("Value of the flux per area.")]
-        [TypeConverter(typeof(EquationPowerPerAreaConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPowerPerAreaConverter>))]
         [Id(1, 3)]
         public EquationString Magnitude { get { return _flux.Magnitude.Equation; } set { _flux.Magnitude.Equation = value; } }
         //

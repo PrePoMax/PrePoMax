@@ -50,14 +50,14 @@ namespace PrePoMax
         [CategoryAttribute("Pressure magnitude")]
         [OrderedDisplayName(0, 10, "Magnitude")]
         [DescriptionAttribute("Value of the pressure load magnitude.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         [Id(1, 3)]
         public EquationString Magnitude { get { return _dLoad.Magnitude.Equation; } set { _dLoad.Magnitude.Equation = value; } }
         //
         [CategoryAttribute("Pressure phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Value of the pressure phase.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 4)]
         public EquationString Phase { get { return _dLoad.PhaseDeg.Equation; } set { _dLoad.PhaseDeg.Equation = value; } }
         //

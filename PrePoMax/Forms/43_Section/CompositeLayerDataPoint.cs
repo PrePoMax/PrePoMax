@@ -28,13 +28,13 @@ namespace PrePoMax
         public string MaterialName { get { return _materialName; } set { _materialName = value; } }
         //
         [DisplayName("Thickness\n[?]")]
-        [TypeConverter(typeof(EquationLengthFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthFromConverter>))]
         public EquationString ThicknessEq { get { return _thickness.Equation; } set { _thickness.Equation = value; } }
         [Browsable(false)]
         public EquationContainer Thickness { get { return _thickness; } set { _thickness = value; } }
         //
         [DisplayName("Angle\n[?]")]
-        [TypeConverter(typeof(EquationAngleDegFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegFromConverter>))]
         public EquationString AngleEq { get { return _angle.Equation; } set { _angle.Equation = value; } }
         [Browsable(false)]
         public EquationContainer Angle { get { return _angle; } set { _angle = value; } }

@@ -71,49 +71,49 @@ namespace PrePoMax
         [CategoryAttribute("Rotation center coordinates")]
         [OrderedDisplayName(1, 10, "X")]
         [DescriptionAttribute("X coordinate of the axis point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 3)]
         public EquationString X { get { return _initialVelocity.X.Equation; } set { _initialVelocity.X.Equation = value; } }
         //
         [CategoryAttribute("Rotation center coordinates")]
         [OrderedDisplayName(2, 10, "Y")]
         [DescriptionAttribute("Y coordinate of the axis point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 3)]
         public EquationString Y { get { return _initialVelocity.Y.Equation; } set { _initialVelocity.Y.Equation = value; } }
         //
         [CategoryAttribute("Rotation center coordinates")]
         [OrderedDisplayName(3, 10, "Z")]
         [DescriptionAttribute("Z coordinate of the axis point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(4, 3)]
         public EquationString Z { get { return _initialVelocity.Z.Equation; } set { _initialVelocity.Z.Equation = value; } }
         //
         [CategoryAttribute("Rotation axis components")]
         [OrderedDisplayName(0, 10, "N1")]
         [DescriptionAttribute("Axis component in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(1, 4)]
         public EquationString N1 { get { return _initialVelocity.N1.Equation; } set { _initialVelocity.N1.Equation = value; } }
         //
         [CategoryAttribute("Rotation axis components")]
         [OrderedDisplayName(1, 10, "N2")]
         [DescriptionAttribute("Axis component in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 4)]
         public EquationString N2 { get { return _initialVelocity.N2.Equation; } set { _initialVelocity.N2.Equation = value; } }
         //
         [CategoryAttribute("Rotation axis components")]
         [OrderedDisplayName(2, 10, "N3")]
         [DescriptionAttribute("Axis component in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 4)]
         public EquationString N3 { get { return _initialVelocity.N3.Equation; } set { _initialVelocity.N3.Equation = value; } }
         //
         [CategoryAttribute("Angular velocity magnitude")]
         [OrderedDisplayName(0, 10, "Magnitude")]
         [DescriptionAttribute("Value of the angular velocity magnitude around the axis defined by the point and direction.")]
-        [TypeConverter(typeof(EquationRotationalSpeedConverter))]
+        [TypeConverter(typeof(EquationConverter<StringRotationalSpeedConverter>))]
         [Id(1, 5)]
         public EquationString RotationalSpeed
         {

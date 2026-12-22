@@ -31,7 +31,7 @@ namespace PrePoMax
         [DescriptionAttribute("Set the thickness for the 2D plane strain/stress elements. " +
                               "For the mixed axisymmetric model the thickness of the plane stress elements must be " +
                               "defined for an angle of 360°.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         public EquationString Thickness
         {
             get { return _solidSection.Thickness.Equation; }

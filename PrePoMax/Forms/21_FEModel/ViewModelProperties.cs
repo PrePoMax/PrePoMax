@@ -91,7 +91,7 @@ namespace PrePoMax.Forms
         [Category("Slip wear model")]
         [OrderedDisplayName(1, 10, "Number of cycles")]
         [Description("Set the number of slip wear cycles.")]
-        [TypeConverter(typeof(EquationIntegerConverter))]
+        [TypeConverter(typeof(EquationConverter<StringIntegerConverter>))]
         [Id(2, 3)]
         public EquationString NumberOfCycles
         {
@@ -102,7 +102,7 @@ namespace PrePoMax.Forms
         [Category("Slip wear model")]
         [OrderedDisplayName(2, 10, "Cycles increment")]
         [Description("Set the increment of slip wear cycles.")]
-        [TypeConverter(typeof(EquationIntegerConverter))]
+        [TypeConverter(typeof(EquationConverter<StringIntegerConverter>))]
         [Id(3, 3)]
         public EquationString CyclesIncrement
         {
@@ -113,7 +113,7 @@ namespace PrePoMax.Forms
         [Category("Slip wear model")]
         [OrderedDisplayName(3, 10, "Wear smoothing steps")]
         [Description("Set the number of slip wear smoothing steps using the node averaging method.")]
-        [TypeConverter(typeof(EquationIntegerConverter))]
+        [TypeConverter(typeof(EquationConverter<StringIntegerConverter>))]
         [Id(4, 3)]
         public EquationString NumOfSmoothingLoops
         {

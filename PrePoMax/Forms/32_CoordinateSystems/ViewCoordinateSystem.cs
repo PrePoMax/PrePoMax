@@ -69,7 +69,7 @@ namespace PrePoMax.Forms
         [Category("Center")]
         [OrderedDisplayName(1, 10, "X")]
         [Description("X coordinate of the center.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 2)]
         public EquationString X1
         {
@@ -88,7 +88,7 @@ namespace PrePoMax.Forms
         [Category("Center")]
         [OrderedDisplayName(2, 10, "Y")]
         [Description("Y coordinate of the center.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 2)]
         public EquationString Y1
         {
@@ -108,7 +108,7 @@ namespace PrePoMax.Forms
         [Category("Center")]
         [OrderedDisplayName(3, 10, "Z")]
         [Description("Z coordinate of the center.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(4, 2)]
         public EquationString Z1
         {
@@ -145,21 +145,21 @@ namespace PrePoMax.Forms
         [Category("Point in 1st axis direction")]
         [OrderedDisplayName(1, 10, "X ")] // must be a different name than for the first point for auto select after edit
         [Description("X coordinate of the point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 3)]
         public EquationString X2 { get { return _coordinateSystem.X2.Equation; } set { _coordinateSystem.X2.Equation = value; } }
         //
         [Category("Point in 1st axis direction")]
         [OrderedDisplayName(2, 10, "Y ")] // must be a different name than for the first point for auto select after edit
         [Description("Y coordinate of the point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 3)]
         public EquationString Y2 { get { return _coordinateSystem.Y2.Equation; } set { _coordinateSystem.Y2.Equation = value; } }
         //
         [Category("Point in 1st axis direction")]
         [OrderedDisplayName(3, 10, "Z ")] // must be a different name than for the first point for auto select after edit
         [Description("Z coordinate of the point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(4, 3)]
         public EquationString Z2 { get { return _coordinateSystem.Z2.Equation; } set { _coordinateSystem.Z2.Equation = value; } }
         //
@@ -183,21 +183,21 @@ namespace PrePoMax.Forms
         [Category("Point on 1-2 plane")]
         [OrderedDisplayName(1, 10, "X  ")] // must be a different name than for the first point for auto select after edit
         [Description("X coordinate of the point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(2, 4)]
         public EquationString X3 { get { return _coordinateSystem.X3.Equation; } set { _coordinateSystem.X3.Equation = value; } }
         //
         [Category("Point on 1-2 plane")]
         [OrderedDisplayName(2, 10, "Y  ")] // must be a different name than for the first point for auto select after edit
         [Description("Y coordinate of the point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 4)]
         public EquationString Y3 { get { return _coordinateSystem.Y3.Equation; } set { _coordinateSystem.Y3.Equation = value; } }
         //
         [Category("Point on 1-2 plane")]
         [OrderedDisplayName(3, 10, "Z  ")] // must be a different name than for the first point for auto select after edit
         [Description("Z coordinate of the point.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(4, 4)]
         public EquationString Z3 { get { return _coordinateSystem.Z3.Equation; } set { _coordinateSystem.Z3.Equation = value; } }
         //

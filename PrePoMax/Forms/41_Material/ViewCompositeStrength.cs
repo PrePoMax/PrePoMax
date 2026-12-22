@@ -32,7 +32,7 @@ namespace PrePoMax
         [OrderedDisplayName(0, 2, "Xt")]
         [Id(1, 1)]
         [DescriptionAttribute("Tensile strength in the material 1 (fiber) direction.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString TensileStrength1
         {
             get { return _compositeStrength.TensileStrength1.Equation; }
@@ -43,7 +43,7 @@ namespace PrePoMax
         [OrderedDisplayName(1, 2, "Xc")]
         [Id(2, 1)]
         [DescriptionAttribute("Compressive strength in the material 1 (fiber) direction, entered as a positive value.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString CompressiveStrength1
         {
             get { return _compositeStrength.CompressiveStrength1.Equation; }
@@ -54,7 +54,7 @@ namespace PrePoMax
         [OrderedDisplayName(0, 2, "Yt")]
         [Id(1, 2)]
         [DescriptionAttribute("Tensile strength in the material 2 (transverse) direction.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString TensileStrength2
         {
             get { return _compositeStrength.TensileStrength2.Equation; }
@@ -65,7 +65,7 @@ namespace PrePoMax
         [OrderedDisplayName(1, 2, "Yc")]
         [Id(2, 2)]
         [DescriptionAttribute("Compressive strength in the material 2 (transverse) direction, entered as a positive value.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString CompressiveStrength2
         {
             get { return _compositeStrength.CompressiveStrength2.Equation; }
@@ -76,7 +76,7 @@ namespace PrePoMax
         [OrderedDisplayName(0, 2, "S12")]
         [Id(1, 3)]
         [DescriptionAttribute("In-plane shear strength in the material 1-2 plane.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString ShearStrength12
         {
             get { return _compositeStrength.ShearStrength12.Equation; }
@@ -88,7 +88,7 @@ namespace PrePoMax
         [Id(2, 3)]
         [DescriptionAttribute("Transverse shear strength in the material 2-3 plane, used by the Hashin matrix " +
                               "compression mode.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString ShearStrength23
         {
             get { return _compositeStrength.ShearStrength23.Equation; }
@@ -100,7 +100,7 @@ namespace PrePoMax
         [Id(1, 4)]
         [DescriptionAttribute("The normalized Tsai-Wu interaction coefficient F12* = F12 / sqrt(F11 F22), " +
                               "larger than -1 and smaller than 1. The usual value is -0.5.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString TsaiWuCoefficient
         {
             get { return _compositeStrength.TsaiWuCoefficient.Equation; }

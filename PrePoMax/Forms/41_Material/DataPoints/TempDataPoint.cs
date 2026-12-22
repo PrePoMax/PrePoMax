@@ -27,7 +27,7 @@ namespace PrePoMax
 
         // Properties                                                                                                               
         [DisplayName("Temperature\n[?]")]
-        [TypeConverter(typeof(EquationTemperatureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringTemperatureFromConverter>))]
         public EquationString TemperatureEq { get { return _temperature.Equation; } set { _temperature.Equation = value; } }
         //
         [Browsable(false)]

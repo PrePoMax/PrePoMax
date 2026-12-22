@@ -28,14 +28,14 @@ namespace PrePoMax
 
         // Properties                                                                                                               
         [DisplayName("Youngs modulus\n[?]")]
-        [TypeConverter(typeof(EquationPressureFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureFromConverter>))]
         public EquationString YoungsModulusEq { get { return _youngsModulus.Equation; } set { _youngsModulus.Equation = value; } }
         //
         [Browsable(false)]
         public EquationContainer YoungsModulus { get { return _youngsModulus; } set { _youngsModulus = value; } }
         //
         [DisplayName("Poissons ratio\n[?]")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString PoissonsRatioEq { get { return _poissonsRatio.Equation; } set { _poissonsRatio.Equation = value; } }
         //
         [Browsable(false)]

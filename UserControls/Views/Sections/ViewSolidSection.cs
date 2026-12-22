@@ -29,7 +29,7 @@ namespace UserControls
         [CategoryAttribute("Data")]
         [OrderedDisplayName(3, 10, "Thickness")]
         [DescriptionAttribute("Set the thickness in the case of 2D plane strain/stress state.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         public EquationString Thickness
         {
             get { return _solidSection.Thickness.Equation; }

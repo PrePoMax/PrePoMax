@@ -67,7 +67,7 @@ namespace PrePoMax
         [CategoryAttribute("Load magnitude")]
         [OrderedDisplayName(2, 10, "Interpolator radius")]
         [DescriptionAttribute("Set the value of the interpolator kernel radius.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         [Id(3, 3)]
         public EquationString InterpolatorRadius
         {
@@ -78,7 +78,7 @@ namespace PrePoMax
         [CategoryAttribute("Load magnitude")]
         [OrderedDisplayName(3, 10, "Magnitude factor")]
         [DescriptionAttribute("Value of the surface traction magnitude scale factor.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         [Id(4, 3)]
         public EquationString MagnitudeFactor
         {
@@ -89,7 +89,7 @@ namespace PrePoMax
         [CategoryAttribute("Load phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Value of the surface traction phase.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 4)]
         public EquationString Phase
         {
@@ -100,7 +100,7 @@ namespace PrePoMax
         [CategoryAttribute("Imported coordinates")]
         [OrderedDisplayName(0, 10, "Scale factor")]
         [DescriptionAttribute("Value of the scale factor for the imported coordinates.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         [Id(1, 5)]
         public EquationString GeometryScaleFactor
         {

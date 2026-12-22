@@ -38,7 +38,7 @@ namespace PrePoMax
         [CategoryAttribute("Data"),
         DisplayName("Density"),
         DescriptionAttribute("The value of the density.")]
-        [TypeConverter(typeof(EquationDensityConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDensityConverter>))]
         public EquationString Density
         {
             get

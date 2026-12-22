@@ -39,7 +39,7 @@ namespace PrePoMax
         [CategoryAttribute("Data"),
         DisplayName("Thermal expansion"),
         DescriptionAttribute("The value of the thermal expansion coefficient.")]
-        [TypeConverter(typeof(EquationThermalExpansionConverter))]
+        [TypeConverter(typeof(EquationConverter<StringThermalExpansionConverter>))]
         public EquationString ThermalExpansion
         {
             get
@@ -56,7 +56,7 @@ namespace PrePoMax
         [CategoryAttribute("Data"),
         DisplayName("Zero temperature"),
         DescriptionAttribute("The value of the zero temperature after which the thermal expansion will start.")]
-        [TypeConverter(typeof(EquationTemperatureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringTemperatureConverter>))]
         public EquationString ZeroTemperature
         {
             get { return _zeroTemperature.Equation; }

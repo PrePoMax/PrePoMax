@@ -27,7 +27,7 @@ namespace PrePoMax
 
         // Properties                                                                                                               
         [DisplayName("Density\n[?]")]
-        [TypeConverter(typeof(EquationDensityFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDensityFromConverter>))]
         public EquationString DensityEq { get { return _density.Equation; } set { _density.Equation = value; } }
         //
         [Browsable(false)]

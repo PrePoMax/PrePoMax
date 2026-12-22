@@ -38,7 +38,7 @@ namespace PrePoMax
         [CategoryAttribute("Data")]
         [OrderedDisplayName(0, 2, "Young's modulus")]
         [DescriptionAttribute("The value of the Young's modulus.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString YoungsModulus
         {
             get
@@ -55,7 +55,7 @@ namespace PrePoMax
         [CategoryAttribute("Data")]
         [OrderedDisplayName(1, 2, "Poisson's ratio")]
         [DescriptionAttribute("The value of the Poisson's ratio.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString PoissonsRatio
         {
             get

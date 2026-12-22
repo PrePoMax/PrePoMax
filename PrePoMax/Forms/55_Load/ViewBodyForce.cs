@@ -44,7 +44,7 @@ namespace PrePoMax
         [OrderedDisplayName(0, 10, "F1")]
         [DescriptionAttribute("Value of the force per volume component in the direction of the first axis. With a " +
                               "distribution the value multiplies the distribution value.")]
-        [TypeConverter(typeof(EquationForcePerVolumeConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerVolumeConverter>))]
         [Id(1, 3)]
         public EquationString F1 { get { return _bForce.F1.Equation; } set { _bForce.F1.Equation = value; } }
         //
@@ -52,7 +52,7 @@ namespace PrePoMax
         [OrderedDisplayName(1, 10, "F2")]
         [DescriptionAttribute("Value of the force per volume component in the direction of the second axis. With a " +
                               "distribution the value multiplies the distribution value.")]
-        [TypeConverter(typeof(EquationForcePerVolumeConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerVolumeConverter>))]
         [Id(2, 3)]
         public EquationString F2 { get { return _bForce.F2.Equation; } set { _bForce.F2.Equation = value; } }
         //
@@ -60,21 +60,21 @@ namespace PrePoMax
         [OrderedDisplayName(2, 10, "F3")]
         [DescriptionAttribute("Value of the force per volume component in the direction of the third axis. With a " +
                               "distribution the value multiplies the distribution value.")]
-        [TypeConverter(typeof(EquationForcePerVolumeConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerVolumeConverter>))]
         [Id(3, 3)]
         public EquationString F3 { get { return _bForce.F3.Equation; } set { _bForce.F3.Equation = value; } }
         //
         [CategoryAttribute("Force per volume magnitude")]
         [OrderedDisplayName(0, 10, "Magnitude")]
         [DescriptionAttribute("Value of the body force magnitude.")]
-        [TypeConverter(typeof(EquationForcePerVolumeConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForcePerVolumeConverter>))]
         [Id(1, 4)]
         public EquationString Magnitude { get { return _bForce.Magnitude.Equation; } set { _bForce.Magnitude.Equation = value; } }
         //
         [CategoryAttribute("Force phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Value of the body force phase.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 5)]
         public EquationString Phase { get { return _bForce.PhaseDeg.Equation; } set { _bForce.PhaseDeg.Equation = value; } }
         //

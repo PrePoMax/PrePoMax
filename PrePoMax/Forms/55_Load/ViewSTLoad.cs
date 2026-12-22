@@ -39,28 +39,28 @@ namespace PrePoMax
         [CategoryAttribute("Force components")]
         [OrderedDisplayName(0, 10, "F1")]
         [DescriptionAttribute("Value of the force component in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationForceConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForceConverter>))]
         [Id(1, 3)]
         public EquationString F1 { get { return _stLoad.F1.Equation; } set { _stLoad.F1.Equation = value; } }
         //
         [CategoryAttribute("Force components")]
         [OrderedDisplayName(1, 10, "F2")]
         [DescriptionAttribute("Value of the force component in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationForceConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForceConverter>))]
         [Id(2, 3)]
         public EquationString F2 { get { return _stLoad.F2.Equation; } set { _stLoad.F2.Equation = value; } }
         //
         [CategoryAttribute("Force components")]
         [OrderedDisplayName(2, 10, "F3")]
         [DescriptionAttribute("Value of the force component in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationForceConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForceConverter>))]
         [Id(3, 3)]
         public EquationString F3 { get { return _stLoad.F3.Equation; } set { _stLoad.F3.Equation = value; } }
         //
         [CategoryAttribute("Force magnitude")]
         [OrderedDisplayName(0, 10, "Magnitude")]
         [DescriptionAttribute("Value of the surface traction load magnitude.")]
-        [TypeConverter(typeof(EquationForceConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForceConverter>))]
         [Id(1, 4)]
         public EquationString FMagnitude
         {
@@ -71,28 +71,28 @@ namespace PrePoMax
         [CategoryAttribute("Force per area components")]
         [OrderedDisplayName(0, 10, "F1")]
         [DescriptionAttribute("Value of the force component in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         [Id(1, 3)]
         public EquationString P1 { get { return _stLoad.P1.Equation; } set { _stLoad.P1.Equation = value; } }
         //
         [CategoryAttribute("Force per area components")]
         [OrderedDisplayName(1, 10, "F2")]
         [DescriptionAttribute("Value of the force component in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         [Id(2, 3)]
         public EquationString P2 { get { return _stLoad.P2.Equation; } set { _stLoad.P2.Equation = value; } }
         //
         [CategoryAttribute("Force per area components")]
         [OrderedDisplayName(2, 10, "F3")]
         [DescriptionAttribute("Value of the force component in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         [Id(3, 3)]
         public EquationString P3 { get { return _stLoad.P3.Equation; } set { _stLoad.P3.Equation = value; } }
         //
         [CategoryAttribute("Force per area magnitude")]
         [OrderedDisplayName(0, 10, "Magnitude")]
         [DescriptionAttribute("Value of the surface traction load magnitude.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         [Id(1, 4)]
         public EquationString PMagnitude
         {
@@ -103,7 +103,7 @@ namespace PrePoMax
         [CategoryAttribute("Force phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Value of the surface traction phase.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 5)]
         public EquationString Phase { get { return _stLoad.PhaseDeg.Equation; } set { _stLoad.PhaseDeg.Equation = value; } }
         //

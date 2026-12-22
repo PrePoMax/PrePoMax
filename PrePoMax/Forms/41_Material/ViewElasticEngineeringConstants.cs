@@ -35,7 +35,7 @@ namespace PrePoMax
         [CategoryAttribute("Normal moduli")]
         [OrderedDisplayName(0, 3, "E1")]
         [DescriptionAttribute("Young's modulus in the material 1-direction.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString YoungsModulus1
         {
             get { return GetEquation(ElasticEngineeringConstants.YoungsModulus1Id); }
@@ -45,7 +45,7 @@ namespace PrePoMax
         [CategoryAttribute("Normal moduli")]
         [OrderedDisplayName(1, 3, "E2")]
         [DescriptionAttribute("Young's modulus in the material 2-direction.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString YoungsModulus2
         {
             get { return GetEquation(ElasticEngineeringConstants.YoungsModulus2Id); }
@@ -55,7 +55,7 @@ namespace PrePoMax
         [CategoryAttribute("Normal moduli")]
         [OrderedDisplayName(2, 3, "E3")]
         [DescriptionAttribute("Young's modulus in the material 3-direction.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString YoungsModulus3
         {
             get { return GetEquation(ElasticEngineeringConstants.YoungsModulus3Id); }
@@ -66,7 +66,7 @@ namespace PrePoMax
         [OrderedDisplayName(0, 3, "v12")]
         [DescriptionAttribute("Poisson's ratio v12: the negative ratio of strain in direction 2 to strain in direction 1 " +
                               "for uniaxial loading in direction 1.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString PoissonsRatio12
         {
             get { return GetEquation(ElasticEngineeringConstants.PoissonsRatio12Id); }
@@ -77,7 +77,7 @@ namespace PrePoMax
         [OrderedDisplayName(1, 3, "v13")]
         [DescriptionAttribute("Poisson's ratio v13: the negative ratio of strain in direction 3 to strain in direction 1 " +
                               "for uniaxial loading in direction 1.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString PoissonsRatio13
         {
             get { return GetEquation(ElasticEngineeringConstants.PoissonsRatio13Id); }
@@ -88,7 +88,7 @@ namespace PrePoMax
         [OrderedDisplayName(2, 3, "v23")]
         [DescriptionAttribute("Poisson's ratio v23: the negative ratio of strain in direction 3 to strain in direction 2 " +
                               "for uniaxial loading in direction 2.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString PoissonsRatio23
         {
             get { return GetEquation(ElasticEngineeringConstants.PoissonsRatio23Id); }
@@ -98,7 +98,7 @@ namespace PrePoMax
         [CategoryAttribute("Shear moduli")]
         [OrderedDisplayName(0, 3, "G12")]
         [DescriptionAttribute("Shear modulus in the material 1-2 plane.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString ShearModulus12
         {
             get { return GetEquation(ElasticEngineeringConstants.ShearModulus12Id); }
@@ -108,7 +108,7 @@ namespace PrePoMax
         [CategoryAttribute("Shear moduli")]
         [OrderedDisplayName(1, 3, "G13")]
         [DescriptionAttribute("Shear modulus in the material 1-3 plane.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString ShearModulus13
         {
             get { return GetEquation(ElasticEngineeringConstants.ShearModulus13Id); }
@@ -118,7 +118,7 @@ namespace PrePoMax
         [CategoryAttribute("Shear moduli")]
         [OrderedDisplayName(2, 3, "G23")]
         [DescriptionAttribute("Shear modulus in the material 2-3 plane.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString ShearModulus23
         {
             get { return GetEquation(ElasticEngineeringConstants.ShearModulus23Id); }

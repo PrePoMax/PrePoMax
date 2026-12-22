@@ -28,7 +28,7 @@ namespace PrePoMax
 
         // Properties                                                                                                               
         [DisplayName("Specific heat\n[?]")]
-        [TypeConverter(typeof(EquationSpecificHeatFromConverter))]
+        [TypeConverter(typeof(EquationConverter<StringSpecificHeatFromConverter>))]
         public EquationString SpecificHeatEq { get { return _specificHeat.Equation; } set { _specificHeat.Equation = value; } }
         //
         [Browsable(false)]

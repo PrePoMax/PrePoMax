@@ -29,7 +29,7 @@ namespace PrePoMax
         [CategoryAttribute("Data")]
         [OrderedDisplayName(2, 10, "Thickness")]
         [DescriptionAttribute("Set the membrane thickness.")]
-        [TypeConverter(typeof(EquationLengthConverter))]
+        [TypeConverter(typeof(EquationConverter<StringLengthConverter>))]
         public EquationString Thickness
         {
             get { return _membraneSection.Thickness.Equation; }
@@ -40,7 +40,7 @@ namespace PrePoMax
         [OrderedDisplayName(3, 10, "Offset")]
         [DescriptionAttribute("Set the offset of the membrane mid-surface in regard to the selected geometry. "
                               + "The unit is the membrane thickness.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString Offset
         {
             get { return _membraneSection.Offset.Equation; }

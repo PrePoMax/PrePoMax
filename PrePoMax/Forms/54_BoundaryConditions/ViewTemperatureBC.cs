@@ -40,7 +40,7 @@ namespace PrePoMax
         [CategoryAttribute("Temperature magnitude")]
         [OrderedDisplayName(0, 10, "Magnitude")]
         [DescriptionAttribute("Value of the temperature.")]
-        [TypeConverter(typeof(EquationTemperatureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringTemperatureConverter>))]
         [Id(1, 3)]
         public EquationString Temperature
         {

@@ -35,13 +35,13 @@ namespace PrePoMax
         [CategoryAttribute("Data")]
         [OrderedDisplayName(0, 10, "Hardness")]
         [DescriptionAttribute("The value of the surface hardness.")]
-        [TypeConverter(typeof(EquationPressureConverter))]
+        [TypeConverter(typeof(EquationConverter<StringPressureConverter>))]
         public EquationString Hardness { get { return _slipWear.Hardness.Equation; } set { _slipWear.Hardness.Equation = value; } }
         //
         [CategoryAttribute("Data")]
         [OrderedDisplayName(1, 10, "Wear coefficient")]
         [DescriptionAttribute("The value of the wear coefficient.")]
-        [TypeConverter(typeof(EquationDoubleConverter))]
+        [TypeConverter(typeof(EquationConverter<StringDoubleConverter>))]
         public EquationString WearCoefficient
         {
             get { return _slipWear.WearCoefficient.Equation; }

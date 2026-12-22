@@ -45,35 +45,35 @@ namespace PrePoMax
         [CategoryAttribute("Force components")]
         [OrderedDisplayName(0, 10, "F1")]
         [DescriptionAttribute("Value of the force component per node in the direction of the first axis.")]
-        [TypeConverter(typeof(EquationForceConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForceConverter>))]
         [Id(1, 3)]
         public EquationString F1 { get { return _cLoad.F1.Equation; } set { _cLoad.F1.Equation = value; } }
         //
         [CategoryAttribute("Force components")]
         [OrderedDisplayName(1, 10, "F2")]
         [DescriptionAttribute("Value of the force component per node in the direction of the second axis.")]
-        [TypeConverter(typeof(EquationForceConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForceConverter>))]
         [Id(2, 3)]
         public EquationString F2 { get { return _cLoad.F2.Equation; } set { _cLoad.F2.Equation = value; } }
         //
         [CategoryAttribute("Force components")]
         [OrderedDisplayName(2, 10, "F3")]
         [DescriptionAttribute("Value of the force component per node in the direction of the third axis.")]
-        [TypeConverter(typeof(EquationForceConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForceConverter>))]
         [Id(3, 3)]
         public EquationString F3 { get { return _cLoad.F3.Equation; } set { _cLoad.F3.Equation = value; } }
         //
         [CategoryAttribute("Force magnitude")]
         [OrderedDisplayName(3, 10, "Magnitude")]
         [DescriptionAttribute("Value of the force load magnitude per node.")]
-        [TypeConverter(typeof(EquationForceConverter))]
+        [TypeConverter(typeof(EquationConverter<StringForceConverter>))]
         [Id(1, 4)]
         public EquationString Magnitude { get { return _cLoad.Magnitude.Equation; } set { _cLoad.Magnitude.Equation = value; } }
         //
         [CategoryAttribute("Force phase")]
         [OrderedDisplayName(0, 10, "Phase")]
         [DescriptionAttribute("Value of the force phase.")]
-        [TypeConverter(typeof(EquationAngleDegConverter))]
+        [TypeConverter(typeof(EquationConverter<StringAngleDegConverter>))]
         [Id(1, 5)]
         public EquationString Phase { get { return _cLoad.PhaseDeg.Equation; } set { _cLoad.PhaseDeg.Equation = value; } }
         //
