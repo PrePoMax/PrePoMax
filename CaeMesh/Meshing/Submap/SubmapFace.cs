@@ -454,6 +454,19 @@ namespace CaeMesh
                 if (GetEdgeTurn(k) > 0 && runEdgeIds.Contains(_edgeIds[k])) rounded.Add(_edgeIds[k]);
             return rounded.ToArray();
         }
+        /// <summary>
+        /// The edges at the ends of the strip that turns once (GetBalancedArcStrip), which its rows take two elements of
+        /// each; none without such a strip, and an edge that turns itself is left out.
+        /// </summary>
+        public int[] GetBalancedArcStripEndEdgeIds()
+        {
+            int[] strip = _withoutArcStrips ? null : GetBalancedArcStrip();
+            if (strip == null) return new int[0];
+            int[] logicalEdgeIds = LogicalEdgeIds;
+            int n = logicalEdgeIds.Length;
+            int[] endEdgeIds = new int[] { logicalEdgeIds[(strip[0] + n - 1) % n], logicalEdgeIds[(strip[1] + 1) % n] };
+            return endEdgeIds.Where(edgeId => GetEdgeTurn(Array.IndexOf(_edgeIds, edgeId)) == 0).ToArray();
+        }
         private static List<int> GetStripGroupDirections(int[] directions, int first, int last)
         {
             int n = directions.Length;

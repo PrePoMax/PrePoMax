@@ -157,6 +157,11 @@ namespace CaeMesh
         /// of the element size fit inside the curve of a quarter circle that carries four.
         /// </summary>
         private const int MinRoundedStripCount = 4;
+        /// <summary>
+        /// The elements an edge at the end of the two rows of a strip aims at where its size gives one less: two rows and
+        /// two elements of the core, so that the node the core turns at lies on no element of the side across.
+        /// </summary>
+        private const int StripEndCount = 4;
         private const string _ringRowPrefix = "Ring Surface ";
         private const string _lensRowPrefix = "Lens Surface ";
         private const string _patchRowPrefix = "Patch Surface ";
@@ -8428,6 +8433,13 @@ namespace CaeMesh
                     {
                         targetCounts[bend.Inner] = edgeIdCount[bend.Inner] = targetCounts[bend.Outer];
                         _shellBends[face.FaceId] = bend;
+                    }
+                    foreach (var edgeId in face.GetBalancedArcStripEndEdgeIds())
+                    {
+                        if (targetCounts[edgeId] != StripEndCount - 1 || pinnedEdgeIds.Contains(edgeId) ||
+                            heldCounts != null && heldCounts.ContainsKey(edgeId)) continue;
+                        targetCounts[edgeId] = StripEndCount;
+                        edgeIdCount[edgeId] = StripEndCount;
                     }
                     foreach (var pair in face.GetAllSidePairs())
                     {

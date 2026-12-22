@@ -133,6 +133,11 @@ namespace CaeMesh
         /// </summary>
         public const double MaxSearchedSizeRatio = 2;
         /// <summary>
+        /// The same for a face laid with two rows along an arc its lattice turns on (SubmapFace.GetArcStrips): the trial
+        /// grid turns on the arc itself and has its smallest elements there, which the rows even out.
+        /// </summary>
+        public const double MaxStripSizeRatio = 2.5;
+        /// <summary>
         /// The mean scaled Jacobian of the quad corners of the grid of a face whose turns are found by search.
         /// </summary>
         public const double MinSearchedMeanQuality = 0.9;
@@ -220,6 +225,28 @@ namespace CaeMesh
                 SubmapFace submapFace = DetectFaceByTurnSearch(mesh, vis, faceId, edgeIdVertexIds,
                                                                MinSearchedGridQuality);
                 if (submapFace != null) submapFaces.Add(submapFace);
+            }
+            return submapFaces.ToArray();
+        }
+        /// <summary>
+        /// Of the given faces of the part, which neither a grid nor patches were found for, those the angles tell a grid
+        /// for that turns on an arc two rows follow (SubmapFace.GetArcStrips) and whose sizes are within
+        /// MaxStripSizeRatio, which DetectFace left out by MaxSearchedSizeRatio.
+        /// </summary>
+        public static SubmapFace[] DetectByArcStrips(FeMesh mesh, BasePart part, IEnumerable<int> faceIds,
+                                                     double transfiniteAngleDeg)
+        {
+            VisualizationData vis = part.Visualization;
+            if (vis == null || vis.FaceCount == 0 || vis.FaceEdgeIds == null || vis.CellIdsByFace == null)
+                return new SubmapFace[0];
+            //
+            Dictionary<int, int[]> edgeIdVertexIds = new Dictionary<int, int[]>();
+            List<SubmapFace> submapFaces = new List<SubmapFace>();
+            foreach (var faceId in faceIds)
+            {
+                SubmapFace submapFace = DetectFaceByAngles(mesh, vis, faceId, transfiniteAngleDeg, edgeIdVertexIds, true);
+                if (submapFace == null || submapFace.GetArcStrips().Count == 0) continue;
+                if (IsGridEven(mesh, vis, submapFace, MaxStripSizeRatio)) submapFaces.Add(submapFace);
             }
             return submapFaces.ToArray();
         }
@@ -336,16 +363,17 @@ namespace CaeMesh
         }
         /// <summary>
         /// Whether the trial grid of the face is as even as one with the turns found by search must be: its corners
-        /// of MinSearchedMeanQuality in the mean and its largest elements no more than MaxSearchedSizeRatio times as
-        /// long as its smallest. A face whose grid is not judged is.
+        /// of MinSearchedMeanQuality in the mean and its largest elements no more than maxSizeRatio times as long as
+        /// its smallest. A face whose grid is not judged is.
         /// </summary>
-        private static bool IsGridEven(FeMesh mesh, VisualizationData vis, SubmapFace face)
+        private static bool IsGridEven(FeMesh mesh, VisualizationData vis, SubmapFace face,
+                                       double maxSizeRatio = MaxSearchedSizeRatio)
         {
             double sizeRatio;
             double meanQuality;
             double quality = GetGridQuality(mesh, vis, face, out sizeRatio, out meanQuality);
             if (double.IsNaN(quality)) return true;
-            return meanQuality >= MinSearchedMeanQuality && sizeRatio <= MaxSearchedSizeRatio * MaxSearchedSizeRatio;
+            return meanQuality >= MinSearchedMeanQuality && sizeRatio <= maxSizeRatio * maxSizeRatio;
         }
         private static SubmapFace DetectFaceByAngles(FeMesh mesh, VisualizationData vis, int faceId,
                                                      double transfiniteAngleDeg, Dictionary<int, int[]> edgeIdVertexIds,

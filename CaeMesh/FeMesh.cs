@@ -5532,6 +5532,9 @@ namespace CaeMesh
                 double? windowTolerance = shellGmsh.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant
                     ? (double?)shellGmsh.TransfiniteAngleDeg : null;
                 gmshData.PatchFaces = curved.Concat(GetPatchFacesForGmsh(partNames, gmshData, null, windowTolerance)).ToArray();
+                // One left without patches takes a less even grid whose turn two rows follow along an arc
+                gmshData.SubmapFaces = gmshData.SubmapFaces.Concat(
+                    GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData, null, shellGmsh.TransfiniteAngleDeg)).ToArray();
             }
             // So are the sources of a sweep
             if (sweepMesh != null && sweepMesh.BlockSourceSurfaceIds != null)
@@ -5628,10 +5631,12 @@ namespace CaeMesh
         /// <summary>
         /// The faces of the shells that none of the detectors found a grid for and that are submapped with turns found
         /// by search (SubmapFaceDetector.DetectByTurnSearch), with gmsh topology ids; where faceTopologyIds is given,
-        /// those faces of any part.
+        /// those faces of any part. With arcStripAngleDeg those with rows along an arc instead
+        /// (SubmapFaceDetector.DetectByArcStrips).
         /// </summary>
         private SubmapFace[] GetSubmapFacesByTurnSearchForGmsh(string[] partNames, GmshData gmshData,
-                                                              HashSet<int> faceTopologyIds)
+                                                              HashSet<int> faceTopologyIds,
+                                                              double? arcStripAngleDeg = null)
         {
             HashSet<int> foundFaceIds = new HashSet<int>();
             if (gmshData.FreeFaceIds != null) foundFaceIds.UnionWith(gmshData.FreeFaceIds);
@@ -5642,6 +5647,7 @@ namespace CaeMesh
             if (gmshData.TubeFaces != null) foundFaceIds.UnionWith(gmshData.TubeFaces.Select(f => f.FaceId));
             if (gmshData.CapFaces != null) foundFaceIds.UnionWith(gmshData.CapFaces.Select(f => f.FaceId));
             if (gmshData.LensFaces != null) foundFaceIds.UnionWith(gmshData.LensFaces.Select(f => f.FaceId));
+            if (gmshData.PatchRegions != null) foundFaceIds.UnionWith(gmshData.PatchRegions.Select(f => f.FaceId));
             List<SubmapFace> submapFaces = new List<SubmapFace>();
             foreach (var partName in partNames)
             {
@@ -5653,7 +5659,9 @@ namespace CaeMesh
                                                       (faceTopologyIds == null ||
                                                        faceTopologyIds.Contains(GmshTopologyId(i, part.PartId))))
                                           .ToArray();
-                foreach (var face in SubmapFaceDetector.DetectByTurnSearch(this, part, faceIds))
+                foreach (var face in arcStripAngleDeg.HasValue ?
+                         SubmapFaceDetector.DetectByArcStrips(this, part, faceIds, arcStripAngleDeg.Value) :
+                         SubmapFaceDetector.DetectByTurnSearch(this, part, faceIds))
                     submapFaces.Add(GetSubmapLoopForGmsh(face, GmshTopologyId(face.FaceId, part.PartId), part.PartId, null));
             }
             return submapFaces.ToArray();
