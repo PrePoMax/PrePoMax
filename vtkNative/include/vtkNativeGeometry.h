@@ -303,6 +303,9 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_set_caption_position(vtkn_view view, co
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_actor_points(vtkn_view view, const char* name, int32_t layer,
                                                            const double* coordinates3, int32_t count,
                                                            const double* normals3);
+/* Move a mesh part without changing its cells. Element edges share the surface points. */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_set_part_points(vtkn_view view, const char* name, const double* coordinates3,
+                                                         int32_t count, const double* edge_coordinates3, int32_t edge_count);
 /* The result values at the points of a base actor (null removes them) and its extreme nodes (null for none) */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_actor_scalars(vtkn_view view, const char* name, const float* values,
                                                             int32_t count, const vtkn_extreme_nodes* extremes);

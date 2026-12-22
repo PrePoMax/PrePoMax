@@ -292,6 +292,20 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_set_part_points(vtkn_view view, const char* name, const double* coordinates3,
+                                                    int32_t count, const double* edge_coordinates3, int32_t edge_count)
+    {
+        return GuardVtk([&]() {
+            View* target = View::FromHandleOfGeometry(view);
+            std::string partName = ToName(name, "name");
+            PartActor* part = target->FindActor(partName, VTKN_LAYER_BASE);
+            Require(part != nullptr && part->IsAPart(), "Expected a mesh part.");
+            part->SetPartPoints(coordinates3, count, edge_coordinates3, edge_count);
+            target->SetVolumeGrid(partName, nullptr);
+            return VTKN_OK;
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_view_set_actor_scalars(vtkn_view view, const char* name, const float* values,
                                                       int32_t count, const vtkn_extreme_nodes* extremes)
     {

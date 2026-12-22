@@ -769,6 +769,24 @@ namespace vtkn
         if (CellLocator != nullptr) CellLocator->Modified();
     }
 
+    void PartActor::SetPartPoints(const double* coordinates, int count, const double* edgeCoordinates, int edgeCount)
+    {
+        Require(ModelEdgesForHighlight == nullptr && !IsAnimated(), "Expected a part with ordinary model edges.");
+        vtkPolyData* edges = GetModelEdgesForHighlight();
+        Require(edgeCount == (edges == nullptr ? 0 : edges->GetNumberOfPoints()), "Unexpected model edge point count.");
+        Require(edgeCount == 0 || edgeCoordinates != nullptr, "Missing model edge coordinates.");
+        // The source key describes the original coordinates and must no longer match a later redraw.
+        Source = { { 0, 0 } };
+        VolumeGrid = nullptr;
+        SetPoints(coordinates, count, nullptr);
+        if (edgeCount > 0)
+        {
+            vtkPoints* points = edges->GetPoints();
+            for (int i = 0; i < edgeCount; i++) points->SetPoint(i, edgeCoordinates + 3 * i);
+            points->Modified();
+        }
+    }
+
     void PartActor::SetPosition(const double position[3])
     {
         Geometry->SetPosition(position[0], position[1], position[2]);

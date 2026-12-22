@@ -5684,7 +5684,8 @@ namespace PrePoMax
             if (IsExplodedViewActive())
             {
                 ExplodedViewParameters parameters = _explodedViews.GetCurrentExplodedViewParameters().DeepClone();
-                Dictionary<string, double[]> partOffsets = RemoveExplodedView(true);   // redraws scene // Highlight
+                Dictionary<string, double[]> partOffsets = RemoveExplodedView(false);
+                RefreshExplodedViewParts();
                 Clear3DSelection();
                 PreviewExplodedView(parameters, false, partOffsets, timeMs);
                 if (animate && IsSequentialExplodedView(parameters))
@@ -5713,7 +5714,8 @@ namespace PrePoMax
                     if (animate && IsSequentialExplodedView(parameters))
                         PreviewExplodedViewSequence(parameters, 0, parameters.ScaleFactor * parameters.Magnification);
                     else PreviewExplodedView(parameters, animate, null, timeMs);
-                    ApplyExplodedView(parameters);  // Highlight
+                    ApplyExplodedView(parameters, null, false);
+                    RefreshExplodedViewParts();
                 }
             }
             // Resume symbols
@@ -5744,6 +5746,12 @@ namespace PrePoMax
             UpdateTreeSelection();
             //if (_selection.Nodes.Count > 0) HighlightSelection();
             //else _form.UpdateHighlightFromTree();
+        }
+        // During a toggle the symbols, annotations, item ids and section are already suppressed and restored by the caller.
+        private void RefreshExplodedViewParts()
+        {
+            if (_currentView != ViewGeometryModelResults.Model || _annotateWithColor == AnnotateWithColorEnum.EdgeConnectivity ||
+                !_form.TryUpdateExplodedMesh(_model.Mesh)) Redraw();
         }
         public Dictionary<string, double[]> RemoveExplodedView(bool update, string[] partNames = null)
         {
