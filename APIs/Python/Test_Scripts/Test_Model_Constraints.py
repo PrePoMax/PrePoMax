@@ -120,6 +120,74 @@ def test_tie():
     check(abs(tie.get_value("position_tolerance") - 0.01) < 1e-12, "the position tolerance was not set again")
 
 
+def controller():
+    from System.Reflection import BindingFlags
+    from System.Windows.Forms import Application
+    form = [form for form in Application.OpenForms if form.GetType().Name == "FrmMain"][0]
+    return form.GetType().GetField("_controller", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form)
+
+
+def test_sector_equation():
+    # The number of sectors keeps its equation, which the property grid of the constraint dialog stores
+    from System import Activator, Array, Object
+    from System.ComponentModel import TypeDescriptor
+    name = PREFIX + "CSE"
+    parameter = PREFIX + "N"
+    constraints = pmx.model.constraints
+    parameters = pmx.model.parameters
+    parameters.add(parameter, 6)
+    surfaces = [name + "_1", name + "_2"]
+    for i, surface in enumerate(surfaces):
+        pmx.model.surfaces.add(surface, surface_selection(i + 1))
+    regions = [pmx.create.region('SurfaceName', surface) for surface in surfaces]
+    constraints.add_cyclic_symmetry(name, regions[0], regions[1],
+                                    region=pmx.create.region('PartName', pmx.model.parts.first().name),
+                                    number_of_sectors=4, number_of_graph_sectors=3, axis_point=[0, 0, 0],
+                                    axis_direction=[0, 0, 1])
+    constraint = lambda: controller().GetConstraint(name)
+    view_type = controller().GetType().Assembly.GetType("PrePoMax.ViewCyclicSymmetry")
+    make_view = lambda item: Activator.CreateInstance(view_type, Array[Object]([item]))
+    extensions = constraint().X.GetType().Assembly.GetType("CaeGlobals.ExtensionMethods")
+    clone = lambda item: extensions.GetMethod("DeepClone").MakeGenericMethod(item.GetType()).Invoke(None, Array[Object]([item]))
+    text = lambda view: view_property(view).Converter.ConvertToString(view_property(view).GetValue(view))
+    view_property = lambda view: TypeDescriptor.GetProperties(view)["NumberOfSectors"]
+
+    def set_text(value):
+        view = make_view(clone(constraint()))
+        descriptor = view_property(view)
+        descriptor.SetValue(view, descriptor.Converter.ConvertFrom(value))
+        controller().ReplaceConstraintCommand(name, view.GetBase())
+
+    set_text("2*" + parameter)
+    check(constraint().Valid, "the constraint must be valid")
+    check(constraint().NumberOfSectors == 12, "the sector count is " + str(constraint().NumberOfSectors))
+    check(text(make_view(constraint())) == "=2*" + parameter + "; (12)", "the grid shows " + text(make_view(constraint())))
+    parameters.replace(parameter, parameter, 4)
+    check(constraint().NumberOfSectors == 8, "the sector count is " + str(constraint().NumberOfSectors))
+    check(constraint().NumberOfGraphSectors == 3, "the displayed sectors must stay")
+    check(TypeDescriptor.GetProperties(make_view(constraint()))["NumberOfGraphSectors"].PropertyType.Name == "Int32",
+          "the displayed sectors take a number")
+    # The equation stays when a script replaces another value, and a value set by a script replaces it
+    constraints.replace_cyclic_symmetry(name, check_sector_angle=False)
+    parameters.replace(parameter, parameter, 5)
+    check(constraint().NumberOfSectors == 10, "the sector count is " + str(constraint().NumberOfSectors))
+    # Too few sectors and a missing parameter make the constraint invalid
+    parameters.replace(parameter, parameter, 0)
+    check(not constraint().Valid, "a constraint without sectors must be invalid")
+    parameters.replace(parameter, parameter, 5)
+    check(constraint().Valid and constraint().NumberOfSectors == 10, "the constraint must be valid again")
+    parameters.remove([parameter])
+    check(not constraint().Valid, "a constraint with a missing parameter must be invalid")
+    parameters.add(parameter, 6)
+    check(constraint().Valid and constraint().NumberOfSectors == 12, "the constraint must be valid again")
+    constraints.replace_cyclic_symmetry(name, number_of_sectors=7)
+    parameters.replace(parameter, parameter, 3)
+    check(constraint().NumberOfSectors == 7, "the count of the script is " + str(constraint().NumberOfSectors))
+    constraints.remove([name])
+    pmx.model.surfaces.remove(surfaces)
+    parameters.remove([parameter])
+
+
 def test_cyclic_symmetry():
     constraints = pmx.model.constraints
     # The result expansion region is only used for more than one graph sector, and the API rejects
@@ -580,6 +648,7 @@ def main():
     clean()
     setup()
     test_tie()
+    test_sector_equation()
     test_cyclic_symmetry()
     test_joint()
     test_reference_point_constraints()

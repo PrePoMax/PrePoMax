@@ -19,7 +19,7 @@ using CaeGlobals;
 namespace PrePoMax
 {
     [PmxType(10422)]
-    public abstract class ViewStepControlParameter
+    public abstract class ViewStepControlParameter : IPropertyEquationsView
     {
         // Variables                                                                                                                
         [PmxKey(0)] private DynamicCustomTypeDescriptor _dctd;
@@ -31,5 +31,12 @@ namespace PrePoMax
         [Browsable(false)]
         public DynamicCustomTypeDescriptor DynamicCustomTypeDescriptor { get { return _dctd; } set { _dctd = value; } }
         public abstract CaeModel.StepControlParameter Base { get; }
+
+
+        // Methods                                                                                                                  
+        public IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return Base;
+        }
     }
 }

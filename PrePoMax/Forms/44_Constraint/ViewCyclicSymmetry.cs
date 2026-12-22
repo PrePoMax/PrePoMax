@@ -19,7 +19,7 @@ using CaeModel;
 namespace PrePoMax
 {
     [PmxType(10391)]
-    public class ViewCyclicSymmetry : ViewTie
+    public class ViewCyclicSymmetry : ViewTie, IPropertyEquationsView
     {
         // Variables                                                                                                                
         [PmxKey(0)] private CyclicSymmetry _cyclicSymmetry;
@@ -48,6 +48,7 @@ namespace PrePoMax
         [OrderedDisplayName(1, 10, "Displayed sectors")]
         [DescriptionAttribute("Enter the number of sectors CalculiX generates for result visualization.")]
         [Id(2, 4)]
+        [EquationProperty(null)]
         public int NumberOfGraphSectors
         {
             get { return _cyclicSymmetry.NumberOfGraphSectors; }
@@ -269,6 +270,10 @@ namespace PrePoMax
                 return _cyclicSymmetry.NumberOfGraphSectors > 1 &&
                        IsSelectionEmpty(_cyclicSymmetry.RegionType, _cyclicSymmetry.CreationIds);
             else return base.IsPropertyValueMissing(propertyName);
+        }
+        public IContainsPropertyEquations GetPropertyEquationsOwner()
+        {
+            return _cyclicSymmetry;
         }
         public override Constraint GetBase()
         {

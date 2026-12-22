@@ -18,12 +18,22 @@ using CaeGlobals;
 namespace CaeModel
 {
     [PmxType(3219)]
-    public abstract class StepControlParameter
+    public abstract class StepControlParameter : IContainsPropertyEquations
     {
         // Variables                                                                                                                
+        [PmxKey(0)] protected PropertyEquations _propertyEquations;
 
 
         // Properties                                                                                                               
+        public PropertyEquations PropertyEquations
+        {
+            get
+            {
+                // Compatibility for version v3.0.0
+                if (_propertyEquations == null) _propertyEquations = new PropertyEquations();
+                return _propertyEquations;
+            }
+        }
 
 
         // Constructors                                                                                                             

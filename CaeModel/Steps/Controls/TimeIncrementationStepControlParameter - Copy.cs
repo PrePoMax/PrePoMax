@@ -76,6 +76,8 @@ namespace CaeModel
         // Methods                                                                                                                  
         public override void Reset()
         {
+            _propertyEquations = null;
+            //
             _i0 = 4;
             _ir = 8;
             _ip = 9;

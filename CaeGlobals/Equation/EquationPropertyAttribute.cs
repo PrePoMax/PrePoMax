@@ -12,6 +12,7 @@ using System;
 namespace CaeGlobals
 {
     // The property of the model object a property of its view sets, where the names differ: Damping.Alpha
+    // A null path is for a property that takes no equation
     [AttributeUsage(AttributeTargets.Property)]
     public class EquationPropertyAttribute : Attribute
     {

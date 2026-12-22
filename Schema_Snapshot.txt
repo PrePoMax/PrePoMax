@@ -1294,6 +1294,7 @@ F 3006.9 #1019 _z
 F 3006.10 #1019 _n1
 F 3006.11 #1019 _n2
 F 3006.12 #1019 _n3
+F 3006.13 #1035 _propertyEquations
 T 3007 class CaeModel.DistributingCoupling
 F 3007.0 System.Boolean _u1
 F 3007.1 System.Boolean _u2
@@ -2167,6 +2168,7 @@ F 3217.6 System.Double _cea
 F 3217.7 System.Double _rla
 T 3218 class CaeModel.ResetStepControlParameter
 T 3219 class CaeModel.StepControlParameter
+F 3219.0 #1035 _propertyEquations
 T 3220 class CaeModel.StepControls
 F 3220.0 System.Collections.Generic.List`1<#3219> _parameters
 T 3221 class CaeModel.TimeIncrementationStepControlParameter

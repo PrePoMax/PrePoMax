@@ -1775,7 +1775,7 @@ namespace DynamicTypeDescriptor
             //
             EquationPropertyAttribute attribute = (EquationPropertyAttribute)m_Attributes.FirstOrDefault(a => a is EquationPropertyAttribute);
             string path = attribute != null ? attribute.Path : m_pd.Name;
-            if (!PropertyEquations.IsEquationProperty(equationsOwner, path)) return;
+            if (path == null || !PropertyEquations.IsEquationProperty(equationsOwner, path)) return;
             //
             m_equationPath = path;
             if (m_Attributes.Any(a => a is TypeConverterAttribute)) m_numberConverter = m_pd.Converter;
