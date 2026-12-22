@@ -18,15 +18,15 @@ namespace CaeResults
         private string[] _lines;
         private List<ReadOnlyMemory<byte>> _records;
         private int _binaryFormat;
-        private byte[] _binaryData;
+        private FrdStreamReader _binaryReader;
 
 
         // Properties
         public string[] Lines { get { return _lines; } }
         public IReadOnlyList<ReadOnlyMemory<byte>> Records { get { return _records; } }
-        public bool IsBinary { get { return _binaryData != null; } }
+        public bool IsBinary { get { return _binaryReader != null; } }
         public int BinaryFormat { get { return _binaryFormat; } }
-        public byte[] BinaryData { get { return _binaryData; } }
+        public FrdStreamReader BinaryReader { get { return _binaryReader; } }
 
 
         // Constructors
@@ -35,11 +35,11 @@ namespace CaeResults
         {
             _records = records;
         }
-        public FrdDataSet(string[] lines, int binaryFormat, byte[] binaryData)
+        public FrdDataSet(string[] lines, int binaryFormat, FrdStreamReader binaryReader)
         {
             _lines = lines;
             _binaryFormat = binaryFormat;
-            _binaryData = binaryData;
+            _binaryReader = binaryReader;
         }
     }
 }

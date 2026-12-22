@@ -96,31 +96,16 @@ namespace CaeResults
             _position = lineEnd < _length ? lineEnd + 1 : lineEnd;
             return true;
         }
-        public int ReadBytes(byte[] destination, int offset, int count)
+        // Consume the span before the next read, which may refill the buffer.
+        public ReadOnlySpan<byte> ReadRecord(int size)
         {
-            int read = 0;
-            int available;
-            while (read < count)
+            while (_length - _position < size)
             {
-                available = _length - _position;
-                if (available == 0)
-                {
-                    if (!FillBuffer()) break;
-                    available = _length - _position;
-                }
-                available = Math.Min(available, count - read);
-                Buffer.BlockCopy(_buffer, _position, destination, offset + read, available);
-                _position += available;
-                read += available;
+                if (!FillBuffer()) return default;
             }
-            return read;
-        }
-        public byte[] ReadBytes(int count)
-        {
-            // Null when the stream ends first
-            byte[] bytes = new byte[count];
-            if (ReadBytes(bytes, 0, count) < count) return null;
-            return bytes;
+            ReadOnlySpan<byte> record = _buffer.AsSpan(_position, size);
+            _position += size;
+            return record;
         }
         private bool FillBuffer()
         {

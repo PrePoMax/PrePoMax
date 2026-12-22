@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -133,9 +134,9 @@ namespace CaeResults
         {
             if (fileName != null && File.Exists(fileName))
             {
-                HashSet<int[]> beamNodeIds = null;
+                HashSet<(int, int)> beamNodeIds = null;
                 if (fileName.Contains("ResultsForLastIterations.frd", StringComparison.OrdinalIgnoreCase))
-                    beamNodeIds = new HashSet<int[]>(new CompareIntArray());
+                    beamNodeIds = new HashSet<(int, int)>();
                 //
                 if (!Tools.WaitForFileToUnlock(fileName, 5000)) return null;
                 //
@@ -155,6 +156,9 @@ namespace CaeResults
                 FieldData prevFieldData = null;
                 //
                 bool constantWidth = true;
+                int? firstNodeId = null;
+                List<string> components = new List<string>();
+                List<int> storedComponentIds = new List<int>();
                 //
                 foreach (FrdDataSet dataSet in GetDataSets(fileName))
                 {
@@ -170,25 +174,45 @@ namespace CaeResults
                     }
                     else if (setID.StartsWith("    2C", StringComparison.Ordinal)) // Nodes
                     {
-                        if (dataSet.IsBinary) nodes = GetNodesBinary(dataSet, out nodeIdsLookUp);
+                        if (dataSet.IsBinary)
+                        {
+                            Dictionary<int, FeNode> binaryNodes = GetNodesBinary(dataSet, out Dictionary<int, int> lookup);
+                            if (binaryNodes == null) break;
+                            nodes = binaryNodes;
+                            nodeIdsLookUp = lookup;
+                        }
                         else
                         {
                             constantWidth = IsConstantWidth(dataSet.Records);
                             nodes = GetNodes(dataSet.Records, constantWidth, out nodeIdsLookUp);
                         }
+                        firstNodeId = GetContiguousFirstNodeId(nodeIdsLookUp);
                     }
                     else if (setID.StartsWith("    3C", StringComparison.Ordinal)) // Elements
                     {
                         if (dataSet.IsBinary)
-                            elements = GetElementsBinary(dataSet, gapMaterialIds, springMaterialIds, massMaterialIds,
-                                                         beamNodeIds, out materialIdElementIds);
+                        {
+                            int count = int.Parse(setID.AsSpan(6, 30));
+                            Dictionary<int, List<int>> materialIds = CreateMaterialGroups(materialIdMaterialName, count);
+                            Dictionary<int, FeElement> binaryElements = GetElementsBinary(dataSet, count, gapMaterialIds,
+                                                                                       springMaterialIds, massMaterialIds,
+                                                                                       beamNodeIds, materialIds);
+                            if (binaryElements == null) break;
+                            elements = binaryElements;
+                            materialIdElementIds = materialIds;
+                        }
                         else
+                        {
+                            materialIdElementIds = CreateMaterialGroups(materialIdMaterialName, dataSet.Records.Count / 2);
                             elements = GetElements(dataSet.Records, gapMaterialIds, springMaterialIds, massMaterialIds,
-                                                   beamNodeIds, out materialIdElementIds);
+                                                   beamNodeIds, materialIdElementIds);
+                        }
                     }
                     else if (setID.StartsWith("    1PSTEP", StringComparison.Ordinal)) // Fields
                     {
-                        GetField(dataSet, constantWidth, prevFieldData, nodeIdsLookUp, out fieldData, out field);
+                        GetField(dataSet, constantWidth, prevFieldData, nodeIdsLookUp, firstNodeId,
+                                 components, storedComponentIds, out fieldData, out field);
+                        if (field == null) break;
                         result.AddField(fieldData, field);
                         prevFieldData = fieldData;
                     }
@@ -198,7 +222,7 @@ namespace CaeResults
                 //
                 if (nodes != null && elements != null)
                 {
-                    RemoveErrorElements(nodes, ref elements);
+                    RemoveErrorElements(nodeIdsLookUp, firstNodeId, elements);
                     //
                     int[] gapElementIds = GetGapElementIds(elements, gapMaterialIds, materialIdElementIds);
                     List<int[]> gapElementPatches = GetGapElementPatches(nodes, elements, gapElementIds);
@@ -217,9 +241,9 @@ namespace CaeResults
                     {
                         foreach (var entry in materialIdMaterialName)
                         {
-                            if (materialIdElementIds.ContainsKey(entry.Key))
+                            if (materialIdElementIds.TryGetValue(entry.Key, out List<int> ids) && ids.Count > 0)
                             {
-                                elementSet = new FeElementSet(entry.Value, materialIdElementIds[entry.Key].ToArray());
+                                elementSet = new FeElementSet(entry.Value, ids.ToArray());
                                 result.Mesh.AddElementSet(elementSet);
                             }
                         }
@@ -231,15 +255,17 @@ namespace CaeResults
                         result.Mesh.AddElementSet(elementSet);
                     }
                     // Spring element sets - *SPRING elements are not written into the frd file - this is always empty
-                    if (springMaterialIds.Count > 0 && materialIdElementIds.ContainsKey(_springMaterialId))
+                    if (springMaterialIds.Count > 0 &&
+                        materialIdElementIds.TryGetValue(_springMaterialId, out List<int> springIds))
                     {
-                        elementSet = new FeElementSet(_springMaterialName, materialIdElementIds[_springMaterialId].ToArray());
+                        elementSet = new FeElementSet(_springMaterialName, springIds.ToArray());
                         result.Mesh.AddElementSet(elementSet);
                     }
                     // Mass element sets - *MASS elements are not written into the frd file - this is always empty
-                    if (massMaterialIds.Count > 0 && materialIdElementIds.ContainsKey(_massMaterialId))
+                    if (massMaterialIds.Count > 0 &&
+                        materialIdElementIds.TryGetValue(_massMaterialId, out List<int> massIds))
                     {
-                        elementSet = new FeElementSet(_massMaterialName, materialIdElementIds[_massMaterialId].ToArray());
+                        elementSet = new FeElementSet(_massMaterialName, massIds.ToArray());
                         result.Mesh.AddElementSet(elementSet);
                     }
                     // Recognize the face and the edge types from the mesh
@@ -421,12 +447,8 @@ namespace CaeResults
                         binaryFormat = GetNodesOrElementsBinaryFormat(line);
                         if (binaryFormat > 0)
                         {
-                            byte[] data;
-                            if (line[4] == '2') data = ReadBinaryNodes(reader, line, binaryFormat);
-                            else data = ReadBinaryElements(reader, line);
-                            // As an ASCII block without its closing line, a block the solver is still writing is skipped
-                            if (data == null) break;
-                            yield return new FrdDataSet(dataSet.ToArray(), binaryFormat, data);
+                            // The consumer reads the payload before the iterator advances to the next header.
+                            yield return new FrdDataSet(dataSet.ToArray(), binaryFormat, reader);
                             dataSet.Clear();
                         }
                     }
@@ -435,9 +457,8 @@ namespace CaeResults
                              (binaryFormat = GetResultsBinaryFormat(line)) > 0)
                     {
                         dataSet.Add(line);
-                        byte[] data = ReadBinaryResults(reader, line, binaryFormat, dataSet);
-                        if (data == null) break;
-                        yield return new FrdDataSet(dataSet.ToArray(), binaryFormat, data);
+                        if (!ReadBinaryFieldHeader(reader, dataSet)) break;
+                        yield return new FrdDataSet(dataSet.ToArray(), binaryFormat, reader);
                         dataSet.Clear();
                     }
                     else
@@ -466,54 +487,24 @@ namespace CaeResults
         {
             return binaryFormat == 3 ? sizeof(double) : sizeof(float);
         }
-        static private byte[] ReadBinaryNodes(FrdStreamReader reader, string headerLine, int binaryFormat)
-        {
-            int numOfNodes = int.Parse(headerLine.AsSpan(6, 30));
-            return reader.ReadBytes(numOfNodes * (sizeof(int) + 3 * GetBinaryValueSize(binaryFormat)));
-        }
-        static private byte[] ReadBinaryElements(FrdStreamReader reader, string headerLine)
-        {
-            // Element id, type, group and material id followed by the element node ids
-            int numOfElements = int.Parse(headerLine.AsSpan(6, 30));
-            int headerSize = 4 * sizeof(int);
-            int recordSize;
-            int numOfNodes;
-            byte[] record = new byte[headerSize + 20 * sizeof(int)];
-            using (MemoryStream data = new MemoryStream(numOfElements * (headerSize + 10 * sizeof(int))))
-            {
-                for (int i = 0; i < numOfElements; i++)
-                {
-                    if (reader.ReadBytes(record, 0, headerSize) < headerSize) return null;
-                    numOfNodes = GetNumberOfElementNodes((FrdFeDescriptorId)BitConverter.ToInt32(record, sizeof(int)));
-                    recordSize = headerSize + numOfNodes * sizeof(int);
-                    if (reader.ReadBytes(record, headerSize, recordSize - headerSize) < recordSize - headerSize) return null;
-                    data.Write(record, 0, recordSize);
-                }
-                return data.ToArray();
-            }
-        }
-        static private byte[] ReadBinaryResults(FrdStreamReader reader, string headerLine, int binaryFormat,
-                                                List<string> dataSet)
+        static private bool ReadBinaryFieldHeader(FrdStreamReader reader, List<string> dataSet)
         {
             // -4  DISP        4    1
             // -5  D1          1    2    1    0
             // -5  ALL         1    2    0    0    1ALL
             int numOfComponents;
             string line = reader.ReadLine();
-            if (line == null || line.Length < 18 || !int.TryParse(line.AsSpan(13, 5), out numOfComponents)) return null;
+            if (line == null || line.Length < 18 || !int.TryParse(line.AsSpan(13, 5), out numOfComponents)) return false;
             dataSet.Add(line);
             //
-            int numOfStoredComponents = 0;
             for (int i = 0; i < numOfComponents; i++)
             {
                 line = reader.ReadLine();
-                if (line == null) return null;
+                if (line == null) return false;
                 dataSet.Add(line);
-                if (IsResultsComponentStored(line)) numOfStoredComponents++;
             }
             //
-            int numOfValues = int.Parse(headerLine.AsSpan(24, 12));
-            return reader.ReadBytes(numOfValues * (sizeof(int) + numOfStoredComponents * GetBinaryValueSize(binaryFormat)));
+            return true;
         }
         static private bool IsResultsComponentStored(string componentLine)
         {
@@ -580,10 +571,9 @@ namespace CaeResults
         static private Dictionary<int, FeNode> GetNodesBinary(FrdDataSet dataSet, out Dictionary<int, int> nodeIdsLookUp)
         {
             // Node id followed by the coordinates
-            byte[] data = dataSet.BinaryData;
             int valueSize = GetBinaryValueSize(dataSet.BinaryFormat);
             int recordSize = sizeof(int) + 3 * valueSize;
-            int numOfNodes = data.Length / recordSize;
+            int numOfNodes = int.Parse(dataSet.Lines[0].AsSpan(6, 30));
             Dictionary<int, FeNode> nodes = new Dictionary<int, FeNode>(numOfNodes);
             nodeIdsLookUp = new Dictionary<int, int>(numOfNodes);
             int id;
@@ -592,9 +582,10 @@ namespace CaeResults
             //
             for (int i = 0; i < numOfNodes; i++)
             {
-                position = i * recordSize;
-                id = BitConverter.ToInt32(data, position);
-                position += sizeof(int);
+                ReadOnlySpan<byte> data = dataSet.BinaryReader.ReadRecord(recordSize);
+                if (data.IsEmpty) return null;
+                id = BitConverter.ToInt32(data);
+                position = sizeof(int);
                 node = new FeNode();
                 node.Id = id;
                 node.X = GetBinaryValue(data, position, valueSize);
@@ -607,17 +598,17 @@ namespace CaeResults
             //
             return nodes;
         }
-        static private double GetBinaryValue(byte[] data, int position, int valueSize)
+        static private double GetBinaryValue(ReadOnlySpan<byte> data, int position, int valueSize)
         {
-            if (valueSize == sizeof(double)) return BitConverter.ToDouble(data, position);
-            else return BitConverter.ToSingle(data, position);
+            if (valueSize == sizeof(double)) return BitConverter.ToDouble(data.Slice(position));
+            else return BitConverter.ToSingle(data.Slice(position));
         }
         static private Dictionary<int, FeElement> GetElements(IReadOnlyList<ReadOnlyMemory<byte>> records,
                                                               HashSet<int> gapMaterialIds,
                                                               HashSet<int> springMaterialIds,
                                                               HashSet<int> massMaterialIds,
-                                                              HashSet<int[]> beamNodeIds,
-                                                              out Dictionary<int, List<int>> materialIdElementIds)
+                                                              HashSet<(int, int)> beamNodeIds,
+                                                              Dictionary<int, List<int>> materialIdElementIds)
         {
             //        el.id   type       ?   mat.id
             // -1      1413      3       0        1
@@ -625,7 +616,6 @@ namespace CaeResults
             // -2       483       489       481       482
             // Each element has a header and one or two connectivity lines.
             Dictionary<int, FeElement> elements = new Dictionary<int, FeElement>(records.Count / 2);
-            materialIdElementIds = new Dictionary<int, List<int>>();
             for (int i = 0; i < records.Count; i++)
             {
                 ReadOnlySpan<byte> record = records[i].Span;
@@ -663,41 +653,35 @@ namespace CaeResults
                 if (IsReferencePointResultElement(feDescriptorId, frdNodeIds)) continue;
                 //
                 AddMaterialElementId(id, materialID, gapMaterialIds, springMaterialIds, massMaterialIds, materialIdElementIds);
-                AddElement(elements, GetElement(id, feDescriptorId, frdNodeIds), beamNodeIds);
+                AddElement(elements, id, feDescriptorId, frdNodeIds, beamNodeIds);
             }
             //
             return elements;
         }
-        static private Dictionary<int, FeElement> GetElementsBinary(FrdDataSet dataSet, HashSet<int> gapMaterialIds,
+        static private Dictionary<int, FeElement> GetElementsBinary(FrdDataSet dataSet, int count,
+                                                                    HashSet<int> gapMaterialIds,
                                                                     HashSet<int> springMaterialIds,
                                                                     HashSet<int> massMaterialIds,
-                                                                    HashSet<int[]> beamNodeIds,
-                                                                    out Dictionary<int, List<int>> materialIdElementIds)
+                                                                    HashSet<(int, int)> beamNodeIds,
+                                                                    Dictionary<int, List<int>> materialIdElementIds)
         {
             // Element id, type, group and material id followed by the element node ids
-            Dictionary<int, FeElement> elements = new Dictionary<int, FeElement>();
-            materialIdElementIds = new Dictionary<int, List<int>>();
-            byte[] data = dataSet.BinaryData;
-            int id;
-            FrdFeDescriptorId feDescriptorId;
-            int materialID;
-            int[] frdNodeIds;
-            int position = 0;
-            //
-            while (position < data.Length)
+            Dictionary<int, FeElement> elements = new Dictionary<int, FeElement>(count);
+            for (int i = 0; i < count; i++)
             {
-                id = BitConverter.ToInt32(data, position);
-                feDescriptorId = (FrdFeDescriptorId)BitConverter.ToInt32(data, position + sizeof(int));
-                materialID = BitConverter.ToInt32(data, position + 3 * sizeof(int));
-                position += 4 * sizeof(int);
-                //
-                frdNodeIds = new int[GetNumberOfElementNodes(feDescriptorId)];
-                Buffer.BlockCopy(data, position, frdNodeIds, 0, frdNodeIds.Length * sizeof(int));
-                position += frdNodeIds.Length * sizeof(int);
+                ReadOnlySpan<byte> header = dataSet.BinaryReader.ReadRecord(4 * sizeof(int));
+                if (header.IsEmpty) return null;
+                int id = BitConverter.ToInt32(header);
+                FrdFeDescriptorId feDescriptorId = (FrdFeDescriptorId)BitConverter.ToInt32(header.Slice(sizeof(int)));
+                int materialID = BitConverter.ToInt32(header.Slice(3 * sizeof(int)));
+                int numOfNodes = GetNumberOfElementNodes(feDescriptorId);
+                ReadOnlySpan<byte> connectivity = dataSet.BinaryReader.ReadRecord(numOfNodes * sizeof(int));
+                if (connectivity.IsEmpty) return null;
+                int[] frdNodeIds = MemoryMarshal.Cast<byte, int>(connectivity).ToArray();
                 if (IsReferencePointResultElement(feDescriptorId, frdNodeIds)) continue;
                 //
                 AddMaterialElementId(id, materialID, gapMaterialIds, springMaterialIds, massMaterialIds, materialIdElementIds);
-                AddElement(elements, GetElement(id, feDescriptorId, frdNodeIds), beamNodeIds);
+                AddElement(elements, id, feDescriptorId, frdNodeIds, beamNodeIds);
             }
             //
             return elements;
@@ -707,6 +691,12 @@ namespace CaeResults
             // The input file gives the node of a point mass on a moved reference point a spring to itself, which is no
             // element of the mesh
             return feDescriptorId == FrdFeDescriptorId.BeamLinear && frdNodeIds.Length == 2 && frdNodeIds[0] == frdNodeIds[1];
+        }
+        static private Dictionary<int, List<int>> CreateMaterialGroups(Dictionary<int, string> materialNames, int count)
+        {
+            Dictionary<int, List<int>> groups = new Dictionary<int, List<int>>();
+            if (materialNames != null && materialNames.Count == 1) groups.Add(materialNames.Keys.First(), new List<int>(count));
+            return groups;
         }
         static private void AddMaterialElementId(int elementId, int materialID, HashSet<int> gapMaterialIds,
                                                  HashSet<int> springMaterialIds, HashSet<int> massMaterialIds,
@@ -720,15 +710,15 @@ namespace CaeResults
             if (materialIdElementIds.TryGetValue(materialID, out elementIds)) elementIds.Add(elementId);
             else materialIdElementIds.Add(materialID, new List<int> { elementId });
         }
-        static private void AddElement(Dictionary<int, FeElement> elements, FeElement element, HashSet<int[]> beamNodeIds)
+        static private void AddElement(Dictionary<int, FeElement> elements, int id, FrdFeDescriptorId descriptor,
+                                       int[] nodeIds, HashSet<(int, int)> beamNodeIds)
         {
-            if (element is LinearBeamElement && beamNodeIds != null)
+            if (descriptor == FrdFeDescriptorId.BeamLinear && beamNodeIds != null)
             {
-                int[] nodeIds = element.NodeIds;
-                Array.Sort(nodeIds);
-                if (!beamNodeIds.Add(nodeIds)) return;
+                if (nodeIds[0] > nodeIds[1]) (nodeIds[0], nodeIds[1]) = (nodeIds[1], nodeIds[0]);
+                if (!beamNodeIds.Add((nodeIds[0], nodeIds[1]))) return;
             }
-            elements.Add(element.Id, element);
+            elements.Add(id, GetElement(id, descriptor, nodeIds));
         }
         static private int[] GetGapElementIds(Dictionary<int, FeElement> elements, HashSet<int> gapMaterialIds,
                                               Dictionary<int, List<int>> materialIdElementIds)
@@ -887,37 +877,84 @@ namespace CaeResults
                 mesh.Parts.Replace(oldPartName, gapElementsParts[i].Name, gapElementsParts[i]);
             }
         }
-        static private void RemoveErrorElements(Dictionary<int, FeNode> nodes, ref Dictionary<int, FeElement> elements)
+        static private void RemoveErrorElements(Dictionary<int, int> nodeIdsLookUp, int? firstNodeId,
+                                                Dictionary<int, FeElement> elements)
         {
-            List<int> elementsIdsToRemove = new List<int>();
+            List<int> invalidIds = null;
             foreach (var entry in elements)
             {
-                foreach (var nodeId in entry.Value.NodeIds)
+                foreach (int nodeId in entry.Value.NodeIds)
                 {
-                    if (!nodes.ContainsKey(nodeId))
-                    {
-                        elementsIdsToRemove.Add(entry.Key);
-                        break;
-                    }
+                    if (GetNodeValueId(nodeId, nodeIdsLookUp, firstNodeId) >= 0) continue;
+                    if (invalidIds == null) invalidIds = new List<int>();
+                    invalidIds.Add(entry.Key);
+                    break;
                 }
             }
-            foreach (var elementId in elementsIdsToRemove) elements.Remove(elementId);
+            if (invalidIds != null)
+            {
+                foreach (int elementId in invalidIds) elements.Remove(elementId);
+            }
+        }
+        static private int? GetContiguousFirstNodeId(Dictionary<int, int> nodeIdsLookUp)
+        {
+            int? first = null;
+            foreach (var entry in nodeIdsLookUp)
+            {
+                if (!first.HasValue) first = entry.Key - entry.Value;
+                if (entry.Key - entry.Value != first.Value) return null;
+            }
+            return first;
+        }
+        static private int GetNodeValueId(int nodeId, Dictionary<int, int> nodeIdsLookUp, int? firstNodeId)
+        {
+            // A complete field can still contain the nodes in a different order.
+            if (firstNodeId.HasValue)
+            {
+                int index = nodeId - firstNodeId.Value;
+                return (uint)index < (uint)nodeIdsLookUp.Count ? index : -1;
+            }
+            return nodeIdsLookUp.TryGetValue(nodeId, out int valueId) ? valueId : -1;
         }
         static private void GetField(FrdDataSet dataSet, bool constantWidth, FieldData prevFieldData,
-                                     Dictionary<int, int> nodeIdsLookUp, out FieldData fieldData, out Field field)
+                                     Dictionary<int, int> nodeIdsLookUp, int? firstNodeId, List<string> components,
+                                     List<int> storedComponentIds, out FieldData fieldData, out Field field)
         {
             int lineNum = 0;
-            int numOfVal;
-            List<string> components;
-            float[][] values;
-            //
-            GetFieldHeaderData(dataSet.Lines, ref lineNum, prevFieldData, out fieldData, out numOfVal);
-            if (dataSet.IsBinary)
-                values = GetFieldValuesDataBinary(dataSet, lineNum, numOfVal, nodeIdsLookUp, out components);
-            else
-                values = GetFieldValuesData(dataSet, lineNum, constantWidth, numOfVal, nodeIdsLookUp, out components);
-            //
+            GetFieldHeaderData(dataSet.Lines, ref lineNum, prevFieldData, out fieldData, out int numOfVal);
             field = new Field(fieldData.Name);
+            components.Clear();
+            storedComponentIds.Clear();
+            var names = componentNameMap.GetAlternateLookup<ReadOnlySpan<char>>();
+            for (; lineNum < dataSet.Lines.Length; lineNum++)
+            {
+                string line = dataSet.Lines[lineNum];
+                ReadOnlySpan<char> record = line;
+                if (!ReadToken(ref record).SequenceEqual("-5")) break;
+                ReadOnlySpan<char> name = dataSet.IsBinary ? line.AsSpan(5, Math.Min(8, line.Length - 5)).Trim()
+                                                          : ReadToken(ref record);
+                if (!names.TryGetValue(name, out string componentName)) componentName = name.ToString();
+                if (dataSet.IsBinary && IsResultsComponentStored(line)) storedComponentIds.Add(components.Count);
+                components.Add(componentName);
+            }
+            // Preprocess derives ALL from the three vector components. Keep incomplete and hidden fields intact.
+            if (components.Count == 4 && components[3] == FOComponentNames.All && field.DataType == DataTypeEnum.Vector &&
+                FOFieldNames.IsVisible(fieldData.Name) && !IsResultsComponentStored(dataSet.Lines[lineNum - 1]))
+                components.RemoveAt(3);
+            //
+            float[][] values;
+            if (dataSet.IsBinary)
+                values = GetFieldValuesDataBinary(dataSet, numOfVal, nodeIdsLookUp, firstNodeId,
+                                                  components.Count, storedComponentIds);
+            else
+                values = GetFieldValuesData(dataSet, constantWidth, numOfVal, nodeIdsLookUp, firstNodeId, components.Count);
+            //
+            // The solver can still be writing the final binary field.
+            if (values == null)
+            {
+                field = null;
+                return;
+            }
             for (int i = 0; i < components.Count; i++)
             {
                 field.AddComponent(components[i], values[i]);
@@ -1170,36 +1207,16 @@ namespace CaeResults
                 return prevFieldData.StepIncrementId + globalIncrementId - prevFieldData.GlobalIncrementId;
             else return modeNumber;
         }
-        static private float[][] GetFieldValuesData(FrdDataSet dataSet, int lineNum, bool constantWidth, int numOfVal,
-                                                    Dictionary<int, int> nodeIdsLookUp, out List<string> components)
+        static private float[][] GetFieldValuesData(FrdDataSet dataSet, bool constantWidth, int numOfVal,
+                                                    Dictionary<int, int> nodeIdsLookUp, int? firstNodeId, int componentsCount)
         {
-            // -4  DISP        4    1
-            // -5  D1          1    2    1    0                                          
-            // -5  D2          1    2    2    0                                          
-            // -5  D3          1    2    3    0                                          
-            // -5  ALL         1    2    0    0    1ALL                                  
-            string componentName;
-            string componentRename;
-            string[] lines = dataSet.Lines;
-            components = new List<string>();
-            while (lineNum < lines.Length)
-            {
-                ReadOnlySpan<char> record = lines[lineNum];
-                if (!ReadToken(ref record).SequenceEqual("-5")) break;
-                componentName = ReadToken(ref record).ToString();
-                if (componentNameMap.TryGetValue(componentName, out componentRename)) componentName = componentRename;
-                components.Add(componentName);
-                lineNum++;
-            }
             IReadOnlyList<ReadOnlyMemory<byte>> records = dataSet.Records;
             if (records.Count < numOfVal) numOfVal = records.Count;
             //
-            float[][] values = new float[components.Count][];
+            float[][] values = new float[componentsCount][];
             for (int i = 0; i < values.Length; i++) values[i] = new float[nodeIdsLookUp.Count];
             //
-            bool directIds = nodeIdsLookUp.Count == numOfVal;
             int width;
-            int componentsCount = components.Count;
             //
             if (constantWidth)
             {
@@ -1235,14 +1252,8 @@ namespace CaeResults
                     //
                     lineId = i * numDataLines;
                     line = records[lineId].Span;
-                    // Node id
-                    if (directIds) nodeValueId = i;
-                    else
-                    {
-                        start = 3;
-                        nodeId = int.Parse(line.Slice(start, 10), CultureInfo.InvariantCulture);
-                        if (!nodeIdsLookUp.TryGetValue(nodeId, out nodeValueId)) nodeValueId = -1;
-                    }
+                    nodeId = int.Parse(line.Slice(3, 10), CultureInfo.InvariantCulture);
+                    nodeValueId = GetNodeValueId(nodeId, nodeIdsLookUp, firstNodeId);
                     // Values
                     start = 13;
                     for (int j = 0; j < componentsCount; j++)
@@ -1289,17 +1300,11 @@ namespace CaeResults
                 {
                     lineId = i;
                     line = records[lineId].Span;
-                    // Node id
-                    if (directIds) nodeValueId = i;
-                    else
-                    {
-                        start = 3;
-                        nodeId = int.Parse(line.Slice(start, 10), CultureInfo.InvariantCulture);
-                        if (!nodeIdsLookUp.TryGetValue(nodeId, out nodeValueId)) nodeValueId = -1;
-                    }
+                    nodeId = int.Parse(line.Slice(3, 10), CultureInfo.InvariantCulture);
+                    nodeValueId = GetNodeValueId(nodeId, nodeIdsLookUp, firstNodeId);
                     // Values
                     start = 13;
-                    for (int j = 0; j < components.Count; j++)
+                    for (int j = 0; j < componentsCount; j++)
                     {
                         if (start >= line.Length) continue;
                         //
@@ -1316,42 +1321,24 @@ namespace CaeResults
             }
             return values;
         }
-        static private float[][] GetFieldValuesDataBinary(FrdDataSet dataSet, int lineNum, int numOfVal,
-                                                          Dictionary<int, int> nodeIdsLookUp, out List<string> components)
+        static private float[][] GetFieldValuesDataBinary(FrdDataSet dataSet, int numOfVal, Dictionary<int, int> nodeIdsLookUp,
+                                                          int? firstNodeId, int componentsCount, List<int> storedComponentIds)
         {
-            // -4  DISP        4    1
-            // -5  D1          1    2    1    0
-            // -5  ALL         1    2    0    0    1ALL
-            // Each record is the node id followed by the values of the stored components
-            string[] lines = dataSet.Lines;
-            string componentName;
-            string componentRename;
-            List<int> storedComponentIds = new List<int>();
-            components = new List<string>();
-            for (int i = lineNum; i < lines.Length; i++)
-            {
-                componentName = lines[i].AsSpan(5, Math.Min(8, lines[i].Length - 5)).Trim().ToString();
-                if (componentNameMap.TryGetValue(componentName, out componentRename)) componentName = componentRename;
-                if (IsResultsComponentStored(lines[i])) storedComponentIds.Add(components.Count);
-                components.Add(componentName);
-            }
-            //
-            float[][] values = new float[components.Count][];
+            float[][] values = new float[componentsCount][];
             for (int i = 0; i < values.Length; i++) values[i] = new float[nodeIdsLookUp.Count];
             //
-            byte[] data = dataSet.BinaryData;
             int valueSize = GetBinaryValueSize(dataSet.BinaryFormat);
             int recordSize = sizeof(int) + storedComponentIds.Count * valueSize;
             //
-            bool directIds = nodeIdsLookUp.Count == numOfVal;
             int nodeValueId;
             int position;
             for (int i = 0; i < numOfVal; i++)
             {
-                position = i * recordSize;
-                if (directIds) nodeValueId = i;
-                else if (!nodeIdsLookUp.TryGetValue(BitConverter.ToInt32(data, position), out nodeValueId)) continue;
-                position += sizeof(int);
+                ReadOnlySpan<byte> data = dataSet.BinaryReader.ReadRecord(recordSize);
+                if (data.IsEmpty) return null;
+                nodeValueId = GetNodeValueId(BitConverter.ToInt32(data), nodeIdsLookUp, firstNodeId);
+                if (nodeValueId < 0) continue;
+                position = sizeof(int);
                 //
                 for (int j = 0; j < storedComponentIds.Count; j++)
                 {
@@ -1383,7 +1370,6 @@ namespace CaeResults
         }
         static private FeElement GetElement(int id, FrdFeDescriptorId feDescriptorId, int[] frdNodeIds)
         {
-            int[] nodes;
             switch (feDescriptorId)
             {
                 // LINEAR ELEMENTS
@@ -1398,32 +1384,14 @@ namespace CaeResults
                 case FrdFeDescriptorId.ShellParabolicQuadrilateral: return new ParabolicQuadrilateralElement(id, frdNodeIds);
                 case FrdFeDescriptorId.SolidParabolicTetrahedron: return new ParabolicTetraElement(id, frdNodeIds);
                 case FrdFeDescriptorId.SolidParabolicWedge:
-                    nodes = new int[15];
-                    // First 9 nodes are OK
-                    Array.Copy(frdNodeIds, nodes, 9);
-                    // Swap last 3 nodes with forelast 3 nodes
-                    nodes[9] = frdNodeIds[12];
-                    nodes[10] = frdNodeIds[13];
-                    nodes[11] = frdNodeIds[14];
-                    nodes[12] = frdNodeIds[9];
-                    nodes[13] = frdNodeIds[10];
-                    nodes[14] = frdNodeIds[11];
-                    return new ParabolicWedgeElement(id, nodes);
+                    // FRD lists vertical midside nodes before the top face. The input array belongs to this element.
+                    for (int i = 9; i < 12; i++)
+                        (frdNodeIds[i], frdNodeIds[i + 3]) = (frdNodeIds[i + 3], frdNodeIds[i]);
+                    return new ParabolicWedgeElement(id, frdNodeIds);
                 case FrdFeDescriptorId.SolidParabolicHexahedron:
-                    nodes = new int[20];
-                    // First 12 nodes are OK
-                    Array.Copy(frdNodeIds, nodes, 12);
-                    // Swap last 4 nodes with forelast 4 nodes
-                    nodes[12] = frdNodeIds[16];
-                    nodes[13] = frdNodeIds[17];
-                    nodes[14] = frdNodeIds[18];
-                    nodes[15] = frdNodeIds[19];
-                    //
-                    nodes[16] = frdNodeIds[12];
-                    nodes[17] = frdNodeIds[13];
-                    nodes[18] = frdNodeIds[14];
-                    nodes[19] = frdNodeIds[15];
-                    return new ParabolicHexaElement(id, nodes);
+                    for (int i = 12; i < 16; i++)
+                        (frdNodeIds[i], frdNodeIds[i + 4]) = (frdNodeIds[i + 4], frdNodeIds[i]);
+                    return new ParabolicHexaElement(id, frdNodeIds);
                 default:
                     throw new Exception("The element type " + feDescriptorId.ToString() + " is not supported.");
             }
