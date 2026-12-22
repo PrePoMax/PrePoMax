@@ -514,8 +514,8 @@ CADN_API cadn_status CADN_CALL cadn_vis_get_triangulation(cadn_vis vis, cadn_vis
    then shows "Importing brep file failed." as it does when a visualization process fails. A compound whose sub
    parts cannot be made keeps status CADN_OK with 0 sub parts and error set.
 
-   Environment: the shipped library reads one variable, the setting CADNATIVE_PACKAGE_COMPRESSION=0 or 1, which
-   writes packages uncompressed or compressed (the reader handles both; any other value, or none, compresses).
+   Environment: the shipped library reads one variable, the setting CADNATIVE_PACKAGE_COMPRESSION=1, which
+   writes packages compressed (the reader handles both; any other value, or none, writes them uncompressed).
    NetGenMesher.exe reads one more, the diagnostic CADNATIVE_FAULT_LOG (any value): every command loads
    cadNative.dll, and the count of fatal faults is printed to stderr at the exit ("CADNATIVE_FAULT_LOG: n"; -1
    with a note when the library has no counter).
