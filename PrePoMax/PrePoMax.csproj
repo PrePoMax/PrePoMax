@@ -10,6 +10,17 @@
          outputs are not copied beside PrePoMax.exe -->
     <AddSyntheticProjectReferencesForSolutionDependencies>false</AddSyntheticProjectReferencesForSolutionDependencies>
   </PropertyGroup>
+  <!-- -p:PrePoMaxSelfContained=true builds PrePoMax, GmshCaller and PmxTool with the .NET runtime in lib, so that the
+       output runs without an installed runtime -->
+  <PropertyGroup Condition="'$(PrePoMaxSelfContained)' == 'true'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
+  <!-- The packages and the runtime are carried in English only, so the output has no language folders -->
+  <PropertyGroup>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <SelfContainedRuntimeFileList>$(BaseIntermediateOutputPath)SelfContainedRuntime.$(Configuration).files</SelfContainedRuntimeFileList>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CommandLineParser" Version="2.9.1" />
     <PackageReference Include="FastColoredTextBox.NET10" Version="2.16.26.9180" />
@@ -637,6 +648,7 @@
   <Target Name="MoveAssembliesToLibAndCheckSchema" AfterTargets="AfterBuild">
     <ItemGroup>
       <MoveToLibFolder Include="$(OutputPath)*.dll ; $(OutputPath)*.pdb ; $(OutputPath)*.xml" />
+      <MoveToLibFolder Include="$(OutputPath)createdump.exe" Condition="Exists('$(OutputPath)createdump.exe')" />
       <MoveToLibFolder Include="$(OutputPath)$(AssemblyName).runtimeconfig.json ; $(OutputPath)$(AssemblyName).deps.json" />
       <MoveRuntimesToLibFolder Include="$(OutputPath)runtimes\**\*" />
     </ItemGroup>
@@ -646,12 +658,29 @@
     <!-- No stored type or field may change its meaning - see PmxTool\SchemaSnapshot.cs -->
     <Exec Command="&quot;$(TargetDir)lib\PmxTool.exe&quot; schema --check &quot;$(SolutionDir)Schema_Snapshot.txt&quot;" />
   </Target>
+  <!-- A self-contained build carries the license texts of the runtime. The files of the runtime it puts in lib are
+       listed, and a build that is not self-contained deletes them: with hostfxr.dll in lib the host would take the
+       folder for a self-contained application -->
+  <Target Name="ListSelfContainedRuntimeFiles" AfterTargets="MoveAssembliesToLibAndCheckSchema" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <SelfContainedRuntimeLicense Include="@(ResolvedRuntimePack->'%(PackageDirectory)\LICENSE.TXT')" Name="dotnet-LICENSE.TXT" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <SelfContainedRuntimeLicense Include="@(ResolvedRuntimePack->'%(PackageDirectory)\THIRD-PARTY-NOTICES.TXT')" Name="dotnet-THIRD-PARTY-NOTICES.TXT" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <SelfContainedRuntimeLicense Include="@(ResolvedRuntimePack->'%(PackageDirectory)\LICENSE')" Name="dotnet-WindowsDesktop-LICENSE" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.WindowsDesktop.App'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SelfContainedRuntimeLicense)" DestinationFiles="@(SelfContainedRuntimeLicense->'$(OutputPath)lib\%(Name)')" />
+    <WriteLinesToFile File="$(SelfContainedRuntimeFileList)" Lines="@(RuntimePackAsset->'%(DestinationSubPath)');@(SelfContainedRuntimeLicense->'%(Name)')" Overwrite="true" />
+  </Target>
+  <Target Name="DeleteSelfContainedRuntimeFiles" BeforeTargets="BeforeBuild" Condition="'$(SelfContained)' != 'true' And Exists('$(SelfContainedRuntimeFileList)')">
+    <ReadLinesFromFile File="$(SelfContainedRuntimeFileList)">
+      <Output TaskParameter="Lines" ItemName="SelfContainedRuntimeFile" />
+    </ReadLinesFromFile>
+    <Delete Files="@(SelfContainedRuntimeFile->'$(OutputPath)lib\%(Identity)')" />
+    <Delete Files="$(SelfContainedRuntimeFileList)" />
+  </Target>
   <Target Name="PostBuild" AfterTargets="PostBuildEvent">
     <PropertyGroup>
       <PrePoMaxPostBuildCommands>del *.dll.config
 del *.manifest
-
-rd /s /q "de" "en" "es" "fr" "hu" "it" "ja" "pt" "ru" "sk" "sv" "tr" "zh-cn" "zh-tw"
 
 IF NOT EXIST "$(TargetDir)lib\" mkdir "$(TargetDir)lib\"
 

@@ -8,7 +8,9 @@ folder holds the license texts that must be distributed alongside them.
 The `AfterBuild` post-build event in `PrePoMax/PrePoMax.csproj` copies these into the build output,
 so a release built from this repository carries them automatically. The license of a binary from the base folder is
 copied only when that binary is actually present; the licenses of the NuGet assemblies and of the source compiled into
-PrePoMax's assemblies are always copied.
+PrePoMax's assemblies are always copied. A self-contained build (`-p:PrePoMaxSelfContained=true`) carries the .NET 10
+runtime and the Windows Desktop runtime of Microsoft in `lib`, both under the MIT license; it copies `LICENSE.TXT` and
+`THIRD-PARTY-NOTICES.TXT` of the runtime pack and `LICENSE` of the Windows Desktop pack beside them as `lib\dotnet-*`.
 
 ## Inventory
 

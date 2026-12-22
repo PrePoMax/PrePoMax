@@ -4,6 +4,8 @@
     <ProjectGuid>{BBD81130-CB98-4B1A-AF72-1833BB292761}</ProjectGuid>
     <OutputType>Exe</OutputType>
     <Deterministic>true</Deterministic>
+    <RuntimeIdentifier Condition="'$(PrePoMaxSelfContained)' == 'true'">win-x64</RuntimeIdentifier>
+    <SelfContained Condition="'$(PrePoMaxSelfContained)' == 'true'">true</SelfContained>
   </PropertyGroup>
   <!-- The assemblies it loads use Windows Forms, so it runs on the Windows Desktop runtime -->
   <PropertyGroup>

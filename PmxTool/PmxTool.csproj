@@ -5,6 +5,8 @@
     <OutputType>Exe</OutputType>
     <Deterministic>true</Deterministic>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <RuntimeIdentifier Condition="'$(PrePoMaxSelfContained)' == 'true'">win-x64</RuntimeIdentifier>
+    <SelfContained Condition="'$(PrePoMaxSelfContained)' == 'true'">true</SelfContained>
   </PropertyGroup>
   <!-- The assemblies it loads use Windows Forms, so it runs on the Windows Desktop runtime -->
   <PropertyGroup>
