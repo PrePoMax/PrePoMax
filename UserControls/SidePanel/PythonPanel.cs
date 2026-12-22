@@ -51,6 +51,13 @@ namespace UserControls
             //
             InitializeComponent();
             //
+            btnClose.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            labTitle.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            petbPythonEditor.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            pctbPythonConsole.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            splitContainer1.Panel1.Resize += splitContainer1_Panel1_Resize;
+            splitContainer1.Panel2.Resize += splitContainer1_Panel2_Resize;
+            //
             pctbPythonConsole.ExecuteCommand += PythonConsole_ExecuteCommand;
             pctbPythonConsole.AutocompleteRequested += PythonConsole_AutocompleteRequested;
             petbPythonEditor.AutocompleteRequested += PythonEditor_AutocompleteRequested;
@@ -74,12 +81,28 @@ namespace UserControls
         private void PythonPanel_Resize(object sender, EventArgs e)
         {
         }
+        private void splitContainer1_Panel1_Resize(object sender, EventArgs e)
+        {
+            Control panel = splitContainer1.Panel1;
+            int margin = petbPythonEditor.Left;
+            btnClose.Left = panel.Width - margin - btnClose.Width;
+            labTitle.Width = Math.Max(0, btnClose.Left - labTitle.Left);
+            petbPythonEditor.Size = new Size(Math.Max(0, panel.Width - 2 * margin),
+                                             Math.Max(0, panel.Height - petbPythonEditor.Top));
+        }
+        private void splitContainer1_Panel2_Resize(object sender, EventArgs e)
+        {
+            Control panel = splitContainer1.Panel2;
+            int margin = pctbPythonConsole.Left;
+            pctbPythonConsole.Size = new Size(Math.Max(0, panel.Width - 2 * margin),
+                                              Math.Max(0, panel.Height - margin * 4 / 5));
+        }
         //
         private void btnClose_MouseEnter(object sender, EventArgs e)
         {
             try
             {
-                this.btnClose.Image = Properties.Resources.Close_White;
+                FormDpiScaler.SetButtonImage(btnClose, Properties.Resources.Close_White);
             }
             catch
             { }
@@ -88,7 +111,7 @@ namespace UserControls
         {
             try
             {
-                this.btnClose.Image = Properties.Resources.Close;
+                FormDpiScaler.SetButtonImage(btnClose, Properties.Resources.Close);
             }
             catch
             { }

@@ -61,7 +61,7 @@ namespace UserControls
         {
             try
             {
-                this.btnClose.Image = global::UserControls.Properties.Resources.Close_White;
+                FormDpiScaler.SetButtonImage(btnClose, global::UserControls.Properties.Resources.Close_White);
             }
             catch
             { }
@@ -70,7 +70,7 @@ namespace UserControls
         {
             try
             {
-                this.btnClose.Image = global::UserControls.Properties.Resources.Close;
+                FormDpiScaler.SetButtonImage(btnClose, global::UserControls.Properties.Resources.Close);
             }
             catch
             { }

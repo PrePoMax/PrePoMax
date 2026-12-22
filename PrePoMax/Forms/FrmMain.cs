@@ -294,6 +294,7 @@ namespace PrePoMax
                 InitializeComponent();
                 ScaleToolStripControlWidths();
                 SetStartToolStripSizes();
+                UserControls.FormDpiScaler.ScaleButtonImages(this);
             }
             finally
             {
@@ -1055,6 +1056,7 @@ namespace PrePoMax
             base.OnDpiChanged(e);
             //
             ScaleToolStripsToDpi();
+            UserControls.FormDpiScaler.ScaleButtonImages(this);
             if (IsHandleCreated) BeginInvoke(new Action(ScaleAndPlaceToolStripsToDpi));
             UpdateVtkControlSize();
             _viewportTextEditorFontPending = true;
@@ -3660,6 +3662,7 @@ namespace PrePoMax
             _sidePanelHost.Panel2.Controls.Add(_visibleSidePanel);
             _visibleSidePanel.Dock = DockStyle.Fill;
             _visibleSidePanel.UpdateDesign();
+            UserControls.FormDpiScaler.ScaleButtonImages(_visibleSidePanel);
             _visibleSidePanel.AutoScroll = !(sidePanel is XYPlotPanel);
             //
             SetVisibleSidePanelWidthRatio(GetStoredSidePanelWidthRatio());

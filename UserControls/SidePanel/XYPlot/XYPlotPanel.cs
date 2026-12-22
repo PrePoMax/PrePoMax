@@ -105,7 +105,7 @@ namespace UserControls
         {
             try
             {
-                btnClose.Image = Properties.Resources.Close_White;
+                FormDpiScaler.SetButtonImage(btnClose, Properties.Resources.Close_White);
             }
             catch
             {
@@ -115,7 +115,7 @@ namespace UserControls
         {
             try
             {
-                btnClose.Image = Properties.Resources.Close;
+                FormDpiScaler.SetButtonImage(btnClose, Properties.Resources.Close);
             }
             catch
             {

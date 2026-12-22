@@ -196,7 +196,7 @@ namespace UserControls
         {
             try
             {
-                btnClose.Image = Properties.Resources.Close_White;
+                FormDpiScaler.SetButtonImage(btnClose, Properties.Resources.Close_White);
             }
             catch
             {
@@ -206,7 +206,7 @@ namespace UserControls
         {
             try
             {
-                btnClose.Image = Properties.Resources.Close;
+                FormDpiScaler.SetButtonImage(btnClose, Properties.Resources.Close);
                 UpdateCloseButtonVisibility();
             }
             catch
@@ -320,7 +320,7 @@ namespace UserControls
             bool visible = _closeButtonEnabled && ClientRectangle.Contains(PointToClient(MousePosition));
             if (visible == btnClose.Visible) return;
             //
-            if (!visible) btnClose.Image = Properties.Resources.Close;
+            if (!visible) FormDpiScaler.SetButtonImage(btnClose, Properties.Resources.Close);
             btnClose.Visible = visible;
         }
         private void InitializeGraphPane()
