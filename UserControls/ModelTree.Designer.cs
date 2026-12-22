@@ -1199,7 +1199,7 @@ namespace UserControls
             // 
             // ModelTree
             // 
-            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.None;
+            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Inherit;
             this.Controls.Add(this.tcGeometryModelResults);
             this.Name = "ModelTree";
             this.Size = new System.Drawing.Size(239, 498);
