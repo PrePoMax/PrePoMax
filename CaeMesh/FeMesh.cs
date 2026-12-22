@@ -474,6 +474,42 @@ namespace CaeMesh
             }
             return data;
         }
+        // Copy the mesh data omitted by the model serializer without an intermediate binary stream.
+        // As in ReadBinaryData, the dictionary keys determine the ids and the VTK type determines the element.
+        public FeMeshBinaryData CopyBinaryData()
+        {
+            FeMeshBinaryData data = new FeMeshBinaryData();
+            data.Nodes = new Dictionary<int, FeNode>(_nodes?.Count ?? 0);
+            if (_nodes != null)
+            {
+                foreach (var entry in _nodes)
+                {
+                    FeNode node = entry.Value;
+                    node.Id = entry.Key;
+                    data.Nodes.Add(entry.Key, node);
+                }
+            }
+            data.Elements = new Dictionary<int, FeElement>(_elements?.Count ?? 0);
+            if (_elements != null)
+            {
+                foreach (var entry in _elements)
+                {
+                    FeElement source = entry.Value;
+                    FeElement copy = CreateElement(entry.Key, source.PartId, (vtkCellType)source.GetVtkCellType(),
+                                                   source.NodeIds.ToArray());
+                    if (copy != null) data.Elements.Add(entry.Key, copy);
+                }
+            }
+            if (_parts != null)
+            {
+                foreach (var entry in _parts)
+                {
+                    VisualizationData visualization = entry.Value.Visualization?.CopyBinaryData();
+                    data.PartVisualizations.Add(new KeyValuePair<string, VisualizationData>(entry.Key, visualization));
+                }
+            }
+            return data;
+        }
         public static void ApplyBinaryData(FeMesh mesh, FeMeshBinaryData data)
         {
             SetNodesAndElements(mesh, data.Nodes, data.Elements);

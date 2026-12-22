@@ -10090,22 +10090,8 @@ namespace CaeModel
             try
             {
                 FeModel model = this.DeepClone();
-                //
-                using (MemoryStream ms = new MemoryStream())
-                {
-                    using (BinaryWriter bw = new BinaryWriter(ms))
-                    {
-                        WriteToBinaryWriter(this, bw);
-                        //
-                        bw.Flush();
-                        bw.BaseStream.Seek(0, SeekOrigin.Begin);
-                        using (BinaryReader br = new BinaryReader(bw.BaseStream))
-                        {
-                            ReadFromBinaryReader(model, br, -1);
-                        }
-                    }
-                }
-                //
+                if (_geometry != null) FeMesh.ApplyBinaryData(model.Geometry, _geometry.CopyBinaryData());
+                if (_mesh != null) FeMesh.ApplyBinaryData(model.Mesh, _mesh.CopyBinaryData());
                 return model;
             }
             catch

@@ -371,6 +371,33 @@ namespace CaeMesh
 
 
         // Methods                                                                                                                  
+        // Match WriteToBinaryStream, including null rows and empty arrays. The cell edge lookup is transient.
+        internal VisualizationData CopyBinaryData()
+        {
+            VisualizationData copy = new VisualizationData();
+            copy._cells = CopyRows(_cells);
+            copy._cellIds = (int[])_cellIds?.Clone();
+            copy._cellIdsByFace = CopyRows(_cellIdsByFace);
+            copy._faceAreas = (double[])_faceAreas?.Clone();
+            copy._faceTypes = (GeomFaceType[])_faceTypes?.Clone();
+            copy._faceEdgeIds = CopyRows(_faceEdgeIds);
+            copy._cellNeighboursOverCellEdge = CopyRows(_cellNeighboursOverCellEdge);
+            copy._edgeCells = CopyRows(_edgeCells);
+            copy._edgeCellIdsByEdge = CopyRows(_edgeCellIdsByEdge);
+            copy._edgeLengths = (double[])_edgeLengths?.Clone();
+            copy._edgeTypes = (GeomCurveType[])_edgeTypes?.Clone();
+            copy._vertexNodeIds = (int[])_vertexNodeIds?.Clone();
+            copy._faceKernelIds = (int[])_faceKernelIds?.Clone();
+            copy._edgeKernelIds = (int[])_edgeKernelIds?.Clone();
+            return copy;
+        }
+        private static int[][] CopyRows(int[][] rows)
+        {
+            if (rows == null) return null;
+            int[][] copy = new int[rows.Length][];
+            for (int i = 0; i < rows.Length; i++) copy[i] = (int[])rows[i]?.Clone();
+            return copy;
+        }
         public void ExtractVisualizationCellsFromElements3D(Dictionary<int, FeElement> elements, int[] elementIds)
         {
             Dictionary<Type, int[][]> localFaces = new Dictionary<Type, int[][]>();
