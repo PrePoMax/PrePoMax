@@ -1301,6 +1301,12 @@ namespace CaeMesh
             if (recombine) Gmsh.Option.SetNumber("Mesh.RecombineAll", 1);
             //
             if (preview) GenerateMesh(1);
+            else if (_gmshData.PyramidFaceIds != null && _gmshData.PyramidFaceIds.Count > 0)
+            {
+                GenerateMesh(2);
+                FillWithPyramids();
+                return;
+            }
             else GenerateMesh(3);
             // Optimize first order
             if (gmshSetupItem.OptimizeFirstOrderSolid != GmshOptimizeFirstOrderSolidEnum.None)
@@ -1308,6 +1314,21 @@ namespace CaeMesh
                 Tuple<int, int>[] dimTags = new Tuple<int, int>[0];
                 Gmsh.Model.Mesh.Optimize(gmshSetupItem.OptimizeFirstOrderSolid.ToString(), false, 10, dimTags);
             }
+        }
+        /// <summary>
+        /// Meshes the volumes by tetrahedra with a pyramid on every quadrilateral of their surfaces. Netgen does it, as for
+        /// the cells a sweep leaves, since gmsh optimizes no volume that holds a pyramid.
+        /// </summary>
+        private void FillWithPyramids()
+        {
+            Tuple<int, int>[] volumeDimTags;
+            Gmsh.Model.GetEntities(out volumeDimTags, 3);
+            int[] volumeIds = volumeDimTags.Select(dimTag => dimTag.Item2).ToArray();
+            SweepTetrahedralFill.Fill(volumeIds, volumeIds.Select(GetVolumePartName).ToArray(),
+                                      _gmshData.NetgenMesherFileName, _gmshData.NetgenMeshParametersFileName,
+                                      Path.GetDirectoryName(Path.GetFullPath(_gmshData.InpFileName)),
+                                      message => _writeOutput?.Invoke(NameGmshEntities(message)),
+                                      "the volumes with pyramids");
         }
         private void TransfiniteMesh(bool preview)
         {
@@ -1666,6 +1687,7 @@ namespace CaeMesh
                     continue;
                 }
                 Gmsh.Model.Mesh.SetTransfiniteSurface(face.FaceId, GetTrianglePattern(face.FaceId), face.CornerNodeIds);
+                if (HasPyramids(face.FaceId)) Gmsh.Model.Mesh.SetRecombine(2, face.FaceId);
                 _tetrahedralTransfiniteSurfaceIds.Add(face.FaceId);
             }
             _writeOutput?.Invoke("Sweep: " + _tetrahedralTransfiniteSurfaceIds.Count + " of the " + faces.Count +
@@ -1869,6 +1891,10 @@ namespace CaeMesh
         {
             return _gmshData.TransfiniteFaceIdPattern != null && _gmshData.TransfiniteFaceIdPattern.ContainsKey(surfaceId);
         }
+        private bool HasPyramids(int surfaceId)
+        {
+            return _gmshData.PyramidFaceIds != null && _gmshData.PyramidFaceIds.Contains(surfaceId);
+        }
         /// <summary>
         /// The triangle pattern of a structured surface as gmsh names it.
         /// </summary>
@@ -1889,6 +1915,22 @@ namespace CaeMesh
                                                                   reason));
         }
         /// <summary>
+        /// Refuses the pyramids asked for on a surface with no tetrahedra behind it.
+        /// </summary>
+        private void RefusePyramids(HashSet<int> structuredVolumeIds)
+        {
+            if (_gmshData.PyramidFaceIds == null) return;
+            //
+            int[] volumeIds;
+            foreach (var surfaceId in _gmshData.PyramidFaceIds)
+            {
+                Gmsh.Model.GetAdjacencies(2, surfaceId, out volumeIds, out _);
+                if (volumeIds.All(structuredVolumeIds.Contains))
+                    RefuseTransfinite(surfaceId, "it cannot be combined to pyramids, since the volume behind it gets a " +
+                                                 "structured mesh. Mesh the part by a tetrahedral gmsh mesh setup item");
+            }
+        }
+        /// <summary>
         /// Refuses a triangle pattern set on a surface whose grid is laid by blocks, which split their quads one way.
         /// </summary>
         private void RefuseTrianglePattern(int surfaceId, bool recombine)
@@ -1904,6 +1946,15 @@ namespace CaeMesh
         {
             if (_gmshData.TransfiniteFaceIdPattern == null) return;
             //
+            RefusePyramids(new HashSet<int>(blocks.Select(block => block.VolumeId)));
+            if (!_sweepRecombine)
+            {
+                HashSet<int> wallIds = new HashSet<int>(blocks.SelectMany(block => block.WallSurfaceIds));
+                foreach (var surfaceId in blocks.SelectMany(block => block.SourceSurfaceIds.Concat(block.TargetSurfaceIds))
+                                                .Where(id => HasPyramids(id) && !wallIds.Contains(id)))
+                    RefuseTransfinite(surfaceId, "the sweep meshes it by triangles, on which no pyramid stands. Set the " +
+                                                 "recombination of the sweep");
+            }
             HashSet<int> structuredIds = new HashSet<int>(blocks.SelectMany(block => block.WallSurfaceIds));
             // A target copies its source, which was set transfinite with it
             structuredIds.UnionWith(blocks.Where(block => !block.ClosesRing).SelectMany(block => block.TargetSurfaceIds));
@@ -1929,6 +1980,8 @@ namespace CaeMesh
                                       HashSet<int> surfaceIdsWithInternalCurves, bool transfiniteThreeSided,
                                       bool transfiniteFourSided)
         {
+            RefusePyramids(new HashSet<int>(volumeIdVolume.Where(entry => entry.Value.Transfinite)
+                                                          .Select(entry => entry.Key)));
             foreach (var surface in surfaceIdSurface.Values)
             {
                 if (IsSetFree(surface.Id))
@@ -2724,6 +2777,9 @@ namespace CaeMesh
             if (_gmshData.FreeFaceIds != null)
                 _gmshData.FreeFaceIds = new HashSet<int>(oldSurfaceIdNewIds.Where(entry => IsSetFree(entry.Key))
                                                                            .SelectMany(entry => entry.Value));
+            if (_gmshData.PyramidFaceIds != null)
+                _gmshData.PyramidFaceIds = new HashSet<int>(oldSurfaceIdNewIds.Where(entry => HasPyramids(entry.Key))
+                                                                              .SelectMany(entry => entry.Value));
             if (_gmshData.TransfiniteFaceIdPattern != null)
             {
                 Dictionary<int, int> surfaceIdPattern = new Dictionary<int, int>();
@@ -6935,7 +6991,8 @@ namespace CaeMesh
                         _transfiniteSurfaceIds.Add(surface.Id);
                     }
                     //
-                    if (recombine && surface.Recombine) Gmsh.Model.Mesh.SetRecombine(2, surface.Id);
+                    if ((recombine && surface.Recombine) || (_sweepBlocks == null && HasPyramids(surface.Id)))
+                        Gmsh.Model.Mesh.SetRecombine(2, surface.Id);
                     //
                     //Gmsh.Model.Mesh.SetSmoothing(2, surface.Id, 100);
                 }
@@ -10475,6 +10532,9 @@ namespace CaeMesh
             if (_gmshData.FreeFaceIds != null)
                 _gmshData.FreeFaceIds = new HashSet<int>(_gmshData.FreeFaceIds.Select(id =>
                     GetFaceMeshingSurfaceId(id, FaceMeshingTypeEnum.Free, netgenFaceIdGmshFaceId)));
+            if (_gmshData.PyramidFaceIds != null)
+                _gmshData.PyramidFaceIds = new HashSet<int>(_gmshData.PyramidFaceIds.Select(id =>
+                    GetFaceMeshingSurfaceId(id, FaceMeshingTypeEnum.Transfinite, netgenFaceIdGmshFaceId)));
             if (_gmshData.TransfiniteFaceIdPattern != null)
             {
                 Dictionary<int, int> surfaceIdPattern = new Dictionary<int, int>();
@@ -10651,6 +10711,7 @@ namespace CaeMesh
                 _gmshData.FaceIdNodes = _gmshData.FaceIdNodes.Where(entry => surfaceIds.Contains(entry.Key))
                                                              .ToDictionary(entry => entry.Key, entry => entry.Value);
             if (_gmshData.FreeFaceIds != null) _gmshData.FreeFaceIds.IntersectWith(surfaceIds);
+            if (_gmshData.PyramidFaceIds != null) _gmshData.PyramidFaceIds.IntersectWith(surfaceIds);
             if (_gmshData.TransfiniteFaceIdPattern != null)
                 _gmshData.TransfiniteFaceIdPattern =
                     _gmshData.TransfiniteFaceIdPattern.Where(entry => surfaceIds.Contains(entry.Key))

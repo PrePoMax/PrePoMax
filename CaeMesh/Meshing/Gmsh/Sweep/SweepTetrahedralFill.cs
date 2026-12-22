@@ -41,14 +41,15 @@ namespace CaeMesh.Sweep
 
         // Methods
         public static void Fill(int[] volumeIds, string[] cellNames, string netgenMesherFileName,
-                                string meshParametersFileName, string workDirectory, Action<string> writeOutput)
+                                string meshParametersFileName, string workDirectory, Action<string> writeOutput,
+                                string description = "the cells the sweep does not reach")
         {
             if (volumeIds == null || volumeIds.Length == 0) return;
             if (netgenMesherFileName == null || !File.Exists(netgenMesherFileName))
-                throw new CaeException("Netgen, which meshes the cells the sweep does not reach, was not found: " +
+                throw new CaeException("Netgen, which meshes " + description + ", was not found: " +
                                        netgenMesherFileName);
             if (meshParametersFileName == null || !File.Exists(meshParametersFileName))
-                throw new CaeException("The mesh parameters of the cells the sweep does not reach were not written.");
+                throw new CaeException("The mesh parameters of " + description + " were not written.");
             //
             IntPtr[] nodeTags;
             double[] coor;
@@ -81,9 +82,10 @@ namespace CaeMesh.Sweep
             string outputFileName = Path.Combine(workDirectory, _outputFileName);
             WriteBoundary(inputFileName, cellFaces, pointTags, pointTagNumber, nodeTagIndex, coor);
             //
-            writeOutput?.Invoke("Meshing the cells the sweep does not reach by tetrahedra with Netgen: " +
+            writeOutput?.Invoke("Meshing " + description + " by tetrahedra with Netgen: " +
                                 String.Join(", ", cellNames) + "...");
-            RunNetgen(netgenMesherFileName, inputFileName, outputFileName, meshParametersFileName, workDirectory);
+            RunNetgen(netgenMesherFileName, inputFileName, outputFileName, meshParametersFileName, workDirectory,
+                      description);
             //
             double[][] points;
             List<int[]>[] cellElements;
@@ -295,7 +297,7 @@ namespace CaeMesh.Sweep
             File.WriteAllText(fileName, sb.ToString());
         }
         private static void RunNetgen(string netgenMesherFileName, string inputFileName, string outputFileName,
-                                      string meshParametersFileName, string workDirectory)
+                                      string meshParametersFileName, string workDirectory, string description)
         {
             if (File.Exists(outputFileName)) File.Delete(outputFileName);
             //
@@ -337,7 +339,7 @@ namespace CaeMesh.Sweep
             {
                 string output;
                 lock (lastLinesLock) output = String.Join(Environment.NewLine, lastLines.Where(line => line.Trim() != ""));
-                throw new CaeException("Netgen could not mesh the cells the sweep does not reach by tetrahedra. Its last " +
+                throw new CaeException("Netgen could not mesh " + description + " by tetrahedra. Its last " +
                                        "messages:" + Environment.NewLine + output);
             }
         }
@@ -415,7 +417,7 @@ namespace CaeMesh.Sweep
                 {
                     if (Math.Abs(points[i][j] - coor[index + j]) > tolerance)
                         throw new CaeException("Netgen moved a boundary point of the tetrahedral cells, so their mesh " +
-                                               "cannot be joined to the sweep.");
+                                               "cannot be joined to their surfaces.");
                 }
             }
         }

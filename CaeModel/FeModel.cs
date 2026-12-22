@@ -3315,6 +3315,10 @@ namespace CaeModel
                 if (!(part is GeometryPart geometryPart) || !geometryPart.IsCADPart)
                     return "The face meshing setup item can only be defined on surfaces of CAD parts. The surfaces of an " +
                            "stl part carry no structured grid.";
+                if (faceMeshing.Type == FaceMeshingTypeEnum.Transfinite && faceMeshing.CombineToPyramids &&
+                    part.PartType == PartType.Shell)
+                    return "Only the surfaces of solid parts can be combined to pyramids, and " + part.Name +
+                           " is a shell part.";
             }
             return null;
         }

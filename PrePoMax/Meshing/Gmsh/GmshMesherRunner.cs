@@ -567,8 +567,9 @@ namespace PrePoMax
                 gmshData.GmshSetupItems = GetSetupItemsForPart(part, meshSetupItems);
                 gmshData.Preview = false;
                 gmshData.QuadWildDirectory = GetQuadWildDirectory();
-                // The cells of a compound the sweep does not reach are meshed by Netgen with the part's parameters
-                if (meshSetupItems != null && meshSetupItems.Any(item => item is SweepMesh))
+                // The cells of a compound the sweep does not reach and the volumes with pyramids on their surfaces are
+                // meshed by Netgen with the part's parameters
+                if (meshSetupItems != null && meshSetupItems.Any(item => item is SweepMesh || item is TetrahedralGmsh))
                 {
                     string meshParametersFileName = Path.Combine(workDirectory, Globals.MeshParametersFileName);
                     partMeshingParameters.WriteToFile(meshParametersFileName, part.BoundingBox.GetDiagonal(),

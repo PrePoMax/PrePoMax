@@ -57,6 +57,8 @@ namespace CaeMesh
         // they set transfinite with their triangle patterns (TrianglePatternEnum), by the same ids. Null without any
         [PmxKey(37)] public HashSet<int> FreeFaceIds;
         [PmxKey(38)] public Dictionary<int, int> TransfiniteFaceIdPattern;
+        // The transfinite faces whose triangles are combined to quadrilaterals with a pyramid on each of them
+        [PmxKey(39)] public HashSet<int> PyramidFaceIds;
         // Sweep
         [PmxKey(15)] public HashSet<int>[] EdgeIdsBySweepLayer;
         [PmxKey(16)] public string QuadWildDirectory;

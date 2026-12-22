@@ -52,11 +52,13 @@ namespace CaeMesh
         // Variables
         [PmxKey(0)] private FaceMeshingTypeEnum _type;
         [PmxKey(1)] private TrianglePatternEnum _trianglePattern;
+        [PmxKey(2)] private bool _combineToPyramids;
 
 
         // Properties
         public FaceMeshingTypeEnum Type { get { return _type; } set { _type = value; } }
         public TrianglePatternEnum TrianglePattern { get { return _trianglePattern; } set { _trianglePattern = value; } }
+        public bool CombineToPyramids { get { return _combineToPyramids; } set { _combineToPyramids = value; } }
 
 
         // Constructors
@@ -72,6 +74,7 @@ namespace CaeMesh
             //
             _type = faceMeshing._type;
             _trianglePattern = faceMeshing._trianglePattern;
+            _combineToPyramids = faceMeshing._combineToPyramids;
         }
 
 
@@ -82,6 +85,7 @@ namespace CaeMesh
             //
             _type = FaceMeshingTypeEnum.Transfinite;
             _trianglePattern = TrianglePatternEnum.AlternateLeft;
+            _combineToPyramids = false;
         }
     }
 }

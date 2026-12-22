@@ -16,6 +16,9 @@
 #    where every face between two cells is a source and a target;
 #  - the four triangle patterns lay the diagonals they name, the same by gmsh and by Netgen: on a rectangle started at
 #    each of its corners and turned over, a quarter of a cylinder, a polar triangle and all the faces of a box;
+#  - surfaces combined to pyramids hold a pyramid on every quadrilateral of their grid and the others only triangles,
+#    with nothing inverted: on a box in both orders and on a cell the sweep leaves to tetrahedra; Netgen, a
+#    shell and a solid with a structured mesh refuse them;
 #  - the faces that cannot be meshed as asked are refused and the mesh there was is kept;
 #  - the item reads back and is replaced; Test_Journal_Mesh_Setup checks its journal.
 #
@@ -69,6 +72,18 @@ def boxes():
     OCC.Fragment(dimtags(3, [box(0, 0, 0, 10, 8, 6)]), dimtags(3, [box(0, 0, 6, 10, 8, 6)]), None, None, True, True)
 
 
+def mixed():
+    """A box under one that two crossing bores keep from being swept."""
+    pieces, _ = OCC.Fragment(dimtags(3, [box(0, 0, 6, 10, 8, 10)]),
+                             dimtags(3, [box(0, 3, 8, 10, 2, 2), box(4, 0, 12, 2, 8, 2)]), None, None, True, True)
+    # The bores are the pieces with a centre of their own; the rest is the bored box
+    volumes = [t.Item2 for t in pieces if t.Item1 == 3]
+    masses = [OCC.GetMass(3, volume, 0.0) for volume in volumes]
+    bored = volumes[masses.index(max(masses))]
+    OCC.Remove(dimtags(3, [volume for volume in volumes if volume != bored]), True)
+    OCC.Fragment(dimtags(3, [box(0, 0, 0, 10, 8, 6)]), dimtags(3, [bored]), None, None, True, True)
+
+
 def stack():
     OCC.Fragment(dimtags(3, [box(0, 0, 0, 10, 8, 6)]), dimtags(3, [box(0, 0, 6, 10, 8, 6), box(0, 0, 12, 10, 8, 6)]),
                  None, None, True, True)
@@ -106,6 +121,7 @@ MODELS = {
     "stack": stack,
     "ring": ring,
     "boxes": boxes,
+    "mixed": mixed,
     "box": lambda: box(0, 0, 0, 10, 8, 6),
     "rectangle": lambda: face([(0, 0, 0), (8, 0, 0), (8, 4, 0), (0, 4, 0)]),
     "ell": lambda: face([(0, 0, 0), (12, 0, 0), (12, 5, 0), (5, 5, 0), (5, 12, 0), (0, 12, 0)]),
@@ -156,6 +172,14 @@ def get_face_id(cell, plane):
         if abs(abs(faces.normals[i][axis]) - 1) < 1e-6 and abs(faces.centroids[i][axis] - value) < 1e-6:
             return int(faces.ids[i])
     raise Exception("TEST FAILED: the face of %s at %s = %g was not found" % (cell.name, "xyz"[axis], value))
+
+
+def has_face(cell, plane):
+    try:
+        get_face_id(cell, plane)
+    except Exception:
+        return False
+    return True
 
 
 def select_faces(cell, planes):
@@ -558,12 +582,93 @@ def test_sweep_line(folder):
     check_line(compound, [(cell, (axis, 0.0)) for cell in cells for axis in (0, 1)], "the ring")
 
 
+def count_cells(part_name, plane):
+    """The number of cells of the grid on the plane, by the lines its corner nodes stand on."""
+    axis, value = plane
+    count = 1
+    for i in range(3):
+        if i == axis: continue
+        values = sorted(float(c[i]) for c in pmx.model.parts[part_name].get_node_coordinates()
+                        if abs(c[axis] - value) < 1e-6)
+        count *= sum(1 for k in range(1, len(values)) if values[k] - values[k - 1] > 1e-2)
+    return count
+
+
+def count_elements(part_name, shape, min_quality=-2.0):
+    """The number of elements of the shape in the part with a minSICN larger than the limit."""
+    sets = pmx.model.element_sets
+    ids = list(sets.add_from_quality("Quality", "minSICN", [part_name], True, min_quality,
+                                     element_shapes=shape).get_element_ids())
+    sets.remove(["Quality"])
+    return len(ids)
+
+
+def check_pyramids(part_name, number, what):
+    pyramids = count_elements(part_name, "Pyramid")
+    tetrahedra = count_elements(part_name, "Tetrahedron")
+    print("%s, %s: %d pyramids, %d tetrahedra" % (what, part_name, pyramids, tetrahedra))
+    check(pyramids == number, "%s has %d pyramids in place of %d" % (what, pyramids, number))
+    check(pyramids + tetrahedra == len(list(pmx.model.parts[part_name].get_element_ids())), what + " has other elements")
+    check(len(list(pmx.model.parts[part_name].get_inverted_element_ids())) == 0, what + " has inverted elements")
+    for shape, count in [("Pyramid", pyramids), ("Tetrahedron", tetrahedra)]:
+        check(count_elements(part_name, shape, 0.15) == count, "%s has a poor %s" % (what, shape))
+
+
+def test_pyramids(folder):
+    open_model(folder, "box")
+    solid = parts().first()
+    bottom, side = (2, 0.0), (0, 0.0)
+    items().add_meshing_parameters("Size", select_parts([solid]), relative_size=False, max_size=1.5, min_size=0.1,
+                                   second_order=False)
+    items().add_face_meshing("Face", select_faces(solid, [bottom, side]), combine_to_pyramids=True)
+    check(dict(items()["Face"].get_settings()) == {"mesh_type": "Transfinite", "combine_to_pyramids": True},
+          "the settings with pyramids are " + str(dict(items()["Face"].get_settings())))
+    generate_refused(solid, [solid.name, "pyramids", "structured"], "pyramids on the box meshed by default")
+    items().add_sweep_mesh("Mesher", select_faces(solid, [bottom]))
+    generate_refused(solid, [solid.name, "pyramids", "structured"], "pyramids on the swept box")
+    items().remove(["Mesher"])
+    items().add_netgen_mesh("Mesher", select_parts([solid]))
+    generate_refused(solid, [solid.name, "pyramids", "gmsh"], "pyramids by Netgen")
+    items().remove(["Mesher"])
+    items().add_tetrahedral_gmsh("Mesher", select_parts([solid]), transfinite_four_sided=False)
+    generate_ok(solid, "the box with pyramids")
+    check(is_grid(solid.name, bottom) and is_grid(solid.name, side), "a face with pyramids is no grid")
+    number = count_cells(solid.name, bottom) + count_cells(solid.name, side)
+    check_pyramids(solid.name, number, "the box with pyramids")
+    items().replace_meshing_parameters("Size", second_order=True)
+    generate_ok(solid, "the second order box with pyramids")
+    check_pyramids(solid.name, number, "the second order box with pyramids")
+    items().replace_meshing_parameters("Size", second_order=False)
+    items().replace_face_meshing("Face", combine_to_pyramids=False)
+    generate_ok(solid, "the box without pyramids")
+    check(count_elements(solid.name, "Pyramid") == 0, "the box without pyramids has pyramids")
+    # The top of a cell the sweep leaves to tetrahedra gets pyramids beside those on the face shared with the swept cell
+    open_model(folder, "mixed")
+    compound = get_compound()
+    upper = [cell for cell in get_cells(compound) if has_face(cell, (2, 16.0))][0]
+    top, shared = (2, 16.0), (2, 6.0)
+    items().add_meshing_parameters("Size", select_parts([compound]), relative_size=False, max_size=1.5, min_size=0.1,
+                                   second_order=False)
+    items().add_sweep_mesh("Mesher", select_parts([compound]))
+    generate_ok(compound, "the mixed boxes")
+    base = count_elements(upper.name, "Pyramid")
+    check(base > 0, "the upper box is not left to tetrahedra")
+    items().add_face_meshing("Face", select_faces(upper, [top]), combine_to_pyramids=True)
+    generate_ok(compound, "the mixed boxes with pyramids")
+    check(is_grid(upper.name, top), "the top with pyramids is no grid")
+    check_pyramids(upper.name, base + count_cells(upper.name, top), "the mixed boxes with pyramids")
+    items().replace_face_meshing("Face", selection=select_faces(upper, [shared]))
+    generate_ok(compound, "the mixed boxes with pyramids on the shared face")
+    check_pyramids(upper.name, base, "the mixed boxes with pyramids on the shared face")
+
+
 def test_item(folder):
     open_model(folder, "rectangle")
     shell = parts().first()
     item = items().add_face_meshing("Face", select_faces(shell, [(2, 0.0)]))
     check(item.item_type == "face_meshing", "item_type is " + item.item_type)
-    check(dict(item.get_settings()) == {"mesh_type": "Transfinite", "triangle_pattern": "AlternateLeft"},
+    check(dict(item.get_settings()) == {"mesh_type": "Transfinite", "triangle_pattern": "AlternateLeft",
+                                        "combine_to_pyramids": False},
           "the default settings are " + str(dict(item.get_settings())))
     items().replace_face_meshing("Face", name="Face_2", triangle_pattern="Right")
     item = items().replace_face_meshing("Face_2", mesh_type="Free")
@@ -571,6 +676,11 @@ def test_item(folder):
           "the settings of a free item are " + str(dict(item.get_settings())))
     for call in [lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), mesh_type="Free",
                                                   triangle_pattern="Left"),
+                 lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), mesh_type="Free",
+                                                  combine_to_pyramids=True),
+                 lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), triangle_pattern="Left",
+                                                  combine_to_pyramids=True),
+                 lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), combine_to_pyramids=True),
                  lambda: items().add_face_meshing("Bad", select_faces(shell, [(2, 0.0)]), mesh_type="Submapped"),
                  lambda: items().add_face_meshing("Bad", select_parts([shell]))]:
         try:
@@ -582,13 +692,14 @@ def test_item(folder):
     check(list(items().get_names()) == ["Face_2"], "a refused item was recorded")
     items().replace_face_meshing("Face_2", mesh_type="Transfinite", triangle_pattern="Left")
     item = items()["Face_2"]
-    check(dict(item.get_settings()) == {"mesh_type": "Transfinite", "triangle_pattern": "Left"},
+    check(dict(item.get_settings()) == {"mesh_type": "Transfinite", "triangle_pattern": "Left",
+                                        "combine_to_pyramids": False},
           "the replaced settings are " + str(dict(item.get_settings())))
 
 
 folder = tempfile.mkdtemp(prefix="pytest_face_control_")
 try:
-    for test in [test_item, test_rectangle, test_patterns, test_ell, test_solids, test_block, test_sweep_line]:
+    for test in [test_item, test_rectangle, test_patterns, test_ell, test_solids, test_pyramids, test_block, test_sweep_line]:
         print("==== " + test.__name__)
         test(folder)
 finally:

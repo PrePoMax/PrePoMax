@@ -5402,6 +5402,7 @@ namespace CaeMesh
             {
                 gmshData.FreeFaceIds = faceMeshing.FreeFaceIds;
                 gmshData.TransfiniteFaceIdPattern = faceMeshing.TransfiniteFaceIdPattern;
+                gmshData.PyramidFaceIds = faceMeshing.PyramidFaceIds;
             }
             // A shell is structured on the faces the one definition all meshers follow finds
             ShellGmsh shellGmsh = gmshData.GmshSetupItems?.OfType<ShellGmsh>().FirstOrDefault();

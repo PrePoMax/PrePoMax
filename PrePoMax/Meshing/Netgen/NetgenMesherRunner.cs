@@ -350,6 +350,9 @@ namespace PrePoMax
             FaceMeshingSettings faceMeshing =
                 new FaceMeshingSettings(_controller.Model.Geometry, parts,
                                         (meshSetupItems ?? _controller.Model.Geometry.MeshSetupItems).Values);
+            if (faceMeshing.PyramidFaceIds.Count > 0)
+                throw new CaeException("Netgen cannot combine the triangles of the surfaces of " + part.Name + " to pyramids, " +
+                                       "as a face meshing item asks. Mesh the part by a tetrahedral gmsh mesh setup item.");
             bool transfinite = meshingParameters.IsTransfiniteThreeSided || meshingParameters.TransfiniteFourSided ||
                                faceMeshing.HasTransfiniteFaces;
             if (!transfinite && pinnedEdgeCounts.Count == 0) return null;

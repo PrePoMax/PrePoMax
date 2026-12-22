@@ -16093,7 +16093,8 @@ namespace PrePoMax
                 sb.Append('|');
                 if (entry.Value.CreationIds != null) sb.Append(string.Join(",", entry.Value.CreationIds));
                 if (entry.Value is FaceMeshing faceMeshing)
-                    sb.Append('|').Append(faceMeshing.Type).Append('|').Append(faceMeshing.TrianglePattern);
+                    sb.Append('|').Append(faceMeshing.Type).Append('|').Append(faceMeshing.TrianglePattern)
+                      .Append('|').Append(faceMeshing.CombineToPyramids);
                 sb.Append(';');
             }
             return sb.ToString();

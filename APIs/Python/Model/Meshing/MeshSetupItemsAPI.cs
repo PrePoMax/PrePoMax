@@ -91,7 +91,10 @@ namespace APIs.Python.Model
             {
                 names.Add("mesh_type", new string[] { "type" });
                 if (((FaceMeshing)item).Type == FaceMeshingTypeEnum.Transfinite)
-                    ModelItemValueReader.AddArguments(names, "triangle_pattern");
+                {
+                    if (!((FaceMeshing)item).CombineToPyramids) ModelItemValueReader.AddArguments(names, "triangle_pattern");
+                    ModelItemValueReader.AddArguments(names, "combine_to_pyramids");
+                }
             }
             else if (item is ShellMmg)
             {
@@ -325,34 +328,38 @@ namespace APIs.Python.Model
                    "item of their part asks. mesh_type is 'Transfinite', a structured grid on a surface with 3 or 4 " +
                    "sides, or 'Free', no structured grid of any kind. triangle_pattern is 'AlternateLeft' (default), " +
                    "'AlternateRight', 'Left' or 'Right', used only with 'Transfinite'; it changes triangles only, " +
-                   "by gmsh and by Netgen alike. A surface that cannot be meshed as asked is refused by generate, " +
-                   "with the reason.",
+                   "by gmsh and by Netgen alike. combine_to_pyramids=True, used only with 'Transfinite' and without a " +
+                   "triangle_pattern, combines the triangles to quadrilaterals with a pyramid on each of them, on a solid " +
+                   "part meshed by a tetrahedral gmsh item and on the tetrahedral cells of a swept compound. " +
+                   "A surface that cannot be meshed as asked is refused by generate, with the reason.",
                    Arguments = "name: str, selection: Selection, mesh_type: str = 'Transfinite', " +
-                               "triangle_pattern: str = None", Returns = "MeshSetupItem",
+                               "triangle_pattern: str = None, combine_to_pyramids: bool = False", Returns = "MeshSetupItem",
                    Example = "pmx.model.mesh.setup_items.add_face_meshing('Face_Meshing-1', selection, mesh_type='Free')")]
         public MeshSetupItemAPI add_face_meshing(object name, object selection, object mesh_type = null,
-                                                 object triangle_pattern = null)
+                                                 object triangle_pattern = null, object combine_to_pyramids = null)
         {
             string nameText = PythonValueConverter.ToText(name, "name", false);
             SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", false);
             _service.ValidateNewName(nameText);
             FaceMeshing item = new FaceMeshing(nameText);
-            ApplyFaceMeshing(item, mesh_type, triangle_pattern);
+            ApplyFaceMeshing(item, mesh_type, triangle_pattern, combine_to_pyramids);
             _service.Add(item, nameText, selectionValue);
             return this[nameText];
         }
 
         [PythonAPI("Replaces a face meshing item, keeping every value that is not given.",
                    Arguments = "old_name: str, name: str = None, selection: Selection = None, " +
-                               "mesh_type: str = None, triangle_pattern: str = None", Returns = "MeshSetupItem")]
+                               "mesh_type: str = None, triangle_pattern: str = None, " +
+                               "combine_to_pyramids: bool = None", Returns = "MeshSetupItem")]
         public MeshSetupItemAPI replace_face_meshing(object old_name, object name = null, object selection = null,
-                                                     object mesh_type = null, object triangle_pattern = null)
+                                                     object mesh_type = null, object triangle_pattern = null,
+                                                     object combine_to_pyramids = null)
         {
             string oldName = PythonValueConverter.ToText(old_name, "old_name", false);
             string nameText = PythonValueConverter.ToText(name, "name", true);
             SelectionAPI selectionValue = PythonValueConverter.ToApiObject<SelectionAPI>(selection, "selection", true);
             FaceMeshing item = _service.CloneItem<FaceMeshing>(oldName);
-            ApplyFaceMeshing(item, mesh_type, triangle_pattern);
+            ApplyFaceMeshing(item, mesh_type, triangle_pattern, combine_to_pyramids);
             return Replace(oldName, nameText, item, selectionValue);
         }
 
@@ -994,22 +1001,37 @@ namespace APIs.Python.Model
                 item.NumOfElements = count;
             }
         }
-        private static void ApplyFaceMeshing(FaceMeshing item, object meshType, object trianglePattern)
+        private static void ApplyFaceMeshing(FaceMeshing item, object meshType, object trianglePattern,
+                                             object combineToPyramids)
         {
             FaceMeshingTypeEnum type = item.Type;
             if (meshType != null)
                 type = PythonValueConverter.ToEnum<FaceMeshingTypeEnum>(
                     PythonValueConverter.ToText(meshType, "mesh_type", false), "mesh_type");
+            bool pyramids = item.CombineToPyramids;
+            if (combineToPyramids != null)
+            {
+                pyramids = PythonValueConverter.ToBool(combineToPyramids, "combine_to_pyramids");
+                if (pyramids && type == FaceMeshingTypeEnum.Free)
+                    throw new PythonAPIException("The argument 'combine_to_pyramids' is used only with " +
+                                                 "mesh_type='Transfinite'" + (meshType == null ? ", and the item keeps " +
+                                                 "mesh_type='Free'." : "."));
+            }
             if (trianglePattern != null)
             {
                 if (type == FaceMeshingTypeEnum.Free)
                     throw new PythonAPIException("The argument 'triangle_pattern' is used only with " +
                                                  "mesh_type='Transfinite'" + (meshType == null ? ", and the item keeps " +
                                                  "mesh_type='Free'." : "."));
+                if (pyramids)
+                    throw new PythonAPIException("The argument 'triangle_pattern' is not used with " +
+                                                 "combine_to_pyramids=True" + (combineToPyramids == null ?
+                                                 ", which the item keeps." : "."));
                 item.TrianglePattern = PythonValueConverter.ToEnum<TrianglePatternEnum>(
                     PythonValueConverter.ToText(trianglePattern, "triangle_pattern", false), "triangle_pattern");
             }
             item.Type = type;
+            item.CombineToPyramids = pyramids;
         }
         private static void ApplyMeshingParameters(MeshingParameters item, object maxSize, object minSize,
                                                    object grading, object elementsPerEdge,

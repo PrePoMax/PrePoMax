@@ -59,6 +59,18 @@ namespace PrePoMax.Forms
             get { return _faceMeshing.TrianglePattern; }
             set { _faceMeshing.TrianglePattern = value; }
         }
+        //
+        [CategoryAttribute("Surface mesh")]
+        [OrderedDisplayName(2, 10, "Combine to pyramids")]
+        [DescriptionAttribute("Select yes to combine the triangles of the surfaces to quadrilaterals and stand a pyramid on " +
+                              "each of them, with tetrahedra behind. It works on solid parts meshed by the Tetrahedral " +
+                              "gmsh item, and on the tetrahedral cells of a swept compound.")]
+        [Id(3, 3)]
+        public bool CombineToPyramids
+        {
+            get { return _faceMeshing.CombineToPyramids; }
+            set { _faceMeshing.CombineToPyramids = value; UpdateVisibility(); }
+        }
 
 
         // Constructors
@@ -67,6 +79,8 @@ namespace PrePoMax.Forms
             _faceMeshing = faceMeshing;                                     // 1 command
             _dctd = ProviderInstaller.Install(this);                        // 2 command
             InitializeRegion();                                             // 3 command
+            //
+            _dctd.RenameBooleanPropertyToYesNo(nameof(CombineToPyramids));
             //
             UpdateVisibility();
         }
@@ -79,7 +93,9 @@ namespace PrePoMax.Forms
         }
         public void UpdateVisibility()
         {
-            _dctd.GetProperty(nameof(TrianglePattern)).SetIsBrowsable(_faceMeshing.Type == FaceMeshingTypeEnum.Transfinite);
+            bool transfinite = _faceMeshing.Type == FaceMeshingTypeEnum.Transfinite;
+            _dctd.GetProperty(nameof(TrianglePattern)).SetIsBrowsable(transfinite && !_faceMeshing.CombineToPyramids);
+            _dctd.GetProperty(nameof(CombineToPyramids)).SetIsBrowsable(transfinite);
         }
     }
 }

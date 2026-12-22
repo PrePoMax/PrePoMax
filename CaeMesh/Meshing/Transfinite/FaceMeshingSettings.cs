@@ -23,6 +23,7 @@ namespace CaeMesh
         // Variables
         private readonly Dictionary<int, FaceMeshing> _faceIdItem = new Dictionary<int, FaceMeshing>();
         private readonly HashSet<int> _undetectedFaceIds = new HashSet<int>();
+        private readonly HashSet<int> _pyramidFaceIds = new HashSet<int>();
 
 
         // Properties
@@ -39,6 +40,8 @@ namespace CaeMesh
                                                    .Select(entry => entry.Key));
             }
         }
+        // Only the selected faces: the mesh is carried along a sweep, the pyramids stand where they were asked for
+        public HashSet<int> PyramidFaceIds { get { return new HashSet<int>(_pyramidFaceIds); } }
         public Dictionary<int, int> TransfiniteFaceIdPattern
         {
             get
@@ -82,10 +85,12 @@ namespace CaeMesh
         private void Add(int faceId, FaceMeshing item, Dictionary<int, BasePart> partIdPart)
         {
             FaceMeshing other;
-            if (_faceIdItem.TryGetValue(faceId, out other) && !AskTheSame(other, item))
+            if (_faceIdItem.TryGetValue(faceId, out other) &&
+                (!AskTheSame(other, item) || HasPyramids(other) != HasPyramids(item)))
                 throw new CaeException("The mesh setup items " + other.Name + " and " + item.Name + " ask for different " +
                                        "meshes on " + GetFaceName(faceId, partIdPart) + ". Keep the surface in one of them.");
             _faceIdItem[faceId] = item;
+            if (HasPyramids(item)) _pyramidFaceIds.Add(faceId);
         }
         private static string GetFaceName(int faceId, Dictionary<int, BasePart> partIdPart)
         {
@@ -178,8 +183,12 @@ namespace CaeMesh
         }
         private static bool AskTheSame(FaceMeshing item, FaceMeshing other)
         {
-            return item.Type == other.Type && (item.Type == FaceMeshingTypeEnum.Free ||
-                                               item.TrianglePattern == other.TrianglePattern);
+            return item.Type == other.Type && (item.Type == FaceMeshingTypeEnum.Free || HasPyramids(item) ||
+                                               HasPyramids(other) || item.TrianglePattern == other.TrianglePattern);
+        }
+        private static bool HasPyramids(FaceMeshing item)
+        {
+            return item.Type == FaceMeshingTypeEnum.Transfinite && item.CombineToPyramids;
         }
         /// <summary>
         /// Leaves the faces whose mesh is not decided by the detection of structured faces - the sides and the targets of
