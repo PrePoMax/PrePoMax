@@ -60,6 +60,8 @@ namespace UserControls
         {
             InitializeComponent();
             //
+            autocompleteMenu.MaximumSize = LogicalToDeviceUnits(autocompleteMenu.MaximumSize);
+            //
             this.LineColor = SystemColors.Control;
             this.DisabledItemForeColor = Color.FromArgb(80, 80, 80);
             //

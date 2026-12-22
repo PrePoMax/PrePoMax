@@ -568,7 +568,7 @@ namespace PrePoMax.Forms
                 dgvData.AllowUserToAddRows = false;
                 dgvData.AllowUserToDeleteRows = false;
                 dgvData.Columns[0].ReadOnly = true;
-                dgvData.Columns[0].Width = 150;
+                dgvData.Columns[0].Width = LogicalToDeviceUnits(150);
                 dgvData.Columns[0].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
                 //
                 dgvData.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;

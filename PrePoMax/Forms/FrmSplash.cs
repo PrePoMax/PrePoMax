@@ -100,6 +100,7 @@ namespace PrePoMax.Forms
                 if (value) size = _expandedSize;
                 else size = _collapsedSize;
                 //
+                size = LogicalToDeviceUnits(size);
                 this.MinimumSize = size;
                 this.MaximumSize = size;
             }

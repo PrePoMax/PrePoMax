@@ -1441,7 +1441,7 @@ namespace UserControls
             Point offset = ScrollPosition();
             int intNodeLevel = GetNodeLevel(tn);
 			bool blnPlusMinusClicked = false;
-			if (e.X + offset.X < 20 + (intNodeLevel * 20))
+			if (e.X + offset.X < LogicalToDeviceUnits(20) + (intNodeLevel * LogicalToDeviceUnits(20)))
             {
 				blnPlusMinusClicked = true;
 				blnNodeProcessedOnMouseDown = true;

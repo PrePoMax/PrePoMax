@@ -289,7 +289,8 @@ namespace PrePoMax
             Point center = new Point(location.X + size.Width / 2, location.Y + size.Height / 2);
             // Set values
             _formWindowState = form.WindowState;
-            _formSize = size;
+            _formSize = new Size((int)Math.Round(size.Width * 96.0 / form.DeviceDpi),
+                                 (int)Math.Round(size.Height * 96.0 / form.DeviceDpi));
             _formRelativeXLocation = (double)center.X / resolution.Width;
             _formRelativeYLocation = (double)center.Y / resolution.Height;
         }
@@ -297,13 +298,17 @@ namespace PrePoMax
         {
             Rectangle resolution = Screen.FromControl(form).Bounds;
             //
-            if (_formSize.Width <= form.MinimumSize.Width || _formSize.Height <= form.MinimumSize.Height)
+            Size formSize = form.LogicalToDeviceUnits(_formSize);
+            if (formSize.Width <= form.MinimumSize.Width || formSize.Height <= form.MinimumSize.Height)
+            {
                 ResetFormSize(); // also resets _formRelativeXLocation and _formRelativeYLocation
+                formSize = form.LogicalToDeviceUnits(_formSize);
+            }
             //
             Point center = new Point((int)(resolution.Width * _formRelativeXLocation),
                                      (int)(resolution.Height * _formRelativeYLocation));
             //
-            Rectangle bounds = new Rectangle(new Point(center.X - _formSize.Width / 2, center.Y - _formSize.Height / 2), _formSize);
+            Rectangle bounds = new Rectangle(new Point(center.X - formSize.Width / 2, center.Y - formSize.Height / 2), formSize);
             // Limit it to the screen
             if (bounds.Right > resolution.Width) bounds.X = resolution.Width - bounds.Width;
             if (bounds.Left <= 0) bounds.X = 0;

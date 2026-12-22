@@ -525,8 +525,8 @@ namespace PrePoMax.Forms
             }
             else
             {
-                delta = (tvProperties.Bottom + 5) - tcProperties.Top;
-                tcProperties.Top = tvProperties.Bottom + 5;
+                delta = (tvProperties.Bottom + LogicalToDeviceUnits(5)) - tcProperties.Top;
+                tcProperties.Top = tvProperties.Bottom + LogicalToDeviceUnits(5);
                 tcProperties.Height -= delta;
                 this.Height += delta;
             }

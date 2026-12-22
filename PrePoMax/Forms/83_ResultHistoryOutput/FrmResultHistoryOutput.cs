@@ -841,7 +841,7 @@ namespace PrePoMax.Forms
             column.SortMode = DataGridViewColumnSortMode.NotSortable;
             column.HeaderCell.Style.Alignment = DataGridViewContentAlignment.BottomCenter;
             column.AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
-            column.Width = TableColumnWidth;
+            column.Width = LogicalToDeviceUnits(TableColumnWidth);
             column.Tag = new StringDoubleConverter();
         }
         private static string GetTableColumnTitle(string name, string unit, string defaultName)

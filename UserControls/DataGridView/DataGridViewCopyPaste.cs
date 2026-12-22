@@ -72,6 +72,8 @@ namespace UserControls
         public DataGridViewCopyPaste()
         {
             InitializeComponent();
+            //
+            autocompleteMenu.MaximumSize = LogicalToDeviceUnits(autocompleteMenu.MaximumSize);
             // The empty part of a grid is ControlDark on .NET 9 and later, AppWorkspace on .NET Framework
             this.BackgroundColor = System.Drawing.SystemColors.AppWorkspace;
             //

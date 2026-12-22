@@ -58,8 +58,8 @@ namespace UserControls
             binding.DataSource = _dampingRatiosAndRange;
             dgvData.DataSource = binding; //bind datagridview to binding source - enables adding of new lines
             //
-            dgvData.Columns["LowestMode"].Width = 103;
-            dgvData.Columns["HighestMode"].Width = 105;
+            dgvData.Columns["LowestMode"].Width = LogicalToDeviceUnits(103);
+            dgvData.Columns["HighestMode"].Width = LogicalToDeviceUnits(105);
             dgvData.Columns["DampingRatio"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
             //
             foreach (DataGridViewColumn column in dgvData.Columns)

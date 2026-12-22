@@ -911,6 +911,8 @@ namespace UserControls
                 form.StartPosition = FormStartPosition.CenterParent;
                 form.MinimizeBox = false;
                 form.MaximizeBox = false;
+                form.AutoScaleDimensions = new SizeF(6F, 13F);
+                form.AutoScaleMode = AutoScaleMode.Font;
                 form.ClientSize = new Size(220, 88);
 
                 label.Text = "Line:";

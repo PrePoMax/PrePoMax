@@ -259,7 +259,7 @@ namespace PrePoMax
             else
             {
                 btnMoreLess.Text = "More";
-                size = new Size(207, 325);
+                size = LogicalToDeviceUnits(new Size(207, 325));
                 //
                 btnUndoSelection.Location = _btnUndoPosition;
                 btnClearSelection.Location = _btnClearPosition;

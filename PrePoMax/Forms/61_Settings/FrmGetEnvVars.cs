@@ -60,7 +60,7 @@ namespace PrePoMax.Forms
             binding.DataSource = _environmentVariables;
             dgvEnvironmentVariables.DataSource = binding; //bind datagridview to binding source - enables adding of new lines
 
-            dgvEnvironmentVariables.Columns["Name"].Width = 150;
+            dgvEnvironmentVariables.Columns["Name"].Width = LogicalToDeviceUnits(150);
             dgvEnvironmentVariables.Columns["Value"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         }
 

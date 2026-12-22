@@ -3515,6 +3515,8 @@ namespace PrePoMax
             _sidePanelHost.Dock = DockStyle.Fill;
             parent.Controls.Add(_sidePanelHost);
             // Set the Panel 2 size - min 100 max 300
+            min = LogicalToDeviceUnits(min);
+            max = LogicalToDeviceUnits(max);
             _sidePanelHost.SplitterDistance = Math.Max(min, Math.Max(parent.Width - max,
                                                                      (int)(parent.Width * relativeSize)));
             // Panel 1 - LEFT
@@ -3602,10 +3604,11 @@ namespace PrePoMax
             if (_sidePanelHost == null || ratio <= 0 || ratio >= 1 || _sidePanelHost.Width <= 0) return;
             //
             int available = _sidePanelHost.Width - _sidePanelHost.SplitterWidth;
-            if (available < 200) return;
+            if (available < LogicalToDeviceUnits(200)) return;
             //
             int panel2Width = (int)Math.Round(_sidePanelHost.Width * ratio);
-            panel2Width = Math.Max(100, Math.Min(available - 100, panel2Width));
+            int minPanelWidth = LogicalToDeviceUnits(100);
+            panel2Width = Math.Max(minPanelWidth, Math.Min(available - minPanelWidth, panel2Width));
             //
             _sidePanelHost.SplitterDistance = available - panel2Width;
         }
@@ -12493,9 +12496,9 @@ namespace PrePoMax
             string[] allResultNames = new string[] { tscbResultNames.SelectedItem.ToString() };
             int currentWidth = GetMaxStringWidth(allResultNames, tscbResultNames.Font);
             // Control width
-            currentWidth += 20; // to account for the drop down arrow
-            if (currentWidth < 125) currentWidth = 125;
-            else if (currentWidth > 400) currentWidth = 400;
+            currentWidth += LogicalToDeviceUnits(20); // to account for the drop down arrow
+            if (currentWidth < LogicalToDeviceUnits(125)) currentWidth = LogicalToDeviceUnits(125);
+            else if (currentWidth > LogicalToDeviceUnits(400)) currentWidth = LogicalToDeviceUnits(400);
             tscbResultNames.Size = new Size(currentWidth, tscbResultNames.Height);
             //
             Application.DoEvents();
@@ -13087,7 +13090,7 @@ namespace PrePoMax
             InvokeIfRequired(() =>
             {
                 tscbResultNames.Items.Clear();
-                tscbResultNames.Size = new Size(125, tscbResultNames.Height);
+                tscbResultNames.Size = new Size(LogicalToDeviceUnits(125), tscbResultNames.Height);
                 tscbStepAndIncrement.Items.Clear();
                 _modelTree.ClearResults();
                 //
