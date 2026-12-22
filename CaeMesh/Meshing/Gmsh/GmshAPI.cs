@@ -224,18 +224,29 @@ namespace CaeMesh
                 //
                 _thread = new Thread(new ThreadStart(() => action()));
                 _thread.Start();
-                //
+                // The worker cannot be aborted and gmsh must not be finalized under it, so it is waited for in any
+                // case. An error of the log or of an event handled meanwhile is kept and the window stays alive
+                string waitError = null;
                 int count = 0;
-                while (_thread.ThreadState == System.Threading.ThreadState.Running)
+                while (!_thread.Join(100))
                 {
-                    if (count++ % 10 == 0) WriteLog();
-                    Application.DoEvents();
-                    Thread.Sleep(100);
+                    try
+                    {
+                        if (count++ % 10 == 0) WriteLog();
+                        Application.DoEvents();
+                    }
+                    catch (Exception ex)
+                    {
+                        if (waitError == null)
+                        {
+                            waitError = ex.Message;
+                            _writeOutput?.Invoke(waitError);
+                        }
+                    }
                 }
-                // Wait for the worker thread to finish
-                _thread.Join();
                 //
-                WriteLog();
+                if (waitError != null) _error = waitError;
+                else WriteLog();
                 //
                 return _error;
             }
@@ -243,8 +254,6 @@ namespace CaeMesh
             {
                 _error = ex.Message;
                 _writeOutput?.Invoke(_error);
-                // .NET cannot abort a thread; the worker is waited for before the finally block finalizes gmsh
-                _thread?.Join();
                 //
                 return _error;
             }
@@ -253,7 +262,6 @@ namespace CaeMesh
                 GmshSubmapMesher.KeepEdgeDistances(false);
                 Gmsh.Logger.Stop();
                 Gmsh.FinalizeAll();
-                // Check if the thread was not aborted on error
                 if (_error != null && _gmshData.InpFileName != null && File.Exists(_gmshData.InpFileName))
                     File.Delete(_gmshData.InpFileName);
             }
