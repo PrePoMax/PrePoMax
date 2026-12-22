@@ -4,9 +4,6 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ProjectGuid>{74EA83FB-2743-49EE-85A8-5B42CBCE19B3}</ProjectGuid>
     <OutputType>Library</OutputType>
-    <Platforms>AnyCPU</Platforms>
-    <PlatformTarget>AnyCPU</PlatformTarget>
-    <OutputPath>bin\$(Configuration)\</OutputPath>
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
