@@ -438,6 +438,12 @@ namespace CaeGlobals
             SetUnits(unitSystemType);
             SetConverterUnits();
         }
+        // The units are stored by the numbers of the UnitsNet version that wrote the file, so they are set again
+        [OnDeserialized]
+        private void RestoreUnits(StreamingContext context)
+        {
+            SetUnits(_unitSystemType);
+        }
 
 
         // Static methods                                                                                                           
