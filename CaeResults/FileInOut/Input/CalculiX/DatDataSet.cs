@@ -31,7 +31,12 @@ namespace CaeResults
         /// </summary>
         public double[][] Values;
 
-        public string GetHashKey()
+        public (string Field, string Set, int Step, int Increment, long TimeBits) GetKey()
+        {
+            long timeBits = BitConverter.DoubleToInt64Bits(double.IsNaN(Time) ? double.NaN : Time);
+            return (FieldName, SetName, StepId, IncrementId, timeBits);
+        }
+        public string GetKeyText()
         {
             return FieldName + "_" + SetName + "_" + StepId + "_" + IncrementId + "_" + Time;
         }

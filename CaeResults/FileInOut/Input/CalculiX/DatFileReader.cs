@@ -31,7 +31,6 @@ namespace CaeResults
         private static readonly string[] _parenthesesSplitter = new string[] { "(", ")" };
         private static readonly string[] _componentsSplitter = new string[] { " ", "," };
         private static readonly string[] _dataSplitter = new string[] { " ", "for set", "and time" };
-        private static readonly string[] _signSplitter = new string[] { "-", "+" };
         private static readonly string[] _atSplitter = new string[] { "@@@" };
         private static readonly string _stepKey = "S T E P";
         private static readonly string _incrementKey = "INCREMENT";
@@ -224,8 +223,8 @@ namespace CaeResults
                 Dictionary<string, string> repairedSetNames = new Dictionary<string, string>();
                 //
                 bool steadyStateDynamics;
-                IEnumerable<string[]> dataSetLinesList = SplitToDataSetLinesList(lines, repairedSetNames, out steadyStateDynamics);
-                Repair(dataSetLinesList);
+                var dataSetLinesList = SplitToDataSetLinesList(lines, repairedSetNames, out steadyStateDynamics);
+                Dictionary<string, string[]> componentNames = new Dictionary<string, string[]>();
                 //
                 int len;
                 int stepId = -1;
@@ -238,12 +237,14 @@ namespace CaeResults
                 DatDataSet existingDataSet;
                 Dictionary<double, double> timeFrequency = null;
                 Dictionary<double, double> timeBucklingFactor = null;
-                CaeGlobals.OrderedDictionary<string, DatDataSet> dataSets = new CaeGlobals.OrderedDictionary<string, DatDataSet>("DataSets");
+                List<DatDataSet> dataSets = new List<DatDataSet>(dataSetLinesList.Count);
+                var dataSetIndices = new Dictionary<(string Field, string Set, int Step, int Increment, long TimeBits), int>(
+                    dataSetLinesList.Count);
                 //
                 HistoryResults allHistoryResults = new HistoryResults("HistoryOutput");
                 HistoryResults frequencyHistoryOutput = new HistoryResults("HistoryOutput");
                 HistoryResults bucklingHistoryOutput = new HistoryResults("HistoryOutput");
-                foreach (string[] dataSetLines in dataSetLinesList)
+                foreach (var (fieldName, dataSetLines) in dataSetLinesList)
                 {
                     try
                     {
@@ -253,9 +254,9 @@ namespace CaeResults
                             dataSetLines[0] == _effectiveModalMassKey ||
                             dataSetLines[0] == _totalEffectiveMassKey ||
                             // Steady state
-                            dataSetLines[0].ToUpper().StartsWith(_participationFactorsForFrequencyKey) ||
+                            dataSetLines[0].StartsWith(_participationFactorsForFrequencyKey, StringComparison.OrdinalIgnoreCase) ||
                             // Complex frequency
-                            dataSetLines[0].ToUpper().StartsWith(_participationFactorsForModeKey) ||
+                            dataSetLines[0].StartsWith(_participationFactorsForModeKey, StringComparison.OrdinalIgnoreCase) ||
                             dataSetLines[0] == _modalAssuranceCriteriumKey)
                         {
                             if (dataSetLines[0] == _eigenvalueOutputKey)
@@ -312,15 +313,20 @@ namespace CaeResults
                             else
                             {
                                 // Read the dataset
-                                newDataSet = GetDatDataSet(dataSetLines, repairedSetNames, hashSuffixFullNames);
+                                newDataSet = GetDatDataSet(dataSetLines, fieldName, componentNames, repairedSetNames,
+                                                           hashSuffixFullNames);
                                 if (stepId != -1) newDataSet.StepId = stepId;
                                 if (incrementId != -1) newDataSet.IncrementId = incrementId;
-                                if (newDataSet.SetName == _participationFactorsForFrequencyKey) continue;
                                 // Steady state dynamics
-                                if (steadyStateDynamics && dataSets.TryGetValue(newDataSet.GetHashKey(), out existingDataSet))
+                                if (steadyStateDynamics && dataSetIndices.TryGetValue(newDataSet.GetKey(), out int existingIndex))
                                 {
+                                    existingDataSet = dataSets[existingIndex];
                                     existingDataSet.FieldName += HOFieldNames.ComplexRealSuffix;
-                                    dataSets.Replace(newDataSet.GetHashKey(), existingDataSet.GetHashKey(), existingDataSet);
+                                    if (!dataSetIndices.TryAdd(existingDataSet.GetKey(), existingIndex))
+                                        throw new ArgumentException("The replacement key already exists in the dictionary.",
+                                                                    "newKey");
+                                    dataSetIndices.Remove(newDataSet.GetKey());
+                                    dataSets[existingIndex] = existingDataSet;
                                     //
                                     newDataSet.FieldName += HOFieldNames.ComplexImaginarySuffix;
                                 }
@@ -350,10 +356,10 @@ namespace CaeResults
                                 // Add
                                 if (newDataSet.FieldName != HOFieldNames.Error)
                                 {
-                                    if (!dataSets.ContainsKey(newDataSet.GetHashKey()))
-                                        dataSets.Add(newDataSet.GetHashKey(), newDataSet);
+                                    if (dataSetIndices.TryAdd(newDataSet.GetKey(), dataSets.Count))
+                                        dataSets.Add(newDataSet);
                                     else
-                                        errorsList.Add("Data sets already contains the item key " + newDataSet.GetHashKey() +
+                                        errorsList.Add("Data sets already contains the item key " + newDataSet.GetKeyText() +
                                                        " the data was not be added to the history.");
                                 }
                                 else
@@ -378,7 +384,7 @@ namespace CaeResults
                 allHistoryResults.AppendSets(bucklingHistoryOutput);
                 //
                 List<string> unscaledSectionMessagesList = new List<string>();
-                HistoryResults historyOutput = GetHistoryOutput(dataSets.Values, hashSuffixFullNames, axisymmetric,
+                HistoryResults historyOutput = GetHistoryOutput(dataSets, hashSuffixFullNames, axisymmetric,
                                                                 axisymmetricModelMesh, unscaledSectionMessagesList);
                 unscaledSectionMessages = unscaledSectionMessagesList.ToArray();
                 AddComplexFields(historyOutput);
@@ -391,8 +397,16 @@ namespace CaeResults
             //
             return null;
         }
-        static private IEnumerable<string[]> SplitToDataSetLinesList(string[] lines, Dictionary<string, string> repairedSetNames,
-                                                                     out bool steadyStateDynamics)
+        static private string GetFieldName(string header)
+        {
+            foreach (var entry in nameKeyMap)
+            {
+                if (header.StartsWith(entry.Value, StringComparison.OrdinalIgnoreCase)) return entry.Key;
+            }
+            return null;
+        }
+        static private List<(string Name, string[] Lines)> SplitToDataSetLinesList(string[] lines,
+            Dictionary<string, string> repairedSetNames, out bool steadyStateDynamics)
         {
             // displacements (vx, vy, vz) for set DISP and time  0.1000000E+00
             //         5   5.080202E+00  0.000000E+00  0.000000E+00
@@ -405,7 +419,7 @@ namespace CaeResults
             //         2030   2 -2.853204E-09 -1.000000E-01 -3.195191E-11  1.074865E-09 -1.638492E-10 -3.539078E-10
             Dictionary<string, HashSet<string>> existingNames = new Dictionary<string, HashSet<string>>();
             List<string> dataSet;
-            List<string[]> dataSets = new List<string[]>();
+            List<(string Name, string[] Lines)> dataSets = new List<(string, string[])>();
             //
             string theName;
             steadyStateDynamics = false;
@@ -413,15 +427,7 @@ namespace CaeResults
             {
                 if (lines[i].Length == 0) continue;
                 //
-                theName = null;
-                foreach (var entry in nameKeyMap)
-                {
-                    if (lines[i].ToUpper().StartsWith(entry.Value.ToUpper()))
-                    {
-                        theName = entry.Key;
-                        break;
-                    }
-                }
+                theName = GetFieldName(lines[i]);
                 // Frequency
                 if (theName == _eigenvalueOutputKey ||
                     theName == _participationFactorsKey ||
@@ -433,7 +439,8 @@ namespace CaeResults
                     theName == _participationFactorsForModeKey ||
                     theName == _modalAssuranceCriteriumKey)
                 {
-                    if (!steadyStateDynamics && lines[i].ToUpper().StartsWith(_participationFactorsForFrequencyKey))
+                    if (!steadyStateDynamics &&
+                        lines[i].StartsWith(_participationFactorsForFrequencyKey, StringComparison.OrdinalIgnoreCase))
                         steadyStateDynamics = true;
                     //
                     int emptyLinesCounter = 0;
@@ -448,7 +455,7 @@ namespace CaeResults
                         i++;
                     }
                     //
-                    dataSets.Add(dataSet.ToArray());
+                    dataSets.Add((theName, dataSet.ToArray()));
                 }
                 // Complex frequency
                 else if (theName == _eigenmodeTurningDirectionKey)
@@ -459,9 +466,7 @@ namespace CaeResults
                     //
                     while (i < lines.Length && emptyLinesCounter <= 4)
                     {
-                        bool nextDataSet = nameKeyMap.Values.Any(
-                            key => lines[i].StartsWith(key, StringComparison.OrdinalIgnoreCase));
-                        if (nextDataSet)
+                        if (GetFieldName(lines[i]) != null)
                         {
                             i--;
                             break;
@@ -471,7 +476,7 @@ namespace CaeResults
                         i++;
                     }
                     //
-                    dataSets.Add(dataSet.ToArray());
+                    dataSets.Add((theName, dataSet.ToArray()));
                 }
                 // Buckling
                 else if (theName == _bucklingFactorKey)
@@ -489,7 +494,7 @@ namespace CaeResults
                         i++;
                     }
                     //
-                    dataSets.Add(dataSet.ToArray());
+                    dataSets.Add((theName, dataSet.ToArray()));
                 }
                 // Contact statistics
                 else if (theName == HOFieldNames.StatisticsForSlaveSet)
@@ -505,7 +510,10 @@ namespace CaeResults
                     //
                     IEnumerable<string[]> repairedSets = RepairContactStatistics(dataSet.ToArray(), ref existingNames, repairedSetNames);
                     //
-                    if (repairedSets != null) dataSets.AddRange(repairedSets);
+                    if (repairedSets != null)
+                    {
+                        foreach (string[] repaired in repairedSets) dataSets.Add((GetFieldName(repaired[0]), repaired));
+                    }
                 }
                 // Section statistics
                 else if (theName == HOFieldNames.StatisticsForSurfaceSet)
@@ -520,7 +528,10 @@ namespace CaeResults
                     i--;
                     IEnumerable<string[]> repairedSets = RepairSectionStatistics(dataSet.ToArray(), ref existingNames, repairedSetNames);
                     //
-                    if (repairedSets != null) dataSets.AddRange(repairedSets);
+                    if (repairedSets != null)
+                    {
+                        foreach (string[] repaired in repairedSets) dataSets.Add((GetFieldName(repaired[0]), repaired));
+                    }
                 }
                 else if (theName != null)
                 {
@@ -541,7 +552,9 @@ namespace CaeResults
                         }
                         //
                     }
-                    dataSets.Add(dataSet.ToArray());
+                    string[] block = dataSet.ToArray();
+                    Repair(theName, block);
+                    dataSets.Add((theName, block));
                 }
             }
             //
@@ -706,208 +719,190 @@ namespace CaeResults
             //
             return repairedDataSets;
         }
-        static private void Repair(IEnumerable<string[]> dataSetLinesList)
+        static private void Repair(string fieldName, string[] lines)
         {
-            foreach (var lines in dataSetLinesList)
+            if (fieldName == HOFieldNames.Displacements)
             {
-                if (lines.Length > 0)
-                {
-                    foreach (var entry in nameKeyMap)
-                    {
-                        if (lines[0].ToUpper().StartsWith(entry.Value.ToUpper()))
-                        {
-                            if (entry.Key == HOFieldNames.Displacements)
-                            {
-                                //displacements (vx,vy,vz) for set NODESET-1 and time  0.1000000E+01
-                                //       310 -2.462709E-03 -6.331758E-04 -4.384750E-05
-                                lines[0] = lines[0].Replace("(vx,vy,vz)", "(Id,U1,U2,U3)");
-                            }
-                            else if (entry.Key == HOFieldNames.Velocities)
-                            {
-                                //velocities (vx,vy,vz) for set INTERNAL_SELECTION-1_NH_OUTPUT-1 and time  0.8102399E-05
-                                //       40  1.162032E-17 -7.948453E-02 -8.204195E-18
-                                lines[0] = lines[0].Replace("(vx,vy,vz)", "(Id,V1,V2,V3)");
-                            }
-                            else if (entry.Key == HOFieldNames.Forces)
-                            {
-                                //forces (fx,fy,fz) for set NODESET-1 and time  0.1000000E+01
-                                //       310 -2.582430E-13 -1.013333E-01  6.199805E-14
-                                lines[0] = lines[0].Replace("(fx,fy,fz)", "(Id,RF1,RF2,RF3)");
-                            }
-                            else if (entry.Key == HOFieldNames.TotalForce)
-                            {
-                                //total force (fx,fy,fz) for set NODESET-1 and time  0.1000000E+01
-                                //       -5.868470E-13 -1.000000E+00 -1.028019E-13
-                                lines[0] = lines[0].Replace("(fx,fy,fz)", "(RF1,RF2,RF3)");
-                            }
-                            else if (entry.Key == HOFieldNames.Stresses)
-                            {
-                                //stresses (elem, integ.pnt.,sxx,syy,szz,sxy,sxz,syz) for set SOLID_PART-1 and time  0.1000000E+01
-                                //      1655   1  1.186531E-02 -3.997792E-02 -3.119545E-03  1.104426E-02  2.740127E-03 -9.467634E-03
-                                lines[0] = lines[0].Replace("(elem, integ.pnt.,sxx,syy,szz,sxy,sxz,syz)",
-                                                            "(Id,Int.Pnt.,S11,S22,S33,S12,S13,S23)");
-                                RepairShellStressLines(lines);
-                            }
-                            else if (entry.Key == HOFieldNames.Strains)
-                            {
-                                //strains (elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz) forset SOLID_PART-1 and time  0.1000000E+01
-                                //      1655   1  1.180693E-07 -2.028650E-07  2.530589E-08  6.836925E-08  1.696269E-08 -5.860917E-08
-                                lines[0] = lines[0].Replace("(elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz)",
-                                                            "(Id,Int.Pnt.,E11,E22,E33,E12,E13,E23)");
-                                lines[0] = lines[0].Replace(" forset ", " for set ");
-                            }
-                            else if (entry.Key == HOFieldNames.MechanicalStrains)
-                            {
-                                // mechanical strains (elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz) forset ELEMENTSET-1 and time  0.1000000E+01
-                                //      2030   1  1.428572E-07 -4.761905E-07  1.428571E-07 -1.951987E-14  2.100533E-15  1.625910E-15
-                                lines[0] = lines[0].Replace("(elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz)",
-                                                            "(Id,Int.Pnt.,E11,E22,E33,E12,E13,E23)");
-                                lines[0] = lines[0].Replace(" forset ", " for set ");
-                            }
-                            else if (entry.Key == HOFieldNames.EquivalentPlasticStrains)
-                            {
-                                // equivalent plastic strain (elem, integ.pnt.,pe)for set ELEMENTSET-1 and time  0.6250000E-01
-                                //      1682   1  0.000000E+00
-                                lines[0] = lines[0].Replace("(elem, integ.pnt.,pe)",
-                                                            "(Id,Int.Pnt.,PEEQ)");
-                                lines[0] = lines[0].Replace(")for set ", ") for set ");
-                            }
-                            // Thermal                                                                                              
-                            else if (entry.Key == HOFieldNames.Temperatures)
-                            {
-                                // temperatures for set INTERNAL_SELECTION-1_NH_OUTPUT-1 and time  0.1000000E+01
-                                //      3450  1.000000E+02
-                                lines[0] = lines[0].Replace("temperatures for set", "temperatures (Id,T) for set");
-                            }
-                            else if (entry.Key == HOFieldNames.HeatGeneration)
-                            {
-                                // heat generation for set INTERNAL_SELECTION-4_NH_OUTPUT-1 and time  0.1000000E+01
-                                //       793  6.764684E+02
-                                lines[0] = lines[0].Replace("heat generation for set", "heat generation (Id,RFL) for set");
-                            }
-                            else if (entry.Key == HOFieldNames.TotalHeatGeneration)
-                            {
-                                // total heat generation for set INTERNAL_SELECTION-4_NH_OUTPUT-1 and time  0.5750000E+01
-                                //        9.890290E+02
-                                lines[0] = lines[0].Replace("total heat generation for set", "total heat generation (RFL) for set");
-                            }
-                            //                                                                                                      
-                            // Contact                                                                                              
-                            //                                                                                                      
-                            else if (entry.Key == HOFieldNames.RelativeContactDisplacement)
-                            {
-                                // relative contact displacement (slave element+face,normal,tang1,tang2) for all contact elements and time 0.1000000E+01
-                                //     84102          4 -1.111983E-07 -2.300226E-07  1.142343E-07
-                                lines[0] = lines[0].Replace("(slave element+face,normal,tang1,tang2)",
-                                                            "(Id,Int.Pnt.,NORMAL,TANG1,TANG2)");
-                                lines[0] = lines[0].Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
-                            }
-                            else if (entry.Key == HOFieldNames.ContactStress)
-                            {
-                                // contact stress (slave element+face,press,tang1,tang2) for all contact elements and time 0.5000000E+00
-                                //     97837          4  9.511105E-01 -2.082501E-01 -2.605988E-02
-                                lines[0] = lines[0].Replace("(slave element+face,press,tang1,tang2)",
-                                                            "(Id,Int.Pnt.,PRESS,TANG1,TANG2)");
-                                lines[0] = lines[0].Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
-                            }
-                            else if (entry.Key == HOFieldNames.ContactPrintEnergy || entry.Key == HOFieldNames.ContactSpringEnergy)
-                            {
-                                // contact print energy (slave element+face,energy)for all contact elements and time 0.5000000E+00
-                                //     98823          4  6.898953E-06
-
-                                // contact spring energy (slave element+face,energy) for all contact elements and time 0.1000000E+01
-                                //       345          3  7.965814E-03
-                                lines[0] = lines[0].Replace("(slave element+face,energy) for", "(Id,Int.Pnt.,ENERGY) for");
-                                lines[0] = lines[0].Replace("(slave element+face,energy)for", "(Id,Int.Pnt.,ENERGY) for");
-                                lines[0] = lines[0].Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
-                            }
-                            else if (entry.Key == HOFieldNames.TotalNumberOfContactElements)
-                            {
-                                // total number of contact elements for time  0.5000000E+00
-                                // 560
-                                lines[0] = lines[0].Replace("elements for time", "elements (NUM) for set ALL_CONTACT_ELEMENTS and time");
-                            }
-                            //                                                                                                      
-                            // Element                                                                                              
-                            //                                                                                                      
-                            else if (entry.Key == HOFieldNames.InternalEnergyDensity)
-                            {
-                                // internal energy density (elem, integ.pnt.,eneset ELEMENTSET-1 and time  0.6250000E-01
-                                //      3068   1  4.313000E-01
-                                lines[0] = lines[0].Replace("(elem, integ.pnt.,eneset ",
-                                                            "(Id,Int.Pnt.,ENER) for set ");
-                                // internal energy density (elem, integ.pnt.,energy) for set INTERNAL_SELECTION-1_EH_OUTPUT-1 and time  0.6000000E+04
-                                lines[0] = lines[0].Replace("(elem, integ.pnt.,energy",
-                                                            "(Id,Int.Pnt.,ENER");
-                            }
-                            else if (entry.Key == HOFieldNames.InternalEnergy)
-                            {
-                                //internal energy (element, energy) for set SOLID_PART-1 and time  0.1000000E+01
-                                //      1655  9.342906E-09
-                                lines[0] = lines[0].Replace("(element, energy)", "(Id,ELSE)");
-                            }
-                            else if (entry.Key == HOFieldNames.TotalInternalEnergy)
-                            {
-                                //total internal energy for set SOLID_PART-1 and time  0.1000000E+01
-                                //        3.249095E-04
-                                lines[0] = lines[0].Replace("total internal energy for set",
-                                                            "total internal energy (SE) for set");
-                            }
-                            else if (entry.Key == HOFieldNames.KineticEnergy)
-                            {
-                                //kinetic energy (element, energy) for set SOLID_PART-1 and time  0.1000000E+01
-                                //      1655  9.342906E-09
-                                lines[0] = lines[0].Replace("(element, energy)", "(Id,ELKE)");
-                                lines[0] = lines[0].Replace("(element,energy)", "(Id,ELKE)");
-                                lines[0] = lines[0].Replace("(elem, energy)", "(Id,ELKE)");
-                                lines[0] = lines[0].Replace("(elem,energy)", "(Id,ELKE)");
-                            }
-                            else if (entry.Key == HOFieldNames.TotalKineticEnergy)
-                            {
-                                //total kinetic energy for set SOLID_PART-1 and time  0.1000000E+01
-                                //        3.249095E-04
-                                lines[0] = lines[0].Replace("total kinetic energy for set",
-                                                            "total kinetic energy (KE) for set");
-                            }
-                            else if (entry.Key == HOFieldNames.Volume)
-                            {
-                                //volume (element, volume) for set SOLID_PART-1 and time  0.1000000E+01
-                                //      1655  1.538557E+00
-                                lines[0] = lines[0].Replace("(element, volume)", "(Id,EVOL)");
-                            }
-                            else if (entry.Key == HOFieldNames.TotalVolume)
-                            {
-                                //total volume for set SOLID_PART-1 and time  0.1000000E+01
-                                //        2.322033E+03
-                                lines[0] = lines[0].Replace("total volume for set", "total volume (VOL) for set");
-                            }
-                            // Thermal                                                                                              
-                            else if (entry.Key == HOFieldNames.HeatFlux)
-                            {
-                                // heat flux (elem, integ.pnt.,qx,qy,qz) for set INTERNAL_SELECTION-3_EH_OUTPUT-1 and time  0.1000000E+01
-                                //       477   1 -6.733427E+00  1.076158E+01 -1.030648E+01
-                                lines[0] = lines[0].Replace("(elem, integ.pnt.,qx,qy,qz)", "(Id,Int.Pnt.,Q1,Q2,Q3)");
-                            }
-                            else if (entry.Key == HOFieldNames.BodyHeating)
-                            {
-                                // body heating (element, volume) for set INTERNAL_SELECTION-3_EH_OUTPUT-1 and time  0.1000000E+01
-                                //       477  0.000000E+00
-                                lines[0] = lines[0].Replace("(element, volume)", "(Id,EBHE)");
-                            }
-                            else if (entry.Key == HOFieldNames.TotalBodyHeating)
-                            {
-                                // total body heating for set INTERNAL_SELECTION-3_EH_OUTPUT-1 and time  0.1000000E+01
-                                //        0.126000E+00
-                                lines[0] = lines[0].Replace("total body heating for set", "total body heating (BHE) for set");
-                            }
-                        }
-                        //stresses (elem, integ.pnt.,sxx,syy,szz,sxy,sxz,syz) for set INTERNAL_SELECTION-1_EH_OUTPUT-1 and time  0.2000000E+01
-                        //
-                        //19   1 -8.604228E-16  1.101896E-14  5.000000E-01  2.171349E-16  2.768470E-16 -1.250697E-15 _shell_0000000019   
-
-                    }
-
-                }
+                //displacements (vx,vy,vz) for set NODESET-1 and time  0.1000000E+01
+                //       310 -2.462709E-03 -6.331758E-04 -4.384750E-05
+                lines[0] = lines[0].Replace("(vx,vy,vz)", "(Id,U1,U2,U3)");
+            }
+            else if (fieldName == HOFieldNames.Velocities)
+            {
+                //velocities (vx,vy,vz) for set INTERNAL_SELECTION-1_NH_OUTPUT-1 and time  0.8102399E-05
+                //       40  1.162032E-17 -7.948453E-02 -8.204195E-18
+                lines[0] = lines[0].Replace("(vx,vy,vz)", "(Id,V1,V2,V3)");
+            }
+            else if (fieldName == HOFieldNames.Forces)
+            {
+                //forces (fx,fy,fz) for set NODESET-1 and time  0.1000000E+01
+                //       310 -2.582430E-13 -1.013333E-01  6.199805E-14
+                lines[0] = lines[0].Replace("(fx,fy,fz)", "(Id,RF1,RF2,RF3)");
+            }
+            else if (fieldName == HOFieldNames.TotalForce)
+            {
+                //total force (fx,fy,fz) for set NODESET-1 and time  0.1000000E+01
+                //       -5.868470E-13 -1.000000E+00 -1.028019E-13
+                lines[0] = lines[0].Replace("(fx,fy,fz)", "(RF1,RF2,RF3)");
+            }
+            else if (fieldName == HOFieldNames.Stresses)
+            {
+                //stresses (elem, integ.pnt.,sxx,syy,szz,sxy,sxz,syz) for set SOLID_PART-1 and time  0.1000000E+01
+                //      1655   1  1.186531E-02 -3.997792E-02 -3.119545E-03  1.104426E-02  2.740127E-03 -9.467634E-03
+                lines[0] = lines[0].Replace("(elem, integ.pnt.,sxx,syy,szz,sxy,sxz,syz)",
+                                            "(Id,Int.Pnt.,S11,S22,S33,S12,S13,S23)");
+                RepairShellStressLines(lines);
+            }
+            else if (fieldName == HOFieldNames.Strains)
+            {
+                //strains (elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz) forset SOLID_PART-1 and time  0.1000000E+01
+                //      1655   1  1.180693E-07 -2.028650E-07  2.530589E-08  6.836925E-08  1.696269E-08 -5.860917E-08
+                lines[0] = lines[0].Replace("(elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz)",
+                                            "(Id,Int.Pnt.,E11,E22,E33,E12,E13,E23)");
+                lines[0] = lines[0].Replace(" forset ", " for set ");
+            }
+            else if (fieldName == HOFieldNames.MechanicalStrains)
+            {
+                // mechanical strains (elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz) forset ELEMENTSET-1 and time  0.1000000E+01
+                //      2030   1  1.428572E-07 -4.761905E-07  1.428571E-07 -1.951987E-14  2.100533E-15  1.625910E-15
+                lines[0] = lines[0].Replace("(elem, integ.pnt.,exx,eyy,ezz,exy,exz,eyz)",
+                                            "(Id,Int.Pnt.,E11,E22,E33,E12,E13,E23)");
+                lines[0] = lines[0].Replace(" forset ", " for set ");
+            }
+            else if (fieldName == HOFieldNames.EquivalentPlasticStrains)
+            {
+                // equivalent plastic strain (elem, integ.pnt.,pe)for set ELEMENTSET-1 and time  0.6250000E-01
+                //      1682   1  0.000000E+00
+                lines[0] = lines[0].Replace("(elem, integ.pnt.,pe)",
+                                            "(Id,Int.Pnt.,PEEQ)");
+                lines[0] = lines[0].Replace(")for set ", ") for set ");
+            }
+            // Thermal
+            else if (fieldName == HOFieldNames.Temperatures)
+            {
+                // temperatures for set INTERNAL_SELECTION-1_NH_OUTPUT-1 and time  0.1000000E+01
+                //      3450  1.000000E+02
+                lines[0] = lines[0].Replace("temperatures for set", "temperatures (Id,T) for set");
+            }
+            else if (fieldName == HOFieldNames.HeatGeneration)
+            {
+                // heat generation for set INTERNAL_SELECTION-4_NH_OUTPUT-1 and time  0.1000000E+01
+                //       793  6.764684E+02
+                lines[0] = lines[0].Replace("heat generation for set", "heat generation (Id,RFL) for set");
+            }
+            else if (fieldName == HOFieldNames.TotalHeatGeneration)
+            {
+                // total heat generation for set INTERNAL_SELECTION-4_NH_OUTPUT-1 and time  0.5750000E+01
+                //        9.890290E+02
+                lines[0] = lines[0].Replace("total heat generation for set", "total heat generation (RFL) for set");
+            }
+            //
+            // Contact
+            //
+            else if (fieldName == HOFieldNames.RelativeContactDisplacement)
+            {
+                // relative contact displacement (slave element+face,normal,tang1,tang2) for all contact elements and time ...
+                //     84102          4 -1.111983E-07 -2.300226E-07  1.142343E-07
+                lines[0] = lines[0].Replace("(slave element+face,normal,tang1,tang2)",
+                                            "(Id,Int.Pnt.,NORMAL,TANG1,TANG2)");
+                lines[0] = lines[0].Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
+            }
+            else if (fieldName == HOFieldNames.ContactStress)
+            {
+                // contact stress (slave element+face,press,tang1,tang2) for all contact elements and time 0.5000000E+00
+                //     97837          4  9.511105E-01 -2.082501E-01 -2.605988E-02
+                lines[0] = lines[0].Replace("(slave element+face,press,tang1,tang2)",
+                                            "(Id,Int.Pnt.,PRESS,TANG1,TANG2)");
+                lines[0] = lines[0].Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
+            }
+            else if (fieldName == HOFieldNames.ContactPrintEnergy || fieldName == HOFieldNames.ContactSpringEnergy)
+            {
+                // contact print energy (slave element+face,energy)for all contact elements and time 0.5000000E+00
+                //     98823          4  6.898953E-06
+                // contact spring energy (slave element+face,energy) for all contact elements and time 0.1000000E+01
+                //       345          3  7.965814E-03
+                lines[0] = lines[0].Replace("(slave element+face,energy) for", "(Id,Int.Pnt.,ENERGY) for");
+                lines[0] = lines[0].Replace("(slave element+face,energy)for", "(Id,Int.Pnt.,ENERGY) for");
+                lines[0] = lines[0].Replace("for all contact elements", "for set ALL_CONTACT_ELEMENTS");
+            }
+            else if (fieldName == HOFieldNames.TotalNumberOfContactElements)
+            {
+                // total number of contact elements for time  0.5000000E+00
+                // 560
+                lines[0] = lines[0].Replace("elements for time", "elements (NUM) for set ALL_CONTACT_ELEMENTS and time");
+            }
+            //
+            // Element
+            //
+            else if (fieldName == HOFieldNames.InternalEnergyDensity)
+            {
+                // internal energy density (elem, integ.pnt.,eneset ELEMENTSET-1 and time  0.6250000E-01
+                //      3068   1  4.313000E-01
+                lines[0] = lines[0].Replace("(elem, integ.pnt.,eneset ",
+                                            "(Id,Int.Pnt.,ENER) for set ");
+                // internal energy density (elem, integ.pnt.,energy) for set INTERNAL_SELECTION-1_EH_OUTPUT-1 and time  0.6000000E+04
+                lines[0] = lines[0].Replace("(elem, integ.pnt.,energy",
+                                            "(Id,Int.Pnt.,ENER");
+            }
+            else if (fieldName == HOFieldNames.InternalEnergy)
+            {
+                //internal energy (element, energy) for set SOLID_PART-1 and time  0.1000000E+01
+                //      1655  9.342906E-09
+                lines[0] = lines[0].Replace("(element, energy)", "(Id,ELSE)");
+            }
+            else if (fieldName == HOFieldNames.TotalInternalEnergy)
+            {
+                //total internal energy for set SOLID_PART-1 and time  0.1000000E+01
+                //        3.249095E-04
+                lines[0] = lines[0].Replace("total internal energy for set",
+                                            "total internal energy (SE) for set");
+            }
+            else if (fieldName == HOFieldNames.KineticEnergy)
+            {
+                //kinetic energy (element, energy) for set SOLID_PART-1 and time  0.1000000E+01
+                //      1655  9.342906E-09
+                lines[0] = lines[0].Replace("(element, energy)", "(Id,ELKE)");
+                lines[0] = lines[0].Replace("(element,energy)", "(Id,ELKE)");
+                lines[0] = lines[0].Replace("(elem, energy)", "(Id,ELKE)");
+                lines[0] = lines[0].Replace("(elem,energy)", "(Id,ELKE)");
+            }
+            else if (fieldName == HOFieldNames.TotalKineticEnergy)
+            {
+                //total kinetic energy for set SOLID_PART-1 and time  0.1000000E+01
+                //        3.249095E-04
+                lines[0] = lines[0].Replace("total kinetic energy for set",
+                                            "total kinetic energy (KE) for set");
+            }
+            else if (fieldName == HOFieldNames.Volume)
+            {
+                //volume (element, volume) for set SOLID_PART-1 and time  0.1000000E+01
+                //      1655  1.538557E+00
+                lines[0] = lines[0].Replace("(element, volume)", "(Id,EVOL)");
+            }
+            else if (fieldName == HOFieldNames.TotalVolume)
+            {
+                //total volume for set SOLID_PART-1 and time  0.1000000E+01
+                //        2.322033E+03
+                lines[0] = lines[0].Replace("total volume for set", "total volume (VOL) for set");
+            }
+            // Thermal
+            else if (fieldName == HOFieldNames.HeatFlux)
+            {
+                // heat flux (elem, integ.pnt.,qx,qy,qz) for set INTERNAL_SELECTION-3_EH_OUTPUT-1 and time  0.1000000E+01
+                //       477   1 -6.733427E+00  1.076158E+01 -1.030648E+01
+                lines[0] = lines[0].Replace("(elem, integ.pnt.,qx,qy,qz)", "(Id,Int.Pnt.,Q1,Q2,Q3)");
+            }
+            else if (fieldName == HOFieldNames.BodyHeating)
+            {
+                // body heating (element, volume) for set INTERNAL_SELECTION-3_EH_OUTPUT-1 and time  0.1000000E+01
+                //       477  0.000000E+00
+                lines[0] = lines[0].Replace("(element, volume)", "(Id,EBHE)");
+            }
+            else if (fieldName == HOFieldNames.TotalBodyHeating)
+            {
+                // total body heating for set INTERNAL_SELECTION-3_EH_OUTPUT-1 and time  0.1000000E+01
+                //        0.126000E+00
+                lines[0] = lines[0].Replace("total body heating for set", "total body heating (BHE) for set");
             }
         }
         static private void RepairShellStressLines(string[] lines)
@@ -1114,7 +1109,7 @@ namespace CaeResults
                                                 HOComponentNames.YROTATION, HOComponentNames.ZROTATION };
             }
             // Steady state                                     
-            else if (dataSetLines[0].ToUpper().StartsWith(_participationFactorsForFrequencyKey))
+            else if (dataSetLines[0].StartsWith(_participationFactorsForFrequencyKey, StringComparison.OrdinalIgnoreCase))
             {
                 firstDataRowId = 3;
                 //
@@ -1128,7 +1123,7 @@ namespace CaeResults
                                                 HOComponentNames.PAR_FACTOR_IM };
             }
             // Complex frequency                                
-            else if (dataSetLines[0].ToUpper().StartsWith(_participationFactorsForModeKey))
+            else if (dataSetLines[0].StartsWith(_participationFactorsForModeKey, StringComparison.OrdinalIgnoreCase))
             {
                 firstDataRowId = 3;
                 //
@@ -1167,11 +1162,9 @@ namespace CaeResults
             //
             for (int i = firstDataRowId; i < dataSetLines.Length; i++)
             {
-                tmp = dataSetLines[i].Split(_spaceSplitter, StringSplitOptions.RemoveEmptyEntries);
-                if (tmp.Length >= 2)
+                rowValues = ParseValues(dataSetLines[i], false, out _);
+                if (rowValues.Length >= 2)
                 {
-                    rowValues = new double[tmp.Length];
-                    for (int j = 0; j < rowValues.Length; j++) rowValues[j] = ParseStringToDouble(tmp[j]);
                     if (cyclicEigenvalueOutput && rowValues.Length == 6)
                     {
                         double rowNodalDiameter = rowValues[0];
@@ -1259,7 +1252,7 @@ namespace CaeResults
                 }
                 else continue;
                 //
-                if (directionText.Trim().ToUpper() == "F") direction = 1;
+                if (directionText.AsSpan().Trim().Equals("F", StringComparison.OrdinalIgnoreCase)) direction = 1;
                 else direction = -1;
                 historyResultEntries.Add(modeNumber, direction);
             }
@@ -1296,11 +1289,9 @@ namespace CaeResults
             //
             for (int i = firstDataRowId; i < dataSetLines.Length; i++)
             {
-                tmp = dataSetLines[i].Split(_spaceSplitter, StringSplitOptions.RemoveEmptyEntries);
-                if (tmp.Length >= 2)
+                rowValues = ParseValues(dataSetLines[i], false, out _);
+                if (rowValues.Length >= 2)
                 {
-                    rowValues = new double[tmp.Length];
-                    for (int j = 0; j < rowValues.Length; j++) rowValues[j] = ParseStringToDouble(tmp[j]);
                     valuesList.Add(rowValues);
                 }
             }
@@ -1367,90 +1358,63 @@ namespace CaeResults
             //
             return timeFrequency;
         }
-        static private DatDataSet GetDatDataSet(string[] dataSetLines, Dictionary<string, string> repairedSetNames,
+        static private DatDataSet GetDatDataSet(string[] dataSetLines, string fieldName, Dictionary<string, string[]> componentNames,
+                                                Dictionary<string, string> repairedSetNames,
                                                 Dictionary<string, string> hashSuffixFullNames)
         {
             try
             {
-                // displacements (vx, vy, vz) for set DISP and time  0.1000000E+00
-                IEnumerable<string> componentNames = new List<string>();
                 DatDataSet dataSet = new DatDataSet();
-                //
+                dataSet.FieldName = fieldName;
                 string firstLine = dataSetLines[0];
-                if (firstLine.ToUpper().StartsWith(_participationFactorsForFrequencyKey))
-                {
-                    dataSet.SetName = _participationFactorsForFrequencyKey;
-                    return dataSet;
-                }
-                //
-                foreach (var entry in nameKeyMap)
-                {
-                    if (firstLine.ToLower().StartsWith(entry.Value.ToLower()))
-                    {
-                        dataSet.FieldName = entry.Key;
-                        break;
-                    }
-                }
-                //
                 string[] tmp = firstLine.Split(_parenthesesSplitter, StringSplitOptions.RemoveEmptyEntries);
                 //
-                string[] tmp2 = tmp[1].Split(_componentsSplitter, StringSplitOptions.RemoveEmptyEntries);
-                componentNames = tmp2.ToList();
+                if (!componentNames.TryGetValue(tmp[1], out dataSet.ComponentNames))
+                {
+                    dataSet.ComponentNames = tmp[1].Split(_componentsSplitter, StringSplitOptions.RemoveEmptyEntries);
+                    componentNames.Add(tmp[1], dataSet.ComponentNames);
+                }
                 //
-                tmp2 = tmp[2].Split(_dataSplitter, StringSplitOptions.RemoveEmptyEntries);
+                string[] tmp2 = tmp[2].Split(_dataSplitter, StringSplitOptions.RemoveEmptyEntries);
                 dataSet.BaseSetName = GetFullSetName(tmp2[0], hashSuffixFullNames);
                 dataSet.SetName = RepairSetName(GetFullSetName(tmp2[0].Trim(), hashSuffixFullNames), repairedSetNames);
                 dataSet.Time = double.Parse(tmp2[1]);
                 //
-                int length;
-                double[] values;
-                List<bool> locals = new List<bool>();
-                List<double[]> allValues = new List<double[]>();
+                int rowCount = dataSetLines.Length - 1;
+                bool relativeContact = dataSet.FieldName == HOFieldNames.RelativeContactDisplacement;
+                if (relativeContact && rowCount == 0)
+                {
+                    dataSet.Locals = new bool[1];
+                    dataSet.Values = new double[][] { MissingContactRow() };
+                    return dataSet;
+                }
+                //
+                dataSet.Locals = new bool[rowCount];
+                dataSet.Values = new double[rowCount][];
+                int count = 0;
                 for (int i = 1; i < dataSetLines.Length; i++)
                 {
-                    tmp = dataSetLines[i].Split(_spaceSplitter, StringSplitOptions.RemoveEmptyEntries);
-                    // Local result
-                    if (tmp[tmp.Length - 1].ToUpper() == "L")
+                    double[] values = ParseValues(dataSetLines[i], true, out bool local);
+                    if (relativeContact && (values.Length != 5 || double.IsNaN(values[0]) || double.IsNaN(values[1])))
                     {
-                        locals.Add(true);
-                        length = tmp.Length - 1;
-                    }
-                    else
-                    {
-                        locals.Add(false);
-                        length = tmp.Length;
-                    }
-                    //
-                    values = new double[length];
-                    //
-                    for (int j = 0; j < length; j++) values[j] = ParseStringToDouble(tmp[j]);
-                    // Fix for when no history output exists - Find all occurrences!!!
-                    if (dataSet.FieldName == HOFieldNames.RelativeContactDisplacement)
-                    {
-                        if (values.Length != 5 || double.IsNaN(values[0]) || double.IsNaN(values[1]))
+                        // Keep the original local flag on the placeholder preceding the incomplete row.
+                        if (dataSet.Values.Length == rowCount)
                         {
-                            locals.Add(false);
-                            // Set the element id to -1
-                            // Set the faceName to 1 equals to FeFaceName.S1
-                            // Set the values to the smallest possible value
-                            allValues.Add(new double[] { -1, 1, double.Epsilon, double.Epsilon, double.Epsilon });
+                            Array.Resize(ref dataSet.Values, dataSet.Values.Length * 2);
+                            Array.Resize(ref dataSet.Locals, dataSet.Values.Length);
                         }
+                        dataSet.Locals[count] = local;
+                        dataSet.Values[count++] = MissingContactRow();
+                        local = false;
                     }
-                    //
-                    allValues.Add(values);
+                    dataSet.Locals[count] = local;
+                    dataSet.Values[count++] = values;
                 }
-                // Fix for when no history output exists - Find all occurrences!!!
-                if (dataSet.FieldName == HOFieldNames.RelativeContactDisplacement && allValues.Count == 0)
+                if (count != dataSet.Values.Length)
                 {
-                    locals.Add(false);
-                    // Set the element id to -1
-                    // Set the faceName to 1 equals to FeFaceName.S1
-                    // Set the values to the smallest possible value
-                    allValues.Add(new double[] { -1, 1, double.Epsilon, double.Epsilon, double.Epsilon });
+                    Array.Resize(ref dataSet.Values, count);
+                    Array.Resize(ref dataSet.Locals, count);
                 }
-                dataSet.Locals = locals.ToArray();
-                dataSet.Values = allValues.ToArray();
-                dataSet.ComponentNames = componentNames.ToArray();
                 //
                 return dataSet;
             }
@@ -1459,28 +1423,39 @@ namespace CaeResults
                 return new DatDataSet() { FieldName = HOFieldNames.Error };
             }
         }
-        static private double ParseStringToDouble(string valueAsString)
+        static private double[] MissingContactRow()
         {
-            double value;
-            int count;
-            string tmp3;
-            string[] tmp2;
-            if (!double.TryParse(valueAsString, out value))
+            // Element -1, face S1 and the smallest positive values indicate missing contact output.
+            return new double[] { -1, 1, double.Epsilon, double.Epsilon, double.Epsilon };
+        }
+        static private double[] ParseValues(ReadOnlySpan<char> line, bool allowLocal, out bool local)
+        {
+            Span<System.Range> columns = stackalloc System.Range[16];
+            int count = line.Split(columns, ' ', StringSplitOptions.RemoveEmptyEntries);
+            if (count == columns.Length)
             {
-                // Try to repair values as:
-                // 1.090361-282  8.468565-284 -8.171595-285
-                tmp3 = valueAsString;
-                tmp2 = tmp3.Split(_signSplitter, StringSplitOptions.RemoveEmptyEntries);
-                if (tmp2.Length == 2)
-                {
-                    count = tmp3.Length - (tmp2[1].Length + 1);
-                    valueAsString = tmp3.Substring(0, count) + "E" + tmp3.Substring(count, tmp2[1].Length + 1);
-                    //
-                    if (!double.TryParse(valueAsString, out value)) value = double.NaN;
-                }
-                else value = double.NaN;
+                // Split puts the unsplit remainder in the last slot when the destination is too short.
+                columns = new System.Range[line.Count(' ') + 1];
+                count = line.Split(columns, ' ', StringSplitOptions.RemoveEmptyEntries);
             }
-            return value;
+            local = allowLocal && count > 0 && line[columns[count - 1]].Equals("L", StringComparison.OrdinalIgnoreCase);
+            if (local) count--;
+            double[] values = new double[count];
+            for (int i = 0; i < count; i++) values[i] = ParseStringToDouble(line[columns[i]]);
+            return values;
+        }
+        static private double ParseStringToDouble(ReadOnlySpan<char> text)
+        {
+            if (double.TryParse(text, out double value)) return value;
+            // CalculiX sometimes omits E before a three-digit exponent, e.g. -8.171595-285.
+            int sign = text.LastIndexOfAny('+', '-');
+            if (sign <= 0 || sign == text.Length - 1) return double.NaN;
+            Span<char> repaired = text.Length < 64 ? stackalloc char[64] : new char[text.Length + 1];
+            text.Slice(0, sign).CopyTo(repaired);
+            repaired[sign] = 'E';
+            text.Slice(sign).CopyTo(repaired.Slice(sign + 1));
+            if (double.TryParse(repaired.Slice(0, text.Length + 1), out value)) return value;
+            return double.NaN;
         }
         static private HistoryResults GetHistoryOutput(IEnumerable<DatDataSet> dataSets,
                                                        Dictionary<string, string> hashSuffixFullNames, bool axisymmetric,
@@ -1657,7 +1632,7 @@ namespace CaeResults
             {
                 foreach (var entry in mesh.Surfaces)
                 {
-                    if (entry.Key.ToUpper() == surfaceName.ToUpper())
+                    if (string.Equals(entry.Key, surfaceName, StringComparison.OrdinalIgnoreCase))
                     {
                         surface = entry.Value;
                         break;
@@ -1731,6 +1706,8 @@ namespace CaeResults
         static private DatDataSet RepairReferencePointDataSet(DatDataSet dataSet, Dictionary<string, string> hashSuffixFullNames)
         {
             string setName = dataSet.SetName;
+            if (!setName.Contains(FeReferencePoint.RefName, StringComparison.OrdinalIgnoreCase) &&
+                !setName.Contains(FeReferencePoint.RotName, StringComparison.OrdinalIgnoreCase)) return dataSet;
             string[] tmp;
             // Ref node
             tmp = setName.ToUpper().Split(new string[] { FeReferencePoint.RefName.ToUpper() },
@@ -1742,6 +1719,8 @@ namespace CaeResults
             if (tmp.Length == 2)
             {
                 dataSet.SetName = GetFullSetName(tmp[0], hashSuffixFullNames);
+                // Rotational names must not change the shared component definition.
+                dataSet.ComponentNames = (string[])dataSet.ComponentNames.Clone();
                 for (int i = 0; i < dataSet.ComponentNames.Length; i++)
                 {
                     dataSet.ComponentNames[i] = _compMapRP[dataSet.ComponentNames[i]];
