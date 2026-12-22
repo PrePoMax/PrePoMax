@@ -32,6 +32,7 @@ namespace CaeMesh
         public List<PatchCut> Cuts { get { return _cuts; } }
         public double MinQuality { get { return _minQuality; } }
         public double MeanQuality { get { return _meanQuality; } }
+        internal double FlowCost { get; set; }
         public double Area { get { return _area; } }
         public int NumOfEdgeTurns { get { return _numOfEdgeTurns; } }
 

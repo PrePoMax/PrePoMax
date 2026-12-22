@@ -387,7 +387,7 @@ namespace CaeMesh
         /// <summary>
         /// Whether the elements gmsh meshed on the surface turn with its parameters (1) or against them (-1).
         /// </summary>
-        private static int GetGmshOrientation(int surfaceId)
+        internal static int GetGmshOrientation(int surfaceId)
         {
             IntPtr[] tags;
             double[] coor;

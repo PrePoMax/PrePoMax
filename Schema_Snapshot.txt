@@ -808,6 +808,7 @@ F 2098.37 System.Collections.Generic.HashSet`1<System.Int32> FreeFaceIds
 F 2098.38 System.Collections.Generic.Dictionary`2<System.Int32,System.Int32> TransfiniteFaceIdPattern
 F 2098.39 System.Collections.Generic.HashSet`1<System.Int32> PyramidFaceIds
 F 2098.40 System.Collections.Generic.HashSet`1<System.Int32> TriangleFaceIds
+F 2098.41 #2148[] PatchRegions
 T 2099 class CaeMesh.GmshEdge
 F 2099.0 System.Int32 Id
 F 2099.1 System.Int32[] VertexIds
@@ -1134,6 +1135,8 @@ F 2148.6 #2148[] _holes
 F 2148.7 System.Boolean _isRound
 F 2148.8 System.Boolean _hasUnequalRoundEdges
 F 2148.9 System.Boolean _hasSearchedTurns
+F 2148.10 #2148 BeforeRefinement
+F 2148.11 System.Int32 RefinementCount
 T 2149 class CaeMesh.RingFace
 F 2149.0 System.Int32 _faceId
 F 2149.1 System.Int32[] _outerVertexNodeIds

@@ -251,7 +251,8 @@ namespace CaeMesh
         }
         // Recreate only affected curve meshes, retaining the tags of every surviving boundary node.
         private static Action PrepareSweepEdges(RowFace face, Dictionary<IntPtr, int> curves, HashSet<int> affected,
-                                                HashSet<int> removed)
+                                                HashSet<int> removed,
+                                                Dictionary<(IntPtr, IntPtr), IntPtr[]> splits = null)
         {
             int fixedCount = face.NumOfFixedNodes;
             var skip = new HashSet<IntPtr>(removed.Where(i => i < fixedCount).Select(i => face.NodeTags[i]));
@@ -268,6 +269,15 @@ namespace CaeMesh
                     IntPtr end = segment.Value;
                     while (skip.Contains(end)) end = next[end];
                     line.Add(segment.Key);
+                    if (splits != null && splits.TryGetValue((segment.Key, end), out IntPtr[] extra))
+                    {
+                        // Each interior station ends one line element and starts the next.
+                        foreach (IntPtr node in extra)
+                        {
+                            line.Add(node);
+                            line.Add(node);
+                        }
+                    }
                     line.Add(end);
                 }
                 int[] ids = Enumerable.Range(0, fixedCount).Where(i => !removed.Contains(i) &&

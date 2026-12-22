@@ -124,7 +124,9 @@ namespace CaeMesh
                         part.Add(Interpolate(polyline[i - 1], polyline[i], travelled, segment, Math.Min(to, next)));
                         break;
                     }
-                    part.Add(polyline[i]);
+                    // A split can coincide with a sample to roundoff. Avoid a spurious end tangent.
+                    double tolerance = 1E-11 * (to - from);
+                    if (next - from > tolerance && to - next > tolerance) part.Add(polyline[i]);
                 }
                 travelled = next;
             }

@@ -36,6 +36,7 @@ namespace CaeMesh
         public int[] EdgeTurns { get { return _edgeTurns; } }
         public double MinQuality { get { return _minQuality; } }
         public double MeanQuality { get { return _meanQuality; } }
+        internal double FlowCost { get; set; }
         /// <summary>
         /// The ratio of the largest to the smallest quad of the trial grid by their areas.
         /// </summary>

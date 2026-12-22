@@ -95,6 +95,7 @@ namespace CaeMesh
         [PmxKey(33)] public Dictionary<int, double[]> NodeIdProjectedCoor;
         // Faces split into submapped patches
         [PmxKey(34)] public PatchFace[] PatchFaces;
+        [PmxKey(41)] public SubmapFace[] PatchRegions;
 
 
         // Constructors                                                                                                             

@@ -19,13 +19,67 @@ namespace CaeMesh
     internal static class PatchLineSmoothing
     {
         // Static methods                                                                                                           
+        // For two consecutive line segments, the squared difference of their vectors divided by
+        // their combined squared lengths is zero for a straight uniform row, 0.2 for a 2:1 jump
+        // and 1 for a right-angle turn. At a wall measure departure from its normal separately.
+        internal static double FlowCost(double[][] points, int[][] cells)
+        {
+            List<int>[] incident = new List<int>[points.Length];
+            for (int i = 0; i < incident.Length; i++) incident[i] = new List<int>();
+            for (int i = 0; i < cells.Length; i++)
+                foreach (int n in cells[i]) incident[n].Add(i);
+            return FlowCost(points, cells, incident);
+        }
+        internal static double FlowCost(double[][] points, int[][] cells, List<int>[] incident)
+        {
+            double cost = 0, worst = 0;
+            int samples = 0;
+            for (int n = 0; n < points.Length; n++)
+            {
+                List<int> fan = incident[n];
+                if (fan.Count != 4 && fan.Count != 2) continue;
+                foreach (int i in fan)
+                {
+                    int[] cell = cells[i];
+                    int k = Array.IndexOf(cell, n);
+                    int a = cell[(k + 3) % 4], b = cell[(k + 1) % 4];
+                    if (fan.Count == 4)
+                    {
+                        // Cross the next spoke to the opposite segment. Count each pair once.
+                        int opposite = -1;
+                        foreach (int j in fan)
+                        {
+                            int[] other = cells[j];
+                            int c = Array.IndexOf(other, n);
+                            if (other[(c + 3) % 4] == b) opposite = other[(c + 1) % 4];
+                        }
+                        if (opposite < 0 || a >= opposite) continue;
+                        b = opposite;
+                    }
+                    double ux = points[n][0] - points[a][0], uy = points[n][1] - points[a][1];
+                    double vx = points[b][0] - points[n][0], vy = points[b][1] - points[n][1];
+                    double u = ux * ux + uy * uy, v = vx * vx + vy * vy;
+                    if (!(u > 0 && v > 0)) return double.PositiveInfinity;
+                    double dot = ux * vx + uy * vy;
+                    double penalty = fan.Count == 4 ? 1 - 2 * dot / (u + v) : dot * dot / (u * v);
+                    worst = Math.Max(worst, penalty);
+                    cost += penalty + 2 * Math.Max(0, penalty - 0.2);
+                    samples++;
+                }
+            }
+            return samples > 0 ? cost / samples + 0.05 * worst : 0;
+        }
         internal static bool Improve(double[][] points, int[][] cells, int fixedCount, List<int>[] incident, double orientation,
-                                     bool singleLoop)
+                                     bool singleLoop, bool alignSweep = false, bool refineCorner = false)
         {
             double floor = QuadSmoothing.GetMinScaledJacobian(points, cells, orientation);
             // Leave well-shaped mapped grids with matched side spacing alone.
-            if (!(floor > 0) || fixedCount == points.Length || floor > 0.8) return false;
-            if (!GetBends(points.Length, cells, fixedCount, incident, singleLoop, out var bends)) return false;
+            if (!(floor > 0) || fixedCount == points.Length || floor > 0.8 && !refineCorner) return false;
+            // Include regular nodes just outside the movable band so a kink cannot migrate onto the fixed row.
+            if (!GetBends(points.Length, cells, refineCorner ? 0 : fixedCount, incident, singleLoop, out var bends)) return false;
+            // A well-shaped corner can still leave a sharp bend just outside its tangent column.
+            if (floor > 0.8 && !bends.Exists(b => LineLimits(points, b).Cosine < Math.Cos(24 * Math.PI / 180)))
+                return Smooth(points, cells, fixedCount, incident, orientation, false, bends, floor, true, true);
             if (singleLoop && !bends.Exists(bend =>
             {
                 double a = PatchPiece.GetDistance(points[bend.A], points[bend.B]);
@@ -37,7 +91,66 @@ namespace CaeMesh
             // Put more weight on the wall normals once the rows have settled. Keep the achieved
             // minimum angle quality and bound local changes in row direction and pitch independently.
             floor = QuadSmoothing.GetMinScaledJacobian(points, cells, orientation);
-            Smooth(points, cells, fixedCount, incident, orientation, singleLoop, bends, floor, true);
+            Smooth(points, cells, fixedCount, incident, orientation, singleLoop, bends, floor, true, alignSweep);
+            return true;
+        }
+        // A remeshed corner has a short transition between the two regular grids. Limit the
+        // change of direction on the continuing lines, keeping the shared interfaces in place.
+        internal static bool LimitTurns(double[][] points, int[][] cells, int count, List<int>[] incident,
+                                        HashSet<int> held, double orientation)
+        {
+            if (!GetBends(points.Length, cells, count, incident, false, out var bends)) return false;
+            if (!bends.Exists(b =>
+            {
+                var limits = LineLimits(points, b);
+                return limits.Cosine < Math.Cos(Math.PI / 10) || limits.Ratio > 1.8 * 1.8;
+            })) return false;
+            double floor = Math.Min(0.72, QuadSmoothing.GetMinScaledJacobian(points, cells, orientation));
+            double[][] trial = QuadSmoothing.CopyPoints(points);
+            double angle = 17 * Math.PI / 180;
+            double ratio = Math.Log(1.65);
+            bool Free(int n) { return n >= count && !held.Contains(n); }
+            for (int pass = 0; pass < 48; pass++)
+            {
+                foreach (var bend in bends)
+                {
+                    int a = bend.A, b = bend.B, c = bend.C;
+                    double ux = trial[b][0] - trial[a][0], uy = trial[b][1] - trial[a][1];
+                    double vx = trial[c][0] - trial[b][0], vy = trial[c][1] - trial[b][1];
+                    double u = ux * ux + uy * uy, v = vx * vx + vy * vy;
+                    if (!(u > 0 && v > 0)) return false;
+                    double turn = Math.Atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+                    double jump = 0.5 * Math.Log(u / v);
+                    double excess = Math.Sign(turn) * Math.Max(0, Math.Abs(turn) - angle);
+                    double stretch = Math.Sign(jump) * Math.Max(0, Math.Abs(jump) - ratio);
+                    if (excess == 0 && stretch == 0) continue;
+                    // The gradients of turn and log length ratio differ by a quarter turn.
+                    // Project their excesses together, sharing the move among the free nodes.
+                    double bx = ux / u + vx / v, by = uy / u + vy / v;
+                    double scale = (Free(a) ? 1 / u : 0) + (Free(b) ? bx * bx + by * by : 0) + (Free(c) ? 1 / v : 0);
+                    if (!(scale > 0)) continue;
+                    void Move(int n, double x, double y)
+                    {
+                        if (!Free(n)) return;
+                        trial[n][0] += 0.85 * (excess * y + stretch * x) / scale;
+                        trial[n][1] += 0.85 * (stretch * y - excess * x) / scale;
+                    }
+                    Move(a, ux / u, uy / u);
+                    Move(b, -bx, -by);
+                    Move(c, vx / v, vy / v);
+                }
+                foreach (int[] cell in cells)
+                    for (int k = 0; k < 4; k++)
+                        if (QuadSmoothing.GetElementScaledJacobian(trial, cell, k, orientation) < floor + 0.005)
+                            RestoreCorner(trial, cell, k, count, orientation, floor + 0.005);
+                foreach (int n in held)
+                {
+                    trial[n][0] = points[n][0];
+                    trial[n][1] = points[n][1];
+                }
+            }
+            if (!(QuadSmoothing.GetMinScaledJacobian(trial, cells, orientation) >= floor)) return false;
+            for (int i = count; i < trial.Length; i++) points[i] = trial[i];
             return true;
         }
         internal static bool GetBends(int nodeCount, int[][] cells, int fixedCount, List<int>[] incident, bool singleLoop,
@@ -69,8 +182,9 @@ namespace CaeMesh
             }
             return true;
         }
-        private static bool Smooth(double[][] points, int[][] cells, int fixedCount, List<int>[] incident, double orientation,
-                                   bool singleLoop, List<(int A, int B, int C)> bends, double floor, bool refine)
+        internal static bool Smooth(double[][] points, int[][] cells, int fixedCount, List<int>[] incident, double orientation,
+                                   bool singleLoop, List<(int A, int B, int C)> bends, double floor, bool refine,
+                                    bool alignSweep = false, bool protectTail = false)
         {
             double[][] trial = QuadSmoothing.CopyPoints(points);
             double[] lowest = new double[cells.Length];
@@ -81,6 +195,7 @@ namespace CaeMesh
                 for (int k = 0; k < 4; k++)
                     quality = Math.Min(quality, QuadSmoothing.GetElementScaledJacobian(points, cells[q], k, orientation));
                 lowest[q] = Math.Max(floor, Math.Min(0.8, quality - 0.12));
+                if (protectTail) lowest[q] = Math.Max(lowest[q], Math.Min(0.55, quality));
                 longest = Math.Max(longest, EdgeRatioSquared(points, cells[q]));
             }
             double[] dx = new double[points.Length];
@@ -100,7 +215,8 @@ namespace CaeMesh
                     for (int k = 0; k < 4; k++)
                     {
                         int n = cell[k];
-                        double weight = n < fixedCount && incident[n].Count == 2 ? (singleLoop ? 2 : refine ? 10 : 6) : 0.45;
+                        double normalWeight = singleLoop ? 2 : !refine ? 6 : alignSweep ? 36 : 10;
+                        double weight = n < fixedCount && incident[n].Count == 2 ? normalWeight : 0.45;
                         Correct(points, cell[(k + 1) % 4], n, cell[(k + 3) % 4], false, weight, refine,
                                 dx, dy, scale);
                     }

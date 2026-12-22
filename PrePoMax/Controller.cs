@@ -14474,7 +14474,22 @@ namespace PrePoMax
             double diagonal = boundingBox.GetDiagonal();
             //
             defaultMeshingParameters.MaxH = Tools.RoundToSignificantDigits(diagonal * factorMax, 2);
-            defaultMeshingParameters.MinH = Tools.RoundToSignificantDigits(diagonal * factorMin, 2);
+            double minimum = diagonal * factorMin;
+            // Each CAD trim must carry a mesh edge. If the size floor is much larger, the neighbouring
+            // rows cannot grade down to it. Allow two intervals on a short trim for quad recombination.
+            // Limit the reduction for near-degenerate geometry. Explicit sizes are applied after defaults.
+            if (part is GeometryPart shell && shell.IsCADPart && shell.PartType == PartType.Shell &&
+                sizePartNames.Length == 1 && shell.Visualization?.EdgeLengths != null &&
+                factorMin == MeshingParameters.DefaultFactorMin)
+            {
+                double shortest = minimum;
+                foreach (double length in shell.Visualization.EdgeLengths)
+                {
+                    if (length > 0 && length < shortest) shortest = length;
+                }
+                if (shortest < minimum / 4) minimum = Math.Max(minimum / 1000, shortest / 2);
+            }
+            defaultMeshingParameters.MinH = Tools.RoundToSignificantDigits(minimum, 2);
             //
             return defaultMeshingParameters;
         }
