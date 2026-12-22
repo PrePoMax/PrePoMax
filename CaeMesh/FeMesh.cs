@@ -14310,22 +14310,7 @@ namespace CaeMesh
             try
             {
                 FeMesh mesh = this.DeepClone();
-                //
-                using (MemoryStream ms = new MemoryStream())
-                {
-                    using (BinaryWriter bw = new BinaryWriter(ms))
-                    {
-                        WriteToBinaryWriter(this, bw);
-                        //
-                        bw.Flush();
-                        bw.BaseStream.Seek(0, SeekOrigin.Begin);
-                        using (BinaryReader br = new BinaryReader(bw.BaseStream))
-                        {
-                            ReadFromBinaryReader(mesh, br, -1);
-                        }
-                    }
-                }
-                //
+                ApplyBinaryData(mesh, CopyBinaryData());
                 return mesh;
             }
             catch
