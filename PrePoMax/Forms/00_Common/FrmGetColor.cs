@@ -51,6 +51,12 @@ namespace PrePoMax.Forms
 
 
         // Event handlers                                                                                                            
+        protected override void OnLoad(EventArgs e)
+        {
+            if (Owner != null) Icon = Owner.Icon;
+            //
+            base.OnLoad(e);
+        }
         private void propertyGrid_PropertyValueChanged(object s, PropertyValueChangedEventArgs e)
         {
             propertyGrid.Refresh();
