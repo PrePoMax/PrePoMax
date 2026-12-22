@@ -137,8 +137,7 @@ namespace CaeResults
                 if (fileName.Contains("ResultsForLastIterations.frd", StringComparison.OrdinalIgnoreCase))
                     beamNodeIds = new HashSet<int[]>(new CompareIntArray());
                 //
-                List<FrdDataSet> dataSets = GetDataSets(fileName);
-                if (dataSets == null) return null;
+                if (!Tools.WaitForFileToUnlock(fileName, 5000)) return null;
                 //
                 string setID;
                 Dictionary<int, FeNode> nodes = null;
@@ -157,7 +156,7 @@ namespace CaeResults
                 //
                 bool constantWidth = true;
                 //
-                foreach (FrdDataSet dataSet in dataSets)
+                foreach (FrdDataSet dataSet in GetDataSets(fileName))
                 {
                     setID = dataSet.Lines[0];
                     if (setID.StartsWith("    1C", StringComparison.Ordinal))  // Data
@@ -174,8 +173,8 @@ namespace CaeResults
                         if (dataSet.IsBinary) nodes = GetNodesBinary(dataSet, out nodeIdsLookUp);
                         else
                         {
-                            constantWidth = IsConstantWidth(dataSet.Lines);
-                            nodes = GetNodes(dataSet.Lines, constantWidth, out nodeIdsLookUp);
+                            constantWidth = IsConstantWidth(dataSet.Records);
+                            nodes = GetNodes(dataSet.Records, constantWidth, out nodeIdsLookUp);
                         }
                     }
                     else if (setID.StartsWith("    3C", StringComparison.Ordinal)) // Elements
@@ -184,7 +183,7 @@ namespace CaeResults
                             elements = GetElementsBinary(dataSet, gapMaterialIds, springMaterialIds, massMaterialIds,
                                                          beamNodeIds, out materialIdElementIds);
                         else
-                            elements = GetElements(dataSet.Lines, gapMaterialIds, springMaterialIds, massMaterialIds,
+                            elements = GetElements(dataSet.Records, gapMaterialIds, springMaterialIds, massMaterialIds,
                                                    beamNodeIds, out materialIdElementIds);
                     }
                     else if (setID.StartsWith("    1PSTEP", StringComparison.Ordinal)) // Fields
@@ -253,7 +252,7 @@ namespace CaeResults
             //
             return null;
         }
-        static bool IsConstantWidth(string[] lines)
+        static bool IsConstantWidth(IReadOnlyList<ReadOnlyMemory<byte>> records)
         {
             // sample frd lines
             // ccx 2.12 mkl
@@ -276,13 +275,11 @@ namespace CaeResults
             // -1      13007.15000E+002-3.19150E+0028.66850E+002
             // -1     160327.95006E+0024.15000E+0021.50000E+002
             //
-            // line 0 is the line with the SetID, number of nodes ...
-            //
-
-            int length = lines[1].Length;
-            for (int i = 2; i < lines.Length; i++)
+            if (records.Count < 2) return true;
+            int length = records[0].Length;
+            for (int i = 1; i < records.Count; i++)
             {
-                if (lines[i].Length != length) return false;
+                if (records[i].Length != length) return false;
             }
             return true;
         }
@@ -389,26 +386,26 @@ namespace CaeResults
                 }
             }
         }
-        static private List<FrdDataSet> GetDataSets(string fileName)
+        static private IEnumerable<FrdDataSet> GetDataSets(string fileName)
         {
             // The blocks written by *NODE OUTPUT, *ELEMENT OUTPUT and *CONTACT OUTPUT keep their header lines but store
             // the records in binary without line breaks or the closing " -3" line; a file may mix both kinds of blocks
-            if (!Tools.WaitForFileToUnlock(fileName, 5000)) return null;
-            //
             string line;
             int binaryFormat;
             List<string> dataSet = new List<string>();
-            List<FrdDataSet> dataSets = new List<FrdDataSet>();
+            // The caller finishes parsing each yielded block before we reuse its buffers.
+            List<ReadOnlyMemory<byte>> records = new List<ReadOnlyMemory<byte>>();
             //
             using (FileStream fileStream = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
                 FrdStreamReader reader = new FrdStreamReader(fileStream);
-                while ((line = reader.ReadLine()) != null)
+                while ((line = reader.ReadHeaderLine(records)) != null)
                 {
                     if (line == " -3")
                     {
-                        if (dataSet.Count > 0) dataSets.Add(new FrdDataSet(dataSet.ToArray()));
-                        dataSet = new List<string>();
+                        if (dataSet.Count > 0) yield return new FrdDataSet(dataSet.ToArray(), records);
+                        reader.ReleaseRecords(records);
+                        dataSet.Clear();
                     }
                     // Fast check for lines starting with: "    2C" or "    3C"
                     else if (line.Length > 5 &&
@@ -416,8 +413,10 @@ namespace CaeResults
                              (line[4] == '2' || line[4] == '3') &&
                              line[3] == ' ' && line[2] == ' ' && line[1] == ' ' && line[0] == ' ')
                     {
-                        if (dataSet.Count > 0) dataSets.Add(new FrdDataSet(dataSet.ToArray()));
-                        dataSet = new List<string>() { line };
+                        if (dataSet.Count > 0) yield return new FrdDataSet(dataSet.ToArray(), records);
+                        reader.ReleaseRecords(records);
+                        dataSet.Clear();
+                        dataSet.Add(line);
                         //
                         binaryFormat = GetNodesOrElementsBinaryFormat(line);
                         if (binaryFormat > 0)
@@ -427,8 +426,8 @@ namespace CaeResults
                             else data = ReadBinaryElements(reader, line);
                             // As an ASCII block without its closing line, a block the solver is still writing is skipped
                             if (data == null) break;
-                            dataSets.Add(new FrdDataSet(dataSet.ToArray(), binaryFormat, data));
-                            dataSet = new List<string>();
+                            yield return new FrdDataSet(dataSet.ToArray(), binaryFormat, data);
+                            dataSet.Clear();
                         }
                     }
                     // Fast check for lines starting with: "  100C"
@@ -438,15 +437,13 @@ namespace CaeResults
                         dataSet.Add(line);
                         byte[] data = ReadBinaryResults(reader, line, binaryFormat, dataSet);
                         if (data == null) break;
-                        dataSets.Add(new FrdDataSet(dataSet.ToArray(), binaryFormat, data));
-                        dataSet = new List<string>();
+                        yield return new FrdDataSet(dataSet.ToArray(), binaryFormat, data);
+                        dataSet.Clear();
                     }
                     else
                         dataSet.Add(line);
                 }
             }
-            //
-            return dataSets;
         }
         static private int GetNodesOrElementsBinaryFormat(string line)
         {
@@ -544,14 +541,15 @@ namespace CaeResults
                 default: throw new Exception("The element type " + feDescriptorId.ToString() + " is not supported.");
             }
         }
-        static private Dictionary<int, FeNode> GetNodes(string[] lines, bool constantWidth, out Dictionary<int, int> nodeIdsLookUp)
+        static private Dictionary<int, FeNode> GetNodes(IReadOnlyList<ReadOnlyMemory<byte>> records,
+                                                        bool constantWidth, out Dictionary<int, int> nodeIdsLookUp)
         {
-            int count = lines.Length - 1;
+            int count = records.Count;
             Dictionary<int, FeNode> nodes = new Dictionary<int, FeNode>(count);
             nodeIdsLookUp = new Dictionary<int, int>(count);
-            for (int i = 1; i < lines.Length; i++)
+            for (int i = 0; i < count; i++)
             {
-                ReadOnlySpan<char> line = lines[i];
+                ReadOnlySpan<byte> line = records[i].Span;
                 int id = int.Parse(line.Slice(3, 10), CultureInfo.InvariantCulture);
                 FeNode node = new FeNode();
                 node.Id = id;
@@ -575,7 +573,7 @@ namespace CaeResults
                     node.Z = double.Parse(line.Slice(start, width), CultureInfo.InvariantCulture);
                 }
                 nodes.Add(id, node);
-                nodeIdsLookUp.Add(id, i - 1);
+                nodeIdsLookUp.Add(id, i);
             }
             return nodes;
         }
@@ -614,7 +612,8 @@ namespace CaeResults
             if (valueSize == sizeof(double)) return BitConverter.ToDouble(data, position);
             else return BitConverter.ToSingle(data, position);
         }
-        static private Dictionary<int, FeElement> GetElements(string[] lines, HashSet<int> gapMaterialIds,
+        static private Dictionary<int, FeElement> GetElements(IReadOnlyList<ReadOnlyMemory<byte>> records,
+                                                              HashSet<int> gapMaterialIds,
                                                               HashSet<int> springMaterialIds,
                                                               HashSet<int> massMaterialIds,
                                                               HashSet<int[]> beamNodeIds,
@@ -625,22 +624,23 @@ namespace CaeResults
             //           n1        n1        n3        n4
             // -2       483       489       481       482
             // Each element has a header and one or two connectivity lines.
-            Dictionary<int, FeElement> elements = new Dictionary<int, FeElement>((lines.Length - 1) / 2);
+            Dictionary<int, FeElement> elements = new Dictionary<int, FeElement>(records.Count / 2);
             materialIdElementIds = new Dictionary<int, List<int>>();
-            for (int i = 1; i < lines.Length; i++)
+            for (int i = 0; i < records.Count; i++)
             {
-                ReadOnlySpan<char> record = lines[i];
+                ReadOnlySpan<byte> record = records[i].Span;
                 ReadToken(ref record); // -1
                 int id = int.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
                 FrdFeDescriptorId feDescriptorId = (FrdFeDescriptorId)int.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
                 ReadToken(ref record); // Group
                 // ResultsForLastIterations can omit the material.
-                ReadOnlySpan<char> material = ReadToken(ref record);
+                ReadOnlySpan<byte> material = ReadToken(ref record);
                 int materialID = -1;
-                if (!material.IsEmpty && record.TrimStart().IsEmpty) materialID = int.Parse(material, CultureInfo.InvariantCulture);
+                if (!material.IsEmpty && record.TrimStart((byte)' ').IsEmpty)
+                    materialID = int.Parse(material, CultureInfo.InvariantCulture);
                 //
                 int numOfNodes = GetNumberOfElementNodes(feDescriptorId);
-                record = lines[++i];
+                record = records[++i].Span;
                 ReadToken(ref record); // -2
                 int[] frdNodeIds = new int[numOfNodes];
                 if (feDescriptorId == FrdFeDescriptorId.BeamLinear)
@@ -654,7 +654,7 @@ namespace CaeResults
                     {
                         if (j == 10)
                         {
-                            record = lines[++i];
+                            record = records[++i].Span;
                             ReadToken(ref record); // -2
                         }
                         frdNodeIds[j] = int.Parse(ReadToken(ref record), CultureInfo.InvariantCulture);
@@ -915,7 +915,7 @@ namespace CaeResults
             if (dataSet.IsBinary)
                 values = GetFieldValuesDataBinary(dataSet, lineNum, numOfVal, nodeIdsLookUp, out components);
             else
-                values = GetFieldValuesData(dataSet.Lines, ref lineNum, constantWidth, numOfVal, nodeIdsLookUp, out components);
+                values = GetFieldValuesData(dataSet, lineNum, constantWidth, numOfVal, nodeIdsLookUp, out components);
             //
             field = new Field(fieldData.Name);
             for (int i = 0; i < components.Count; i++)
@@ -1170,7 +1170,7 @@ namespace CaeResults
                 return prevFieldData.StepIncrementId + globalIncrementId - prevFieldData.GlobalIncrementId;
             else return modeNumber;
         }
-        static private float[][] GetFieldValuesData(string[] lines, ref int lineNum, bool constantWidth, int numOfVal,
+        static private float[][] GetFieldValuesData(FrdDataSet dataSet, int lineNum, bool constantWidth, int numOfVal,
                                                     Dictionary<int, int> nodeIdsLookUp, out List<string> components)
         {
             // -4  DISP        4    1
@@ -1180,6 +1180,7 @@ namespace CaeResults
             // -5  ALL         1    2    0    0    1ALL                                  
             string componentName;
             string componentRename;
+            string[] lines = dataSet.Lines;
             components = new List<string>();
             while (lineNum < lines.Length)
             {
@@ -1190,15 +1191,14 @@ namespace CaeResults
                 components.Add(componentName);
                 lineNum++;
             }
-            // Check if the line number equals the number of lines
-            if (lines.Length - lineNum < numOfVal) numOfVal = lines.Length - lineNum;
+            IReadOnlyList<ReadOnlyMemory<byte>> records = dataSet.Records;
+            if (records.Count < numOfVal) numOfVal = records.Count;
             //
             float[][] values = new float[components.Count][];
             for (int i = 0; i < values.Length; i++) values[i] = new float[nodeIdsLookUp.Count];
             //
             bool directIds = nodeIdsLookUp.Count == numOfVal;
             int width;
-            int lineNumInt = lineNum;
             int componentsCount = components.Count;
             //
             if (constantWidth)
@@ -1219,21 +1219,9 @@ namespace CaeResults
                 // -2           0.00000E+00 0.00000E+00 0.00000E+00 0.00000E+00 0.00000E+00 0.00000E+00
                 // -2           0.00000E+00 0.00000E+00 0.00000E+00 0.00000E+00 0.00000E+00 0.00000E+00
 
-                // Are there multiple data lines for one node
-                int numDataLines = 0;
-                if (numOfVal < lines.Length - lineNumInt)
-                {
-                    for (int i = lineNumInt; i < lines.Length; i++)
-                    {
-                        if (numDataLines == 0 && lines[i].AsSpan().TrimStart().StartsWith("-1", StringComparison.Ordinal))
-                            numDataLines = 1;
-                        else if (numDataLines >= 1 && lines[i].AsSpan().TrimStart().StartsWith("-2", StringComparison.Ordinal))
-                            numDataLines++;
-                        else if (numDataLines >= 1 && lines[i].AsSpan().TrimStart().StartsWith("-1", StringComparison.Ordinal))
-                            break;
-                    }
-                }
-                else numDataLines = 1;
+                int numDataLines = 1;
+                while (numDataLines < records.Count && records[numDataLines].Span.TrimStart((byte)' ').StartsWith("-2"u8))
+                    numDataLines++;
                 //
                 width = 12;
                 //
@@ -1243,16 +1231,16 @@ namespace CaeResults
                     int nodeId;
                     int nodeValueId;
                     int start;
-                    string line;
+                    ReadOnlySpan<byte> line;
                     //
-                    lineId = lineNumInt + i * numDataLines;
-                    line = lines[lineId];
+                    lineId = i * numDataLines;
+                    line = records[lineId].Span;
                     // Node id
                     if (directIds) nodeValueId = i;
                     else
                     {
                         start = 3;
-                        nodeId = int.Parse(line.AsSpan(start, 10), CultureInfo.InvariantCulture);
+                        nodeId = int.Parse(line.Slice(start, 10), CultureInfo.InvariantCulture);
                         if (!nodeIdsLookUp.TryGetValue(nodeId, out nodeValueId)) nodeValueId = -1;
                     }
                     // Values
@@ -1262,10 +1250,10 @@ namespace CaeResults
                         // Is line to short - do results continue in the next line?
                         if (start + width > line.Length)
                         {
-                            if (lines.Length > lineId + 1 && lines[lineId + 1].AsSpan().TrimStart().StartsWith("-2"))
+                            if (lineId + 1 < records.Count && records[lineId + 1].Span.TrimStart((byte)' ').StartsWith("-2"u8))
                             {
                                 lineId++;
-                                line = lines[lineId];
+                                line = records[lineId].Span;
                                 start = 13;
                             }
                             // No continuation found
@@ -1274,7 +1262,7 @@ namespace CaeResults
                         //
                         if (nodeValueId != -1)
                         {
-                            if (!float.TryParse(line.AsSpan(start, width), NumberStyles.Float,
+                            if (!float.TryParse(line.Slice(start, width), NumberStyles.Float,
                                                 CultureInfo.InvariantCulture, out float value)) value = float.NaN;
                             values[j][nodeValueId] = value;
                         }
@@ -1295,18 +1283,18 @@ namespace CaeResults
                 int nodeId;
                 int nodeValueId;
                 int start;
-                string line;
+                ReadOnlySpan<byte> line;
                 //
                 for (int i = 0; i < numOfVal; i++)
                 {
-                    lineId = i + lineNum;
-                    line = lines[lineId];
+                    lineId = i;
+                    line = records[lineId].Span;
                     // Node id
                     if (directIds) nodeValueId = i;
                     else
                     {
                         start = 3;
-                        nodeId = int.Parse(line.AsSpan(start, 10), CultureInfo.InvariantCulture);
+                        nodeId = int.Parse(line.Slice(start, 10), CultureInfo.InvariantCulture);
                         if (!nodeIdsLookUp.TryGetValue(nodeId, out nodeValueId)) nodeValueId = -1;
                     }
                     // Values
@@ -1321,7 +1309,7 @@ namespace CaeResults
                         if (start + width > line.Length) continue;
                         //
                         if (nodeValueId != -1)
-                            values[j][nodeValueId] = float.Parse(line.AsSpan(start, width), CultureInfo.InvariantCulture);
+                            values[j][nodeValueId] = float.Parse(line.Slice(start, width), CultureInfo.InvariantCulture);
                         start += width;
                     }
                 }
@@ -1375,6 +1363,15 @@ namespace CaeResults
         }
 
 
+        static private ReadOnlySpan<byte> ReadToken(ref ReadOnlySpan<byte> record)
+        {
+            record = record.TrimStart((byte)' ');
+            int end = record.IndexOf((byte)' ');
+            if (end < 0) end = record.Length;
+            ReadOnlySpan<byte> token = record.Slice(0, end);
+            record = record.Slice(end);
+            return token;
+        }
         static private ReadOnlySpan<char> ReadToken(ref ReadOnlySpan<char> record)
         {
             record = record.TrimStart(' ');

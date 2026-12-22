@@ -16,21 +16,24 @@ namespace CaeResults
     {
         // Variables
         private string[] _lines;
+        private List<ReadOnlyMemory<byte>> _records;
         private int _binaryFormat;
         private byte[] _binaryData;
 
 
         // Properties
         public string[] Lines { get { return _lines; } }
+        public IReadOnlyList<ReadOnlyMemory<byte>> Records { get { return _records; } }
         public bool IsBinary { get { return _binaryData != null; } }
         public int BinaryFormat { get { return _binaryFormat; } }
         public byte[] BinaryData { get { return _binaryData; } }
 
 
         // Constructors
-        public FrdDataSet(string[] lines)
+        public FrdDataSet(string[] lines, List<ReadOnlyMemory<byte>> records)
             : this(lines, 0, null)
         {
+            _records = records;
         }
         public FrdDataSet(string[] lines, int binaryFormat, byte[] binaryData)
         {
