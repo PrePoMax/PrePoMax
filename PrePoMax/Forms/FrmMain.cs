@@ -11724,8 +11724,18 @@ namespace PrePoMax
         {
             InvokeIfRequired(() => _vtk.SelectItem = selectItem);
         }
+        public void GetGeometryPickProperties(double[] point, out int elementId, out int[] cellFaceNodeIds,
+                                              string[] selectionPartNames)
+        {
+            GetGeometryPickProperties(point, out elementId, out _, out cellFaceNodeIds, selectionPartNames, false);
+        }
         public void GetGeometryPickProperties(double[] point, out int elementId, out int[] edgeNodeIds,
                                               out int[] cellFaceNodeIds, string[] selectionPartNames = null)
+        {
+            GetGeometryPickProperties(point, out elementId, out edgeNodeIds, out cellFaceNodeIds, selectionPartNames, true);
+        }
+        private void GetGeometryPickProperties(double[] point, out int elementId, out int[] edgeNodeIds,
+                                               out int[] cellFaceNodeIds, string[] selectionPartNames, bool getEdge)
         {
             int pickedElementId = -1;
             int[] pickedEdgeNodeIds = null;
@@ -11738,8 +11748,10 @@ namespace PrePoMax
                 {
                     if (selectionPartNames != null)
                         _vtk.SetSelectableActorsFilter(GetPointPickActorNames(selectionPartNames, point));
-                    _vtk.GetGeometryPickProperties(point, out pickedElementId, out pickedEdgeNodeIds,
-                                                   out pickedCellFaceNodeIds);
+                    if (getEdge)
+                        _vtk.GetGeometryPickProperties(point, out pickedElementId, out pickedEdgeNodeIds,
+                                                       out pickedCellFaceNodeIds);
+                    else _vtk.GetGeometryPickProperties(point, out pickedElementId, out pickedCellFaceNodeIds);
                 }
                 catch { }
                 finally

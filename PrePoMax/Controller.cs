@@ -27827,7 +27827,7 @@ namespace PrePoMax
             string[] selectionOnPartNames = mesh.GetPartNamesFromPartIds(selectionNodeMouse.PartIds);
             double[] pickedPoint = selectionNodeMouse.PickedPoint;
             //
-            _form.GetGeometryPickProperties(pickedPoint, out elementId, out _, out _, selectionOnPartNames);
+            _form.GetGeometryPickProperties(pickedPoint, out elementId, out _, selectionOnPartNames);
             //
             FeElement element;
             if (DisplayedMesh.Elements.TryGetValue(elementId, out element)) return new int[] { element.PartId };
@@ -28161,7 +28161,7 @@ namespace PrePoMax
             if (part != null) partNames = new string[] { part.Name };
             else partNames = null;
             //
-            _form.GetGeometryPickProperties(point, out elementId, out _, out cellFaceNodeIds, partNames);
+            _form.GetGeometryPickProperties(point, out elementId, out cellFaceNodeIds, partNames);
             bool shellFrontFace = mesh.IsShellElementFrontFaceSelected(elementId, selectionDirection);
             return mesh.GetGeometryIdByPrecision(point, elementId, cellFaceNodeIds, shellFrontFace, precision);
         }
@@ -28175,7 +28175,7 @@ namespace PrePoMax
             if (part != null) partNames = new string[] { part.Name };
             else partNames = null;
             //
-            _form.GetGeometryPickProperties(point, out elementId, out _, out cellFaceNodeIds, partNames);
+            _form.GetGeometryPickProperties(point, out elementId, out cellFaceNodeIds, partNames);
             return DisplayedMesh.GetGeometryVertexIdByPrecision(point, elementId, cellFaceNodeIds, precision);
         }
         private int[] GetGeometryEdgeIdsByAngle(double[] point, double angle, int selectionOnPartId, bool shellEdgeFace)
@@ -28205,7 +28205,7 @@ namespace PrePoMax
             if (part != null) partNames = new string[] { part.Name };
             else partNames = null;
             //
-            _form.GetGeometryPickProperties(point, out elementId, out _, out cellFaceNodeIds, partNames);
+            _form.GetGeometryPickProperties(point, out elementId, out cellFaceNodeIds, partNames);
             bool shellFrontFace = mesh.IsShellElementFrontFaceSelected(elementId, selectionDirection);
             return mesh.GetGeometrySurfaceIdsByAngle(elementId, cellFaceNodeIds, shellFrontFace, angle);
         }

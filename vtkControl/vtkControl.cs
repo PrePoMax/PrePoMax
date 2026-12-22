@@ -896,6 +896,10 @@ namespace vtkControl
         {
             _nativeMirror.GetClosestCellsOnParts(point, actorNames, out distances, out normals);
         }
+        public void GetGeometryPickProperties(double[] point, out int elementId, out int[] cellFaceNodeIds)
+        {
+            elementId = NativeGetClosestCell(ref point, out cellFaceNodeIds, out _);
+        }
         public void GetGeometryPickProperties(double[] point, out int elementId, out int[] edgeNodeIds, out int[] cellFaceNodeIds)
         {
             NativeGetGeometryPickProperties(point, out elementId, out edgeNodeIds, out cellFaceNodeIds);
