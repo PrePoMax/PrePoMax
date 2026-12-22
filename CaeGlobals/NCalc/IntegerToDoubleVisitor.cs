@@ -15,7 +15,8 @@ using NCalc.Visitors;
 namespace CaeGlobals
 {
     // NCalc keeps a number written without a decimal point as an Int32 or an Int64, so integer arithmetic silently
-    // overflows, 210000*20000 = -94967296. Visiting a parsed equation turns every such number into a double
+    // overflows, 210000*20000 = -94967296. Visiting a parsed equation turns every such number into a double, and refuses
+    // the operators that work on the bits of a number
     public class IntegerToDoubleVisitor : ILogicalExpressionVisitor<object>
     {
         // Methods                                                                                                                  
@@ -30,6 +31,11 @@ namespace CaeGlobals
         public object Visit(BinaryExpression expression)
         {
             RuntimeHelpers.EnsureSufficientExecutionStack();
+            if (expression.Type == BinaryExpressionType.BitwiseAnd) ThrowBitOperator("&", "Use && for a logical and.");
+            else if (expression.Type == BinaryExpressionType.BitwiseOr) ThrowBitOperator("|", "Use || for a logical or.");
+            else if (expression.Type == BinaryExpressionType.LeftShift) ThrowBitOperator("<<", "Use * and ^.");
+            else if (expression.Type == BinaryExpressionType.RightShift) ThrowBitOperator(">>", "Use / and ^.");
+            //
             expression.LeftExpression.Accept(this);
             expression.RightExpression.Accept(this);
             return null;
@@ -37,6 +43,8 @@ namespace CaeGlobals
         public object Visit(UnaryExpression expression)
         {
             RuntimeHelpers.EnsureSufficientExecutionStack();
+            if (expression.Type == UnaryExpressionType.BitwiseNot) ThrowBitOperator("~", "Use ! for a logical not.");
+            //
             expression.Expression.Accept(this);
             return null;
         }
@@ -62,6 +70,10 @@ namespace CaeGlobals
             RuntimeHelpers.EnsureSufficientExecutionStack();
             foreach (LogicalExpression expression in list) expression.Accept(this);
             return null;
+        }
+        private static void ThrowBitOperator(string bitOperator, string advice)
+        {
+            throw new CaeException("The operator " + bitOperator + " cannot be used in an equation. " + advice);
         }
     }
 }
