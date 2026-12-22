@@ -1,0 +1,102 @@
+﻿// PrePoMax - Copyright (C) 2016-2026 Matej Borovinšek
+//
+// Licensed under the terms defined in the LICENSE file located in the root directory of this source code.
+//
+// Source code: https://github.com/PrePoMax/PrePoMax
+//
+// Author: Matej Borovinšek
+// Contributors:
+
+using System;
+using System.Collections.Generic;
+
+namespace CaeResults
+{
+    internal sealed class ResultNodeLookup
+    {
+        // Variables                                                                                                                
+        private Dictionary<int, int> _sparse;
+        private int _first;
+        private int[] _indices;
+        private int[] _labels;
+
+
+        // Properties                                                                                                               
+        public int Count { get { return _sparse?.Count ?? _labels?.Length ?? _indices.Length; } }
+
+
+        // Constructor                                                                                                              
+        public ResultNodeLookup(Dictionary<int, int> indices, bool compact)
+        {
+            _sparse = indices;
+            if (!compact || indices.Count == 0) return;
+            //
+            int min = int.MaxValue;
+            int max = int.MinValue;
+            foreach (int id in indices.Keys)
+            {
+                min = Math.Min(min, id);
+                max = Math.Max(max, id);
+            }
+            long range = (long)max - min + 1;
+            if (range > 2L * indices.Count || range > Array.MaxLength) return;
+            //
+            _first = min;
+            _indices = new int[(int)range];
+            Array.Fill(_indices, -1);
+            int position = 0;
+            bool consecutive = true;
+            foreach (var entry in indices)
+            {
+                int offset = entry.Key - min;
+                _indices[offset] = entry.Value;
+                if (offset != position++) consecutive = false;
+            }
+            // Preserve file order, including geometry nodes with a negative result index.
+            if (!consecutive)
+            {
+                _labels = new int[indices.Count];
+                indices.Keys.CopyTo(_labels, 0);
+            }
+            _sparse = null;
+        }
+
+
+        // Methods                                                                                                                  
+        public bool TryGetResultNodeId(int id, out int index)
+        {
+            if (_indices == null) return _sparse.TryGetValue(id, out index) && index >= 0;
+            int offset = unchecked(id - _first);
+            index = (uint)offset < (uint)_indices.Length ? _indices[offset] : -1;
+            return index >= 0;
+        }
+        public IEnumerator<KeyValuePair<int, int>> GetEnumerator()
+        {
+            if (_indices == null)
+            {
+                foreach (var entry in _sparse) yield return entry;
+            }
+            else
+            {
+                int count = Count;
+                for (int i = 0; i < count; i++)
+                {
+                    int id = _labels == null ? _first + i : _labels[i];
+                    yield return new KeyValuePair<int, int>(id, _indices[id - _first]);
+                }
+            }
+        }
+        public Dictionary<int, int> GetDictionary()
+        {
+            if (_sparse == null)
+            {
+                Dictionary<int, int> indices = new Dictionary<int, int>(Count);
+                foreach (var entry in this) indices.Add(entry.Key, entry.Value);
+                _sparse = indices;
+                _indices = null;
+                _labels = null;
+            }
+            return _sparse;
+        }
+    }
+}

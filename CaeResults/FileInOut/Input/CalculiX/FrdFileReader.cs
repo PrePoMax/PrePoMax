@@ -214,7 +214,7 @@ namespace CaeResults
                     //
                     FeMesh mesh = new FeMesh(nodes, elements, MeshRepresentation.Results);
                     if (gapElementPatches.Count > 0) RenameGapElementsParts(mesh, gapElementPatches.Count);                    mesh.ResetPartsColor();
-                    result.SetMesh(mesh, nodeIdsLookUp);
+                    result.SetImportedMesh(mesh, nodeIdsLookUp);
                     // Material element sets
                     FeElementSet elementSet;
                     if (materialIdMaterialName != null && materialIdElementIds != null)

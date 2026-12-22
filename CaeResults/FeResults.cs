@@ -41,11 +41,15 @@ namespace CaeResults
     {
         // Variables                                                                                                                
         [NonSerialized]
-        private Dictionary<int, int> _nodeIdsLookUp;            // [globalId][resultsId] for values
+        private ResultNodeLookup _nodeIdsLookUp;            // [globalId][resultsId] for values
         [NonSerialized]
         private CaeGlobals.OrderedDictionary<FieldData, Field> _fields;
         [NonSerialized]
-        private CaeGlobals.OrderedDictionary<string, Field> _fieldDataHashField;
+        private Dictionary<(string Name, int Step, int Increment), (FieldData Data, Field Field)> _fieldIndex;
+        [NonSerialized]
+        private Dictionary<(int Step, int Increment), FieldData> _firstFieldByIncrement;
+        [NonSerialized]
+        private Dictionary<string, FieldData> _firstFieldByName;
         [NonSerialized]
         private Dictionary<int, FeNode> _undeformedNodes;
         [NonSerialized]
@@ -208,7 +212,7 @@ namespace CaeResults
                                                                                        StringComparer.OrdinalIgnoreCase);
             _nodeIdsLookUp = null;
             _fields = new CaeGlobals.OrderedDictionary<FieldData, Field>("Fields");
-            _fieldDataHashField = new CaeGlobals.OrderedDictionary<string, Field>("HashFieldPairs");
+            RebuildFieldIndex();
             _history = new HistoryResults("History");
             if (unitSystem == null) _unitSystem = new UnitSystem();
             else _unitSystem = unitSystem;
@@ -427,8 +431,9 @@ namespace CaeResults
                         if (br.ReadInt32() == 1)
                         {
                             int numOfNodes = br.ReadInt32();
-                            results._nodeIdsLookUp = new Dictionary<int, int>();
-                            for (int i = 0; i < numOfNodes; i++) results._nodeIdsLookUp.Add(br.ReadInt32(), br.ReadInt32());
+                            Dictionary<int, int> indices = new Dictionary<int, int>(numOfNodes);
+                            for (int i = 0; i < numOfNodes; i++) indices.Add(br.ReadInt32(), br.ReadInt32());
+                            results._nodeIdsLookUp = new ResultNodeLookup(indices, true);
                         }
                     }
                 });
@@ -470,7 +475,7 @@ namespace CaeResults
                 if (exists == 1)
                 {
                     results._fields = new CaeGlobals.OrderedDictionary<FieldData, Field>("Fields");
-                    results._fieldDataHashField = new CaeGlobals.OrderedDictionary<string, Field>("HashFieldPairs");
+                    results.RebuildFieldIndex();
                     for (int i = 0; i < fields.Length; i++)
                     {
                         if (fields[i] != null) results.AddField(fieldDatas[i], fields[i]);
@@ -572,8 +577,9 @@ namespace CaeResults
                 if (exist == 1)
                 {
                     numItems = br.ReadInt32();
-                    results._nodeIdsLookUp = new Dictionary<int, int>();
-                    for (int i = 0; i < numItems; i++) results._nodeIdsLookUp.Add(br.ReadInt32(), br.ReadInt32());
+                    Dictionary<int, int> indices = new Dictionary<int, int>(numItems);
+                    for (int i = 0; i < numItems; i++) indices.Add(br.ReadInt32(), br.ReadInt32());
+                    results._nodeIdsLookUp = new ResultNodeLookup(indices, true);
                 }
                 // Fields
                 exist = br.ReadInt32();
@@ -581,7 +587,7 @@ namespace CaeResults
                 {
                     numItems = br.ReadInt32();
                     results._fields = new CaeGlobals.OrderedDictionary<FieldData, Field>("Fields");
-                    results._fieldDataHashField = new CaeGlobals.OrderedDictionary<string, Field>("HashFieldPairs");
+                    results.RebuildFieldIndex();
                     for (int i = 0; i < numItems; i++)
                     {
                         fieldData = FieldData.ReadFromBinaryReader(br, version);
@@ -848,7 +854,37 @@ namespace CaeResults
         // Mesh                                     
         public void SetMesh(FeMesh mesh, Dictionary<int, int> nodeIdsLookUp)
         {
-            _mesh = new FeMesh(mesh, mesh.Parts.Keys.ToArray());
+            SetResultMesh(mesh, nodeIdsLookUp, false);
+        }
+        internal void SetImportedMesh(FeMesh mesh, Dictionary<int, int> nodeIdsLookUp)
+        {
+            // The FRD reader relinquishes this fresh result mesh. Keep only nodes and elements referenced
+            // by parts, in the same order as the public mesh copy. Reference points can still have results.
+            BasePart singlePart = mesh.Parts.Count == 1 ? mesh.Parts.Values.First() : null;
+            if (singlePart == null || !mesh.Nodes.Keys.SequenceEqual(singlePart.NodeLabels))
+            {
+                Dictionary<int, FeNode> nodes = new Dictionary<int, FeNode>(mesh.Nodes.Count);
+                foreach (var entry in mesh.Parts)
+                {
+                    foreach (int id in entry.Value.NodeLabels) nodes.TryAdd(id, mesh.Nodes[id]);
+                }
+                mesh.Nodes = nodes;
+            }
+            if (singlePart == null || !mesh.Elements.Keys.SequenceEqual(singlePart.Labels))
+            {
+                Dictionary<int, FeElement> elements = new Dictionary<int, FeElement>(mesh.Elements.Count);
+                foreach (var entry in mesh.Parts)
+                {
+                    foreach (int id in entry.Value.Labels) elements.TryAdd(id, mesh.Elements[id]);
+                }
+                mesh.Elements = elements;
+                mesh.ResetNodeIdElementIds();
+            }
+            SetResultMesh(mesh, nodeIdsLookUp, true);
+        }
+        private void SetResultMesh(FeMesh mesh, Dictionary<int, int> nodeIdsLookUp, bool imported)
+        {
+            _mesh = imported ? mesh : new FeMesh(mesh, mesh.Parts.Keys.ToArray());
             //
             List<BasePart> parts = new List<BasePart>();
             foreach (var entry in _mesh.Parts)
@@ -863,7 +899,7 @@ namespace CaeResults
             //
             InitializeUndeformedNodes();
             //
-            _nodeIdsLookUp = nodeIdsLookUp;
+            _nodeIdsLookUp = nodeIdsLookUp == null ? null : new ResultNodeLookup(nodeIdsLookUp, imported);
             _resultNodesOutsideMesh = null;
         }
         public void ScaleAllParts(double scale)
@@ -916,7 +952,7 @@ namespace CaeResults
             {
                 foreach (var nodeId in _mesh.Parts[partName].NodeLabels)
                 {
-                    if (!_nodeIdsLookUp.ContainsKey(nodeId)) _nodeIdsLookUp.Add(nodeId, -1);
+                    _nodeIdsLookUp.GetDictionary().TryAdd(nodeId, -1);
                 }
             }
             //
@@ -939,7 +975,7 @@ namespace CaeResults
                 nodeIds = partNameNodeIds[partName];
                 foreach (var nodeId in nodeIds)
                 {
-                    if (!_mesh.Nodes.ContainsKey(nodeId)) _nodeIdsLookUp.Remove(nodeId);
+                    if (!_mesh.Nodes.ContainsKey(nodeId)) _nodeIdsLookUp.GetDictionary().Remove(nodeId);
                 }
             }
             //
@@ -948,8 +984,7 @@ namespace CaeResults
         }
         private void InitializeUndeformedNodes()
         {
-            _undeformedNodes = new Dictionary<int, FeNode>(_mesh.Nodes.Count());
-            foreach (var entry in _mesh.Nodes) _undeformedNodes.Add(entry.Key, new FeNode(entry.Value));
+            _undeformedNodes = new Dictionary<int, FeNode>(_mesh.Nodes);
             _resultNodesOutsideMesh = null;
             ResetScaleStepIncrement();
         }
@@ -1004,7 +1039,7 @@ namespace CaeResults
         }
         private bool TryGetResultNodeId(int nodeId, out int resultNodeId)
         {
-            return _nodeIdsLookUp.TryGetValue(nodeId, out resultNodeId) && resultNodeId >= 0;
+            return _nodeIdsLookUp.TryGetResultNodeId(nodeId, out resultNodeId);
         }
         private bool TryGetResultNodeIds(int[] nodeIds, out int[] resultNodeIds)
         {
@@ -1081,7 +1116,7 @@ namespace CaeResults
             // Add mesh deformation
             foreach (var entry in results._fields.ToArray())    // copy to modify
             {
-                fieldData = entry.Key;
+                fieldData = new FieldData(entry.Key);
                 currentField = entry.Value;
                 //
                 if (fieldData.StepId == 0 && fieldData.StepIncrementId == 0) continue; // Zero increment - Find all occurrences!!!
@@ -1167,7 +1202,7 @@ namespace CaeResults
             // Copy all fields
             foreach (var entry in results._fields)
             {
-                fieldData = entry.Key;
+                fieldData = new FieldData(entry.Key);
                 currentField = entry.Value;
                 //
                 if (fieldData.StepId == 0 && fieldData.StepIncrementId == 0) continue; // Zero increment - Find all occurrences!!!
@@ -1257,139 +1292,43 @@ namespace CaeResults
                 _stepIncrementId = stepIncrementId;
                 _complexResultChanged = false;
                 //
-                int resultNodeId;
-                double[] offset;
-                FeNode node;
-                FeNode deformedNode;
-                Dictionary<int, FeNode> deformedNodes = null;
-                //
-                if (_scale != 0)
+                float[][] deformations = scale == 0 ? null : GetNodalMeshDeformations(stepId, stepIncrementId);
+                // Keep previous snapshots independent. Shared nodes take the offset of the first part.
+                Dictionary<int, FeNode> nodes = new Dictionary<int, FeNode>(_undeformedNodes.Count);
+                foreach (var entry in _mesh.Parts)
                 {
-                    float[][] deformations = GetNodalMeshDeformations(_stepId, _stepIncrementId);
-                    if (deformations != null)
-                    {
-                        deformedNodes = new Dictionary<int, FeNode>();
-                        //
-                        foreach (var entry in _mesh.Parts)
-                        {
-                            offset = entry.Value.Offset;
-                            if (offset == null) offset = new double[3];
-                            //
-                            foreach (var nodeId in entry.Value.NodeLabels)
-                            {
-                                node = _undeformedNodes[nodeId];
-                                // Result parts
-                                if (TryGetResultNodeId(node.Id, out resultNodeId))
-                                {
-                                    deformedNode = new FeNode(node.Id,
-                                                              node.X + offset[0] + _scale * deformations[0][resultNodeId],
-                                                              node.Y + offset[1] + _scale * deformations[1][resultNodeId],
-                                                              node.Z + offset[2] + _scale * deformations[2][resultNodeId]);
-                                }
-                                // Geometry parts
-                                else
-                                {
-                                    if (offset[0] != 0 || offset[1] != 0 || offset[2] != 0)
-                                    {
-                                        deformedNode = new FeNode(node.Id,
-                                                                  node.X + offset[0],
-                                                                  node.Y + offset[1],
-                                                                  node.Z + offset[2]);
-                                    }
-                                    else deformedNode = node;
-                                }
-                                // Check for merged nodes as in compound parts
-                                if (!deformedNodes.ContainsKey(deformedNode.Id))
-                                    deformedNodes.Add(deformedNode.Id, deformedNode);
-                            }
-                        }
-                    }
+                    ApplyPartDeformation(entry.Value, scale, deformations, nodes, true);
                 }
-                if (deformedNodes == null)
-                {
-                    deformedNodes = new Dictionary<int, FeNode>();
-                    foreach (var entry in _mesh.Parts)
-                    {
-                        offset = entry.Value.Offset;
-                        //
-                        foreach (var nodeId in entry.Value.NodeLabels)
-                        {
-                            node = _undeformedNodes[nodeId];
-
-                            if (offset[0] != 0 || offset[1] != 0 || offset[2] != 0)
-                            {
-                                deformedNode = new FeNode(node.Id,
-                                                          node.X + offset[0],
-                                                          node.Y + offset[1],
-                                                          node.Z + offset[2]);
-                            }
-                            else deformedNode = node;
-
-                            // Result parts
-                            //if (_nodeIdsLookUp.TryGetValue(node.Id, out resultNodeId))
-                            //    deformedNode = new FeNode(node.Id, node.X + offset[0], node.Y + offset[1], node.Z + offset[2]);
-                            // Geometry parts
-                            //else deformedNode = node;
-
-
-                            // Check for merged nodes as in compound parts
-                            if (!deformedNodes.ContainsKey(deformedNode.Id))
-                                deformedNodes.Add(deformedNode.Id, deformedNode);
-                        }
-                    }
-                }
-                //
-                _mesh.Nodes = deformedNodes;
+                _mesh.Nodes = nodes;
             }
         }
         public void SetPartDeformation(BasePart part, float scale, int stepId, int stepIncrementId)
         {
-            // Reset global mesh deformation settings
             ResetScaleStepIncrement();
-            //
-            bool scaled = false;
-            double[] offset;
-            FeNode node;
-            FeNode deformedNode;
-            //
-            if (scale != 0)
+            float[][] deformations = scale == 0 ? null : GetNodalMeshDeformations(stepId, stepIncrementId);
+            ApplyPartDeformation(part, scale, deformations, _mesh.Nodes, false);
+        }
+        private void ApplyPartDeformation(BasePart part, float scale, float[][] deformations,
+                                          Dictionary<int, FeNode> nodes, bool keepExisting)
+        {
+            double[] offset = part.Offset;
+            double x = offset?[0] ?? 0;
+            double y = offset?[1] ?? 0;
+            double z = offset?[2] ?? 0;
+            bool translate = x != 0 || y != 0 || z != 0;
+            foreach (int nodeId in part.NodeLabels)
             {
-                float[][] deformations = GetNodalMeshDeformations(stepId, stepIncrementId);
-                if (deformations != null)
+                FeNode node = _undeformedNodes[nodeId];
+                if (deformations != null && TryGetResultNodeId(nodeId, out int index))
                 {
-                    scaled = true;
-                    int resultNodeId;
-                    offset = part.Offset;
-                    //
-                    foreach (var nodeId in part.NodeLabels)
-                    {
-                        node = _undeformedNodes[nodeId];
-                        // Result parts
-                        if (TryGetResultNodeId(nodeId, out resultNodeId))
-                        {
-                            deformedNode = new FeNode(node.Id,
-                                                      node.X + offset[0] + scale * deformations[0][resultNodeId],
-                                                      node.Y + offset[1] + scale * deformations[1][resultNodeId],
-                                                      node.Z + offset[2] + scale * deformations[2][resultNodeId]);
-                        }
-                        // Geometry parts
-                        else
-                        {
-                            deformedNode = new FeNode(node.Id, node.X + offset[0], node.Y + offset[1], node.Z + offset[2]);
-                        }
-                        _mesh.Nodes[deformedNode.Id] = deformedNode;
-                    }
+                    node = new FeNode(node.Id, node.X + x + scale * deformations[0][index],
+                                      node.Y + y + scale * deformations[1][index],
+                                      node.Z + z + scale * deformations[2][index]);
                 }
-            }
-            if (!scaled)
-            {
-                offset = part.Offset;
-                foreach (var nodeId in part.NodeLabels)
-                {
-                    node = _undeformedNodes[nodeId];
-                    deformedNode = new FeNode(node.Id, node.X + offset[0], node.Y + offset[1], node.Z + offset[2]);
-                    _mesh.Nodes[node.Id] = deformedNode;
-                }
+                else if (translate) node = new FeNode(node.Id, node.X + x, node.Y + y, node.Z + z);
+                //
+                if (keepExisting) nodes.TryAdd(node.Id, node);
+                else nodes[node.Id] = node;
             }
         }
         public float[][] GetNodalMeshDeformations(int stepId, int stepIncrementId)
@@ -2687,64 +2626,64 @@ namespace CaeResults
             }
         }
         //                                          
+        private void RebuildFieldIndex()
+        {
+            _fieldIndex = new Dictionary<(string, int, int), (FieldData, Field)>(_fields.Count);
+            _firstFieldByIncrement = new Dictionary<(int, int), FieldData>();
+            _firstFieldByName = new Dictionary<string, FieldData>();
+            foreach (var entry in _fields) IndexField(entry.Key, entry.Value);
+        }
+        private void IndexField(FieldData data, Field field)
+        {
+            string name = data.Name.ToUpper();
+            _fieldIndex.Add((name, data.StepId, data.StepIncrementId), (data, field));
+            _firstFieldByIncrement.TryAdd((data.StepId, data.StepIncrementId), data);
+            _firstFieldByName.TryAdd(name, data);
+        }
         public void AddField(FieldData fieldData, Field field)
         {
-            fieldData = new FieldData(fieldData);   // copy
+            fieldData = new FieldData(fieldData);
+            IndexField(fieldData, field);
             _fields.Add(fieldData, field);
-            _fieldDataHashField.Add(fieldData.GetHashKey(), field);
         }
         public Field GetField(FieldData fieldData, bool update = true)
         {
-            Field field;
-            string hash = fieldData.GetHashKey();
-            if (_fieldDataHashField.TryGetValue(hash, out field))
+            var key = (fieldData.Name.ToUpper(), fieldData.StepId, fieldData.StepIncrementId);
+            if (!_fieldIndex.TryGetValue(key, out var entry)) return null;
+            if (!update || entry.Field.DataState == DataStateEnum.OK) return entry.Field;
+            //
+            if (entry.Field.DataState == DataStateEnum.UpdateComplexMinMax)
             {
-                if (update)
-                {
-                    if (field.DataState == DataStateEnum.OK) { }
-                    else if (field.DataState == DataStateEnum.UpdateComplexMinMax)
-                    {
-                        ComputeComplexMaxMin(fieldData);    // compute max/min
-                        SetComplexResult(fieldData);        // set computed values to default field
-                        //
-                        if (_fieldDataHashField.TryGetValue(hash, out field))
-                        {
-                            return field;
-                        }
-                    }
-                    else if (field.DataState == DataStateEnum.UpdateResultFieldOutput)
-                    {
-                        ComputeResultFieldOutput(fieldData);
-                        //
-                        if (_fieldDataHashField.TryGetValue(hash, out field))
-                        {
-                            return field;
-                        }
-                    }
-                }
+                ComputeComplexMaxMin(fieldData);
+                SetComplexResult(fieldData);
             }
-            return field;
+            else if (entry.Field.DataState == DataStateEnum.UpdateResultFieldOutput) ComputeResultFieldOutput(fieldData);
+            else return entry.Field;
+            //
+            return _fieldIndex.TryGetValue(key, out entry) ? entry.Field : null;
         }
         public void ReplaceOrAddField(FieldData fieldData, Field field)
         {
-            // Find the result
-            string hash = fieldData.GetHashKey();
-            if (_fieldDataHashField.ContainsKey(hash))
+            string name = fieldData.Name.ToUpper();
+            var increment = (fieldData.StepId, fieldData.StepIncrementId);
+            var key = (name, fieldData.StepId, fieldData.StepIncrementId);
+            if (!_fieldIndex.TryGetValue(key, out var entry))
             {
-                foreach (var entry in _fields)
-                {
-                    if (entry.Key.Name.ToUpper() == fieldData.Name.ToUpper() &&
-                        entry.Key.StepId == fieldData.StepId &&
-                        entry.Key.StepIncrementId == fieldData.StepIncrementId)
-                    {
-                        _fields.Replace(entry.Key, fieldData, field);
-                        _fieldDataHashField[hash] = field;
-                        return;
-                    }
-                }
+                AddField(fieldData, field);
+                return;
             }
-            // New field
-            else AddField(fieldData, field);
+            //
+            FieldData data = new FieldData(fieldData)
+            {
+                Valid = fieldData.Valid,
+                Active = fieldData.Active,
+                Visible = fieldData.Visible,
+                Internal = fieldData.Internal
+            };
+            _fields.Replace(entry.Data, data, field);
+            _fieldIndex[key] = (data, field);
+            if (_firstFieldByIncrement[increment] == entry.Data) _firstFieldByIncrement[increment] = data;
+            if (_firstFieldByName[name] == entry.Data) _firstFieldByName[name] = data;
         }
         private void RemoveFields(string[] fieldOutputNames)
         {
@@ -2756,11 +2695,8 @@ namespace CaeResults
                     if (fieldOutputNames.Contains(entry.Key.Name)) fieldsToRemove.Add(entry.Key);
                 }
                 //
-                foreach (var fieldToRemove in fieldsToRemove)
-                {
-                    _fields.Remove(fieldToRemove);
-                    _fieldDataHashField.Remove(fieldToRemove.GetHashKey());
-                }
+                foreach (var fieldToRemove in fieldsToRemove) _fields.Remove(fieldToRemove);
+                if (fieldsToRemove.Count > 0) RebuildFieldIndex();
             }
         }
         public void ComputeVisibleFieldInvariants()
@@ -2784,13 +2720,7 @@ namespace CaeResults
         }
         public string[] GetFieldComponentNames(string fieldName)
         {
-            foreach (var entry in _fields)
-            {
-                if (entry.Key.Name.ToUpper() == fieldName.ToUpper())
-                {
-                    return entry.Value.GetComponentNames();
-                }
-            }
+            if (_firstFieldByName.TryGetValue(fieldName.ToUpper(), out FieldData data)) return _fields[data].GetComponentNames();
             return null;
         }
         public FieldData[] GetAllFieldData()
@@ -2816,39 +2746,21 @@ namespace CaeResults
                 result.Time = 0;
                 return result;
             }
-            // Find the result
-            foreach (var entry in _fields)
+            // Field retrieval ignores case, but metadata queries require the original spelling.
+            if (name != null && _fieldIndex.TryGetValue((name.ToUpper(), stepId, stepIncrementId), out var entry) &&
+                entry.Data.Name == name && (!exactComponent || entry.Field.ContainsComponent(component)))
             {
-                if (entry.Key.Name == name && entry.Key.StepId == stepId && entry.Key.StepIncrementId == stepIncrementId)
-                {
-                    if (exactComponent)
-                    {
-                        if (entry.Value.ContainsComponent(component))
-                        {
-                            result = new FieldData(entry.Key);
-                            result.Component = component;
-                            return result;
-                        }
-                    }
-                    else
-                    {
-                        result = new FieldData(entry.Key);
-                        result.Component = component;
-                        return result;
-                    }
-                }
+                result = new FieldData(entry.Data);
+                result.Component = component;
+                return result;
             }
-            // Find other existing result
-            foreach (var entry in _fields)
+            if (_firstFieldByIncrement.TryGetValue((stepId, stepIncrementId), out FieldData first))
             {
-                if (entry.Key.StepId == stepId && entry.Key.StepIncrementId == stepIncrementId)
-                {
-                    result = new FieldData(entry.Key);
-                    result.Name = name;
-                    result.Component = component;
-                    result.Valid = false;
-                    return result;
-                }
+                result = new FieldData(first);
+                result.Name = name;
+                result.Component = component;
+                result.Valid = false;
+                return result;
             }
             // Nothing found
             result = new FieldData(name, component, stepId, stepIncrementId);
@@ -3029,8 +2941,8 @@ namespace CaeResults
             else
             {
                 List<int> stepIncrementIds;
-                string fieldHash;
-                HashSet<string> fieldHashes = GetAllFieldHashes();
+                string name = fieldName.ToUpper();
+                string componentName = component.ToUpper();
                 //
                 foreach (int stepId in stepIds)
                 {
@@ -3039,9 +2951,20 @@ namespace CaeResults
                     {
                         if (limitToStepIncrementId != -1 && limitToStepIncrementId != incrementId) continue;
                         //
-                        fieldHash = GetFieldHash(fieldName, component, stepId, incrementId);
-                        //if (FieldExists(fieldName, component, stepId, incrementId)) stepIncrementIds.Add(incrementId);
-                        if (fieldHashes.Contains(fieldHash)) stepIncrementIds.Add(incrementId);
+                        if (stepId == 1 && incrementId == 0)
+                        {
+                            // The synthetic zero increment can use any increment with the requested component.
+                            foreach (var entry in _fieldIndex)
+                            {
+                                if (entry.Key.Name == name && HasComponent(entry.Value.Field, component, componentName))
+                                {
+                                    stepIncrementIds.Add(incrementId);
+                                    break;
+                                }
+                            }
+                        }
+                        else if (_fieldIndex.TryGetValue((name, stepId, incrementId), out var item) &&
+                                 HasComponent(item.Field, component, componentName)) stepIncrementIds.Add(incrementId);
                     }
                     existingIncrementIds.Add(stepId, stepIncrementIds.ToArray());
                 }
@@ -3158,50 +3081,31 @@ namespace CaeResults
         }
         public bool FieldExists(string fieldName, string component, int stepId, int stepIncrementId)
         {
-            foreach (var entry in _fields)
+            string name = fieldName.ToUpper();
+            if (stepId == 1 && stepIncrementId == 0)
             {
-                if ((entry.Key.Name.ToUpper() == fieldName.ToUpper() &&
-                     entry.Value.ContainsComponent(component) &&
-                     stepId == 1 && stepIncrementId == 0) // Zero increment - Find all occurrences!!!
-                     ||
-                    (entry.Key.Name.ToUpper() == fieldName.ToUpper() &&
-                     entry.Value.ContainsComponent(component) &&
-                     entry.Key.StepId == stepId &&
-                     entry.Key.StepIncrementId == stepIncrementId))
-                    return true;
+                foreach (var entry in _fieldIndex)
+                {
+                    if (entry.Key.Name == name && entry.Value.Field.ContainsComponent(component)) return true;
+                }
+                return false;
+            }
+            return _fieldIndex.TryGetValue((name, stepId, stepIncrementId), out var item) && item.Field.ContainsComponent(component);
+        }
+        private static bool HasComponent(Field field, string component, string upperName)
+        {
+            if (field.ContainsComponent(component)) return true;
+            foreach (string name in field.GetComponentNames())
+            {
+                if (name.ToUpper() == upperName) return true;
             }
             return false;
-        }
-        private HashSet<string> GetAllFieldHashes()
-        {
-            HashSet<string> fieldHashes = new HashSet<string>();
-            foreach (var fieldEntry in _fields)
-            {
-                foreach (var componentName in fieldEntry.Value.GetComponentNames())
-                {
-                    fieldHashes.Add(GetFieldHash(fieldEntry.Key.Name, componentName, 1, 0));
-                    fieldHashes.Add(GetFieldHash(fieldEntry.Key.Name, componentName, fieldEntry.Key.StepId,
-                                                 fieldEntry.Key.StepIncrementId));
-                }
-            }
-            return fieldHashes;
-        }
-        private string GetFieldHash(string fieldName, string component, int stepId, int stepIncrementId)
-        {
-            return fieldName.ToUpper() + "_" + component.ToUpper() + "_" + stepId.ToString() + "_" + stepIncrementId.ToString();
         }
         //
         public float GetIncrementTime(int stepId, int stepIncrementId)
         {
-            if (stepIncrementId == 0) return 0; // Zero increment - Find all occurrences!!!
-            foreach (var entry in _fields)
-            {
-                if (entry.Key.StepId == stepId && entry.Key.StepIncrementId == stepIncrementId)
-                {
-                    return entry.Key.Time;
-                }
-            }
-            return -1;
+            if (stepIncrementId == 0) return 0;
+            return _firstFieldByIncrement.TryGetValue((stepId, stepIncrementId), out FieldData data) ? data.Time : -1;
         }
         public float[] GetValues(FieldData fieldData, int[] globalNodeIds)
         {
@@ -3227,40 +3131,11 @@ namespace CaeResults
                     if (allValues == null) return null; // the field became Valid = false during computation
                     //
                     values = new float[globalNodeIds.Length];
-                    int globalId;
-                    int localId;
                     for (int i = 0; i < globalNodeIds.Length; i++)
                     {
-                        globalId = globalNodeIds[i];
-                        if (TryGetResultNodeId(globalId, out localId) && localId < allValues.Length)
-                            values[i] = allValues[localId];
-                        else
-                            return null;
+                        if (!TryGetResultNodeId(globalNodeIds[i], out int index) || index >= allValues.Length) return null;
+                        values[i] = allValues[index];
                     }
-
-                    //// Remove frst step
-                    //fieldData.StepIncrementId = 1;
-                    ////
-                    //foreach (var entry in _fields)
-                    //{
-                    //    if (entry.Key.Name.ToUpper() == fieldData.Name.ToUpper() &&
-                    //        entry.Key.StepId == fieldData.StepId &&
-                    //        entry.Key.StepIncrementId == fieldData.StepIncrementId)
-                    //    {
-                    //        float[] allValues = entry.Value.GetComponentValues(fieldData.Component);
-                    //        int globalId;
-                    //        int localId;
-                    //        for (int i = 0; i < globalNodeIds.Length; i++)
-                    //        {
-                    //            globalId = globalNodeIds[i];
-                    //            if (_nodeIdsLookUp.TryGetValue(globalId, out localId) && localId >= 0 && localId < allValues.Length)
-                    //                values[i] -= allValues[localId];
-                    //            else
-                    //                return null;
-                    //        }
-                    //        break;
-                    //    }
-                    //}
                 }
             }
             return values;
@@ -3304,9 +3179,17 @@ namespace CaeResults
                                   _complexResultType == ComplexResultTypeEnum.Phase) &&
                 TryGetComplexComponentFields(fieldData, out Field realField, out Field imaginaryField))
             {
-                resultField.ComponentValues = GetComponentValues(realField, componentNames, globalNodeIds, fieldData);
-                resultField.ImaginaryComponentValues = GetComponentValues(imaginaryField, componentNames,
-                                                                          globalNodeIds, fieldData);
+                int count = componentNames.Length;
+                float[][] sources = new float[2 * count][];
+                float[][] values = new float[2 * count][];
+                for (int i = 0; i < count; i++)
+                {
+                    sources[i] = realField.GetComponentValues(componentNames[i]);
+                    sources[i + count] = imaginaryField.GetComponentValues(componentNames[i]);
+                }
+                if (!GatherComponents(globalNodeIds, fieldData, sources, values)) return null;
+                resultField.ComponentValues = values[..count];
+                resultField.ImaginaryComponentValues = values[count..];
                 resultField.ValueMode = _complexResultType == ComplexResultTypeEnum.Magnitude
                     ? ResultFieldValueModeEnum.ComplexMagnitude : ResultFieldValueModeEnum.ComplexPhase;
             }
@@ -3334,28 +3217,47 @@ namespace CaeResults
         private float[][] GetComponentValues(Field field, string[] componentNames, int[] globalNodeIds,
                                              FieldData fieldData)
         {
-            float[][] componentValues = new float[componentNames.Length][];
-            if (fieldData.StepId == 1 && fieldData.StepIncrementId == 0)
+            float[][] sources = new float[componentNames.Length][];
+            float[][] values = new float[componentNames.Length][];
+            for (int i = 0; i < componentNames.Length; i++) sources[i] = field.GetComponentValues(componentNames[i]);
+            return GatherComponents(globalNodeIds, fieldData, sources, values) ? values : null;
+        }
+        private bool GatherComponents(int[] ids, FieldData fieldData, float[][] sources, float[][] values)
+        {
+            bool zero = fieldData.StepId == 1 && fieldData.StepIncrementId == 0;
+            for (int i = 0; i < sources.Length; i++)
             {
-                for (int i = 0; i < componentValues.Length; i++)
-                    componentValues[i] = new float[globalNodeIds.Length];
-                return componentValues;
+                if (!zero && sources[i] == null) return false;
+                values[i] = new float[ids.Length];
             }
-            //
-            for (int i = 0; i < componentNames.Length; i++)
+            if (zero) return true;
+            // Resolve a block once for all components, including both halves of a complex field.
+            Span<int> indices = stackalloc int[512];
+            int limit = int.MaxValue;
+            foreach (float[] component in sources) limit = Math.Min(limit, component.Length);
+            for (int start = 0; start < ids.Length;)
             {
-                float[] allValues = field.GetComponentValues(componentNames[i]);
-                if (allValues == null) return null;
-                //
-                componentValues[i] = new float[globalNodeIds.Length];
-                for (int j = 0; j < globalNodeIds.Length; j++)
+                int count = Math.Min(indices.Length, ids.Length - start);
+                bool consecutive = true;
+                for (int i = 0; i < count; i++)
                 {
-                    if (!TryGetResultNodeId(globalNodeIds[j], out int localId) ||
-                        localId >= allValues.Length) return null;
-                    componentValues[i][j] = allValues[localId];
+                    if (!TryGetResultNodeId(ids[start + i], out int index) || index >= limit) return false;
+                    indices[i] = index;
+                    consecutive &= index == indices[0] + i;
                 }
+                for (int c = 0; c < sources.Length; c++)
+                {
+                    float[] source = sources[c];
+                    float[] destination = values[c];
+                    if (consecutive) Array.Copy(source, indices[0], destination, start, count);
+                    else
+                    {
+                        for (int i = 0; i < count; i++) destination[start + i] = source[indices[i]];
+                    }
+                }
+                start += count;
             }
-            return componentValues;
+            return true;
         }
         public bool GetVectorValues(FieldData fieldData, int[] globalNodeIds, out double[][] vectors,
                                     out float[] magnitudes)
@@ -3383,14 +3285,8 @@ namespace CaeResults
                 return true;
             }
             //
-            float[][] componentValues = new float[3][];
-            for (int i = 0; i < componentValues.Length; i++)
-            {
-                FieldData componentFieldData = new FieldData(fieldData);
-                componentFieldData.Component = componentNames[i];
-                componentValues[i] = GetValues(componentFieldData, globalNodeIds);
-                if (componentValues[i] == null) return false;
-            }
+            float[][] componentValues = GetComponentValues(field, componentNames, globalNodeIds, fieldData);
+            if (componentValues == null) return false;
             //
             // Components in the material axes of each element have no common frame to plot in
             if (_resultFieldOutputs.ContainsKey(fieldData.Name) &&
@@ -3486,16 +3382,8 @@ namespace CaeResults
             float[][] tensorValues = null;
             if (principal)
             {
-                tensorValues = new float[componentNames.Length][];
-                for (int i = 0; i < componentNames.Length; i++)
-                {
-                    if (!field.ContainsComponent(componentNames[i])) return false;
-                    //
-                    FieldData componentFieldData = new FieldData(fieldData);
-                    componentFieldData.Component = componentNames[i];
-                    tensorValues[i] = GetValues(componentFieldData, globalNodeIds);
-                    if (tensorValues[i] == null) return false;
-                }
+                tensorValues = GetComponentValues(field, componentNames, globalNodeIds, fieldData);
+                if (tensorValues == null) return false;
             }
             //
             // Components in the material axes are drawn along the material axes of the node
@@ -3835,23 +3723,9 @@ namespace CaeResults
         }
         public bool IsComponentInvariant(FieldData fieldData)
         {
-            if (fieldData.StepIncrementId == 0)   // Zero increment - Find all occurrences!!!
-            {
-                if (fieldData.StepId == 1)        // first step
-                    return false;
-            }
-            //
-            foreach (var entry in _fields)
-            {
-                if (entry.Key.Name.ToUpper() == fieldData.Name.ToUpper() && 
-                    entry.Key.StepId == fieldData.StepId && 
-                    entry.Key.StepIncrementId == fieldData.StepIncrementId)
-                {
-                    return entry.Value.ContainsComponent(fieldData.Component) &&
-                           entry.Value.IsComponentInvariant(fieldData.Component);
-                }
-            }
-            return false;
+            if (fieldData.StepId == 1 && fieldData.StepIncrementId == 0) return false;
+            Field field = GetField(fieldData, false);
+            return field != null && field.ContainsComponent(fieldData.Component) && field.IsComponentInvariant(fieldData.Component);
         }
         public NodesExchangeData GetExtremeValues(string partName, FieldData fieldData)
         {
@@ -3893,88 +3767,81 @@ namespace CaeResults
                 }
             }
             //
-            if (!zeroIncrement)
-            {                
-                foreach (var fieldEntry in _fields)
+            if (!zeroIncrement && _fieldIndex.TryGetValue((fieldData.Name.ToUpper(), fieldData.StepId,
+                                                            fieldData.StepIncrementId), out var fieldEntry) &&
+                fieldEntry.Data.Name == fieldData.Name)
+            {
+                int id;
+                float value;
+                BasePart basePart;
+                bool firstNaN = true;
+                float[] values = fieldEntry.Field.GetComponentValues(fieldData.Component);
+                if (values == null) return null; // the field became Valid = false during computation
+                //
+                basePart = _mesh.Parts[partName];
+                // Initialize
+                nodesData.Values[0] = float.MaxValue;
+                nodesData.Values[1] = -float.MaxValue;
+                // Get first value
+                if (TryGetResultNodeId(basePart.NodeLabels[0], out id) && id < values.Length)
                 {
-                    if (fieldEntry.Key.Name == fieldData.Name && fieldEntry.Key.StepId == fieldData.StepId &&
-                        fieldEntry.Key.StepIncrementId == fieldData.StepIncrementId)
+                    value = values[id];
+                    if (!float.IsNaN(value))
                     {
-                        int id;
-                        float value;
-                        BasePart basePart;
-                        bool firstNaN = true;
-                        float[] values = fieldEntry.Value.GetComponentValues(fieldData.Component);
-                        if (values == null) return null; // the field became Valid = false during computation
-                        //
-                        basePart = _mesh.Parts[partName];
-                        // Initialize   
-                        nodesData.Values[0] = float.MaxValue;
-                        nodesData.Values[1] = -float.MaxValue;
-                        // Get first value
-                        if (TryGetResultNodeId(basePart.NodeLabels[0], out id) && id < values.Length)
-                        {
-                            value = values[id];
-                            if (!float.IsNaN(value))
-                            {
-                                firstNaN = false;
-                                nodesData.Values[0] = value;
-                                nodesData.Values[1] = value;
-                            }
-                            minId = basePart.NodeLabels[0];
-                            maxId = basePart.NodeLabels[0];
-                        }
-                        //
-                        foreach (var nodeId in basePart.NodeLabels)
-                        {
-                            if (TryGetResultNodeId(nodeId, out id) && id < values.Length)
-                            {
-                                value = values[id];
-                                if (!float.IsNaN(value))
-                                {
-                                    if (value < nodesData.Values[0])
-                                    {
-                                        nodesData.Values[0] = value;
-                                        minId = nodeId;
-                                    }
-                                    else if (value > nodesData.Values[1])
-                                    {
-                                        nodesData.Values[1] = value;
-                                        maxId = nodeId;
-                                    }
-                                }
-                            }
-                        }
-                        //
-                        if (relativeScale < 0)  // swap min and max
-                        {
-                            int tmp = minId;
-                            minId = maxId;
-                            maxId = tmp;
-                            float tmpD = nodesData.Values[0];
-                            nodesData.Values[0] = nodesData.Values[1];
-                            nodesData.Values[1] = tmpD;
-                        }
-                        // Ids
-                        nodesData.Ids[0] = minId;
-                        nodesData.Ids[1] = maxId;
-                        // Coordinates
-                        nodesData.Coor[0] = _mesh.Nodes[minId].Coor;
-                        nodesData.Coor[1] = _mesh.Nodes[maxId].Coor;
-                        // Values
-                        if (firstNaN && minId == maxId) // all values are NaN
-                        {
-                            nodesData.Values[0] = 0;
-                            nodesData.Values[1] = 0;
-                        }
-                        else
-                        {
-                            nodesData.Values[0] *= relativeScale;
-                            nodesData.Values[1] *= relativeScale;
-                        }
-                        //
-                        break;
+                        firstNaN = false;
+                        nodesData.Values[0] = value;
+                        nodesData.Values[1] = value;
                     }
+                    minId = basePart.NodeLabels[0];
+                    maxId = basePart.NodeLabels[0];
+                }
+                //
+                foreach (var nodeId in basePart.NodeLabels)
+                {
+                    if (TryGetResultNodeId(nodeId, out id) && id < values.Length)
+                    {
+                        value = values[id];
+                        if (!float.IsNaN(value))
+                        {
+                            if (value < nodesData.Values[0])
+                            {
+                                nodesData.Values[0] = value;
+                                minId = nodeId;
+                            }
+                            else if (value > nodesData.Values[1])
+                            {
+                                nodesData.Values[1] = value;
+                                maxId = nodeId;
+                            }
+                        }
+                    }
+                }
+                //
+                if (relativeScale < 0)  // swap min and max
+                {
+                    int tmp = minId;
+                    minId = maxId;
+                    maxId = tmp;
+                    float tmpD = nodesData.Values[0];
+                    nodesData.Values[0] = nodesData.Values[1];
+                    nodesData.Values[1] = tmpD;
+                }
+                // Ids
+                nodesData.Ids[0] = minId;
+                nodesData.Ids[1] = maxId;
+                // Coordinates
+                nodesData.Coor[0] = _mesh.Nodes[minId].Coor;
+                nodesData.Coor[1] = _mesh.Nodes[maxId].Coor;
+                // Values
+                if (firstNaN && minId == maxId) // all values are NaN
+                {
+                    nodesData.Values[0] = 0;
+                    nodesData.Values[1] = 0;
+                }
+                else
+                {
+                    nodesData.Values[0] *= relativeScale;
+                    nodesData.Values[1] *= relativeScale;
                 }
             }
             return nodesData;
@@ -5695,7 +5562,7 @@ namespace CaeResults
                     if (!TryGetAffineFitDisplacements(stepEntry.Key, incrementId, out float[] u1Values,
                         out float[] u2Values, out FieldData fieldData1)) continue;
                     //
-                    AffineFitResult result = AffineFitCalculator.Evaluate(points, _nodeIdsLookUp, u1Values, u2Values,
+                    AffineFitResult result = AffineFitCalculator.Evaluate(points, _nodeIdsLookUp.GetDictionary(), u1Values, u2Values,
                         _undeformedNodes, resultHistoryOutput.StrainMeasure,
                         resultHistoryOutput.LoadingDirectionX, resultHistoryOutput.LoadingDirectionY,
                         resultHistoryOutput.Radius);
@@ -5704,7 +5571,7 @@ namespace CaeResults
                     if (TryGetAffineFitStresses(stepEntry.Key, incrementId, out float[] s11Values,
                         out float[] s22Values, out float[] s12Values))
                     {
-                        AffineFitCalculator.ComputeRegionAverageStress(_mesh, _undeformedNodes, _nodeIdsLookUp,
+                        AffineFitCalculator.ComputeRegionAverageStress(_mesh, _undeformedNodes, _nodeIdsLookUp.GetDictionary(),
                             s11Values, s22Values, s12Values, resultHistoryOutput.CenterX, resultHistoryOutput.CenterY,
                             resultHistoryOutput.Radius, resultHistoryOutput.TaperStartFraction, out sxx, out syy, out sxy);
                     }
@@ -5748,14 +5615,14 @@ namespace CaeResults
                     out int rejectedByArea, out int rejectedOutsideRadius);
                 if (points.Count < 3) continue;
                 //
-                AffineFitResult result = AffineFitCalculator.Evaluate(points, _nodeIdsLookUp, u1Values, u2Values,
+                AffineFitResult result = AffineFitCalculator.Evaluate(points, _nodeIdsLookUp.GetDictionary(), u1Values, u2Values,
                     _undeformedNodes, resultHistoryOutput.StrainMeasure,
                     resultHistoryOutput.LoadingDirectionX, resultHistoryOutput.LoadingDirectionY, sweepRadius);
                 //
                 double sxx = double.NaN, syy = double.NaN, sxy = double.NaN;
                 if (haveStress)
                 {
-                    AffineFitCalculator.ComputeRegionAverageStress(_mesh, _undeformedNodes, _nodeIdsLookUp,
+                    AffineFitCalculator.ComputeRegionAverageStress(_mesh, _undeformedNodes, _nodeIdsLookUp.GetDictionary(),
                         s11Values, s22Values, s12Values, resultHistoryOutput.CenterX, resultHistoryOutput.CenterY,
                         sweepRadius, resultHistoryOutput.TaperStartFraction, out sxx, out syy, out sxy);
                 }
@@ -8830,6 +8697,7 @@ namespace CaeResults
                     }
                 }
                 _fields = fields;
+                RebuildFieldIndex();
             }
             else if (slipWearResultsToKeep == SlipWearResultsEnum.LastIncrementOfSlipWearSteps)
             {
@@ -8847,6 +8715,7 @@ namespace CaeResults
                     }
                 }
                 _fields = fields;
+                RebuildFieldIndex();
             }
             else if (slipWearResultsToKeep == SlipWearResultsEnum.LastIncrementOfLastSlipWearStep ||
                      slipWearResultsToKeep == SlipWearResultsEnum.LastIncrementOfAllSteps)
@@ -8869,6 +8738,7 @@ namespace CaeResults
                     }
                 }
                 _fields = fields;
+                RebuildFieldIndex();
             }
             else throw new NotSupportedException();
         }
