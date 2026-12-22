@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using CaeMesh;
 using CaeGlobals;
 
@@ -88,7 +89,7 @@ namespace FileInOut.Input
             _vertexNodeIds.UnionWith(_nodes.Keys);
         }
         // Face blocks
-        public void BeginFace(int surfaceId)
+        public void BeginFace(int surfaceId, int nodeCount = 0)
         {
             GeometryMetadataEntity face = _geometryMetadata.GetEntity("face", surfaceId);
             if (face == null) throw new FormatException("The visualization face " + surfaceId +
@@ -107,9 +108,19 @@ namespace FileInOut.Input
             _reverse = reverse;
             _numOfFaceNodes = 0;
             // Some triangles might be missing - use only trinagle nodes for surface definition - fix geometry problems
-            _triangleNodeIds = new HashSet<int>();
+            _triangleNodeIds = new HashSet<int>(nodeCount);
+            _faceNodeIds.EnsureCapacity(nodeCount);
             _faceNodeIds.Clear();
             _edgeKeyCount.Clear();
+        }
+        public void ReserveNodes(int count, bool vertices)
+        {
+            if (_nodes.Count == 0 || _nodes.Count == _vertexNodeIds.Count) _nodes.EnsureCapacity(_nodes.Count + count);
+            if (!vertices)
+            {
+                _triangleNodeIds.EnsureCapacity(count);
+                _faceNodeIds.EnsureCapacity(count);
+            }
         }
         public void AddFaceNode(int id, double x, double y, double z)
         {
@@ -120,8 +131,16 @@ namespace FileInOut.Input
         {
             _numOfFaceNodes = numOfNodes;
         }
-        public void BeginTriangles()
+        public void BeginTriangles(int count)
         {
+            // A triangulated surface has about three shared edges for every two triangles.
+            if (_edgeKeyCount.EnsureCapacity(0) < count)
+                _edgeKeyCount.EnsureCapacity(count + count / 2);
+            if (_elements.Count == 0)
+            {
+                _elements.EnsureCapacity(count);
+                _elementIdSurfaceId.EnsureCapacity(count);
+            }
         }
         public void AddTriangle(int id, int n1, int n2, int n3)
         {
@@ -137,7 +156,9 @@ namespace FileInOut.Input
                 nodeIds[1] = n2 + _offsetNodeId;
                 nodeIds[2] = n3 + _offsetNodeId;
             }
-            _triangleNodeIds.UnionWith(nodeIds);
+            _triangleNodeIds.Add(nodeIds[0]);
+            _triangleNodeIds.Add(nodeIds[1]);
+            _triangleNodeIds.Add(nodeIds[2]);
             //
             LinearTriangleElement element = new LinearTriangleElement(id + _offsetElementId, nodeIds);
             //
@@ -149,9 +170,7 @@ namespace FileInOut.Input
         }
         private void CountEdgeKey((int, int) key)
         {
-            int count;
-            if (_edgeKeyCount.TryGetValue(key, out count)) _edgeKeyCount[key] = count + 1;
-            else _edgeKeyCount.Add(key, 1);
+            CollectionsMarshal.GetValueRefOrAddDefault(_edgeKeyCount, key, out _)++;
         }
         private static (int, int) GetEdgeKey(int nodeId1, int nodeId2)
         {
@@ -166,8 +185,7 @@ namespace FileInOut.Input
         {
             _internalEdgeId = 1;
         }
-        // The node ids of the polyline are nodeIds[first] to nodeIds[first + count - 1]
-        public void AddPolyline(int edgeId, int[] nodeIds, int first, int count)
+        public void AddPolyline(int edgeId, ReadOnlySpan<int> nodeIds)
         {
             GeometryMetadataEntity edge = _geometryMetadata.GetEntity("edge", edgeId);
             string[] values;
@@ -181,28 +199,25 @@ namespace FileInOut.Input
             //
             int id;
             int edgeKeyCount;
-            int[] segmentNodeIds;
             LinearBeamElement element;
             _edgeNodeIds.Clear();
-            for (int j = first; j < first + count - 1; j++)
+            for (int j = 0; j < nodeIds.Length - 1; j++)
             {
-                segmentNodeIds = new int[2];
-                segmentNodeIds[0] = nodeIds[j] + _offsetNodeId;
-                segmentNodeIds[1] = nodeIds[j + 1] + _offsetNodeId;
+                int start = nodeIds[j] + _offsetNodeId;
+                int end = nodeIds[j + 1] + _offsetNodeId;
                 //
-                _edgeNodeIds.Add(segmentNodeIds[0]);
-                _edgeNodeIds.Add(segmentNodeIds[1]);
+                _edgeNodeIds.Add(start);
+                _edgeNodeIds.Add(end);
                 // Only the segments of the polyline are edge elements. A face the kernel triangulated only in
                 // part has free triangle edges that join polyline nodes far apart, and as edge elements they
                 // close loops along the edge that split it into overlapping visualization edges
-                if (segmentNodeIds[0] != segmentNodeIds[1] &&
-                    _edgeKeyCount.TryGetValue(GetEdgeKey(segmentNodeIds[0], segmentNodeIds[1]), out edgeKeyCount))
+                if (start != end &&
+                    _edgeKeyCount.TryGetValue(GetEdgeKey(start, end), out edgeKeyCount))
                 {
                     if (edgeKeyCount == 1 || internalEdge)
                     {
                         id = _internalEdgeId + _offsetElementId;
-                        element = new LinearBeamElement(id, new int[] { Math.Min(segmentNodeIds[0], segmentNodeIds[1]),
-                                                                        Math.Max(segmentNodeIds[0], segmentNodeIds[1]) });
+                        element = new LinearBeamElement(id, new int[] { Math.Min(start, end), Math.Max(start, end) });
                         _elements.Add(element.Id, element);
                         _internalEdgeId++;
                     }
@@ -242,7 +257,7 @@ namespace FileInOut.Input
             {
                 HashSet<int> surface;
                 if (_surfaceIdNodeIds.TryGetValue(_surfaceId, out surface)) surface.UnionWith(_triangleNodeIds);
-                else _surfaceIdNodeIds.Add(_surfaceId, new HashSet<int>(_triangleNodeIds)); // create a copy!!!
+                else _surfaceIdNodeIds.Add(_surfaceId, _triangleNodeIds);
             }
             //
             _triangleNodeIds = null;
@@ -378,6 +393,41 @@ namespace FileInOut.Input
             //
             nodes.Add(node.Id, node);
         }
+        private static void MergeDenseGroup(FeNode[] nodes, int first, int end, double epsilon, Dictionary<int, int> merged)
+        {
+            int length = end - first;
+            double[] y = new double[length];
+            int[] indices = new int[length];
+            for (int i = 0; i < length; i++)
+            {
+                y[i] = nodes[first + i].Y;
+                indices[i] = first + i;
+            }
+            Array.Sort(y, indices);
+            // Visit representatives in the original X order. A node within tolerance of two representatives
+            // must still belong to the first one, including when those two are not within tolerance of each other.
+            for (int i = first; i < end - 1; i++)
+            {
+                ref readonly FeNode node = ref nodes[i];
+                if (merged.ContainsKey(node.Id)) continue;
+                int low = 0;
+                int high = length;
+                while (low < high)
+                {
+                    int mid = low + (high - low) / 2;
+                    if (node.Y - y[mid] >= epsilon) low = mid + 1;
+                    else high = mid;
+                }
+                for (int k = low; k < length && y[k] - node.Y < epsilon; k++)
+                {
+                    int j = indices[k];
+                    if (j <= i) continue;
+                    ref readonly FeNode other = ref nodes[j];
+                    if (other.X - node.X < epsilon && Math.Abs(node.Z - other.Z) < epsilon)
+                        merged.TryAdd(other.Id, node.Id);
+                }
+            }
+        }
         private static void MergeNodes(Dictionary<int, FeNode> nodes,
                                        Dictionary<int, FeElement> elements,
                                        Dictionary<int, HashSet<int>> surfaceIdNodeIds,
@@ -394,29 +444,30 @@ namespace FileInOut.Input
             Array.Sort(sortedNodes, comparerByX);
             // Create a map of node ids to be merged to another node id
             Dictionary<int, int> oldIdNewIdMap = new Dictionary<int, int>();
-            for (int i = 0; i < sortedNodes.Length - 1; i++)
+            // A gap of at least epsilon in X separates independent groups. On a plane normal to X the
+            // entire face can be in one group, so also restrict candidates by their Y coordinate.
+            int first = 0;
+            while (first < sortedNodes.Length)
             {
-                if (oldIdNewIdMap.ContainsKey(sortedNodes[i].Id)) continue;       // this node was merged and does not exist anymore
-                //
-                for (int j = i + 1; j < sortedNodes.Length; j++)
+                int end = first + 1;
+                while (end < sortedNodes.Length && sortedNodes[end].X - sortedNodes[end - 1].X < epsilon) end++;
+                if (end - first >= 512) MergeDenseGroup(sortedNodes, first, end, epsilon, oldIdNewIdMap);
+                else
                 {
-                    if (oldIdNewIdMap.ContainsKey(sortedNodes[j].Id)) continue;   // this node was merged and does not exist anymore
-                    //
-                    if (Math.Abs(sortedNodes[i].X - sortedNodes[j].X) < epsilon)
+                    for (int i = first; i < end - 1; i++)
                     {
-                        if (Math.Abs(sortedNodes[i].Y - sortedNodes[j].Y) < epsilon)
+                        ref readonly FeNode node = ref sortedNodes[i];
+                        if (oldIdNewIdMap.ContainsKey(node.Id)) continue;
+                        for (int j = i + 1; j < end; j++)
                         {
-                            if (Math.Abs(sortedNodes[i].Z - sortedNodes[j].Z) < epsilon)
-                            {
-                                oldIdNewIdMap.Add(sortedNodes[j].Id, sortedNodes[i].Id);
-                            }
+                            ref readonly FeNode other = ref sortedNodes[j];
+                            if (other.X - node.X >= epsilon) break;
+                            if (Math.Abs(node.Y - other.Y) < epsilon && Math.Abs(node.Z - other.Z) < epsilon)
+                                oldIdNewIdMap.TryAdd(other.Id, node.Id);
                         }
                     }
-                    else
-                    {
-                        break;  // since nodes are sortred by X if dX > epsilon break;
-                    }
                 }
+                first = end;
             }
             // Collect close nodes into bins
             HashSet<int> allNodeIds;
@@ -488,31 +539,15 @@ namespace FileInOut.Input
         }
         private static void MergeEdgeElements(Dictionary<int, FeElement> elements)
         {
-            int[] key;
-            FeElement[] elementsToRemove;
-            List<FeElement> elementsToMerge;
-            CompareIntArray comparer = new CompareIntArray();
-            Dictionary<int[], List<FeElement>> nodeIdsElements = new Dictionary<int[], List<FeElement>>(comparer);
+            // All polyline segments are two-node beams. Keep the first occurrence of each unordered pair.
+            HashSet<(int, int)> edges = new HashSet<(int, int)>();
             foreach (var entry in elements)
             {
-                if (entry.Value is FeElement1D edgeElement)
+                if (entry.Value is FeElement1D edge)
                 {
-                    key = edgeElement.NodeIds;
-                    Array.Sort(key);
-                    if (nodeIdsElements.TryGetValue(key, out elementsToMerge)) elementsToMerge.Add(edgeElement);
-                    else nodeIdsElements.Add(key, new List<FeElement>() { edgeElement });
-                }
-            }
-            //
-            foreach (var entry in nodeIdsElements)
-            {
-                if (entry.Value.Count > 1)
-                {
-                    elementsToRemove = entry.Value.ToArray();
-                    for (int i = 1; i < elementsToRemove.Length; i++)
-                    {
-                        elements.Remove(elementsToRemove[i].Id);
-                    }
+                    int[] ids = edge.NodeIds;
+                    if (ids[0] > ids[1]) (ids[0], ids[1]) = (ids[1], ids[0]);
+                    if (!edges.Add((ids[0], ids[1]))) elements.Remove(entry.Key);
                 }
             }
         }
