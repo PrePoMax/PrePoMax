@@ -166,7 +166,7 @@ namespace PrePoMax.Forms
             // 
             this.btnAddCategory.Location = new System.Drawing.Point(6, 22);
             this.btnAddCategory.Name = "btnAddCategory";
-            this.btnAddCategory.Size = new System.Drawing.Size(87, 23);
+            this.btnAddCategory.Size = new System.Drawing.Size(95, 23);
             this.btnAddCategory.TabIndex = 5;
             this.btnAddCategory.Text = "Add category";
             this.btnAddCategory.UseVisualStyleBackColor = true;
