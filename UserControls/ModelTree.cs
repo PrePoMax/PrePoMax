@@ -400,9 +400,50 @@ namespace UserControls
 
 
         // Constructors                                                                                                             
+        private void ScaleSearchBoxes()
+        {
+            float factor = DeviceDpi / 96F;
+            if (factor == 1) return;
+            //
+            ScaleIcons(factor);
+            //
+            SearchTextBox[] searchBoxes = new SearchTextBox[] { stbGeometrySearch, stbModel, stbResults };
+            Control[] trees = new Control[] { cltvGeometry, cltvModel, cltvResults };
+            for (int i = 0; i < searchBoxes.Length; i++)
+            {
+                searchBoxes[i].ScaleHeight(factor);
+                searchBoxes[i].Dock = DockStyle.Top;
+                trees[i].Dock = DockStyle.Fill;
+                trees[i].BringToFront();
+            }
+        }
+        private void ScaleIcons(float factor)
+        {
+            int size = (int)Math.Round(ilIcons.ImageSize.Width * factor);
+            string[] keys = new string[ilIcons.Images.Count];
+            Image[] images = new Image[ilIcons.Images.Count];
+            for (int i = 0; i < images.Length; i++)
+            {
+                keys[i] = ilIcons.Images.Keys[i];
+                Bitmap image = new Bitmap(size, size);
+                using (Graphics graphics = Graphics.FromImage(image))
+                {
+                    graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                    graphics.DrawImage(ilIcons.Images[i], 0, 0, size, size);
+                }
+                images[i] = image;
+            }
+            //
+            ilIcons.Images.Clear();
+            ilIcons.ColorDepth = ColorDepth.Depth32Bit;
+            ilIcons.ImageSize = new Size(size, size);
+            for (int i = 0; i < images.Length; i++) ilIcons.Images.Add(keys[i], images[i]);
+        }
         public ModelTree()
         {
             InitializeComponent();
+            ScaleSearchBoxes();
             AssembleTreeContextMenu();
             //
             cltvGeometry.IsNodeRenameable = CanRename;

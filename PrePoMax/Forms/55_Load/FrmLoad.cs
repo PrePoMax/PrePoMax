@@ -74,7 +74,7 @@ namespace PrePoMax.Forms
             _controller = controller;
             _viewLoad = null;
             //
-            this.Height = LogicalToDeviceUnits(560 + 3 * 19);
+            this.Height = 560 + 3 * 19;
         }
         private void InitializeComponent()
         {

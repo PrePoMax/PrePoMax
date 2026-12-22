@@ -116,7 +116,8 @@ namespace PrePoMax.Forms
             else
             {
                 btnMoreLess.Text = "More";
-                size = LogicalToDeviceUnits(new Size(320, 118));
+                size = new Size((int)Math.Round(320 * CurrentAutoScaleDimensions.Width / 7F),
+                                (int)Math.Round(118 * CurrentAutoScaleDimensions.Height / 15F));
             }
 
             this.MaximumSize = size;

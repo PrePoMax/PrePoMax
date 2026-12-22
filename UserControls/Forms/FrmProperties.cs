@@ -64,7 +64,17 @@ namespace UserControls
         {
             if (Owner != null) Icon = Owner.Icon;
             //
+            ScaleOnce();
+            //
             base.OnLoad(e);
+        }
+        private void ScaleOnce()
+        {
+            if (AutoScaleMode != AutoScaleMode.None) return;
+            //
+            AutoScaleMode = AutoScaleMode.Font;
+            AutoScaleDimensions = new SizeF(7F, 15F);
+            PerformAutoScale();
         }
         private void propertyGrid_PropertyValueChanged(object s, PropertyValueChangedEventArgs e)
         {

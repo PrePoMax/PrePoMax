@@ -99,6 +99,14 @@ namespace UserControls
             _minTopLvHeight = _maxTopLvHeight / lvTypes.Items.Count * 3;    // show at least three items
             _maxTopLvHeight += LogicalToDeviceUnits(4);
             _minTopLvHeight += LogicalToDeviceUnits(4);
+            // The rows of the list follow the font and the list the form, so a list that showed all its rows can lack a few pixels
+            int missingHeight = _maxTopLvHeight - lvTypes.Height;
+            if (DeviceDpi != 96 && missingHeight > 0 && missingHeight <= LogicalToDeviceUnits(6))
+            {
+                gbType.Height += missingHeight;
+                gbProperties.Top += missingHeight;
+                gbProperties.Height -= missingHeight;
+            }
             _maxTopLvHeight = Math.Max(_maxTopLvHeight, lvTypes.Height);
             //
             _initialFormHeight = Height;

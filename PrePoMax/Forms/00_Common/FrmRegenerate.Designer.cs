@@ -115,9 +115,7 @@ namespace PrePoMax.Forms
             this.Controls.Add(this.gbData);
             this.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(238)));
             this.MaximizeBox = false;
-            this.MaximumSize = new System.Drawing.Size(224, 164);
             this.MinimizeBox = false;
-            this.MinimumSize = new System.Drawing.Size(224, 164);
             this.Name = "FrmRegenerate";
             this.ShowInTaskbar = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.Manual;

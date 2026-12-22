@@ -288,6 +288,7 @@ namespace PrePoMax
             try
             {
                 InitializeComponent();
+                ScaleToolStripControlWidths();
             }
             finally
             {
@@ -1075,7 +1076,7 @@ namespace PrePoMax
             // A window closed meanwhile has no 3D view left
             if (IsDisposed) return;
             //
-            _vtk.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+            panelControl.Resize += panelControl_Resize;
             // Set pass through control for the mouse wheel event
             this.PassThroughControl = _vtk;
             // Vtk
@@ -1567,6 +1568,30 @@ namespace PrePoMax
                     //form.Location = new Point(Left + _formLocation.X, Top + _formLocation.Y);
                 }
             }
+        }
+        private void ScaleToolStripControlWidths()
+        {
+            float factor = CurrentAutoScaleDimensions.Width / 7F;
+            if (factor == 1) return;
+            //
+            foreach (Control control in toolStripContainer1.TopToolStripPanel.Controls)
+            {
+                if (control is ToolStrip toolStrip)
+                {
+                    foreach (ToolStripItem item in toolStrip.Items)
+                    {
+                        if (item is ToolStripControlHost)
+                        {
+                            item.AutoSize = false;
+                            item.Width = (int)Math.Round(item.Width * factor);
+                        }
+                    }
+                }
+            }
+        }
+        private void panelControl_Resize(object sender, EventArgs e)
+        {
+            UpdateVtkControlSize();
         }
         private void UpdateVtkControlSize()
         {

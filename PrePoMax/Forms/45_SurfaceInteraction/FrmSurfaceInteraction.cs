@@ -68,6 +68,15 @@ namespace PrePoMax.Forms
 
 
         // Event handling
+        protected override void OnLoad(EventArgs e)
+        {
+            AnchorStyles anchor = tcProperties.Anchor;
+            tcProperties.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            tcProperties.Width = gbProperties.Width - tcProperties.Left - 1;
+            tcProperties.Anchor = anchor;
+            //
+            base.OnLoad(e);
+        }
         private void FrmSurfaceInteraction_VisibleChanged(object sender, EventArgs e)
         {
             if (Visible) { }
