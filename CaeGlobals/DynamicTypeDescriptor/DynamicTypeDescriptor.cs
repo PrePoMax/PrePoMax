@@ -1103,7 +1103,7 @@ namespace DynamicTypeDescriptor
                     {
                         if (String.IsNullOrEmpty(attr.AssemblyFullName) == false)
                         {
-                            rm = new ResourceManager(attr.BaseName, Assembly.ReflectionOnlyLoad(attr.AssemblyFullName));
+                            rm = new ResourceManager(attr.BaseName, Assembly.Load(attr.AssemblyFullName));
                         }
                         else
                         {
@@ -1445,7 +1445,7 @@ namespace DynamicTypeDescriptor
                 {
                     if (String.IsNullOrEmpty(attr.AssemblyFullName) == false)
                     {
-                        rm = new ResourceManager(attr.BaseName, Assembly.ReflectionOnlyLoad(attr.AssemblyFullName));
+                        rm = new ResourceManager(attr.BaseName, Assembly.Load(attr.AssemblyFullName));
                     }
                     else
                     {

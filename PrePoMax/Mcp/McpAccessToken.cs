@@ -39,10 +39,7 @@ namespace PrePoMax.Mcp
         public static string Generate()
         {
             byte[] bytes = new byte[ByteCount];
-            using (RNGCryptoServiceProvider generator = new RNGCryptoServiceProvider())
-            {
-                generator.GetBytes(bytes);
-            }
+            RandomNumberGenerator.Fill(bytes);
             // Base64url, so the value survives a header, a command line and a JSON string untouched
             return Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
         }

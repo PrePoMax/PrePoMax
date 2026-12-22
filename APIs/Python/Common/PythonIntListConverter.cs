@@ -43,15 +43,14 @@ namespace APIs.Python
                     using (PyObject listFunction = builtins.GetAttr("list"))
                     using (PyObject items = listFunction.Invoke(value))
                     using (PyObject pythonTrue = true.ToPython())
-                    using (PyObject pythonFalse = false.ToPython())
+                    using (PyType boolType = pythonTrue.GetPythonType())
                     {
                         long count = items.Length();
                         for (int i = 0; i < count; i++)
                         {
                             using (PyObject item = items.GetItem(i))
                             {
-                                converted.Add(ToWholeNumberWithGIL(item, pythonTrue.Handle, pythonFalse.Handle,
-                                                                   argumentName));
+                                converted.Add(ToWholeNumberWithGIL(item, boolType, argumentName));
                             }
                         }
                     }
@@ -80,20 +79,18 @@ namespace APIs.Python
         {
             using (Py.GIL())
             using (PyObject pythonTrue = true.ToPython())
-            using (PyObject pythonFalse = false.ToPython())
+            using (PyType boolType = pythonTrue.GetPythonType())
             {
-                return ToWholeNumberWithGIL(item, pythonTrue.Handle, pythonFalse.Handle, argumentName);
+                return ToWholeNumberWithGIL(item, boolType, argumentName);
             }
         }
-        // True and False are the only bools, so a bool is told by its handle, and an int or a float is read
-        // without asking its type for its name
-        private static int ToWholeNumberWithGIL(PyObject item, IntPtr trueHandle, IntPtr falseHandle,
-                                                string argumentName)
+        // A bool is told by its type, and an int or a float is read without asking its type for its name
+        private static int ToWholeNumberWithGIL(PyObject item, PyType boolType, string argumentName)
         {
             double number;
             try
             {
-                if (item.Handle == trueHandle || item.Handle == falseHandle) throw NotWholeNumbers(argumentName);
+                if (item.TypeCheck(boolType)) throw NotWholeNumbers(argumentName);
                 if (PyInt.IsIntType(item))
                 {
                     long wholeNumber = item.As<long>();

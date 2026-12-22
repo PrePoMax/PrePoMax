@@ -85,17 +85,16 @@ namespace APIs.Python
                     using (PyObject listFunction = builtins.GetAttr("list"))
                     using (PyObject items = listFunction.Invoke(value))
                     using (PyObject pythonTrue = true.ToPython())
-                    using (PyObject pythonFalse = false.ToPython())
+                    using (PyType boolType = pythonTrue.GetPythonType())
                     {
                         long count = items.Length();
                         for (int i = 0; i < count; i++)
                         {
                             using (PyObject item = items.GetItem(i))
                             {
-                                // A bool converts to 1 or 0, which is never what a script meant. True and False
-                                // are the only bools, so an int or a float is read without asking for its type name
-                                if (item.Handle == pythonTrue.Handle || item.Handle == pythonFalse.Handle)
-                                    throw InvalidNumber(argumentName);
+                                // A bool converts to 1 or 0, which is never what a script meant. It is told by
+                                // its type, so an int or a float is read without asking for its type name
+                                if (item.TypeCheck(boolType)) throw InvalidNumber(argumentName);
                                 if (!PyFloat.IsFloatType(item) && !PyInt.IsIntType(item))
                                 {
                                     if (PyString.IsStringType(item)) throw InvalidNumber(argumentName);
