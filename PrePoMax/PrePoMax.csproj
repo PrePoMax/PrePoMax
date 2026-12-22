@@ -4,7 +4,6 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ProjectGuid>{1BA289A1-1DEE-4EE3-80C6-0150A1BEAFD4}</ProjectGuid>
     <OutputType>WinExe</OutputType>
-    <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
     <ApplicationIcon>main.ico</ApplicationIcon>
     <ServerGarbageCollection>true</ServerGarbageCollection>
     <!-- PmxTool and GmshCaller are built before by the solution; they are not references, so their

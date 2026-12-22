@@ -3,7 +3,6 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <ProjectGuid>{D6BEA63C-B490-4E4B-AE37-0AEE4C647C11}</ProjectGuid>
     <OutputType>Library</OutputType>
-    <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="pythonnet" Version="3.1.0" />

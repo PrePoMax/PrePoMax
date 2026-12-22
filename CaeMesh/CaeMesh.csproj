@@ -3,7 +3,6 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <ProjectGuid>{69D01FC1-1BC1-4470-B371-84D22282BE98}</ProjectGuid>
     <OutputType>Library</OutputType>
-    <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
   </PropertyGroup>
   <PropertyGroup>
     <UseWindowsForms>true</UseWindowsForms>

@@ -5,6 +5,5 @@
     <OutputType>Library</OutputType>
     <RootNamespace>QuantumConcepts.Formats.STL</RootNamespace>
     <AssemblyName>QuantumConcepts.Formats.StereoLithography</AssemblyName>
-    <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
   </PropertyGroup>
 </Project>

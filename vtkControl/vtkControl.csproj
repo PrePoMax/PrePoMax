@@ -4,7 +4,6 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ProjectGuid>{125EEFAC-7731-4640-B731-1A32372FA76D}</ProjectGuid>
     <OutputType>Library</OutputType>
-    <CodeAnalysisRuleSet>MinimumRecommendedRules.ruleset</CodeAnalysisRuleSet>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\CaeGlobals\CaeGlobals.csproj" />
