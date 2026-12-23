@@ -24,7 +24,7 @@ namespace FileInOut.Input
     static public class InpFileReader
     {
         // Variables                                                                                                                
-        private delegate FeElement ElementReader(ref int lineId, string[] lines, string[] splitter);
+        private delegate FeElement ElementReader(ref int lineId, string[] lines);
         // Keep the supported element type names and their readers in one place so that exact and fallback matching
         // cannot get out of sync with element creation.
         private static readonly Dictionary<string, ElementReader> _elementReaders =
@@ -104,6 +104,7 @@ namespace FileInOut.Input
         private static List<string> _warnings;
         private static string[] _splitterComma = new string[] { "," };
         private static string[] _splitterEqual = new string[] { "=" };
+        private const string FieldSeparators = " ,\t";
         private static string[] _splitter = new string[] { " ", ",", "\t" };
         private static HashSet<string> _knownKeywords = new HashSet<string> { "*HEADING",
                                                                               "*INCLUDE",
@@ -702,25 +703,26 @@ namespace FileInOut.Input
         }
         private static string[][] GetDataSets(string[] lines)
         {
-            List<string> dataSet = null;
             List<string[]> dataSets = new List<string[]>();
-            //
+            // Compact each block in the input buffer so comments and blank lines need no temporary list.
+            int start = -1;
+            int count = 0;
             for (int i = 0; i < lines.Length; i++)
             {
-                if (lines[i].Length == 0) continue;                                             // empty line
-                if (lines[i].Length > 1 && lines[i][0] == '*' && lines[i][1] == '*') continue;  // comment line
-                //
-                if (lines[i].Length > 1 && lines[i][0] == '*' && lines[i][1] != '*')            // keyword line
+                string line = lines[i];
+                if (line.Length == 0) continue;
+                if (line.Length > 1 && line[0] == '*')
                 {
-                    // First keyword
-                    if (dataSet != null) dataSets.Add(dataSet.ToArray());
-                    dataSet = new List<string>();
+                    if (line[1] == '*') continue;
+                    if (start >= 0) dataSets.Add(lines.AsSpan(start, count).ToArray());
+                    start = i;
+                    count = 0;
                 }
-                if (dataSet != null) dataSet.Add(lines[i]);                                     // other lines
+                if (start < 0) continue;
+                if (start + count != i) lines[start + count] = line;
+                count++;
             }
-            // Add last data set
-            if (dataSet != null) dataSets.Add(dataSet.ToArray());
-            //
+            if (start >= 0) dataSets.Add(lines.AsSpan(start, count).ToArray());
             return dataSets.ToArray();
         }
         //
@@ -771,13 +773,9 @@ namespace FileInOut.Input
         private static void AddNodes(string[] lines, ref Dictionary<int, FeNode> nodes, ref Dictionary<string, FeNodeSet> nodeSets)
         {
             //*NODE, NSET = Nall
-            int id;
-            HashSet<int> ids = new HashSet<int>();
-            FeNode node;
             string nodeSetName = null;
             string[] record1;
             string[] record2;
-            string[] splitter = new string[] { " ", ",", "\t" };
             // Line 0 - keyword
             record1 = lines[0].Split(_splitterComma, StringSplitOptions.RemoveEmptyEntries);
             foreach (var rec in record1)
@@ -788,25 +786,25 @@ namespace FileInOut.Input
                     if (record2[0].Trim().ToUpper() == "NSET") nodeSetName = record2[1].Trim();
                 }
             }
-            // Lines from 1 to end
+            // A fifth field distinguishes extra input from a three-coordinate record.
+            Span<Range> fields = stackalloc Range[5];
+            if (nodes.Count == 0) nodes.EnsureCapacity(lines.Length - 1);
+            HashSet<int> ids = nodeSetName == null ? null : new HashSet<int>(lines.Length - 1);
             for (int i = 1; i < lines.Length; i++)
             {
-                if (lines[i].StartsWith("*")) continue;
-                //
-                record1 = lines[i].Split(splitter, StringSplitOptions.RemoveEmptyEntries);
-                //
-                id = int.Parse(record1[0]);
-                node = new FeNode();
-                node.Id = id;
-                node.X = double.Parse(record1[1]);
-                node.Y = double.Parse(record1[2]);
-                if (record1.Length == 4) node.Z = double.Parse(record1[3]);
-                //
-                ids.Add(id);
-                nodes.Add(id, node);
+                ReadOnlySpan<char> line = lines[i];
+                if (line.StartsWith('*')) continue;
+                int count = line.SplitAny(fields, FieldSeparators, StringSplitOptions.RemoveEmptyEntries);
+                ReadOnlySpan<Range> values = fields.Slice(0, count);
+                int id = int.Parse(line[values[0]]);
+                double x = double.Parse(line[values[1]]);
+                double y = double.Parse(line[values[2]]);
+                double z = count == 4 ? double.Parse(line[values[3]]) : 0;
+                ids?.Add(id);
+                nodes.Add(id, new FeNode(id, x, y, z));
             }
             //
-            if (nodeSetName != null && ids.Count > 0)
+            if (ids != null && ids.Count > 0)
             {
                 FeNodeSet nodeSet;
                 if (nodeSets.TryGetValue(nodeSetName, out nodeSet))
@@ -859,13 +857,14 @@ namespace FileInOut.Input
                                elementType + "'. Formulation-specific behavior may be lost.");
                 }
                 //
-                List<int> elementIds = new List<int>();
+                if (elements.Count == 0) elements.EnsureCapacity(lines.Length - 1);
+                List<int> elementIds = new List<int>(lines.Length - 1);
                 // Line 0 is the line with the keyword
                 for (int i = 1; i < lines.Length; i++)
                 {
-                    if (lines[i].StartsWith("*")) continue;
+                    if (lines[i].StartsWith('*')) continue;
                     //
-                    element = elementReader(ref i, lines, _splitter);
+                    element = elementReader(ref i, lines);
                     elementIds.Add(element.Id);
                     elements.Add(element.Id, element);
                 }
@@ -882,7 +881,7 @@ namespace FileInOut.Input
                 // Create new set
                 if (inpSet == null)
                 {
-                    inpSet = new InpElementSet(elementSetName, new HashSet<string>(), new HashSet<int>());
+                    inpSet = new InpElementSet(elementSetName, new HashSet<string>(), new HashSet<int>(elementIds.Count));
                     inpElementTypeSets.Add(inpSet);
                 }
                 // Add type and labels
@@ -989,13 +988,15 @@ namespace FileInOut.Input
                     //
                     for (int i = 1; i < lines.Length; i++)
                     {
-                        record1 = lines[i].Split(_splitter, StringSplitOptions.RemoveEmptyEntries);
-                        foreach (string id in record1)
+                        ReadOnlySpan<char> line = lines[i];
+                        foreach (Range field in line.SplitAny(FieldSeparators))
                         {
+                            ReadOnlySpan<char> id = line[field];
+                            if (id.IsEmpty) continue;
                             if (int.TryParse(id, out intId)) setIds.Add(intId);
                             else
                             {
-                                setName = id;
+                                setName = id.ToString();
                                 if (keywordName == "NSET" && mesh.NodeSets.TryGetValue(setName, out nodeSet))
                                 {
                                     setIds.AddRange(nodeSet.Labels);
@@ -3034,121 +3035,120 @@ namespace FileInOut.Input
 
 
         //  LINEAR ELEMENTS                                                                                                         
-        private static LinearBeamElement GetLinearBeamElement(ref int lineId, string[] lines, string[] splitter)
+        private static LinearBeamElement GetLinearBeamElement(ref int lineId, string[] lines)
         {
             // 1, 598, 1368
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(2, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(2, ref lineId, lines, out id, out nodeIds);
             //
             return new LinearBeamElement(id, nodeIds);
         }
-        private static LinearTriangleElement GetLinearTriangleElement(ref int lineId, string[] lines, string[] splitter)
+        private static LinearTriangleElement GetLinearTriangleElement(ref int lineId, string[] lines)
         {
             // 1, 598, 1368, 1306
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(3, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(3, ref lineId, lines, out id, out nodeIds);
             //
             return new LinearTriangleElement(id, nodeIds);
         }
-        private static LinearQuadrilateralElement GetLinearQuadrilateralElement(ref int lineId, string[] lines, string[] splitter)
+        private static LinearQuadrilateralElement GetLinearQuadrilateralElement(ref int lineId, string[] lines)
         {
             // 1, 598, 1368, 1306, 16
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(4, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(4, ref lineId, lines, out id, out nodeIds);
             //
             return new LinearQuadrilateralElement(id, nodeIds);
         }
-        private static LinearTetraElement GetLinearTetraElement(ref int lineId, string[] lines, string[] splitter)
+        private static LinearTetraElement GetLinearTetraElement(ref int lineId, string[] lines)
         {
             // 1, 598, 1368, 1306, 1291
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(4, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(4, ref lineId, lines, out id, out nodeIds);
             //
             return new LinearTetraElement(id, nodeIds);
         }
-        private static LinearPyramidElement GetLinearPyramidElement(ref int lineId, string[] lines, string[] splitter)
+        private static LinearPyramidElement GetLinearPyramidElement(ref int lineId, string[] lines)
         {
             // 1, 598, 1368, 1306, 1291, 3
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(5, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(5, ref lineId, lines, out id, out nodeIds);
             //
             return new LinearPyramidElement(id, nodeIds);
         }
-        private static LinearWedgeElement GetLinearWedgeElement(ref int lineId, string[] lines, string[] splitter)
+        private static LinearWedgeElement GetLinearWedgeElement(ref int lineId, string[] lines)
         {
             // 1,  132,  133,  495,  646,  647, 1009
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(6, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(6, ref lineId, lines, out id, out nodeIds);
             //
             return new LinearWedgeElement(id, nodeIds);
         }
-        private static LinearHexaElement GetLinearHexaElement(ref int lineId, string[] lines, string[] splitter)
+        private static LinearHexaElement GetLinearHexaElement(ref int lineId, string[] lines)
         {
             // 1, 598, 1368, 1306, 1291, 3, 4, 5, 6
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(8, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(8, ref lineId, lines, out id, out nodeIds);
             //
             return new LinearHexaElement(id, nodeIds);
         }
 
 
         //  PARABOLIC ELEMENTS                                                                                                      
-        private static ParabolicBeamElement GetParabolicBeamElement(ref int lineId, string[] lines, string[] splitter)
+        private static ParabolicBeamElement GetParabolicBeamElement(ref int lineId, string[] lines)
         {
             // *ELEMENT, TYPE = T3D3
             // 1, 598, 1368, 1306
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(3, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(3, ref lineId, lines, out id, out nodeIds);
             //
             return new ParabolicBeamElement(id, nodeIds);
         }
-        private static ParabolicTriangleElement GetParabolicTriangleElement(ref int lineId, string[] lines, string[] splitter)
+        private static ParabolicTriangleElement GetParabolicTriangleElement(ref int lineId, string[] lines)
         {
             // *ELEMENT, TYPE = S6
             // 1, 598, 1368, 1306, 1291, 15 ,16
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(6, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(6, ref lineId, lines, out id, out nodeIds);
             //
             return new ParabolicTriangleElement(id, nodeIds);
         }
-        private static ParabolicQuadrilateralElement GetParabolicQuadrilateralElement(ref int lineId, string[] lines,
-                                                                                      string[] splitter)
+        private static ParabolicQuadrilateralElement GetParabolicQuadrilateralElement(ref int lineId, string[] lines)
         {
             // *ELEMENT, TYPE = S8
             // 1, 5518, 5519, 4794, 5898, 19815, 19819, 19817, 19816
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(8, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(8, ref lineId, lines, out id, out nodeIds);
             //
             return new ParabolicQuadrilateralElement(id, nodeIds);
         }
-        private static ParabolicTetraElement GetParabolicTetraElement(ref int lineId, string[] lines, string[] splitter)
+        private static ParabolicTetraElement GetParabolicTetraElement(ref int lineId, string[] lines)
         {
             // *ELEMENT, TYPE = C3D10
             // 1,1,10,47,19,37,57,78,72,9,45
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(10, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(10, ref lineId, lines, out id, out nodeIds);
             //
             return new ParabolicTetraElement(id, nodeIds);
         }
-        private static ParabolicPyramidElement GetParabolicPyramidElement(ref int lineId, string[] lines, string[] splitter)
+        private static ParabolicPyramidElement GetParabolicPyramidElement(ref int lineId, string[] lines)
         {
             // *ELEMENT, TYPE = C3D13
             // 1,1,10,47,19,37,57,78,72,9,45,
             // 46,20,56
             int id;
             int[] gmshNodeIds;
-            GetElementIdAndNodeIds(13, ref lineId, lines, splitter, out id, out gmshNodeIds);
+            GetElementIdAndNodeIds(13, ref lineId, lines, out id, out gmshNodeIds);
             //
             int[] nodeIds = new int[gmshNodeIds.Length];
             Array.Copy(gmshNodeIds, nodeIds, 6);
@@ -3164,52 +3164,48 @@ namespace FileInOut.Input
             //
             return new ParabolicPyramidElement(id, nodeIds);
         }
-        private static ParabolicWedgeElement GetParabolicWedgeElement(ref int lineId, string[] lines, string[] splitter)
+        private static ParabolicWedgeElement GetParabolicWedgeElement(ref int lineId, string[] lines)
         {
             // *ELEMENT, TYPE = C3D15
             // 1,1,10,47,19,37,57,78,72,9,45,
             // 46,20,56,76,77
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(15, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(15, ref lineId, lines, out id, out nodeIds);
             //
             return new ParabolicWedgeElement(id, nodeIds);
         }
-        private static ParabolicHexaElement GetParabolicHexaElement(ref int lineId, string[] lines, string[] splitter)
+        private static ParabolicHexaElement GetParabolicHexaElement(ref int lineId, string[] lines)
         {
             // *ELEMENT, TYPE = C3D20R
             // 1,1,10,47,19,37,57,78,72,9,45,
             // 46,20,56,76,77,73,38,55,75,70
             int id;
             int[] nodeIds;
-            GetElementIdAndNodeIds(20, ref lineId, lines, splitter, out id, out nodeIds);
+            GetElementIdAndNodeIds(20, ref lineId, lines, out id, out nodeIds);
             //
             return new ParabolicHexaElement(id, nodeIds);
         }
-        private static void GetElementIdAndNodeIds(int numOfNodes, ref int lineId, string[] lines,
-                                                   string[] splitter, out int elementId, out int[] nodeIds)
+        private static void GetElementIdAndNodeIds(int numOfNodes, ref int lineId, string[] lines, out int elementId, out int[] nodeIds)
         {
-            int numOfRecords = numOfNodes + 1;
-            string[] splitStrings = new string[numOfRecords];
-            //
-            int count = 0;
-            string[] record;
-            while (count < numOfRecords)
+            elementId = 0;
+            nodeIds = new int[numOfNodes];
+            // The first field is the element id. Continue on subsequent lines until connectivity is complete.
+            int count = -1;
+            while (true)
             {
-                record = lines[lineId].Split(splitter, StringSplitOptions.RemoveEmptyEntries);
-                //
-                for (int i = 0; i < record.Length; i++)
+                ReadOnlySpan<char> line = lines[lineId];
+                foreach (Range field in line.SplitAny(FieldSeparators))
                 {
-                    splitStrings[count++] = record[i];
+                    ReadOnlySpan<char> value = line[field];
+                    if (value.IsEmpty) continue;
+                    if (count < 0) elementId = int.Parse(value);
+                    else nodeIds[count] = int.Parse(value);
+                    count++;
                 }
+                if (count == numOfNodes) return;
                 lineId++;
             }
-            lineId--;   // set the lineId to the last line
-            // Element id
-            elementId = int.Parse(splitStrings[0]);
-            // Node ids
-            nodeIds = new int[numOfNodes];
-            for (int i = 1; i < splitStrings.Length; i++) nodeIds[i - 1] = int.Parse(splitStrings[i]);
         }
         //
         private static void AddError(string error)
