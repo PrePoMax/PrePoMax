@@ -509,9 +509,11 @@ namespace vtkControl
             if (!_nativeActors.Contains(actor)) return;
             RunNative("AddAnimationFrames " + actor.Name, () =>
             {
+                NodesExchangeData buffer = new NodesExchangeData();
+                float[] edgeCoordinates = null;
                 for (int i = 0; i < data.Geometry.NodesAnimation.Length; i++)
                 {
-                    NodesExchangeData nodes = data.Geometry.NodesAnimation[i];
+                    NodesExchangeData nodes = data.GetAnimationFrame(i, buffer);
                     NodesExchangeData modelEdgesNodes = data.ModelEdges != null && data.ModelEdges.NodesAnimation != null ?
                                                         data.ModelEdges.NodesAnimation[i] : null;
                     NodesExchangeData extremeNodes = data.Geometry.ExtremeNodesAnimation != null ?
@@ -519,8 +521,11 @@ namespace vtkControl
                     VtkNativeExtremeNodes? extremes = null;
                     if (extremeNodes != null && extremeNodes.Ids != null)
                         extremes = VtkNativeExtremeNodes.FromNodesExchangeData(extremeNodes);
+                    if (data.EdgeFrameSource != null)
+                        edgeCoordinates = data.EdgeFrameSource.GetCoordinates(i, edgeCoordinates);
+                    else edgeCoordinates = GetFloatCoordinates(modelEdgesNodes);
                     _nativeMirror.AddAnimationFrame(actor.Name, GetFloatCoordinates(nodes), nodes?.Values, extremes,
-                                                    GetFloatCoordinates(modelEdgesNodes));
+                                                    edgeCoordinates);
                 }
             });
         }

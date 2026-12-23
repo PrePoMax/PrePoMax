@@ -11,6 +11,7 @@ using CaeGlobals;
 using CaeMesh;
 using Octree;
 using System;
+using System.Numerics;
 using System.Collections;
 using System.Buffers;
 using System.Collections.Generic;
@@ -7179,9 +7180,27 @@ namespace CaeResults
             _mesh.Nodes = tmp;
         }
         // Animation        
+        private void InitializeFrameSource(AnimationFrameSource source, NodesExchangeData nodes, int frames, bool scaleValues)
+        {
+            if (source == null) return;
+            int[] indices = new int[nodes.Ids.Length];
+            for (int i = 0; i < indices.Length; i++)
+            {
+                if (!TryGetResultNodeId(nodes.Ids[i], out indices[i])) indices[i] = -1;
+            }
+            source.Initialize(nodes.Coor, indices, frames, scaleValues ? nodes.Values : null);
+        }
         public void GetScaleFactorAnimationData(BasePart part, FieldData fData, float scale, int numFrames,
                                                 out PartExchangeData modelResultData,
                                                 out PartExchangeData modelEdgesResultData)
+        {
+            GetScaleFactorAnimationData(part, fData, scale, numFrames, out modelResultData, out modelEdgesResultData,
+                                        null, null);
+        }
+        public void GetScaleFactorAnimationData(BasePart part, FieldData fData, float scale, int numFrames,
+                                                out PartExchangeData modelResultData,
+                                                out PartExchangeData modelEdgesResultData,
+                                                AnimationFrameSource source, AnimationFrameSource edgeSource)
         {
             modelEdgesResultData = null;
             bool modelEdges = part.PartType.HasEdges() && part.Visualization.EdgeCells != null;
@@ -7217,6 +7236,8 @@ namespace CaeResults
                 partValues = GetValues(fData, partNodeIds);
             }
             // Animation
+            InitializeFrameSource(source, modelResultData.Nodes, numFrames, true);
+            if (modelEdges) InitializeFrameSource(edgeSource, modelEdgesResultData.Nodes, numFrames, false);
             modelResultData.NodesAnimation = new NodesExchangeData[numFrames];
             modelResultData.ExtremeNodesAnimation = new NodesExchangeData[numFrames];
             if (modelEdges) modelEdgesResultData.NodesAnimation = new NodesExchangeData[numFrames];
@@ -7232,18 +7253,23 @@ namespace CaeResults
                 float absoluteScale = relativeScale * scale;
                 // Only the visible nodes and edges need coordinates for each frame.
                 modelResultData.NodesAnimation[i] = new NodesExchangeData();
-                modelResultData.NodesAnimation[i].FlatCoor =
-                    GetFrameCoordinates(part, modelResultData.Nodes.Ids, absoluteScale, deformations);
+                if (source == null)
+                    modelResultData.NodesAnimation[i].FlatCoor =
+                        GetFrameCoordinates(part, modelResultData.Nodes.Ids, absoluteScale, deformations);
                 if (modelEdges)
                 {
-                    modelEdgesResultData.NodesAnimation[i] = new NodesExchangeData();
-                    modelEdgesResultData.NodesAnimation[i].FlatCoor =
-                        GetFrameCoordinates(part, modelEdgesResultData.Nodes.Ids, absoluteScale, deformations);
+                    if (edgeSource != null) edgeSource.SetFrame(i, deformations, absoluteScale, 0);
+                    else
+                    {
+                        modelEdgesResultData.NodesAnimation[i] = new NodesExchangeData();
+                        modelEdgesResultData.NodesAnimation[i].FlatCoor =
+                            GetFrameCoordinates(part, modelEdgesResultData.Nodes.Ids, absoluteScale, deformations);
+                    }
                 }
                 // Scale values
                 if (invariant) relativeScale = Math.Abs(relativeScale);
-                // Model
-                ScaleValues(relativeScale, modelResultData.Nodes.Values, out modelResultData.NodesAnimation[i].Values);
+                if (source != null) source.SetFrame(i, deformations, absoluteScale, relativeScale);
+                else ScaleValues(relativeScale, modelResultData.Nodes.Values, out modelResultData.NodesAnimation[i].Values);
                 if (modelResultData.Nodes.ResultField != null)
                     modelResultData.NodesAnimation[i].ResultField =
                         modelResultData.Nodes.ResultField.WithScaleFactor(relativeScale);
@@ -7257,6 +7283,14 @@ namespace CaeResults
         public void GetTimeIncrementAnimationData(BasePart part, FieldData fData, float scale,
                                                   out PartExchangeData modelResultData,
                                                   out PartExchangeData modelEdgesResultData)
+        {
+            GetTimeIncrementAnimationData(part, fData, scale, out modelResultData, out modelEdgesResultData,
+                                          null, null);
+        }
+        public void GetTimeIncrementAnimationData(BasePart part, FieldData fData, float scale,
+                                                  out PartExchangeData modelResultData,
+                                                  out PartExchangeData modelEdgesResultData,
+                                                  AnimationFrameSource source, AnimationFrameSource edgeSource)
         {
             modelEdgesResultData = null;
             bool modelEdges = part.PartType.HasEdges() && part.Visualization.EdgeCells != null;
@@ -7272,6 +7306,8 @@ namespace CaeResults
             int numFrames = 0;
             foreach (var entry in existingStepIncrementIds) numFrames += entry.Value.Length;
             // Create animation frames
+            InitializeFrameSource(source, modelResultData.Nodes, numFrames, false);
+            if (modelEdges) InitializeFrameSource(edgeSource, modelEdgesResultData.Nodes, numFrames, false);
             modelResultData.NodesAnimation = new NodesExchangeData[numFrames];
             modelResultData.ExtremeNodesAnimation = new NodesExchangeData[numFrames];
             if (modelEdges) modelEdgesResultData.NodesAnimation = new NodesExchangeData[numFrames];
@@ -7286,11 +7322,14 @@ namespace CaeResults
                     tmpFieldData.StepIncrementId = incrementId;
                     float[][] deformations = scale == 0 ? null : GetNodalMeshDeformations(entry.Key, incrementId);
                     int[] ids = modelResultData.Nodes.Ids;
-                    float[] coordinates = GetFrameCoordinates(part, ids, scale, deformations);
+                    float[] coordinates = null;
+                    if (source != null) source.SetFrame(count, deformations, scale, 0);
+                    else coordinates = GetFrameCoordinates(part, ids, scale, deformations);
                     modelResultData.NodesAnimation[count] = GetAnimationFrameNodes(ids, tmpFieldData, coordinates);
                     modelResultData.ExtremeNodesAnimation[count] =
                         GetDeformedExtremeValues(part, tmpFieldData, scale, deformations);
-                    if (modelEdges)
+                    if (modelEdges && edgeSource != null) edgeSource.SetFrame(count, deformations, scale, 0);
+                    else if (modelEdges)
                     {
                         modelEdgesResultData.NodesAnimation[count] = new NodesExchangeData();
                         modelEdgesResultData.NodesAnimation[count].FlatCoor =
@@ -7463,13 +7502,7 @@ namespace CaeResults
             else
             {
                 scaledValues = new float[values.Length];
-                if (scale != 0)
-                {
-                    for (int i = 0; i < values.Length; i++)
-                    {
-                        scaledValues[i] = values[i] * scale;
-                    }
-                }
+                if (scale != 0) AnimationFrameSource.ScaleValues(values, scale, scaledValues);
             }
         }
         private NodesExchangeData GetFrameExtremes(BasePart part, int[] nodeIds, float[] values, float scale,
@@ -7483,19 +7516,31 @@ namespace CaeResults
             float maxValue = 0;
             if (scale != 0)
             {
-                for (int i = 0; i < values.Length; i++)
+                // Reject blocks without a new extreme. Scan candidates in order to preserve the first rounded tie.
+                int width = Vector.IsHardwareAccelerated ? Vector<float>.Count : 1;
+                for (int start = 0; start < values.Length; start += width)
                 {
-                    float value = values[i] * scale;
-                    if (float.IsNaN(value)) continue;
-                    if (minIndex < 0 || value < minValue)
+                    if (width > 1 && minIndex >= 0 && start <= values.Length - width)
                     {
-                        minIndex = i;
-                        minValue = value;
+                        Vector<float> block = new Vector<float>(values, start) * scale;
+                        if (!Vector.LessThanAny(block, new Vector<float>(minValue)) &&
+                            !Vector.GreaterThanAny(block, new Vector<float>(maxValue))) continue;
                     }
-                    if (maxIndex < 0 || value > maxValue)
+                    int end = Math.Min(start + width, values.Length);
+                    for (int i = start; i < end; i++)
                     {
-                        maxIndex = i;
-                        maxValue = value;
+                        float value = values[i] * scale;
+                        if (float.IsNaN(value)) continue;
+                        if (minIndex < 0 || value < minValue)
+                        {
+                            minIndex = i;
+                            minValue = value;
+                        }
+                        if (maxIndex < 0 || value > maxValue)
+                        {
+                            maxIndex = i;
+                            maxValue = value;
+                        }
                     }
                 }
             }

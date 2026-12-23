@@ -8,6 +8,7 @@
 // Contributors:
 
 using System;
+using System.Numerics;
 using CaeGlobals;
 
 namespace vtkControl
@@ -108,7 +109,17 @@ namespace vtkControl
                 return blended;
             }
             float firstWeight = 1 - weight;
-            for (int i = 0; i < blended.Length; i++) blended[i] = firstWeight * first[i] + weight * second[i];
+            int i = 0;
+            if (Vector.IsHardwareAccelerated)
+            {
+                for (; i <= blended.Length - Vector<float>.Count; i += Vector<float>.Count)
+                {
+                    Vector<float> a = new Vector<float>(first, i);
+                    Vector<float> b = new Vector<float>(second, i);
+                    (firstWeight * a + weight * b).CopyTo(blended, i);
+                }
+            }
+            for (; i < blended.Length; i++) blended[i] = firstWeight * first[i] + weight * second[i];
             return blended;
         }
         private static ResultFieldExchangeData Blend(ResultFieldExchangeData first, ResultFieldExchangeData second,

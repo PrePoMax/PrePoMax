@@ -67,6 +67,8 @@ namespace vtkControl
         // here, since Geometry.Nodes carries the highlighted entity itself
         public double[][] ExtraPointCoor;
         public float ExtraPointSize;
+        public AnimationFrameSource FrameSource;
+        public AnimationFrameSource EdgeFrameSource;
         public PartExchangeData Geometry;
         public PartExchangeData ModelEdges;
         // A sub part of a compound part draws only the model edges no other sub part draws, while the
@@ -115,6 +117,16 @@ namespace vtkControl
         }
 
         // Methods                                                                                                                  
+        // A compact frame borrows the caller's buffer until the next call.
+        public NodesExchangeData GetAnimationFrame(int index, NodesExchangeData buffer)
+        {
+            NodesExchangeData frame = Geometry.NodesAnimation[index];
+            if (FrameSource == null) return frame;
+            buffer.FlatCoor = FrameSource.GetCoordinates(index, buffer.FlatCoor);
+            buffer.Values = FrameSource.GetValues(index, frame.Values, buffer.Values);
+            buffer.ResultField = frame.ResultField;
+            return buffer;
+        }
         // The triangles the surface cells are drawn with (AddCellDataToPoly of vtkMaxActor); a cell that is not a
         // surface has no triangles to export
         public double[][][] GetStlTriangles()

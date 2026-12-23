@@ -37599,11 +37599,12 @@ namespace PrePoMax
                     return null;
             }
             //
+            NodesExchangeData buffer = new NodesExchangeData();
             NodesExchangeData[] frames = new NodesExchangeData[numFrames];
             float[] ratios = GetScaleFactorAnimationRatios(fieldData, numFrames);
             for (int i = 0; i < frames.Length; i++)
             {
-                NodesExchangeData resultFrame = resultData.Geometry.NodesAnimation[i];
+                NodesExchangeData resultFrame = resultData.GetAnimationFrame(i, buffer);
                 frames[i] = new NodesExchangeData();
                 frames[i].Ids = nodeIds;
                 frames[i].Coor = GetIndexedCoordinates(resultFrame, sourceIndices);
@@ -37631,6 +37632,7 @@ namespace PrePoMax
             if (resultData.Geometry.NodesAnimation == null ||
                 resultData.Geometry.NodesAnimation.Length != frameFieldData.Length) return null;
             //
+            NodesExchangeData buffer = new NodesExchangeData();
             NodesExchangeData[] frames = new NodesExchangeData[frameFieldData.Length];
             for (int i = 0; i < frames.Length; i++)
             {
@@ -37644,7 +37646,7 @@ namespace PrePoMax
                                                                                     out directions, out _);
                 if (!valuesAvailable) directions = new double[nodeIds.Length][];
                 //
-                NodesExchangeData resultFrame = resultData.Geometry.NodesAnimation[i];
+                NodesExchangeData resultFrame = resultData.GetAnimationFrame(i, buffer);
                 frames[i] = new NodesExchangeData();
                 frames[i].Ids = nodeIds;
                 frames[i].Coor = GetIndexedCoordinates(resultFrame, sourceIndices);
@@ -38469,10 +38471,15 @@ namespace PrePoMax
             // Get visualization nodes and renumbered elements
             PartExchangeData modelResultData;
             PartExchangeData modelEdgesResultData;
+            AnimationFrameSource source = new AnimationFrameSource();
+            AnimationFrameSource edgeSource = new AnimationFrameSource();
             _allResults.CurrentResult.GetScaleFactorAnimationData(part, fieldData, scale, numFrames,
-                                                                  out modelResultData, out modelEdgesResultData);
+                                                                  out modelResultData, out modelEdgesResultData,
+                                                                  source, edgeSource);
             //
             vtkMaxActorData data = GetVtkData(modelResultData, modelEdgesResultData);
+            data.FrameSource = source;
+            if (modelEdgesResultData != null) data.EdgeFrameSource = edgeSource;
             SetVolumeGridData(data, _allResults.CurrentResult.Mesh, part);
             data.Name = part.Name;
             GetPartColor(part, ref data.Color, ref data.BackfaceColor);
@@ -38495,10 +38502,15 @@ namespace PrePoMax
             // Get visualization nodes and renumbered elements
             PartExchangeData modelResultData;
             PartExchangeData modelEdgesResultData;
+            AnimationFrameSource source = new AnimationFrameSource();
+            AnimationFrameSource edgeSource = new AnimationFrameSource();
             _allResults.CurrentResult.GetTimeIncrementAnimationData(part, fieldData, scale,
-                                                                    out modelResultData, out modelEdgesResultData);
+                                                                    out modelResultData, out modelEdgesResultData,
+                                                                    source, edgeSource);
             //
             vtkMaxActorData data = GetVtkData(modelResultData, modelEdgesResultData);
+            data.FrameSource = source;
+            if (modelEdgesResultData != null) data.EdgeFrameSource = edgeSource;
             SetVolumeGridData(data, _allResults.CurrentResult.Mesh, part);
             data.Name = part.Name;
             GetPartColor(part, ref data.Color, ref data.BackfaceColor);
