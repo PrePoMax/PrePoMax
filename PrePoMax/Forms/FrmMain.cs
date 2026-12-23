@@ -292,6 +292,7 @@ namespace PrePoMax
             try
             {
                 InitializeComponent();
+                SetOutputHeightToDpi();
                 ScaleToolStripControlWidths();
                 SetStartToolStripSizes();
                 UserControls.FormDpiScaler.ScaleButtonImages(this);
@@ -1590,6 +1591,14 @@ namespace PrePoMax
                 if (control is ToolStrip toolStrip) toolStrips.Add(toolStrip);
             }
             return toolStrips;
+        }
+        private void SetOutputHeightToDpi()
+        {
+            float factor = DeviceDpi / 96F / (CurrentAutoScaleDimensions.Height / 15F);
+            if (factor == 1) return;
+            //
+            int height = (int)Math.Round(splitContainer2.Panel2.Height * factor);
+            splitContainer2.SplitterDistance = splitContainer2.Height - splitContainer2.SplitterWidth - height;
         }
         private void SetStartToolStripSizes()
         {
