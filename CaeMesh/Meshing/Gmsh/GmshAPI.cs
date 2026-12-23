@@ -7575,7 +7575,6 @@ namespace CaeMesh
             foreach (var face in _gmshData.PatchFaces)
             {
                 int id = face.FaceId;
-                if (face.IsCompared) continue;
                 if (!sweptSourceIds.Contains(id) || revolvedSourceIds.Contains(id) || wallSurfaceIds.Contains(id) ||
                     _freeMeshedSurfaceIds.Contains(id) || _tetrahedralSurfaceIds.Contains(id) ||
                     surfaceIdsWithInternalCurves.Contains(id) || !surfaceIdSurface.TryGetValue(id, out surface) ||
@@ -8287,16 +8286,7 @@ namespace CaeMesh
                 new HashSet<int>(_lensFallbackFaces.Values.Where(face => GmshLensMesher.IsThin(face, naturalCounts))
                                                           .Select(face => face.FaceId));
             // Only a plane face is laid with the rows along its arcs (GmshArcStrip), and its counts balanced for them
-            foreach (var face in submapped)
-            {
-                face.WithoutArcStrips = !GmshQuadSurface.IsPlane(face.FaceId);
-                // A rounded corner leaves room for the two rows inside its curve only with MinRoundedStripCount elements
-                // along it
-                if (face.GetBalancedArcStripRoundedEdgeIds().Any(edgeId => naturalCounts[edgeId] < MinRoundedStripCount))
-                    face.WithoutArcStrips = true;
-                // A face whose turns were found by search takes the counts the others carry, which leave its rows no room
-                if (face.HasSearchedTurns) face.WithoutArcStrips = true;
-            }
+            foreach (var face in submapped) SetArcStrips(face, naturalCounts);
             foreach (var face in submapped.Where(face => face.NeedsArcStrips && face.WithoutArcStrips).ToArray())
             {
                 submapped.Remove(face);
@@ -8341,12 +8331,13 @@ namespace CaeMesh
             // until it keeps all that are left; the transfinite faces alone are balanced as without them
             Dictionary<int, int> edgeIdCount;
             Dictionary<int, int> sizedEdgeIdCounts;
-            List<TransfiniteSidePair> unbalanced;
-            List<TransfiniteSideTriple> unbalancedTriples;
+            List<TransfiniteSidePair> unbalanced = null;
+            List<TransfiniteSideTriple> unbalancedTriples = null;
             MirrorCountRows mirrorRows = null;
             List<SubmapFace> searchedFaces = submapped.Where(face => face.HasSearchedTurns).ToList();
             submapped = submapped.Except(searchedFaces).ToList();
             Dictionary<int, int> heldCounts = null;
+            HashSet<int> curvedHeldEdgeIds = new HashSet<int>();
             HashSet<int> userPinnedEdgeIds = null;
             List<SubmapFace> allBeforeLeavingOut = null;
             List<SubmapFace> leaveOutCandidates = null;
@@ -8387,6 +8378,7 @@ namespace CaeMesh
                         if (pinnedEdgeIds.Contains(edgeId)) continue;
                         if (!edgeIdCount.TryGetValue(edgeId, out heldCount)) heldCount = naturalCounts[edgeId];
                         heldCounts[edgeId] = heldCount;
+                        curvedHeldEdgeIds.Add(edgeId);
                         pinnedEdgeIds.Add(edgeId);
                     }
                     // A tiny trim seam is already much shorter than the local pitch. Do not let
@@ -8447,6 +8439,7 @@ namespace CaeMesh
                                 }
                             }
                             heldCounts[id] = 1;
+                            curvedHeldEdgeIds.Add(id);
                             pinnedEdgeIds.Add(id);
                         }
                     }
@@ -8498,15 +8491,17 @@ namespace CaeMesh
                         Gmsh.Model.OCC.Synchronize();
                         foreach (var target in group.GetPartialTargets(rim, edgeIdCount, getEdgeLength))
                             naturalCounts[target.Key] = freeCounts[target.Key] = target.Value;
+                        foreach (SubmapFace region in group.MappedRegions) SetArcStrips(region, naturalCounts);
                         groups.Add(group);
                     }
                     if (groups.Count == 0) return false;
                     settledCounts = edgeIdCount;
                     settledMirrorRows = mirrorRows;
                     settledPins = pinnedEdgeIds;
-                    // A transition strip is laid between sides held at different numbers of elements
+                    // A transition strip is laid between sides held at different numbers of elements, and what is held
+                    // for the curved faces stays held
                     heldCounts = transitionStripFaces.SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids))
-                                                     .Distinct().Where(edgeIdCount.ContainsKey)
+                                                     .Concat(curvedHeldEdgeIds).Distinct().Where(edgeIdCount.ContainsKey)
                                                      .ToDictionary(id => id, id => edgeIdCount[id]);
                     pinnedEdgeIds = new HashSet<int>((userPinnedEdgeIds ?? pinnedEdgeIds).Concat(heldCounts.Keys));
                     SaveSettledLayout();
@@ -8553,8 +8548,8 @@ namespace CaeMesh
                     foreach (var entry in settledRims) entry.Key.BalancedRim = entry.Value;
                     _shellBends.Clear();
                     foreach (var entry in settledBends) _shellBends.Add(entry.Key, entry.Value);
-                    unbalanced.Clear();
-                    unbalancedTriples.Clear();
+                    unbalanced = new List<TransfiniteSidePair>();
+                    unbalancedTriples = new List<TransfiniteSideTriple>();
                     foreach (GmshPatchRegions group in partialTrial)
                     {
                         LeavePartial(group);
@@ -8573,6 +8568,11 @@ namespace CaeMesh
                 }
                 group.Remove();
             }
+            bool IsTrialGridKept(SubmapFace face, Dictionary<int, int> counts)
+            {
+                if (!IsSubmapGridKept(face, counts, trialEdgeIds)) return false;
+                return !face.HasSearchedTurns || GetSearchedGridReason(face, false) == null;
+            }
             bool IsPartialTrialKept()
             {
                 foreach (var entry in settledCounts)
@@ -8587,8 +8587,7 @@ namespace CaeMesh
                 return regions.All(region => IsSubmapGridKept(region, edgeIdCount, trialEdgeIds)) &&
                        submapped.Except(regions).Where(face => face.AllEdgeIds.Any(id =>
                            settledCounts.TryGetValue(id, out int count) && edgeIdCount[id] != count)).ToList().All(face =>
-                               IsSubmapGridKept(face, edgeIdCount, trialEdgeIds) ||
-                               !IsSubmapGridKept(face, settledCounts, trialEdgeIds));
+                               IsTrialGridKept(face, edgeIdCount) || !IsTrialGridKept(face, settledCounts));
             }
             while (true)
             {
@@ -8960,26 +8959,38 @@ namespace CaeMesh
                 foreach (var group in _patchRegions)
                     group.MatchSharedDivisions(edgeIdCount, targetCounts, getEdgeLength, _gradingMaxSize, ref balancePins);
                 List<SubmapSeparation> unbalancedSeparations;
-                unbalanced = TransfiniteEdgeCountBalancer.Balance(edgeIdCount, targetCounts, balancePins, allPairs,
-                                                                  triples, separations, out unbalancedTriples,
-                                                                  out unbalancedSeparations, freeFaceEdgeIds,
-                                                                  sizedEdgeIdCounts, maxSizeCounts, edgeIdMultiples, evenSides,
-                                                                  caps.Where(face => face.HasRim).Select(face => face.RimEdgeIds)
-                                                                      .ToList(),
-                                                                  CapFace.MinNumberOfElementsRound,
-                                                                  lenses.Select(face => face.AllEdgeIds).ToList(),
-                                                                  lenses.SelectMany(face => face.SideEdgeIds).ToList(),
-                                                                  LensFace.MinNumberOfElementsPerSide,
-                                                                  lenses.Where(face => thinLensFaceIds.Contains(face.FaceId))
-                                                                        .Select(face => face.SideEdgeIds)
-                                                                        .Concat(GetFacingHoleEdgeIds(submapped)).ToList(),
-                                                                  lenses.Where(face => face.NumberOfSides != 2)
-                                                                        .Select(face => face.AllEdgeIds).ToList(),
-                                                                  LensFace.MinNumberOfElementsInLoop, mirrorRows,
-                                                                  GetRoundHoleEdgeIds(submapped),
-                                                                  GetRoundHoleEdgeIds(submapped.Where(face =>
-                                                                      raisedRoundHoleFaceIds.Contains(face.FaceId))),
-                                                                  curvedMinimumCounts);
+                try
+                {
+                    unbalanced = TransfiniteEdgeCountBalancer.Balance(
+                        edgeIdCount, targetCounts, balancePins, allPairs,
+                        triples, separations, out unbalancedTriples,
+                        out unbalancedSeparations, freeFaceEdgeIds,
+                        sizedEdgeIdCounts, maxSizeCounts, edgeIdMultiples, evenSides,
+                        caps.Where(face => face.HasRim).Select(face => face.RimEdgeIds)
+                            .ToList(),
+                        CapFace.MinNumberOfElementsRound,
+                        lenses.Select(face => face.AllEdgeIds).ToList(),
+                        lenses.SelectMany(face => face.SideEdgeIds).ToList(),
+                        LensFace.MinNumberOfElementsPerSide,
+                        lenses.Where(face => thinLensFaceIds.Contains(face.FaceId))
+                              .Select(face => face.SideEdgeIds)
+                              .Concat(GetFacingHoleEdgeIds(submapped)).ToList(),
+                        lenses.Where(face => face.NumberOfSides != 2)
+                              .Select(face => face.AllEdgeIds).ToList(),
+                        LensFace.MinNumberOfElementsInLoop, mirrorRows,
+                        GetRoundHoleEdgeIds(submapped),
+                        GetRoundHoleEdgeIds(submapped.Where(face =>
+                            raisedRoundHoleFaceIds.Contains(face.FaceId))),
+                        curvedMinimumCounts);
+                }
+                catch (CaeException) when (partialTrial != null)
+                {
+                    // The counts settled without the partial layouts stand, and no more time is spent on others
+                    numOfPartialTrials = maxNumOfPartialTrials;
+                    EndPartialTrial(false);
+                    TryPartialLayouts();
+                    break;
+                }
                 //
                 Dictionary<SubmapFace, string> dropped = new Dictionary<SubmapFace, string>();
                 SubmapFace unbalancedFace;
@@ -9325,7 +9336,8 @@ namespace CaeMesh
                 {
                     // A face whose rows the balanced counts do not lay, as a rounded corner too tight for them, joins one more
                     // balance without them (GmshArcStrip), which the counts made for them would otherwise be laid on
-                    List<SubmapFace> refusedStripFaces = submapped.Where(face => face.HasBalancedArcStrip &&
+                    List<SubmapFace> refusedStripFaces = submapped.Where(face =>
+                        (face.HasBalancedArcStrip || face.NeedsArcStrips) &&
                         !IsSubmapGridKept(face, edgeIdCount, trialEdgeIds)).ToList();
                     if (refusedStripFaces.Count > 0)
                     {
@@ -10192,6 +10204,17 @@ namespace CaeMesh
             if (reason != null) return false;
             MeshTrialEdges(lensCounts, trialEdgeIds);
             return GmshLensMesher.Evaluate(face, out minScaledJacobian, out longestEdgeLength, out reason);
+        }
+        /// <summary>
+        /// Whether the grid of the face takes the two rows along its arcs (GmshArcStrip): not on a curved face, not at a
+        /// rounded corner with fewer than MinRoundedStripCount elements, which leave the rows no room inside its curve,
+        /// and not where the turns were found by search, as such a face takes the counts the others carry.
+        /// </summary>
+        private static void SetArcStrips(SubmapFace face, Dictionary<int, int> naturalCounts)
+        {
+            face.WithoutArcStrips = !GmshQuadSurface.IsPlane(face.FaceId) || face.HasSearchedTurns;
+            if (face.GetBalancedArcStripRoundedEdgeIds().Any(edgeId => naturalCounts[edgeId] < MinRoundedStripCount))
+                face.WithoutArcStrips = true;
         }
         /// <summary>
         /// Whether the submapped grid of the face is kept on the given counts of its edges, which are meshed again with

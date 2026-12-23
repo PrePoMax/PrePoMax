@@ -229,8 +229,8 @@ namespace CaeMesh
             return submapFaces.ToArray();
         }
         /// <summary>
-        /// Of the given faces of the part, which neither a grid nor patches were found for, those the angles tell a grid
-        /// for that turns on an arc two rows follow (SubmapFace.GetArcStrips) and whose sizes are within
+        /// Of the given plane faces of the part, which neither a grid nor patches were found for, those the angles tell a
+        /// grid for that turns on an arc two rows follow (SubmapFace.GetArcStrips) and whose sizes are within
         /// MaxStripSizeRatio, which DetectFace left out by MaxSearchedSizeRatio.
         /// </summary>
         public static SubmapFace[] DetectByArcStrips(FeMesh mesh, BasePart part, IEnumerable<int> faceIds,
@@ -244,6 +244,8 @@ namespace CaeMesh
             List<SubmapFace> submapFaces = new List<SubmapFace>();
             foreach (var faceId in faceIds)
             {
+                if (vis.FaceTypes == null || faceId >= vis.FaceTypes.Length ||
+                    vis.FaceTypes[faceId] != GeomFaceType.Plane) continue;
                 SubmapFace submapFace = DetectFaceByAngles(mesh, vis, faceId, transfiniteAngleDeg, edgeIdVertexIds, true);
                 if (submapFace == null || submapFace.GetArcStrips().Count == 0) continue;
                 if (!IsGridEven(mesh, vis, submapFace, MaxStripSizeRatio)) continue;

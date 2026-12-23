@@ -5721,7 +5721,7 @@ namespace CaeMesh
                                                       (faceTopologyIds == null ||
                                                        faceTopologyIds.Contains(GmshTopologyId(i, part.PartId))))
                                           .ToArray();
-                foreach (var face in PatchFaceDetector.Detect(this, part, faceIds))
+                foreach (var face in PatchFaceDetector.Detect(this, part, faceIds, windowTolerance.HasValue))
                 {
                     int id = GmshTopologyId(face.FaceId, part.PartId);
                     patchFaces.Add(face.WithIds(id, edgeId => GmshTopologyId(edgeId, part.PartId)));

@@ -413,6 +413,14 @@ namespace CaeMesh
             innerUv = null;
             innerXyz = null;
             middleNodes = null;
+            if (face.NeedsArcStrips)
+            {
+                loopTags = null;
+                loopXyz = null;
+                loopUv = null;
+                reason = "the rows along its arc cannot be laid";
+                return false;
+            }
             bool placed = TryPlaceHoles(face, out var tags, out var xyz, out var uv, out _, out int[][] holeOffsets, out reason);
             loopTags = tags;
             loopXyz = xyz;

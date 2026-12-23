@@ -28,7 +28,7 @@ namespace CaeMesh
 
 
         // Methods
-        public static PatchFace[] Detect(FeMesh mesh, BasePart part, IEnumerable<int> faceIds)
+        public static PatchFace[] Detect(FeMesh mesh, BasePart part, IEnumerable<int> faceIds, bool compared = true)
         {
             VisualizationData vis = part.Visualization;
             if (vis == null || vis.FaceCount == 0 || vis.FaceEdgeIds == null || vis.CellIdsByFace == null ||
@@ -38,7 +38,7 @@ namespace CaeMesh
             List<PatchFace> patchFaces = new List<PatchFace>();
             foreach (var faceId in faceIds)
             {
-                PatchFace patchFace = DetectFace(mesh, vis, faceId, edgeIdVertexIds);
+                PatchFace patchFace = DetectFace(mesh, vis, faceId, edgeIdVertexIds, false, compared);
                 if (patchFace != null) patchFaces.Add(patchFace);
             }
             return patchFaces.ToArray();
@@ -51,7 +51,8 @@ namespace CaeMesh
             return face != null && face.GetBoundaryCountReason(e => e) == null ? face : null;
         }
         private static PatchFace DetectFace(FeMesh mesh, VisualizationData vis, int faceId,
-                                            Dictionary<int, int[]> edgeIdVertexIds, bool shoulders = false)
+                                            Dictionary<int, int[]> edgeIdVertexIds, bool shoulders = false,
+                                            bool compared = false)
         {
             if (faceId >= vis.FaceTypes.Length) return null;
             if (vis.FaceEdgeIds[faceId] == null || faceId >= vis.CellIdsByFace.Length) return null;
@@ -69,7 +70,7 @@ namespace CaeMesh
             if (loops == null) return null;
             bool developable = vis.FaceTypes[faceId] == GeomFaceType.Cylinder || vis.FaceTypes[faceId] == GeomFaceType.Cone;
             PatchPlan plan = shoulders ? PatchPartition.SplitShoulders(loops, chart, mirrored, developable) :
-                                         PatchPartition.Partition(loops);
+                                         PatchPartition.Partition(loops, compared || charted);
             // A face its own lattice covers without a cut is left to the detectors of such faces
             if (plan == null || plan.Cuts.Length == 0) return null;
             int[] edgeImages = plan.MirrorLine != null ? GetEdgeImages(loops, plan.MirrorLine) : null;

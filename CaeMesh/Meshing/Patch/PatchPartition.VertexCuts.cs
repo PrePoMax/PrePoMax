@@ -18,6 +18,7 @@ namespace CaeMesh
         // The nearest point of a wall this near to one of its ends is the end
         private const double MinLandingShare = 0.05;
         private readonly HashSet<PatchCut> _vertexCuts = new HashSet<PatchCut>();
+        private readonly bool _withVertexCuts;
 
 
         // Methods

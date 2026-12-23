@@ -117,9 +117,10 @@ namespace CaeMesh
 
 
         // Constructors
-        private PatchPartition(double[][][][] loops)
+        private PatchPartition(double[][][][] loops, bool withVertexCuts = true)
         {
             _loops = loops;
+            _withVertexCuts = withVertexCuts;
             _solutions = new Dictionary<string, PatchSolution>();
             _solving = new HashSet<string>();
             _evaluations = new Dictionary<string, PatchEvaluation>();
@@ -129,9 +130,10 @@ namespace CaeMesh
         // Methods
         /// <summary>
         /// The best plan for the face of the loops, each a list of the polylines of its edges in the plane of the face,
-        /// the outer loop first and counterclockwise, the holes clockwise; null when no plan covers the face.
+        /// the outer loop first and counterclockwise, the holes clockwise; null when no plan covers the face. Without
+        /// compared a plan that must be compared with the free mesh gives way to the best one without vertex cuts.
         /// </summary>
-        public static PatchPlan Partition(double[][][][] loops)
+        public static PatchPlan Partition(double[][][][] loops, bool compared)
         {
             if (loops.Length == 0 || loops.Sum(loop => loop.Length) > MaxNumOfLoopEdges) return null;
             foreach (var loop in loops)
@@ -145,12 +147,17 @@ namespace CaeMesh
             // A face is asked about more than once - for its mesh type, as a shell face and as a sweep source - and
             // its plan depends on its loops alone
             string key = GetLoopsKey(loops);
+            PatchPlan plan = GetPlan(key, loops, true);
+            return plan != null && plan.IsCompared && !compared ? GetPlan('W' + key, loops, false) : plan;
+        }
+        private static PatchPlan GetPlan(string key, double[][][][] loops, bool withVertexCuts)
+        {
             PatchPlan known;
             lock (_knownPlans)
             {
                 if (_knownPlans.TryGetValue(key, out known)) return known;
             }
-            PatchPartition partition = new PatchPartition(loops);
+            PatchPartition partition = new PatchPartition(loops, withVertexCuts);
             PatchPlan plan = partition.Run();
             lock (_knownPlans)
             {
@@ -768,6 +775,7 @@ namespace CaeMesh
             AddTangentNormals(graph, region, add);
             foreach (var neck in necks)
                 if (neck.Count == 1) add(neck);
+            if (!_withVertexCuts) return moves;
             int numOfMoves = moves.Count;
             maxNumOfMoves = numOfMoves + MaxNumOfVertexCuts;
             AddVertexCuts(graph, region, add);
