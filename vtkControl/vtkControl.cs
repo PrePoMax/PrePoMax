@@ -2855,8 +2855,6 @@ namespace vtkControl
         {
             UpdateNativeScalarFormatting();
             vtkMaxActor actor;
-            // Legend
-            SetScalarBarWidgetVisibility(false);
             //
             vtkMaxTextWithArrowWidget minValueWidget;
             vtkMaxTextWithArrowWidget maxValueWidget;
@@ -2865,9 +2863,6 @@ namespace vtkControl
             //
             if (minValueWidget != null && minValueWidget.GetVisibility() == 0) minValueWidget = null;
             if (maxValueWidget != null && maxValueWidget.GetVisibility() == 0) maxValueWidget = null;
-            //
-            if (minValueWidget != null) minValueWidget.VisibilityOff();
-            if (maxValueWidget != null) maxValueWidget.VisibilityOff();
             //
             vtkMaxExtreemeNode minNode = null;
             vtkMaxExtreemeNode maxNode = null;
@@ -2906,11 +2901,12 @@ namespace vtkControl
             bool showMinMaxWidgets = minNode != null && maxNode != null;
             if (!showMinMaxWidgets)
             {
-                if (!_keepScalarBarVisible)
-                    return;
-                else if (fallbackMinNode == null || fallbackMaxNode == null)
+                if (minValueWidget != null) minValueWidget.VisibilityOff();
+                if (maxValueWidget != null) maxValueWidget.VisibilityOff();
+                //
+                if (!_keepScalarBarVisible || fallbackMinNode == null || fallbackMaxNode == null)
                 {
-                    SetScalarBarWidgetVisibility(true);
+                    SetScalarBarWidgetVisibility(_keepScalarBarVisible);
                     return;
                 }
                 //
