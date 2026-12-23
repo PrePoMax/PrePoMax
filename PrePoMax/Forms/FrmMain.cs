@@ -295,6 +295,8 @@ namespace PrePoMax
                 SetOutputHeightToLines(5);
                 ScaleToolStripControlWidths();
                 SetStartToolStripSizes();
+                UserControls.SvgIcons.Register(Properties.Resources.ResourceManager, typeof(FrmMain).Assembly);
+                ApplySvgIcons();
                 UserControls.FormDpiScaler.ScaleButtonImages(this);
             }
             finally
@@ -1651,6 +1653,11 @@ namespace PrePoMax
                 if (entry.Key != tscbResultNames) entry.Key.Width = (int)Math.Round(entry.Value * factor);
             }
             toolStripContainer1.TopToolStripPanel.ResumeLayout(true);
+            ApplySvgIcons();
+        }
+        private void ApplySvgIcons()
+        {
+            foreach (ToolStrip toolStrip in GetMainToolStrips()) UserControls.SvgIcons.Apply(toolStrip);
         }
         private void ScaleAndPlaceToolStripsToDpi()
         {

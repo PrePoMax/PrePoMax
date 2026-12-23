@@ -30,6 +30,10 @@
     <PackageReference Include="FastColoredTextBox.NET10" Version="2.16.26.9180" />
     <PackageReference Include="pythonnet" Version="3.1.0" />
   </ItemGroup>
+  <!-- An icon drawn as SVG is embedded under the name of its image in the resources; UserControls.SvgIcons draws it -->
+  <ItemGroup>
+    <EmbeddedResource Include="Icons\**\*.svg" LogicalName="SvgIcon.%(Filename).svg" />
+  </ItemGroup>
   <!-- Markdig is used only by Build\PythonApiHelp.targets; it is downloaded, not referenced, so its dependencies stay out -->
   <ItemGroup>
     <PackageDownload Include="Markdig" Version="[1.3.2]" />
