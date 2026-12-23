@@ -534,8 +534,15 @@ namespace CaeMesh
             {
                 _evaluationsAtStart = _evaluations.Count;
                 PatchSolution solution = SolveByLevels(graph, regions[0], MaxDepth);
-                if (solution == null) return null;
-                cuts = solution.Cuts;
+                foreach (var line in PatchSymmetry.FindLines(_loops).Take(2))
+                {
+                    cuts = GetCutsAcross(graph, regions[0], line, solution);
+                    if (cuts == null) continue;
+                    mirrorLine = line;
+                    break;
+                }
+                if (cuts == null && solution == null) return null;
+                if (cuts == null) cuts = solution.Cuts;
             }
             //
             return GetPlan(cuts, mirrorLine);
@@ -576,10 +583,7 @@ namespace CaeMesh
             List<PatchCut> halfCuts = new List<PatchCut>();
             foreach (var region in halves.GetRegions())
             {
-                double[][] points = GetClosedPolyline(region.Outer);
-                double x = points.Average(point => point[0]) - line[0][0];
-                double y = points.Average(point => point[1]) - line[0][1];
-                if (line[1][0] * y - line[1][1] * x < 0) continue;
+                if (!IsOnFirstSide(region, line)) continue;
                 PatchSolution solution = SolveByLevels(halves, region, MaxDepth - 1);
                 if (solution == null) return null;
                 halfCuts.AddRange(solution.Cuts);
@@ -595,6 +599,13 @@ namespace CaeMesh
             if (cuts.Any(cut => !check.AddCut(cut))) return null;
             if (check.GetRegions().Any(region => Evaluate(region) == null)) return null;
             return cuts;
+        }
+        private static bool IsOnFirstSide(PatchRegion region, double[][] line)
+        {
+            double[][] points = GetClosedPolyline(region.Outer);
+            double x = points.Average(point => point[0]) - line[0][0];
+            double y = points.Average(point => point[1]) - line[0][1];
+            return line[1][0] * y - line[1][1] * x >= 0;
         }
         private bool IsOverBudget
         {

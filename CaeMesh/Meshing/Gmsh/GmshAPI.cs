@@ -1311,6 +1311,15 @@ namespace CaeMesh
             {
                 foreach (PatchFace face in _patchFaces.Where(face => face.IsCompared))
                     ComparePatchesWithFreeMesh(face.FaceId, shellGmsh.BoundaryLayer, structuredSurfaceIds);
+                // The nodes of the edges still lie as the counts were balanced; a patched face moves them later
+                if (_mirrorPlanes.Count > 0)
+                {
+                    foreach (var entry in GmshMirrorNodes.CopyMeshes(_mirrorPlanes, true))
+                    {
+                        if (structuredSurfaceIds.Contains(entry.Value)) structuredSurfaceIds.Add(entry.Key);
+                        else structuredSurfaceIds.Remove(entry.Key);
+                    }
+                }
             }
             // The mapping faces have gone after the join. Work on the surviving parent and
             // keep the endpoints of its projected cuts on their original normals.
@@ -1350,6 +1359,7 @@ namespace CaeMesh
                         " kept " + strips + (strips == 1 ? " mapped strip" : " mapped strips") + " within its free mesh."));
                 }
             }
+            if (recombine && _mirrorPlanes.Count > 0) GmshMirrorNodes.CopyMeshes(_mirrorPlanes, true);
             MirrorSurfaceNodes(null);
         }
         // A densely cut round rim carries the same short-arc constraints as a large internal window.
@@ -8433,7 +8443,7 @@ namespace CaeMesh
                 if (partialTrials == null)
                 {
                     partialTrials = new List<List<GmshPatchRegions>>();
-                    if (partialRegions.Count == 0 || fullQuad || _mirrorPlanes.Count > 0) return false;
+                    if (partialRegions.Count == 0 || fullQuad) return false;
                     HashSet<int> mappedFaceIds = new HashSet<int>(submapped.Concat(searchedFaces).Select(face => face.FaceId)
                         .Concat(faces.Select(face => face.FaceId)).Concat(rings.Select(face => face.FaceId))
                         .Concat(tubes.Select(face => face.FaceId)).Concat(caps.Select(face => face.FaceId))
@@ -8445,7 +8455,8 @@ namespace CaeMesh
                         int id = regions[0].FaceId;
                         if (mappedFaceIds.Contains(id) || !freeFaceLoopEdgeIds.TryGetValue(id, out int[] rim)) continue;
                         GmshPatchRegions group = GmshPatchRegions.Create(id, regions, submapped, edge =>
-                            !IsFixedEdgeCount(edge) && !_sizedEdgeIdNumElements.ContainsKey(edge) && !gradedEnds.Contains(edge));
+                            !IsFixedEdgeCount(edge) && !_sizedEdgeIdNumElements.ContainsKey(edge) && !gradedEnds.Contains(edge) &&
+                            _mirrorPlanes.All(plane => !plane.Splits.IsSplit(edge)));
                         if (group == null) continue;
                         Gmsh.Model.OCC.Synchronize();
                         foreach (var target in group.GetPartialTargets(rim, edgeIdCount, getEdgeLength))
@@ -8523,6 +8534,9 @@ namespace CaeMesh
                 {
                     int count = edgeIdCount[entry.Key];
                     if (Math.Abs(count - entry.Value) > Math.Max(1, entry.Value * MaxPartialCountChange)) return false;
+                    if (_mirrorPlanes.Any(plane => plane.PieceIdImageId.TryGetValue(entry.Key, out int image) &&
+                                                   settledCounts.TryGetValue(image, out int imageCount) &&
+                                                   imageCount == entry.Value && edgeIdCount[image] != count)) return false;
                 }
                 return partialTrial.SelectMany(group => group.MappedRegions)
                                    .All(region => IsSubmapGridKept(region, edgeIdCount, trialEdgeIds));

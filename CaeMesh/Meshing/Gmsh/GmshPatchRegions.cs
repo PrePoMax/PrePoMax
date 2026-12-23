@@ -114,7 +114,7 @@ namespace CaeMesh
             foreach (var chain in splits.GroupBy(split => split.Edge))
             {
                 Gmsh.Model.GetAdjacencies(1, chain.Key, out int[] adjacent, out _);
-                if (adjacent.Length == 2) group._sharedEdges.Add(chain.Key);
+                if (adjacent.Length > 1) group._sharedEdges.Add(chain.Key);
                 int[] ends = chain.First().Endpoints;
                 int a = ends[0];
                 double start = 0;
@@ -340,7 +340,7 @@ namespace CaeMesh
                 string type = Gmsh.Model.GetType(1, edge);
                 Gmsh.Model.GetAdjacencies(1, edge, out int[] faces, out int[] endpoints);
                 if (!faces.Contains(parent)) return false;
-                if (faces.Length != 1 && (faces.Length != 2 || type != "Line" && !given)) return false;
+                if (faces.Length != 1 && !given && (faces.Length != 2 || type != "Line")) return false;
                 if (type == "Circle" && endpoints.Length == 1) endpoints = new[] { endpoints[0], endpoints[0] };
                 if (endpoints.Length != 2) return false;
                 if (given)
@@ -691,13 +691,16 @@ namespace CaeMesh
             Tuple<int, int>[] edges = OwnEdgeIds.Select(id => Tuple.Create(1, id)).ToArray();
             Gmsh.Model.Mesh.Clear(faces);
             Gmsh.Model.RemoveEntities(faces, false);
+            Gmsh.Model.OCC.Remove(faces);
             Gmsh.Model.Mesh.Clear(edges);
             Gmsh.Model.RemoveEntities(edges, false);
+            Gmsh.Model.OCC.Remove(edges);
             if (_cutPoints.Count > 0)
             {
                 Tuple<int, int>[] points = _cutPoints.Select(id => Tuple.Create(0, id)).ToArray();
                 Gmsh.Model.Mesh.Clear(points);
                 Gmsh.Model.RemoveEntities(points, false);
+                Gmsh.Model.OCC.Remove(points);
             }
         }
         private static bool ValidDivisions(SubmapFace face, Dictionary<int, int> counts)

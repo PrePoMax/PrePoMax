@@ -35,7 +35,8 @@ namespace CaeMesh
         // Methods                                                                                                      
         /// <summary>
         /// The cuts that leave the largest share of a face to patches, the regions with an evaluation, and the rest of it,
-        /// the regions without one, to the free mesh; null when that share is less than MinPartialShare.
+        /// the regions without one, to the free mesh; null when that share is less than MinPartialShare. A face that is its
+        /// own mirror image is split along its mirror line first, and the cuts of one half are mirrored onto the other.
         /// </summary>
         public static PatchPlan PartitionPartly(double[][][][] loops)
         {
@@ -50,29 +51,57 @@ namespace CaeMesh
             List<PatchRegion> regions = graph.GetRegions();
             if (regions.Count != 1 || regions[0].Holes.Count != _loops.Length - 1) return null;
             double area = regions[0].Area;
+            foreach (double[][] line in PatchSymmetry.FindLines(_loops).Take(2))
+            {
+                PatchPlan plan = GetPartialPlan(graph.Clone(), GetSymmetricCutsPartly(graph, line, area), area, line);
+                if (plan != null) return plan;
+            }
+            PartialSolution best = SolvePartlyByLevels(graph, regions[0], area);
+            return best.Mapped >= MinPartialShare * area ? GetPartialPlan(graph, best.Cuts, area, null) : null;
+        }
+        private List<PatchCut> GetSymmetricCutsPartly(PatchGraph graph, double[][] line, double area)
+        {
+            List<PatchCut> cuts = PatchSymmetry.GetCuts(graph, _loops, line);
+            PatchGraph halves = graph.Clone();
+            if (cuts.Count == 0 || cuts.Any(cut => !halves.AddCut(cut))) return null;
+            foreach (PatchRegion region in halves.GetRegions().Where(region => IsOnFirstSide(region, line)))
+            {
+                foreach (PatchCut cut in SolvePartlyByLevels(halves, region, area).Cuts)
+                {
+                    PatchCut image = PatchSymmetry.Mirror(graph, _loops, line, cut);
+                    if (image == null) return null;
+                    cuts.Add(cut);
+                    cuts.Add(image);
+                }
+            }
+            return cuts;
+        }
+        private PartialSolution SolvePartlyByLevels(PatchGraph graph, PatchRegion region, double area)
+        {
             PartialSolution best = null;
             _partialEvaluationsAtStart = _evaluations.Count;
             for (int numOfLevels = 1; numOfLevels <= MaxPartialDepth && !IsPartialSearchOver; numOfLevels++)
             {
-                PartialSolution solution = SolvePartly(graph, regions[0], numOfLevels, area);
+                PartialSolution solution = SolvePartly(graph, region, numOfLevels, area);
                 if (best != null && !(solution.GetGain(area) > best.GetGain(area))) break;
                 best = solution;
                 // Another cut would not pay even if the patches covered the whole face
                 if (best.GetGain(area) >= 1 - PartialCutCost * (numOfLevels + 1)) break;
             }
-            if (best == null || !(best.Mapped >= MinPartialShare * area)) return null;
-            //
-            foreach (var cut in best.Cuts)
-            {
-                if (!graph.AddCut(cut)) return null;
-            }
+            return best;
+        }
+        private PatchPlan GetPartialPlan(PatchGraph graph, List<PatchCut> cuts, double area, double[][] mirrorLine)
+        {
+            if (cuts == null || cuts.Any(cut => !graph.AddCut(cut))) return null;
             PatchRegion[] finalRegions = graph.GetRegions().ToArray();
             PatchEvaluation[] evaluations = finalRegions.Select(region => region.Holes.Count > 0 ? null : Evaluate(region))
                                                         .ToArray();
             PatchEvaluation[] mapped = evaluations.Where(evaluation => evaluation != null).ToArray();
-            if (mapped.Length == 0) return null;
+            double mappedArea = Enumerable.Range(0, finalRegions.Length).Where(i => evaluations[i] != null)
+                                          .Sum(i => finalRegions[i].Area);
+            if (mapped.Length == 0 || !(mappedArea >= MinPartialShare * area)) return null;
             return new PatchPlan(graph, finalRegions, evaluations, mapped.Min(evaluation => evaluation.MinQuality),
-                                 mapped.Average(evaluation => evaluation.MeanQuality), null);
+                                 mapped.Average(evaluation => evaluation.MeanQuality), mirrorLine);
         }
         private PartialSolution SolvePartly(PatchGraph graph, PatchRegion region, int numOfLevels, double faceArea)
         {
