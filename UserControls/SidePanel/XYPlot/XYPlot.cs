@@ -184,6 +184,14 @@ namespace UserControls
             }
             return true;
         }
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            //
+            UpdateFonts();
+            UpdateCurveStyles();
+            zedGraph.Invalidate();
+        }
         private void Child_MouseEnter(object sender, EventArgs e)
         {
             UpdateCloseButtonVisibility();
@@ -489,7 +497,7 @@ namespace UserControls
         private void UpdateFont(FontSpec fontSpec)
         {
             fontSpec.Family = _fontFamily;
-            fontSpec.Size = _fontSize;
+            fontSpec.Size = _fontSize * DeviceDpi / 96F;
         }
         private string GetSingleLineName(string name)
         {
