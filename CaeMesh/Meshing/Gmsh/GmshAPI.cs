@@ -163,6 +163,11 @@ namespace CaeMesh
         /// </summary>
         private const int StripEndCount = 4;
         /// <summary>
+        /// The elements each side of a three-sided face asks for at least for its inner node to be kept off the elements at
+        /// its sides: with two on every inner line a side carries no fewer.
+        /// </summary>
+        private const int MinCountForInnerNode = 4;
+        /// <summary>
         /// The share of its number of elements an edge may gain or lose for the partial layout of a face left free.
         /// </summary>
         private const double MaxPartialCountChange = 0.5;
@@ -8580,6 +8585,9 @@ namespace CaeMesh
                         allPairs.Add(pair);
                     }
                 }
+                foreach (var triple in triples)
+                    triple.KeepsNodeInside = quadDominant && triple.Sides.All(side => side.Sum(edgeId => targetCounts[edgeId]) >=
+                                                                                      MinCountForInnerNode);
                 Dictionary<TransfiniteSidePair, RingFace> ringPairFaces = new Dictionary<TransfiniteSidePair, RingFace>();
                 foreach (var face in rings)
                 {

@@ -24,6 +24,11 @@ namespace CaeMesh
         // Variables
         public int FaceId;
         public int[][] Sides;
+        /// <summary>
+        /// Whether every inner line should carry two elements, where the other counts allow it, so that the inner node lies on
+        /// no element at a side.
+        /// </summary>
+        public bool KeepsNodeInside;
 
 
         // Constructors
