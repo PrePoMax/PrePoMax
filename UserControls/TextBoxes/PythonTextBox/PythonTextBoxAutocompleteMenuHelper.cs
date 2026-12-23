@@ -43,8 +43,8 @@ namespace UserControls
             menu.AllowTabKey = true;
             menu.AppearInterval = 600000;
             menu.Font = textBox.Font;
-            menu.MinimumSize = new Size(220, 0);
-            menu.MaximumSize = new Size(500, 180);
+            menu.MinimumSize = textBox.LogicalToDeviceUnits(new Size(220, 0));
+            menu.MaximumSize = textBox.LogicalToDeviceUnits(new Size(500, 180));
             menu.SelectedColor = SelectionBackColor;
             menu.HoveredColor = SelectionBackColor;
             menu.Items.SelectedColor = SelectionBackColor;

@@ -296,7 +296,8 @@ namespace PrePoMax.Forms
             // 
             // FrmEditCommands
             // 
-            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.None;
+            this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
+            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.CancelButton = this.btnCancel;
             this.ClientSize = new System.Drawing.Size(784, 461);
             this.Controls.Add(this.btnReorganize);

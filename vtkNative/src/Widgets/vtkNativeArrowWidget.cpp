@@ -31,7 +31,7 @@ namespace vtkn
         leader->InsertCellPoint(1);
         LeaderPolyData->SetLines(leader);
         vtkNew<vtkPolyDataMapper2D> leaderMapper;
-        SetPixelCenteredInput(leaderMapper, LeaderPolyData);
+        LeaderTransform = SetPixelCenteredInput(leaderMapper, LeaderPolyData);
         LeaderActor = vtkSmartPointer<vtkActor2D>::New();
         LeaderActor->SetMapper(leaderMapper);
         LeaderActor->GetProperty()->SetColor(0, 0, 0);
@@ -59,7 +59,7 @@ namespace vtkn
         HeadGlyph->SetSourceConnection(translatedArrow->GetOutputPort());
         HeadGlyph->SetInputData(HeadPolyData);
         HeadGlyph->SetScaleModeToDataScalingOff();
-        HeadGlyph->SetScaleFactor(20);
+        HeadGlyph->SetScaleFactor(HeadLength);
         HeadGlyph->Update();
         vtkNew<vtkPolyDataMapper2D> arrowMapper;
         arrowMapper->SetInputConnection(HeadGlyph->GetOutputPort());
@@ -259,8 +259,8 @@ namespace vtkn
             double displayAnchor[2];
             WorldToDisplay(WorldAnchorPoint, displayAnchor);
             int* windowSize = Renderer->GetSize();
-            double dx = -80;
-            double dy = 50;
+            double dx = ScaledPixels(-80);
+            double dy = ScaledPixels(50);
             if (displayAnchor[0] + dx + Size[0] > windowSize[0]) dx = -(Size[0] + dx);
             if (displayAnchor[1] + dy + Size[1] > windowSize[1]) dy = -(Size[1] + dy);
             // The placement is defined around the label center, the corner is the camera reference
@@ -271,6 +271,22 @@ namespace vtkn
             AnchorAlreadySet = true;
         }
         RecomputeLeader();
+    }
+
+    // The box is moved as the other widgets are, and its corner in the model follows it
+    void ArrowWidget::SetPixelScale(double pixelScale)
+    {
+        TextWidget::SetPixelScale(pixelScale);
+        if (Renderer == nullptr) return;
+        if (AnchorAlreadySet) SetWorldTopLeftFromPosition();
+        RecomputeLeader();
+    }
+
+    void ArrowWidget::ApplyPixelScale()
+    {
+        HeadGlyph->SetScaleFactor(ScaledPixels(HeadLength));
+        SetPixelCenteredLineWidth(LeaderTransform, LeaderActor->GetProperty(), ScaledLineWidth(1));
+        TextWidget::ApplyPixelScale();
     }
 
     void ArrowWidget::SetText(const std::string& text)

@@ -27,6 +27,7 @@ namespace UserControls
         protected int _preselectIndex;
         //
         protected int _numItems;
+        private bool _dpiChanged;
         protected int _maxTopLvHeight;
         protected int _minTopLvHeight;
         protected int _initialFormHeight;
@@ -78,24 +79,45 @@ namespace UserControls
         {
             if (Visible)
             {
-                // Set max list view height based on number of items
-                _maxTopLvHeight = 0;
-                foreach (ListViewItem item in lvTypes.Items) _maxTopLvHeight += item.Bounds.Height;
-                _minTopLvHeight = _maxTopLvHeight / lvTypes.Items.Count * 3;    // show at least three items
-                _maxTopLvHeight += 4;
-                _minTopLvHeight += 4;
-                _maxTopLvHeight = Math.Max(_maxTopLvHeight, lvTypes.Height);
-                //
-                _initialFormHeight = Height;
-                _initialTopGbHeight = gbType.Height;
-                _initialTopLvHeight = lvTypes.Height;
-                _initialBetweenHeight = gbProperties.Top - gbType.Bottom;
-                _initialBottomGbHeight = gbProperties.Height;
-                //
-                _numItems = lvTypes.Items.Count;
+                SetInitialHeights();
                 //
                 OnListViewTypeSelectedIndexChanged();
             }
+        }
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            _numItems = -1;
+            _dpiChanged = true;
+            //
+            base.OnDpiChanged(e);
+            //
+            if (Visible) SetInitialHeights();
+        }
+        private void SetInitialHeights()
+        {
+            // Set max list view height based on number of items
+            _maxTopLvHeight = 0;
+            foreach (ListViewItem item in lvTypes.Items) _maxTopLvHeight += item.Bounds.Height;
+            _minTopLvHeight = _maxTopLvHeight / lvTypes.Items.Count * 3;    // show at least three items
+            _maxTopLvHeight += LogicalToDeviceUnits(4);
+            _minTopLvHeight += LogicalToDeviceUnits(4);
+            // The rows of the list follow the font and the list the form, so a list that showed all its rows can lack a few pixels
+            int missingHeight = _maxTopLvHeight - lvTypes.Height;
+            if ((DeviceDpi != 96 || _dpiChanged) && missingHeight > 0 && missingHeight <= LogicalToDeviceUnits(6))
+            {
+                gbType.Height += missingHeight;
+                gbProperties.Top += missingHeight;
+                gbProperties.Height -= missingHeight;
+            }
+            _maxTopLvHeight = Math.Max(_maxTopLvHeight, lvTypes.Height);
+            //
+            _initialFormHeight = Height;
+            _initialTopGbHeight = gbType.Height;
+            _initialTopLvHeight = lvTypes.Height;
+            _initialBetweenHeight = gbProperties.Top - gbType.Bottom;
+            _initialBottomGbHeight = gbProperties.Height;
+            //
+            _numItems = lvTypes.Items.Count;
         }
         private void lvTypes_SelectedIndexChanged(object sender, EventArgs e)
         {

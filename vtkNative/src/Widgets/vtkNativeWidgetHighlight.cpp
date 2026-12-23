@@ -1,5 +1,6 @@
 // PrePoMax - Copyright (C) 2016-2026 Matej Borovinsek
 #include "vtkNativeWidgetHighlight.h"
+#include "vtkNativePixelLines.h"
 
 #include <vtkCellArray.h>
 #include <vtkNew.h>
@@ -101,7 +102,7 @@ namespace vtkn
         {
             CurrentCorners[i][0] = corners[i][0];
             CurrentCorners[i][1] = corners[i][1];
-            CornerPoints->SetPoint(i, corners[i][0], corners[i][1], 0);
+            CornerPoints->SetPoint(i, corners[i][0] + LineOffset, corners[i][1] + LineOffset, 0);
         }
         CornerPoints->Modified();
         BorderPolyData->Modified();
@@ -109,6 +110,17 @@ namespace vtkn
         FillActor->VisibilityOn();
         BorderActor->VisibilityOn();
         return true;
+    }
+
+    void WidgetHighlight::SetLineWidth(int lineWidth)
+    {
+        BorderActor->GetProperty()->SetLineWidth(static_cast<float>(lineWidth));
+        LineOffset = GetPixelLineOffset(lineWidth);
+        for (int i = 0; i < NumOfCorners; i++)
+            CornerPoints->SetPoint(i, CurrentCorners[i][0] + LineOffset, CurrentCorners[i][1] + LineOffset, 0);
+        CornerPoints->Modified();
+        BorderPolyData->Modified();
+        FillPolyData->Modified();
     }
 
     void WidgetHighlight::BringToFront(vtkRenderer* renderer)

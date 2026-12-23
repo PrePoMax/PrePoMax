@@ -46,6 +46,7 @@ namespace PrePoMax.Forms
         public FrmParametersEditor(Controller controller)
         {
             InitializeComponent();
+            UserControls.FormDpiScaler.Attach(this);
             //
             dgvData.EnableDragAndDropRows();
             _controller = controller;
@@ -209,11 +210,11 @@ namespace PrePoMax.Forms
                 if (column.Index == _descriptionColumnIndex)
                 {
                     column.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-                    column.MinimumWidth = 150;
+                    column.MinimumWidth = LogicalToDeviceUnits(150);
                 }
-                else if (column.Index == _nameColumnIndex) column.Width = 75;
-                else if (column.Index == _equationColumnIndex) column.Width = 200;
-                else column.Width = 150;
+                else if (column.Index == _nameColumnIndex) column.Width = LogicalToDeviceUnits(75);
+                else if (column.Index == _equationColumnIndex) column.Width = LogicalToDeviceUnits(200);
+                else column.Width = LogicalToDeviceUnits(150);
                 //
                 column.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
                 column.HeaderCell.Style.Alignment = DataGridViewContentAlignment.BottomLeft;

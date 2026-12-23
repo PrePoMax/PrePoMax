@@ -354,7 +354,6 @@ namespace PrePoMax.Forms
             this.dgvData.Name = "dgvData";
             this.dgvData.PasteSplitsOnTabOnly = false;
             this.dgvData.ShowErrorMsg = true;
-            this.dgvData.ShowPlotMenu = false;
             this.dgvData.Size = new System.Drawing.Size(429, 251);
             this.dgvData.StartPlotAtZero = false;
             this.dgvData.TabIndex = 0;
@@ -479,7 +478,8 @@ namespace PrePoMax.Forms
             // 
             // FrmMaterial
             // 
-            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.None;
+            this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
+            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.CancelButton = this.btnCancel;
             this.ClientSize = new System.Drawing.Size(474, 681);
             this.Controls.Add(this.btnPlot);

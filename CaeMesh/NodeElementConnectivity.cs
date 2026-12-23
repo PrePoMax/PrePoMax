@@ -23,6 +23,7 @@ namespace CaeMesh
 
 
         // Properties                                                                                                               
+        internal int RowCount { get { return _offsets.Length - 1; } }
         public ReadOnlySpan<int> this[int nodeId]
         {
             get
@@ -90,7 +91,7 @@ namespace CaeMesh
 
 
         // Methods                                                                                                                  
-        private int GetRow(int nodeId)
+        internal int GetRow(int nodeId)
         {
             if (_nodeRows == null) return nodeId - _firstNodeId;
             return _nodeRows.TryGetValue(nodeId, out int row) ? row : -1;

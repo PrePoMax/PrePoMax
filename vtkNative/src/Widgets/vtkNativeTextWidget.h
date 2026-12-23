@@ -46,9 +46,15 @@ namespace vtkn
         static std::string ToVtkText(std::string text);
 
     protected:
+        void ApplyPixelScale() override;
+
         vtkSmartPointer<vtkActor2D> TextActor;
         vtkSmartPointer<vtkCoordinate> TextActorCoordinate;
         vtkSmartPointer<vtkTextMapper> TextMapper;
+        // The padding in display pixels, and the padding and the text style as they were set, at 96 DPI
         int Padding = 0;
+        int UnscaledPadding = 0;
+        vtkn_text_style TextStyle = {};
+        bool HasTextStyle = false;
     };
 }

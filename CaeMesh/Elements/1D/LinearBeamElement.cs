@@ -97,6 +97,10 @@ namespace CaeMesh
         }
         public override double[] GetCG(Dictionary<int, FeNode> nodes, out double length)
         {
+            return GetCentroid(nodes, out length).Coor;
+        }
+        internal override FeNode GetCentroid(Dictionary<int, FeNode> nodes, out double length)
+        {
             return GeometryTools.BeamCG(nodes[NodeIds[0]], nodes[NodeIds[1]], out length);
         }
         // Integration

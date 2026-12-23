@@ -164,8 +164,7 @@ namespace CaeMesh
                                            FeNode n9, FeNode n10, FeNode n11, FeNode n12,
                                            FeNode n13)
         {
-            FeNode[] faceNodes = GetInterpolatedMidNodesOnPyramid(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13);
-            FeNode n14 = faceNodes[0];
+            FeNode n14 = GetInterpolatedMidNodesOnPyramid(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13);
             double vol = TetrahedronVolume(n1, n2, n3, n5, n6, n7, n14, n10, n11, n12);
             vol += TetrahedronVolume(n1, n3, n4, n5, n14, n8, n9, n10, n12, n13);
             return vol;
@@ -183,10 +182,8 @@ namespace CaeMesh
                                          FeNode n9, FeNode n10, FeNode n11, FeNode n12,
                                          FeNode n13, FeNode n14, FeNode n15)
         {
-            FeNode[] faceNodes = GetInterpolatedMidNodesOnWedge(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13, n14, n15);
-            FeNode n16 = faceNodes[0];
-            FeNode n17 = faceNodes[1];
-            FeNode n18 = faceNodes[2];
+            (FeNode n16, FeNode n17, FeNode n18) = GetInterpolatedMidNodesOnWedge(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10,
+                                                                                  n11, n12, n13, n14, n15);
             double vol = TetrahedronVolume(n2, n4, n5, n3, n16, n10, n14, n8, n18, n17);
             vol += TetrahedronVolume(n3, n6, n4, n5, n15, n12, n18, n17, n11, n10);
             vol += TetrahedronVolume(n3, n4, n1, n2, n18, n13, n9, n8, n16, n7);
@@ -205,26 +202,24 @@ namespace CaeMesh
                                               FeNode n13, FeNode n14, FeNode n15, FeNode n16,
                                               FeNode n17, FeNode n18, FeNode n19, FeNode n20)
         {
-            FeNode[] faceNodes = GetInterpolatedMidNodesOnHexahedron(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10,
-                                                                  n11, n12, n13, n14, n15, n16, n17, n18, n19, n20);
-            FeNode n21 = faceNodes[0];
-            FeNode n22 = faceNodes[1];
+            (FeNode n21, FeNode n22) = GetInterpolatedMidNodesOnHexahedron(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11,
+                                                                           n12, n13, n14, n15, n16, n17, n18, n19, n20);
             double vol = WedgeVolume(n1, n2, n3, n5, n6, n7, n9, n10, n21, n13, n14, n22, n17, n18, n19);
             vol += WedgeVolume(n1, n3, n4, n5, n7, n8, n21, n11, n12, n22, n15, n16, n17, n19, n20);
             return vol;
         }
         // Center of mass
-        static public double[] BeamCG(FeNode n1, FeNode n2, out double length)
+        static public FeNode BeamCG(FeNode n1, FeNode n2, out double length)
         {
             length = BeamLength(n1, n2);
             //
-            double[] cg = new double[3];
-            cg[0] = (n1.X + n2.X) * 0.5;
-            cg[1] = (n1.Y + n2.Y) * 0.5;
-            cg[2] = (n1.Z + n2.Z) * 0.5;
+            FeNode cg = new FeNode();
+            cg.X = (n1.X + n2.X) * 0.5;
+            cg.Y = (n1.Y + n2.Y) * 0.5;
+            cg.Z = (n1.Z + n2.Z) * 0.5;
             return cg;
         }
-        static public double[] BeamCG(FeNode n1, FeNode n2, FeNode n3, out double length)
+        static public FeNode BeamCG(FeNode n1, FeNode n2, FeNode n3, out double length)
         {
             if (Math.Abs((n1.X + n2.X) / 2 - n3.X) < eps &&
                 Math.Abs((n1.Y + n2.Y) / 2 - n3.Y) < eps &&
@@ -251,20 +246,20 @@ namespace CaeMesh
             double z = e_w[0] * z0 * JNorm0 + e_w[1] * z1 * JNorm1;
             //
             double lenInv = 1.0 / length;
-            return new double[] { lenInv * x, lenInv * y, lenInv * z };
+            return new FeNode(0, lenInv * x, lenInv * y, lenInv * z);
         }
         //
-        static public double[] TriangleCG(FeNode n1, FeNode n2, FeNode n3, out double area)
+        static public FeNode TriangleCG(FeNode n1, FeNode n2, FeNode n3, out double area)
         {
             area = TriangleArea(n1, n2, n3);
             //
-            double[] cg = new double[3];
-            cg[0] = (n1.X + n2.X + n3.X) / 3;
-            cg[1] = (n1.Y + n2.Y + n3.Y) / 3;
-            cg[2] = (n1.Z + n2.Z + n3.Z) / 3;
+            FeNode cg = new FeNode();
+            cg.X = (n1.X + n2.X + n3.X) / 3;
+            cg.Y = (n1.Y + n2.Y + n3.Y) / 3;
+            cg.Z = (n1.Z + n2.Z + n3.Z) / 3;
             return cg;
         }
-        static public double[] TriangleCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5, FeNode n6,
+        static public FeNode TriangleCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5, FeNode n6,
                                           out double area)
         {
             if (Math.Abs((n1.X + n2.X) / 2 - n4.X) < eps &&
@@ -318,43 +313,42 @@ namespace CaeMesh
                        t_w[3] * z3 * JNorm3 + t_w[4] * z4 * JNorm4 + t_w[5] * z5 * JNorm5;
             //
             double aInv = 1.0 / area;
-            return new double[] { aInv * x, aInv * y, aInv * z };
+            return new FeNode(0, aInv * x, aInv * y, aInv * z);
         }
-        static public double[] QuadrilateralCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4, out double area)
+        static public FeNode QuadrilateralCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4, out double area)
         {
             double a1;
             double a2;
-            double[] cg1 = TriangleCG(n1, n2, n3, out a1);
-            double[] cg2 = TriangleCG(n1, n3, n4, out a2);
+            FeNode cg1 = TriangleCG(n1, n2, n3, out a1);
+            FeNode cg2 = TriangleCG(n1, n3, n4, out a2);
             area = a1 + a2;
             double aInv = 1.0 / area;
             //
-            cg1[0] = (cg1[0] * a1 + cg2[0] * a2) * aInv;
-            cg1[1] = (cg1[1] * a1 + cg2[1] * a2) * aInv;
-            cg1[2] = (cg1[2] * a1 + cg2[2] * a2) * aInv;
+            cg1.X = (cg1.X * a1 + cg2.X * a2) * aInv;
+            cg1.Y = (cg1.Y * a1 + cg2.Y * a2) * aInv;
+            cg1.Z = (cg1.Z * a1 + cg2.Z * a2) * aInv;
             //
             return cg1;
         }
-        static public double[] QuadrilateralCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5, FeNode n6,
+        static public FeNode QuadrilateralCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5, FeNode n6,
                                                FeNode n7, FeNode n8, out double area)
         {
             double a1;
             double a2;
-            FeNode[] faceNodes = GetInterpolatedMidNodeOnQuad(n1, n2, n3, n4, n5, n6, n7, n8);
-            FeNode n9 = faceNodes[0];
-            double[] cg1 = TriangleCG(n1, n2, n3, n5, n6, n9, out a1);
-            double[] cg2 = TriangleCG(n1, n3, n4, n9, n7, n8, out a2);
+            FeNode n9 = GetInterpolatedMidNodeOnQuad(n1, n2, n3, n4, n5, n6, n7, n8);
+            FeNode cg1 = TriangleCG(n1, n2, n3, n5, n6, n9, out a1);
+            FeNode cg2 = TriangleCG(n1, n3, n4, n9, n7, n8, out a2);
             area = a1 + a2;
             double aInv = 1.0 / area;
             //
-            cg1[0] = (cg1[0] * a1 + cg2[0] * a2) * aInv;
-            cg1[1] = (cg1[1] * a1 + cg2[1] * a2) * aInv;
-            cg1[2] = (cg1[2] * a1 + cg2[2] * a2) * aInv;
+            cg1.X = (cg1.X * a1 + cg2.X * a2) * aInv;
+            cg1.Y = (cg1.Y * a1 + cg2.Y * a2) * aInv;
+            cg1.Z = (cg1.Z * a1 + cg2.Z * a2) * aInv;
             //
             return cg1;
         }
         //
-        public static double[] TetrahedronCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4, out double volume)
+        public static FeNode TetrahedronCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4, out double volume)
         {
             volume = TetrahedronVolume(n1, n2, n3, n4);
             //
@@ -362,9 +356,9 @@ namespace CaeMesh
             double y = (n1.Y + n2.Y + n3.Y + n4.Y) * 0.25;
             double z = (n1.Z + n2.Z + n3.Z + n4.Z) * 0.25;
             //
-            return new double[] { x, y, z };
+            return new FeNode(0, x, y, z);
         }
-        public static double[] TetrahedronCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
+        public static FeNode TetrahedronCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
                                              FeNode n5, FeNode n6, FeNode n7, FeNode n8,
                                              FeNode n9, FeNode n10, out double volume)
         {
@@ -471,62 +465,61 @@ namespace CaeMesh
                        te_w[14] * z14 * JNorm14;
             //
             double vInv = 1.0 / volume;
-            return new double[] { vInv * x, vInv * y, vInv * z };
+            return new FeNode(0, vInv * x, vInv * y, vInv * z);
         }
-        public static double[] PyramidCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5, out double volume)
+        public static FeNode PyramidCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5, out double volume)
         {
             double v1;
             double v2;
-            double[] cg1 = TetrahedronCG(n1, n2, n3, n5, out v1);
-            double[] cg2 = TetrahedronCG(n1, n3, n4, n5, out v2);
+            FeNode cg1 = TetrahedronCG(n1, n2, n3, n5, out v1);
+            FeNode cg2 = TetrahedronCG(n1, n3, n4, n5, out v2);
             volume = v1 + v2;
             double vInv = 1.0 / volume;
             //
-            cg1[0] = (cg1[0] * v1 + cg2[0] * v2) * vInv;
-            cg1[1] = (cg1[1] * v1 + cg2[1] * v2) * vInv;
-            cg1[2] = (cg1[2] * v1 + cg2[2] * v2) * vInv;
+            cg1.X = (cg1.X * v1 + cg2.X * v2) * vInv;
+            cg1.Y = (cg1.Y * v1 + cg2.Y * v2) * vInv;
+            cg1.Z = (cg1.Z * v1 + cg2.Z * v2) * vInv;
             //
             return cg1;
         }
-        public static double[] PyramidCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
+        public static FeNode PyramidCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
                                          FeNode n5, FeNode n6, FeNode n7, FeNode n8,
                                          FeNode n9, FeNode n10, FeNode n11, FeNode n12,
                                          FeNode n13, out double volume)
         {
             double v1;
             double v2;
-            FeNode[] faceNodes = GetInterpolatedMidNodesOnPyramid(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13);
-            FeNode n14 = faceNodes[0];
-            double[] cg1 = TetrahedronCG(n1, n2, n3, n5, n6, n7, n14, n10, n11, n12, out v1);
-            double[] cg2 = TetrahedronCG(n1, n3, n4, n5, n14, n8, n9, n10, n12, n13, out v2);
+            FeNode n14 = GetInterpolatedMidNodesOnPyramid(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13);
+            FeNode cg1 = TetrahedronCG(n1, n2, n3, n5, n6, n7, n14, n10, n11, n12, out v1);
+            FeNode cg2 = TetrahedronCG(n1, n3, n4, n5, n14, n8, n9, n10, n12, n13, out v2);
             volume = v1 + v2;
             double vInv = 1.0 / volume;
             //
-            cg1[0] = (cg1[0] * v1 + cg2[0] * v2) * vInv;
-            cg1[1] = (cg1[1] * v1 + cg2[1] * v2) * vInv;
-            cg1[2] = (cg1[2] * v1 + cg2[2] * v2) * vInv;
+            cg1.X = (cg1.X * v1 + cg2.X * v2) * vInv;
+            cg1.Y = (cg1.Y * v1 + cg2.Y * v2) * vInv;
+            cg1.Z = (cg1.Z * v1 + cg2.Z * v2) * vInv;
             //
             return cg1;
         }
-        public static double[] WedgeCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
+        public static FeNode WedgeCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
                                        FeNode n5, FeNode n6, out double volume)
         {
             double v1;
             double v2;
             double v3;
-            double[] cg1 = TetrahedronCG(n2, n4, n5, n3, out v1);
-            double[] cg2 = TetrahedronCG(n3, n6, n4, n5, out v2);
-            double[] cg3 = TetrahedronCG(n3, n4, n1, n2, out v3);
+            FeNode cg1 = TetrahedronCG(n2, n4, n5, n3, out v1);
+            FeNode cg2 = TetrahedronCG(n3, n6, n4, n5, out v2);
+            FeNode cg3 = TetrahedronCG(n3, n4, n1, n2, out v3);
             volume = v1 + v2 + v3;
             double vInv = 1.0 / volume;
             //
-            cg1[0] = (cg1[0] * v1 + cg2[0] * v2 + cg3[0] * v3) * vInv;
-            cg1[1] = (cg1[1] * v1 + cg2[1] * v2 + cg3[1] * v3) * vInv;
-            cg1[2] = (cg1[2] * v1 + cg2[2] * v2 + cg3[2] * v3) * vInv;
+            cg1.X = (cg1.X * v1 + cg2.X * v2 + cg3.X * v3) * vInv;
+            cg1.Y = (cg1.Y * v1 + cg2.Y * v2 + cg3.Y * v3) * vInv;
+            cg1.Z = (cg1.Z * v1 + cg2.Z * v2 + cg3.Z * v3) * vInv;
             //
             return cg1;
         }
-        public static double[] WedgeCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
+        public static FeNode WedgeCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
                                        FeNode n5, FeNode n6, FeNode n7, FeNode n8,
                                        FeNode n9, FeNode n10, FeNode n11, FeNode n12,
                                        FeNode n13, FeNode n14, FeNode n15, out double volume)
@@ -534,39 +527,37 @@ namespace CaeMesh
             double v1;
             double v2;
             double v3;
-            FeNode[] faceNodes = GetInterpolatedMidNodesOnWedge(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13, n14, n15);
-            FeNode n16 = faceNodes[0];
-            FeNode n17 = faceNodes[1];
-            FeNode n18 = faceNodes[2];
-            double[] cg1 = TetrahedronCG(n2, n4, n5, n3, n16, n10, n14, n8, n18, n17, out v1);
-            double[] cg2 = TetrahedronCG(n3, n6, n4, n5, n15, n12, n18, n17, n11, n10, out v2);
-            double[] cg3 = TetrahedronCG(n3, n4, n1, n2, n18, n13, n9, n8, n16, n7, out v3);
+            (FeNode n16, FeNode n17, FeNode n18) = GetInterpolatedMidNodesOnWedge(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10,
+                                                                                  n11, n12, n13, n14, n15);
+            FeNode cg1 = TetrahedronCG(n2, n4, n5, n3, n16, n10, n14, n8, n18, n17, out v1);
+            FeNode cg2 = TetrahedronCG(n3, n6, n4, n5, n15, n12, n18, n17, n11, n10, out v2);
+            FeNode cg3 = TetrahedronCG(n3, n4, n1, n2, n18, n13, n9, n8, n16, n7, out v3);
             volume = v1 + v2 + v3;
             double vInv = 1.0 / volume;
             //
-            cg1[0] = (cg1[0] * v1 + cg2[0] * v2 + cg3[0] * v3) * vInv;
-            cg1[1] = (cg1[1] * v1 + cg2[1] * v2 + cg3[1] * v3) * vInv;
-            cg1[2] = (cg1[2] * v1 + cg2[2] * v2 + cg3[2] * v3) * vInv;
+            cg1.X = (cg1.X * v1 + cg2.X * v2 + cg3.X * v3) * vInv;
+            cg1.Y = (cg1.Y * v1 + cg2.Y * v2 + cg3.Y * v3) * vInv;
+            cg1.Z = (cg1.Z * v1 + cg2.Z * v2 + cg3.Z * v3) * vInv;
             //
             return cg1;
         }
-        public static double[] HexahedronCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
+        public static FeNode HexahedronCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
                                             FeNode n5, FeNode n6, FeNode n7, FeNode n8, out double volume)
         {
             double v1;
             double v2;
-            double[] cg1 = WedgeCG(n1, n2, n3, n5, n6, n7, out v1);
-            double[] cg2 = WedgeCG(n1, n3, n4, n5, n7, n8, out v2);
+            FeNode cg1 = WedgeCG(n1, n2, n3, n5, n6, n7, out v1);
+            FeNode cg2 = WedgeCG(n1, n3, n4, n5, n7, n8, out v2);
             volume = v1 + v2;
             double vInv = 1.0 / volume;
             //
-            cg1[0] = (cg1[0] * v1 + cg2[0] * v2) * vInv;
-            cg1[1] = (cg1[1] * v1 + cg2[1] * v2) * vInv;
-            cg1[2] = (cg1[2] * v1 + cg2[2] * v2) * vInv;
+            cg1.X = (cg1.X * v1 + cg2.X * v2) * vInv;
+            cg1.Y = (cg1.Y * v1 + cg2.Y * v2) * vInv;
+            cg1.Z = (cg1.Z * v1 + cg2.Z * v2) * vInv;
             //
             return cg1;
         }
-        public static double[] HexahedronCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
+        public static FeNode HexahedronCG(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
                                             FeNode n5, FeNode n6, FeNode n7, FeNode n8,
                                             FeNode n9, FeNode n10, FeNode n11, FeNode n12,
                                             FeNode n13, FeNode n14, FeNode n15, FeNode n16,
@@ -574,100 +565,92 @@ namespace CaeMesh
         {
             double v1;
             double v2;
-            FeNode[] faceNodes = GetInterpolatedMidNodesOnHexahedron(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10,
-                                                                     n11, n12, n13, n14, n15, n16, n17, n18, n19, n20);
-            FeNode n21 = faceNodes[0];
-            FeNode n22 = faceNodes[1];
-            double[] cg1 = WedgeCG(n1, n2, n3, n5, n6, n7, n9, n10, n21, n13, n14, n22, n17, n18, n19, out v1);
-            double[] cg2 = WedgeCG(n1, n3, n4, n5, n7, n8, n21, n11, n12, n22, n15, n16, n17, n19, n20, out v2);
+            (FeNode n21, FeNode n22) = GetInterpolatedMidNodesOnHexahedron(n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11,
+                                                                           n12, n13, n14, n15, n16, n17, n18, n19, n20);
+            FeNode cg1 = WedgeCG(n1, n2, n3, n5, n6, n7, n9, n10, n21, n13, n14, n22, n17, n18, n19, out v1);
+            FeNode cg2 = WedgeCG(n1, n3, n4, n5, n7, n8, n21, n11, n12, n22, n15, n16, n17, n19, n20, out v2);
             volume = v1 + v2;
             double vInv = 1.0 / volume;
             //
-            cg1[0] = (cg1[0] * v1 + cg2[0] * v2) * vInv;
-            cg1[1] = (cg1[1] * v1 + cg2[1] * v2) * vInv;
-            cg1[2] = (cg1[2] * v1 + cg2[2] * v2) * vInv;
+            cg1.X = (cg1.X * v1 + cg2.X * v2) * vInv;
+            cg1.Y = (cg1.Y * v1 + cg2.Y * v2) * vInv;
+            cg1.Z = (cg1.Z * v1 + cg2.Z * v2) * vInv;
             //
             return cg1;
         }
         // Mid-nodes
-        private static FeNode[] GetInterpolatedMidNodeOnQuad(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5,
-                                                             FeNode n6, FeNode n7, FeNode n8)
+        private static FeNode GetInterpolatedMidNodeOnQuad(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5, FeNode n6,
+                                                           FeNode n7, FeNode n8)
         {
             double x;
             double y;
             double z;
-            FeNode[] faceNodes = new FeNode[1];
             //
             x = QuadMidPoint(n1.X, n2.X, n3.X, n4.X, n5.X, n6.X, n7.X, n8.X);
             y = QuadMidPoint(n1.Y, n2.Y, n3.Y, n4.Y, n5.Y, n6.Y, n7.Y, n8.Y);
             z = QuadMidPoint(n1.Z, n2.Z, n3.Z, n4.Z, n5.Z, n6.Z, n7.Z, n8.Z);
-            faceNodes[0] = new FeNode(0, x, y, z);
-            //
-            return faceNodes;
+            return new FeNode(0, x, y, z);
         }
-        private static FeNode[] GetInterpolatedMidNodesOnPyramid(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5,
-                                                                 FeNode n6, FeNode n7, FeNode n8, FeNode n9, FeNode n10,
-                                                                 FeNode n11, FeNode n12, FeNode n13)
+        private static FeNode GetInterpolatedMidNodesOnPyramid(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5, FeNode n6,
+                                                               FeNode n7, FeNode n8, FeNode n9, FeNode n10, FeNode n11, FeNode n12,
+                                                               FeNode n13)
         {
             double x;
             double y;
             double z;
-            FeNode[] faceNodes = new FeNode[1];
             //
             x = QuadMidPoint(n1.X, n2.X, n3.X, n4.X, n6.X, n7.X, n8.X, n9.X);
             y = QuadMidPoint(n1.Y, n2.Y, n3.Y, n4.Y, n6.Y, n7.Y, n8.Y, n9.Y);
             z = QuadMidPoint(n1.Z, n2.Z, n3.Z, n4.Z, n6.Z, n7.Z, n8.Z, n9.Z);
-            faceNodes[0] = new FeNode(0, x, y, z);
-            //
-            return faceNodes;
+            return new FeNode(0, x, y, z);
         }
-        private static FeNode[] GetInterpolatedMidNodesOnWedge(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5,
-                                                               FeNode n6, FeNode n7, FeNode n8, FeNode n9, FeNode n10,
-                                                               FeNode n11, FeNode n12, FeNode n13, FeNode n14, FeNode n15)
+        private static (FeNode, FeNode, FeNode) GetInterpolatedMidNodesOnWedge(FeNode n1, FeNode n2, FeNode n3, FeNode n4,
+                                                                               FeNode n5, FeNode n6, FeNode n7, FeNode n8,
+                                                                               FeNode n9, FeNode n10, FeNode n11, FeNode n12,
+                                                                               FeNode n13, FeNode n14, FeNode n15)
         {
             double x;
             double y;
             double z;
-            FeNode[] faceNodes = new FeNode[3];
             //
             x = QuadMidPoint(n1.X, n2.X, n5.X, n4.X, n7.X, n14.X, n10.X, n13.X);
             y = QuadMidPoint(n1.Y, n2.Y, n5.Y, n4.Y, n7.Y, n14.Y, n10.Y, n13.Y);
             z = QuadMidPoint(n1.Z, n2.Z, n5.Z, n4.Z, n7.Z, n14.Z, n10.Z, n13.Z);
-            faceNodes[0] = new FeNode(0, x, y, z);
+            FeNode mid1 = new FeNode(0, x, y, z);
             //
             x = QuadMidPoint(n2.X, n3.X, n6.X, n5.X, n8.X, n15.X, n11.X, n14.X);
             y = QuadMidPoint(n2.Y, n3.Y, n6.Y, n5.Y, n8.Y, n15.Y, n11.Y, n14.Y);
             z = QuadMidPoint(n2.Z, n3.Z, n6.Z, n5.Z, n8.Z, n15.Z, n11.Z, n14.Z);
-            faceNodes[1] = new FeNode(0, x, y, z);
+            FeNode mid2 = new FeNode(0, x, y, z);
             //
             x = QuadMidPoint(n1.X, n3.X, n6.X, n4.X, n9.X, n15.X, n12.X, n13.X);
             y = QuadMidPoint(n1.Y, n3.Y, n6.Y, n4.Y, n9.Y, n15.Y, n12.Y, n13.Y);
             z = QuadMidPoint(n1.Z, n3.Z, n6.Z, n4.Z, n9.Z, n15.Z, n12.Z, n13.Z);
-            faceNodes[2] = new FeNode(0, x, y, z);
+            FeNode mid3 = new FeNode(0, x, y, z);
             //
-            return faceNodes;
+            return (mid1, mid2, mid3);
         }
-        private static FeNode[] GetInterpolatedMidNodesOnHexahedron(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5,
-                                                                    FeNode n6, FeNode n7, FeNode n8, FeNode n9, FeNode n10,
-                                                                    FeNode n11, FeNode n12, FeNode n13, FeNode n14, FeNode n15,
-                                                                    FeNode n16, FeNode n17, FeNode n18, FeNode n19, FeNode n20)
+        private static (FeNode, FeNode) GetInterpolatedMidNodesOnHexahedron(FeNode n1, FeNode n2, FeNode n3, FeNode n4, FeNode n5,
+                                                                            FeNode n6, FeNode n7, FeNode n8, FeNode n9, FeNode n10,
+                                                                            FeNode n11, FeNode n12, FeNode n13, FeNode n14,
+                                                                            FeNode n15, FeNode n16, FeNode n17, FeNode n18,
+                                                                            FeNode n19, FeNode n20)
         {
             double x;
             double y;
             double z;
-            FeNode[] faceNodes = new FeNode[2];
             //
             x = QuadMidPoint(n1.X, n2.X, n3.X, n4.X, n9.X, n10.X, n11.X, n12.X);
             y = QuadMidPoint(n1.Y, n2.Y, n3.Y, n4.Y, n9.Y, n10.Y, n11.Y, n12.Y);
             z = QuadMidPoint(n1.Z, n2.Z, n3.Z, n4.Z, n9.Z, n10.Z, n11.Z, n12.Z);
-            faceNodes[0] = new FeNode(0, x, y, z);
+            FeNode mid1 = new FeNode(0, x, y, z);
             //
             x = QuadMidPoint(n5.X, n6.X, n7.X, n8.X, n13.X, n14.X, n15.X, n16.X);
             y = QuadMidPoint(n5.Y, n6.Y, n7.Y, n8.Y, n13.Y, n14.Y, n15.Y, n16.Y);
             z = QuadMidPoint(n5.Z, n6.Z, n7.Z, n8.Z, n13.Z, n14.Z, n15.Z, n16.Z);
-            faceNodes[1] = new FeNode(0, x, y, z);
+            FeNode mid2 = new FeNode(0, x, y, z);
             //
-            return faceNodes;
+            return (mid1, mid2);
         }
         private static double QuadMidPoint(double u1, double u2, double u3, double u4, double u5, double u6, double u7, double u8)
         {

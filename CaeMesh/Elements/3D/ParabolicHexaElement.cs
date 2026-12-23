@@ -252,7 +252,7 @@ namespace CaeMesh
         {
             int[] cell = GetVtkCellFromFaceName(faceName);
             double[] cg = GeometryTools.QuadrilateralCG(nodes[cell[0]], nodes[cell[1]], nodes[cell[2]], nodes[cell[3]],
-                                                    nodes[cell[4]], nodes[cell[5]], nodes[cell[6]], nodes[cell[7]], out area);
+                                                    nodes[cell[4]], nodes[cell[5]], nodes[cell[6]], nodes[cell[7]], out area).Coor;
             return cg;
         }
         public override double GetVolume(Dictionary<int, FeNode> nodes)
@@ -269,6 +269,10 @@ namespace CaeMesh
                                                   nodes[NodeIds[18]], nodes[NodeIds[19]]);
         }
         public override double[] GetCG(Dictionary<int, FeNode> nodes, out double volume)
+        {
+            return GetCentroid(nodes, out volume).Coor;
+        }
+        internal override FeNode GetCentroid(Dictionary<int, FeNode> nodes, out double volume)
         {
             return GeometryTools.HexahedronCG(nodes[NodeIds[0]], nodes[NodeIds[1]],
                                               nodes[NodeIds[2]], nodes[NodeIds[3]],

@@ -448,13 +448,13 @@ namespace PrePoMax.Forms
             binding.ListChanged += Binding_ListChanged;
             dgvCommands.DataSource = binding; //bind dataGridView to binding source - enables adding of new lines
             //
-            dgvCommands.Columns["Id"].Width = 40;
+            dgvCommands.Columns["Id"].Width = LogicalToDeviceUnits(40);
             dgvCommands.Columns["Id"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-            dgvCommands.Columns["DateTime"].Width = 130;
-            dgvCommands.Columns["Name"].Width = 170;
-            dgvCommands.Columns["Type"].Width = 100;
+            dgvCommands.Columns["DateTime"].Width = LogicalToDeviceUnits(130);
+            dgvCommands.Columns["Name"].Width = LogicalToDeviceUnits(170);
+            dgvCommands.Columns["Type"].Width = LogicalToDeviceUnits(100);
             dgvCommands.Columns["Data"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-            dgvCommands.Columns["ExecutionTimeString"].Width = 75;
+            dgvCommands.Columns["ExecutionTimeString"].Width = LogicalToDeviceUnits(75);
             dgvCommands.Columns["ExecutionTimeString"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
             //
             UpdateExecutionTimeColors();

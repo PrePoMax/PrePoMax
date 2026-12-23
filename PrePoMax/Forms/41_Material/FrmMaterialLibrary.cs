@@ -42,6 +42,7 @@ namespace PrePoMax.Forms
         public FrmMaterialLibrary(Controller controller)
         {
             InitializeComponent();
+            UserControls.FormDpiScaler.Attach(this);
             //
             _controller = controller;
             _modelChanged = false;

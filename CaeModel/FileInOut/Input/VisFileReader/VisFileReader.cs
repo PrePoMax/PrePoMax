@@ -9,9 +9,8 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading.Tasks;
 using System.IO;
 using System.Text.RegularExpressions;
 using CadKernel;
@@ -23,40 +22,30 @@ namespace FileInOut.Input
 {
     static public class VisFileReader
     {
-        private static string[] spaceSplitter = new string[] { " " };
-        private static string[] lineSplitter = new string[] { "\r", "\n" };
-        private static string[] allSplitter = new string[] { " ", "\r", "\n" };
+        private const string VertexMarker = "Number of visualization vertices: ";
+        private const string FaceMarker = "Face mesh number: ";
 
+
+        // Methods
         public static FeMesh Read(string fileName)
         {
-            if (File.Exists(fileName))
-            {
-                string data = File.ReadAllText(fileName);
-                GeometryMetadata sourceGeometryMetadata = GeometryMetadataReader.Read(data);
-                VisMeshBuilder builder = new VisMeshBuilder(sourceGeometryMetadata);
-                // Read the vertices first - later the merging of nodes is done
-                string[] vertexSplitData = data.Split(new string[] { "Number of visualization vertices: " },
-                                                      StringSplitOptions.RemoveEmptyEntries);
-                if (vertexSplitData.Length >= 2)
-                {
-                    string vertexData = vertexSplitData[1];
-                    int endVertexData = vertexData.IndexOf("****");
-                    vertexData = vertexData.Substring(0, endVertexData);
-                    builder.EndVertices(ReadNodes(vertexData, builder, true));
-                }
-                //
-                if (sourceGeometryMetadata != null)
-                {
-                    string[] faceData = data.Split(new string[] { "Face mesh number: " },
-                                                   StringSplitOptions.RemoveEmptyEntries);
-                    //
-                    for (int i = 1; i < faceData.Length; i++) ReadFace(faceData[i], builder);
-                    //
-                    return builder.CreateMesh();
-                }
-            }
+            if (!File.Exists(fileName)) return null;
+            string data = File.ReadAllText(fileName);
+            GeometryMetadata metadata = GeometryMetadataReader.Read(data);
+            VisMeshBuilder builder = new VisMeshBuilder(metadata);
+            ReadOnlySpan<char> vertices = GetVertices(data);
+            if (!vertices.IsEmpty) builder.EndVertices(ReadNodes(vertices, builder, true, null));
+            if (metadata == null) return null;
             //
-            return null;
+            ReadOnlySpan<char> text = data;
+            bool first = true;
+            foreach (Range range in text.Split(FaceMarker))
+            {
+                if (text[range].IsEmpty) continue;
+                if (first) first = false;
+                else ReadFace(text[range], builder);
+            }
+            return builder.CreateMesh();
         }
         // The same mesh from what the geometry kernel returns for a shape instead of the text of its .vis file
         public static FeMesh ReadFromVisData(CadVisData visData)
@@ -111,7 +100,7 @@ namespace FileInOut.Input
             int[] triangleNodes = visData.TriangleNodes;
             foreach (CadVisFaceBlock faceBlock in visData.FaceBlocks)
             {
-                builder.BeginFace(faceBlock.FaceId);
+                builder.BeginFace(faceBlock.FaceId, faceBlock.NumOfNodes);
                 //
                 for (int i = 0; i < faceBlock.NumOfNodes; i++)
                 {
@@ -120,7 +109,7 @@ namespace FileInOut.Input
                 }
                 builder.EndFaceNodes(faceBlock.NumOfNodes);
                 //
-                builder.BeginTriangles();
+                builder.BeginTriangles(faceBlock.NumOfTriangles);
                 for (int i = 0; i < faceBlock.NumOfTriangles; i++)
                 {
                     triangle = faceBlock.FirstTriangle + i;
@@ -133,7 +122,7 @@ namespace FileInOut.Input
                 for (int i = 0; i < faceBlock.NumOfPolylines; i++)
                 {
                     polyline = visData.Polylines[faceBlock.FirstPolyline + i];
-                    builder.AddPolyline(polyline.EdgeId, visData.PolylineNodes, polyline.FirstIndex, polyline.NumOfIndices);
+                    builder.AddPolyline(polyline.EdgeId, visData.PolylineNodes.AsSpan(polyline.FirstIndex, polyline.NumOfIndices));
                 }
                 builder.EndPolylines();
                 //
@@ -214,66 +203,46 @@ namespace FileInOut.Input
             string geometryText = visualization.Success ? data.Substring(0, visualization.Index) : data;
             //
             List<double> vertexCoordinates = new List<double>();
-            string[] vertexSplitData = data.Split(new string[] { "Number of visualization vertices: " },
-                                                  StringSplitOptions.RemoveEmptyEntries);
-            if (vertexSplitData.Length >= 2)
-            {
-                string vertexData = vertexSplitData[1];
-                vertexData = vertexData.Substring(0, vertexData.IndexOf("****"));
-                ReadNumberedCoordinates(vertexData, vertexCoordinates);
-            }
+            ReadOnlySpan<char> vertices = GetVertices(data);
+            if (!vertices.IsEmpty) ReadNodes(vertices, null, true, vertexCoordinates);
             //
             List<CadVisFaceBlock> faceBlocks = new List<CadVisFaceBlock>();
             List<double> nodeCoordinates = new List<double>();
             List<int> triangleNodes = new List<int>();
             List<CadVisPolyline> polylines = new List<CadVisPolyline>();
             List<int> polylineNodes = new List<int>();
-            string[] faceData = data.Split(new string[] { "Face mesh number: " }, StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 1; i < faceData.Length; i++)
+            ReadOnlySpan<char> text = data;
+            bool first = true;
+            foreach (Range range in text.Split(FaceMarker))
             {
-                string[] sections = faceData[i].Split(new string[] { "*", "Number of " },
-                                                      StringSplitOptions.RemoveEmptyEntries);
-                int faceId = int.Parse(sections[0].Split(allSplitter, StringSplitOptions.RemoveEmptyEntries)[0]);
+                ReadOnlySpan<char> face = text[range];
+                if (face.IsEmpty) continue;
+                if (first)
+                {
+                    first = false;
+                    continue;
+                }
+                int faceId = ReadFaceId(ref face);
                 int firstNode = nodeCoordinates.Count / 3;
                 int firstTriangle = triangleNodes.Count / 3;
                 int firstPolyline = polylines.Count;
                 int sectionOrder = 0;
-                for (int j = 1; j < sections.Length; j++)
+                while (TryReadSection(ref face, out ReadOnlySpan<char> section))
                 {
-                    if (sections[j].StartsWith("nodes"))
+                    if (section.StartsWith("nodes", StringComparison.CurrentCulture))
                     {
                         sectionOrder = CheckSectionOrder(sectionOrder, 1, faceId);
-                        ReadNumberedCoordinates(sections[j], nodeCoordinates);
+                        ReadNodes(section, null, false, nodeCoordinates);
                     }
-                    else if (sections[j].StartsWith("triangles"))
+                    else if (section.StartsWith("triangles", StringComparison.CurrentCulture))
                     {
                         sectionOrder = CheckSectionOrder(sectionOrder, 2, faceId);
-                        string[] lines = sections[j].Split(lineSplitter, StringSplitOptions.RemoveEmptyEntries);
-                        for (int k = 1; k < lines.Length; k++)
-                        {
-                            string[] tmp = lines[k].Split(spaceSplitter, StringSplitOptions.RemoveEmptyEntries);
-                            if (int.Parse(tmp[0]) != k) throw new FormatException("The triangles of the face " + faceId +
-                                                                                  " are not numbered in order.");
-                            triangleNodes.Add(int.Parse(tmp[1]));
-                            triangleNodes.Add(int.Parse(tmp[2]));
-                            triangleNodes.Add(int.Parse(tmp[3]));
-                        }
+                        ReadTriangles(section, null, faceId, triangleNodes);
                     }
-                    else if (sections[j].StartsWith("edge polylines"))
+                    else if (section.StartsWith("edge polylines", StringComparison.CurrentCulture))
                     {
                         sectionOrder = CheckSectionOrder(sectionOrder, 3, faceId);
-                        string[] lines = sections[j].Split(lineSplitter, StringSplitOptions.RemoveEmptyEntries);
-                        for (int k = 1; k < lines.Length; k++)
-                        {
-                            string line = lines[k].Trim();
-                            const string prefix = "Edge polyline:";
-                            if (!line.StartsWith(prefix, StringComparison.Ordinal))
-                                throw new FormatException("Invalid edge polyline: " + line);
-                            string[] tmp = line.Substring(prefix.Length).Split(spaceSplitter,
-                                                                               StringSplitOptions.RemoveEmptyEntries);
-                            polylines.Add(new CadVisPolyline(int.Parse(tmp[0]), polylineNodes.Count, tmp.Length - 1));
-                            for (int l = 1; l < tmp.Length; l++) polylineNodes.Add(int.Parse(tmp[l]));
-                        }
+                        ReadEdges(section, null, polylines, polylineNodes);
                     }
                 }
                 faceBlocks.Add(new CadVisFaceBlock(faceId, firstNode, nodeCoordinates.Count / 3 - firstNode,
@@ -291,99 +260,151 @@ namespace FileInOut.Input
                                           "triangles, edge polylines.");
             return section;
         }
-        private static void ReadNumberedCoordinates(string nodeData, List<double> coordinates)
+        private static ReadOnlySpan<char> GetVertices(ReadOnlySpan<char> text)
         {
-            string[] data = nodeData.Split(lineSplitter, StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 1; i < data.Length; i++)   // skip first row: Number of nodes: 14
-            {
-                string[] tmp = data[i].Split(spaceSplitter, StringSplitOptions.RemoveEmptyEntries);
-                if (int.Parse(tmp[0]) != i) throw new FormatException("The nodes are not numbered in order.");
-                coordinates.Add(double.Parse(tmp[1]));
-                coordinates.Add(double.Parse(tmp[2]));
-                coordinates.Add(double.Parse(tmp[3]));
-            }
+            int index = text.IndexOf(VertexMarker, StringComparison.Ordinal);
+            if (index < 0) return default;
+            text = text.Slice(index + VertexMarker.Length);
+            return text.Slice(0, text.IndexOf("****", StringComparison.Ordinal));
         }
-        private static void ReadFace(string faceData, VisMeshBuilder builder)
+        private static int ReadFaceId(ref ReadOnlySpan<char> face)
         {
-            string[] data = faceData.Split(new string[] { "*", "Number of " }, StringSplitOptions.RemoveEmptyEntries);
-            //
-            string[] tmp = data[0].Split(allSplitter, StringSplitOptions.RemoveEmptyEntries);
-            int surfaceId = int.Parse(tmp[0]);
-            builder.BeginFace(surfaceId);
-            //
-            for (int i = 1; i < data.Length; i++)
+            if (!TryReadSection(ref face, out ReadOnlySpan<char> header)) throw new IndexOutOfRangeException();
+            header = header.TrimStart(" \r\n");
+            int end = header.IndexOfAny(' ', '\r', '\n');
+            return int.Parse(end < 0 ? header : header.Slice(0, end));
+        }
+        private static bool TryReadSection(ref ReadOnlySpan<char> face, out ReadOnlySpan<char> section)
+        {
+            const string marker = "Number of ";
+            while (!face.IsEmpty)
             {
-                if (data[i].StartsWith("nodes"))
+                face = face.TrimStart('*');
+                if (!face.StartsWith(marker, StringComparison.Ordinal)) break;
+                face = face.Slice(marker.Length);
+            }
+            int end = face.IndexOf('*');
+            section = end < 0 ? face : face.Slice(0, end);
+            int next = section.IndexOf(marker, StringComparison.Ordinal);
+            if (next >= 0) section = section.Slice(0, next);
+            face = face.Slice(section.Length);
+            return !section.IsEmpty;
+        }
+        private static void ReadFace(ReadOnlySpan<char> face, VisMeshBuilder builder)
+        {
+            int faceId = ReadFaceId(ref face);
+            builder.BeginFace(faceId);
+            while (TryReadSection(ref face, out ReadOnlySpan<char> section))
+            {
+                if (section.StartsWith("nodes", StringComparison.CurrentCulture))
+                    builder.EndFaceNodes(ReadNodes(section, builder, false, null));
+                else if (section.StartsWith("triangles", StringComparison.CurrentCulture))
                 {
-                    builder.EndFaceNodes(ReadNodes(data[i], builder, false));
+                    builder.BeginTriangles(section.Count('\n'));
+                    builder.EndTriangles(ReadTriangles(section, builder, faceId, null));
                 }
-                else if (data[i].StartsWith("triangles"))
-                {
-                    builder.BeginTriangles();
-                    builder.EndTriangles(ReadTriangles(data[i], builder));
-                }
-                else if (data[i].StartsWith("edge polylines"))
+                else if (section.StartsWith("edge polylines", StringComparison.CurrentCulture))
                 {
                     builder.BeginPolylines();
-                    ReadEdges(data[i], builder);
+                    ReadEdges(section, builder, null, new List<int>());
                     builder.EndPolylines();
                 }
             }
-            //
             builder.EndFace();
         }
-        private static int ReadNodes(string nodeData, VisMeshBuilder builder, bool vertices)
+        private static ReadOnlySpan<char> NextValue(ref ReadOnlySpan<char> line)
         {
-            string[] data = nodeData.Split(lineSplitter, StringSplitOptions.RemoveEmptyEntries);
-            string[] tmp;
-            int id;
-            double x;
-            double y;
-            double z;
-            //
-            for (int i = 1; i < data.Length; i++)   // skip first row: Number of nodes: 14
+            line = line.TrimStart(' ');
+            if (line.IsEmpty) throw new IndexOutOfRangeException();
+            int end = line.IndexOf(' ');
+            if (end < 0) end = line.Length;
+            ReadOnlySpan<char> value = line.Slice(0, end);
+            line = line.Slice(end);
+            return value;
+        }
+        // Array input must be numbered consecutively. Direct mesh import uses the ids supplied by the file.
+        private static int ReadNodes(ReadOnlySpan<char> section, VisMeshBuilder builder, bool vertices, List<double> coordinates)
+        {
+            // Size from actual rows, not a possibly incorrect count in the file header.
+            int rows = section.Count('\n');
+            if (builder == null) coordinates.EnsureCapacity(coordinates.Count + 3 * rows);
+            else builder.ReserveNodes(rows, vertices);
+            int count = -1;
+            foreach (Range range in section.SplitAny("\r\n"))
             {
-                tmp = data[i].Split(spaceSplitter, StringSplitOptions.RemoveEmptyEntries);
-                id = int.Parse(tmp[0]);
-                x = double.Parse(tmp[1]);
-                y = double.Parse(tmp[2]);
-                z = double.Parse(tmp[3]);
-                //
-                if (vertices) builder.AddVertex(id, x, y, z);
+                ReadOnlySpan<char> line = section[range];
+                if (line.IsEmpty) continue;
+                count++;
+                if (count == 0) continue;
+                int id = int.Parse(NextValue(ref line));
+                if (builder == null && id != count) throw new FormatException("The nodes are not numbered in order.");
+                double x = double.Parse(NextValue(ref line));
+                double y = double.Parse(NextValue(ref line));
+                double z = double.Parse(NextValue(ref line));
+                if (builder == null)
+                {
+                    coordinates.Add(x);
+                    coordinates.Add(y);
+                    coordinates.Add(z);
+                }
+                else if (vertices) builder.AddVertex(id, x, y, z);
                 else builder.AddFaceNode(id, x, y, z);
             }
-            //
-            return data.Length - 1; // return number of read nodes
+            return count;
         }
-        private static int ReadTriangles(string elementData, VisMeshBuilder builder)
+        private static int ReadTriangles(ReadOnlySpan<char> section, VisMeshBuilder builder, int faceId, List<int> triangleNodes)
         {
-            string[] data = elementData.Split(lineSplitter, StringSplitOptions.RemoveEmptyEntries);
-            string[] tmp;
-            //
-            for (int i = 1; i < data.Length; i++)   // skip first row: Number of elements: 23
+            if (builder == null) triangleNodes.EnsureCapacity(triangleNodes.Count + 3 * section.Count('\n'));
+            int count = -1;
+            foreach (Range range in section.SplitAny("\r\n"))
             {
-                tmp = data[i].Split(spaceSplitter, StringSplitOptions.RemoveEmptyEntries);
-                builder.AddTriangle(int.Parse(tmp[0]), int.Parse(tmp[1]), int.Parse(tmp[2]), int.Parse(tmp[3]));
+                ReadOnlySpan<char> line = section[range];
+                if (line.IsEmpty) continue;
+                count++;
+                if (count == 0) continue;
+                int id = int.Parse(NextValue(ref line));
+                if (builder == null && id != count)
+                    throw new FormatException("The triangles of the face " + faceId + " are not numbered in order.");
+                int n1 = int.Parse(NextValue(ref line));
+                int n2 = int.Parse(NextValue(ref line));
+                int n3 = int.Parse(NextValue(ref line));
+                if (builder != null) builder.AddTriangle(id, n1, n2, n3);
+                else
+                {
+                    triangleNodes.Add(n1);
+                    triangleNodes.Add(n2);
+                    triangleNodes.Add(n3);
+                }
             }
-            return data.Length - 1; // return number of read elements
+            return count;
         }
-        private static void ReadEdges(string elementData, VisMeshBuilder builder)
+        private static void ReadEdges(ReadOnlySpan<char> section, VisMeshBuilder builder, List<CadVisPolyline> polylines,
+                                      List<int> nodeIds)
         {
-            string[] data = elementData.Split(lineSplitter, StringSplitOptions.RemoveEmptyEntries);
-            string[] splitData;
-            int[] nodeIds;
-            //
-            for (int i = 1; i < data.Length; i++)   // skip first row: Number of edge polylines: 4
+            const string prefix = "Edge polyline:";
+            bool header = true;
+            foreach (Range range in section.SplitAny("\r\n"))
             {
-                string line = data[i].Trim();
-                const string prefix = "Edge polyline:";
+                ReadOnlySpan<char> line = section[range];
+                if (line.IsEmpty) continue;
+                if (header)
+                {
+                    header = false;
+                    continue;
+                }
+                line = line.Trim();
                 if (!line.StartsWith(prefix, StringComparison.Ordinal))
-                    throw new FormatException("Invalid edge polyline: " + line);
-                splitData = line.Substring(prefix.Length).Split(spaceSplitter,
-                                                                 StringSplitOptions.RemoveEmptyEntries);
-                nodeIds = new int[splitData.Length - 1];
-                for (int j = 1; j < splitData.Length; j++) nodeIds[j - 1] = int.Parse(splitData[j]);
-                builder.AddPolyline(int.Parse(splitData[0]), nodeIds, 0, nodeIds.Length);
+                    throw new FormatException("Invalid edge polyline: " + line.ToString());
+                line = line.Slice(prefix.Length);
+                int edgeId = int.Parse(NextValue(ref line));
+                int start = nodeIds.Count;
+                while (!line.IsEmpty) nodeIds.Add(int.Parse(NextValue(ref line)));
+                if (builder == null) polylines.Add(new CadVisPolyline(edgeId, start, nodeIds.Count - start));
+                else
+                {
+                    builder.AddPolyline(edgeId, CollectionsMarshal.AsSpan(nodeIds));
+                    nodeIds.Clear();
+                }
             }
         }
     }

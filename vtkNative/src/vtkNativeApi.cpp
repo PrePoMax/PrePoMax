@@ -152,6 +152,14 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_set_pixel_scale(vtkn_view view, double pixel_scale)
+    {
+        return GuardVtk([&]() {
+            View::FromHandle(view)->SetPixelScale(pixel_scale);
+            return VTKN_OK;
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_view_set_view_parameters(vtkn_view view, const double* values10)
     {
         return GuardVtk([&]() {

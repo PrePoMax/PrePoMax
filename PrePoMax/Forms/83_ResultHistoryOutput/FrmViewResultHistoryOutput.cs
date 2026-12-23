@@ -32,6 +32,7 @@ namespace PrePoMax
         public FrmViewResultHistoryOutput(Controller controller)
         {
             InitializeComponent();
+            UserControls.FormDpiScaler.Attach(this);
             //
             _controller = controller;
             dgvHistory.EnableCutMenu = false;

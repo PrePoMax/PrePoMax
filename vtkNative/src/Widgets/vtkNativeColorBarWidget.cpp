@@ -34,7 +34,7 @@ namespace vtkn
         barProperty->SetColor(0, 0, 0);
         BarBorderPolyData = vtkSmartPointer<vtkPolyData>::New();
         vtkNew<vtkPolyDataMapper2D> barBorderMapper;
-        SetPixelCenteredInput(barBorderMapper, BarBorderPolyData);
+        BarBorderTransform = SetPixelCenteredInput(barBorderMapper, BarBorderPolyData);
         BarBorderActor = vtkSmartPointer<vtkActor2D>::New();
         BarBorderActor->SetMapper(barBorderMapper);
         BarBorderActor->SetProperty(barProperty);
@@ -117,7 +117,7 @@ namespace vtkn
         if (!Visibility || Renderer == nullptr || TitleSize[1] <= 0) return false;
         //
         // The box reaches a few pixels past the text as the boxes of the legend values do
-        const int margin = 4;
+        const int margin = static_cast<int>(std::round(ScaledPixels(4)));
         double* position = PositionCoordinate->GetComputedDoubleDisplayValue(Renderer);
         rectangle = Rect(static_cast<int>(std::floor(position[0] + TextOffset[0])) - margin,
                          static_cast<int>(std::floor(position[1] + TextOffset[1])) - margin,
@@ -207,6 +207,13 @@ namespace vtkn
     {
         GenerateGeometry();
         OnMovedOrSizeChanged();
+    }
+
+    // The color boxes share the property of the bar border, which only the lines of the border use
+    void ColorBarWidget::ApplyPixelScale()
+    {
+        SetPixelCenteredLineWidth(BarBorderTransform, BarBorderActor->GetProperty(), ScaledLineWidth(1));
+        TextWidget::ApplyPixelScale();
     }
 
     void ColorBarWidget::SetColorsAndLabels(const double* colors, const std::vector<std::string>& labels)

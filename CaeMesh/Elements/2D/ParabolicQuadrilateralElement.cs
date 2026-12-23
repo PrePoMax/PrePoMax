@@ -212,12 +212,16 @@ namespace CaeMesh
             int[] cell = GetVtkCellFromFaceName(faceName);
             if (cell.Length == 8)
                 return GeometryTools.QuadrilateralCG(nodes[cell[0]], nodes[cell[1]], nodes[cell[2]], nodes[cell[3]],
-                                                 nodes[cell[4]], nodes[cell[5]], nodes[cell[6]], nodes[cell[7]], out area);
+                                                 nodes[cell[4]], nodes[cell[5]], nodes[cell[6]], nodes[cell[7]], out area).Coor;
             else if (cell.Length == 3)
-                return GeometryTools.BeamCG(nodes[cell[0]], nodes[cell[1]], nodes[cell[2]], out area);
+                return GeometryTools.BeamCG(nodes[cell[0]], nodes[cell[1]], nodes[cell[2]], out area).Coor;
             else throw new NotSupportedException();
         }
         public override double[] GetCG(Dictionary<int, FeNode> nodes, out double area)
+        {
+            return GetCentroid(nodes, out area).Coor;
+        }
+        internal override FeNode GetCentroid(Dictionary<int, FeNode> nodes, out double area)
         {
             return GeometryTools.QuadrilateralCG(nodes[NodeIds[0]], nodes[NodeIds[1]], nodes[NodeIds[2]],
                                                  nodes[NodeIds[3]], nodes[NodeIds[4]], nodes[NodeIds[5]],

@@ -27,7 +27,7 @@ namespace CaeMesh
 
 
         // Properties                                                                                                               
-        public bool AllowPyramidElements { get { return _allowPyramidElements; } set { _allowPyramidElements = value; } }
+        public bool AllowPyramidElements { get { return _allowPyramidElements; } }
 
 
         // Constructors                                                                                                             
@@ -54,6 +54,8 @@ namespace CaeMesh
                         break;
                 }
             }
+            //
+            ReplaceFreeThreeSided();
         }
 
 
@@ -68,6 +70,16 @@ namespace CaeMesh
         {
             base.CopyFrom(transfiniteMesh);
             _allowPyramidElements = transfiniteMesh._allowPyramidElements;
+        }
+        [OnDeserialized]
+        private void OnDeserialized(StreamingContext context)
+        {
+            ReplaceFreeThreeSided();
+        }
+        private void ReplaceFreeThreeSided()
+        {
+            // Compatibility for version v3.0.3: No left every volume of the item to tetrahedra
+            if (!IsTransfiniteThreeSided) TransfiniteThreeSided = TransfiniteThreeSidedEnum.Mapped;
         }
     }
 }

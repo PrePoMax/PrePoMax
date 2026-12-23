@@ -52,13 +52,14 @@ namespace UserControls
         public bool EnableCutMenu { get { return tsmiCut.Enabled; } set { tsmiCut.Enabled = value; } }
         public bool EnablePasteMenu { get { return tsmiPaste.Enabled; } set { tsmiPaste.Enabled = value; } }
         public bool EnablePlotMenu { get { return tsmiPlot.Enabled; } set { tsmiPlot.Enabled = value; } }
+        [DefaultValue(true)]
         public bool ShowPlotMenu
         {
-            get { return tsmiPlot.Visible; }
+            get { return tsmiPlot.Available; }
             set
             {
-                tsmiPlot.Visible = value;
-                tssDivider1.Visible = value;
+                tsmiPlot.Available = value;
+                tssDivider1.Available = value;
             }
         }
         public bool StartPlotAtZero
@@ -72,6 +73,8 @@ namespace UserControls
         public DataGridViewCopyPaste()
         {
             InitializeComponent();
+            //
+            autocompleteMenu.MaximumSize = LogicalToDeviceUnits(autocompleteMenu.MaximumSize);
             // The empty part of a grid is ControlDark on .NET 9 and later, AppWorkspace on .NET Framework
             this.BackgroundColor = System.Drawing.SystemColors.AppWorkspace;
             //

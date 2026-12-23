@@ -20,7 +20,9 @@ namespace UserControls
 {
     // The property grid cannot color the text of a single row. The grid view is painted into a bitmap, the text of the
     // missing values is recolored there and the bitmap is then copied to the screen, so the uncolored text is never
-    // shown. The grid view and its row geometry are internal and are reached by reflection
+    // shown. The grid also grays the selected row out when it loses the focus, so the row is marked as focused while
+    // it is painted and keeps its highlight. The grid view, its row geometry and the focus of a row are internal and
+    // are reached by reflection
     public class PropertyGridMissingValuePainter : NativeWindow
     {
         // Variables
@@ -35,6 +37,8 @@ namespace UserControls
         private readonly MethodInfo _getGridEntryFromRow;
         private readonly MethodInfo _getRectangle;
         private readonly FieldInfo _visibleRows;
+        private readonly FieldInfo _hasFocus;
+        private readonly PropertyInfo _shouldRenderReadOnly;
 
 
         // Structures
@@ -70,6 +74,8 @@ namespace UserControls
             _getGridEntryFromRow = gridViewType.GetMethod("GetGridEntryFromRow", flags);
             _getRectangle = gridViewType.GetMethod("GetRectangle", flags);
             _visibleRows = gridViewType.GetField("_visibleRows", flags);
+            _hasFocus = _getGridEntryFromRow?.ReturnType.GetField("_hasFocus", flags);
+            _shouldRenderReadOnly = _getGridEntryFromRow?.ReturnType.GetProperty("ShouldRenderReadOnly", flags);
             if (_getGridEntryFromRow == null || _getRectangle == null || _visibleRows == null) return;
             //
             _gridView.HandleCreated += GridView_HandleCreated;
@@ -104,7 +110,7 @@ namespace UserControls
                     painted = PaintWithMissingValues(ref m, missingPropertyValues);
             }
             catch { }
-            if (!painted) base.WndProc(ref m);
+            if (!painted) PaintWithHighlightedRow(ref m);
             //
             try { SetEditBoxColor(missingPropertyValues); }
             catch { }
@@ -112,6 +118,23 @@ namespace UserControls
 
 
         // Methods
+        private void PaintWithHighlightedRow(ref Message m)
+        {
+            GridItem gridItem = _propertyGrid.SelectedGridItem;
+            bool highlight = _hasFocus != null && gridItem != null &&
+                             (gridItem.GridItemType == GridItemType.Property ||
+                              gridItem.GridItemType == GridItemType.ArrayValue) && !(bool)_hasFocus.GetValue(gridItem);
+            //
+            if (highlight) _hasFocus.SetValue(gridItem, true);
+            try
+            {
+                base.WndProc(ref m);
+            }
+            finally
+            {
+                if (highlight) _hasFocus.SetValue(gridItem, false);
+            }
+        }
         private bool PaintWithMissingValues(ref Message m, IMissingPropertyValues missingPropertyValues)
         {
             Rectangle clientRectangle = _gridView.ClientRectangle;
@@ -130,7 +153,7 @@ namespace UserControls
                         try
                         {
                             m.WParam = bitmapHdc;
-                            base.WndProc(ref m);
+                            PaintWithHighlightedRow(ref m);
                         }
                         finally
                         {
@@ -215,13 +238,19 @@ namespace UserControls
         }
         private void SetEditBoxColor(IMissingPropertyValues missingPropertyValues)
         {
-            Color foreColor = IsValueMissing(missingPropertyValues, _propertyGrid.SelectedGridItem) ?
-                              MissingValueColor : _gridView.ForeColor;
+            GridItem gridItem = _propertyGrid.SelectedGridItem;
+            Color foreColor = _gridView.ForeColor;
+            if (IsValueMissing(missingPropertyValues, gridItem)) foreColor = MissingValueColor;
+            else if (IsReadOnly(gridItem)) foreColor = _propertyGrid.DisabledItemForeColor;
             //
             foreach (Control control in _gridView.Controls)
             {
                 if (control is TextBox textBox && textBox.ForeColor != foreColor) textBox.ForeColor = foreColor;
             }
+        }
+        private bool IsReadOnly(GridItem gridItem)
+        {
+            return _shouldRenderReadOnly != null && gridItem != null && (bool)_shouldRenderReadOnly.GetValue(gridItem);
         }
         private static bool IsValueMissing(IMissingPropertyValues missingPropertyValues, GridItem gridItem)
         {

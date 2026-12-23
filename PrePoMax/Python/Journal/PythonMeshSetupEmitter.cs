@@ -149,8 +149,6 @@ namespace PrePoMax.Python.Journal
             }
             if (item is TransfiniteMesh transfinite)
             {
-                arguments.Add("allow_pyramid_elements=" +
-                              PythonValueFormatter.Format(transfinite.AllowPyramidElements));
                 arguments.Add("algorithm_2d=" +
                               PythonValueFormatter.Text(transfinite.AlgorithmMesh2D.ToString()));
                 arguments.Add("algorithm_3d=" +
@@ -158,8 +156,6 @@ namespace PrePoMax.Python.Journal
                 arguments.Add("recombine=" +
                               PythonValueFormatter.Format(transfinite.AlgorithmRecombine !=
                                                           GmshAlgorithmRecombineEnum.None));
-                arguments.Add("transfinite_min_angle_deg=" +
-                              PythonValueFormatter.Number(transfinite.TransfiniteMinAngleDeg));
                 arguments.Add("transfinite_three_sided=" +
                               PythonValueFormatter.Text(transfinite.TransfiniteThreeSided.ToString()));
                 return "transfinite_mesh";

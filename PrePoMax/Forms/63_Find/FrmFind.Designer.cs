@@ -224,9 +224,7 @@ namespace PrePoMax.Forms
             this.Controls.Add(this.btnClose);
             this.Font = new System.Drawing.Font("Segoe UI", 9F);
             this.MaximizeBox = false;
-            this.MaximumSize = new System.Drawing.Size(500, 329);
             this.MinimizeBox = false;
-            this.MinimumSize = new System.Drawing.Size(230, 329);
             this.Name = "FrmFind";
             this.ShowInTaskbar = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.Manual;

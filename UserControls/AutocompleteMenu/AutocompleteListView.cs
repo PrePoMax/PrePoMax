@@ -61,7 +61,7 @@ namespace AutocompleteMenuNS
             ItemHeight = Font.Height + 2;
             VerticalScroll.SmallChange = ItemHeight;
             BackColor = Color.White;
-            LeftPadding = 18;
+            LeftPadding = LogicalToDeviceUnits(18);
             ToolTipDuration = 3000;
             Colors = new Colors();
         }
@@ -166,7 +166,7 @@ namespace AutocompleteMenuNS
                     maxWidth = Math.Max(maxWidth, (int)Math.Ceiling(size.Width));
                 }
             }
-            int padding = 35;
+            int padding = LogicalToDeviceUnits(35);
             Width = Math.Min(MaximumSize.Width, maxWidth + padding);
         }
 

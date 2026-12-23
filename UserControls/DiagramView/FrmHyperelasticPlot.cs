@@ -45,6 +45,7 @@ namespace UserControls
         public FrmHyperelasticPlot()
         {
             InitializeComponent();
+            UserControls.FormDpiScaler.Attach(this);
             //
             _stressUnit = "";
             _temperatureUnit = "";

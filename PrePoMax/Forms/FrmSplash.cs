@@ -85,6 +85,36 @@ namespace PrePoMax.Forms
             //
             if (splashId == 1) BackgroundImage = Resources.Splash_01;
             else if (splashId == 2) BackgroundImage = Resources.Splash_02;
+            //
+            ScaleImages();
+        }
+        private SizeF GetScaleFactor()
+        {
+            return new SizeF(CurrentAutoScaleDimensions.Width / 6F, CurrentAutoScaleDimensions.Height / 13F);
+        }
+        private void ScaleImages()
+        {
+            SizeF factor = GetScaleFactor();
+            if (factor.Width == 1 && factor.Height == 1) return;
+            //
+            Image image = BackgroundImage;
+            Bitmap scaledImage = new Bitmap((int)Math.Round(image.Width * factor.Width),
+                                            (int)Math.Round(image.Height * factor.Height));
+            using (Graphics graphics = Graphics.FromImage(scaledImage))
+            {
+                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                using (System.Drawing.Imaging.ImageAttributes attributes = new System.Drawing.Imaging.ImageAttributes())
+                {
+                    attributes.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);
+                    graphics.DrawImage(image, new Rectangle(0, 0, scaledImage.Width, scaledImage.Height), 0, 0, image.Width,
+                                       image.Height, GraphicsUnit.Pixel, attributes);
+                }
+            }
+            BackgroundImage = scaledImage;
+            panel1.BackgroundImageLayout = ImageLayout.Stretch;
+            // The text of a larger font is not wider by the same ratio
+            lHelp.Width += lHelp.Width / 8;
         }
         public bool ShowHelp
         {
@@ -100,6 +130,11 @@ namespace PrePoMax.Forms
                 if (value) size = _expandedSize;
                 else size = _collapsedSize;
                 //
+                SizeF factor = GetScaleFactor();
+                size = new Size((int)Math.Round(size.Width * factor.Width), (int)Math.Round(size.Height * factor.Height));
+                this.MinimumSize = Size.Empty;
+                this.MaximumSize = Size.Empty;
+                this.Size = size;
                 this.MinimumSize = size;
                 this.MaximumSize = size;
             }

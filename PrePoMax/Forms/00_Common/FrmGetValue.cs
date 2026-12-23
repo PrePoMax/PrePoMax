@@ -46,6 +46,7 @@ namespace PrePoMax.Forms
         public FrmGetValue(Controller controller)
         {
             InitializeComponent();
+            UserControls.FormDpiScaler.Attach(this);
             //
             _viewValue = new ViewDoubleValue();
             //

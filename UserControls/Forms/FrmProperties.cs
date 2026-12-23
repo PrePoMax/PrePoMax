@@ -64,7 +64,23 @@ namespace UserControls
         {
             if (Owner != null) Icon = Owner.Icon;
             //
+            ScaleOnce();
+            //
             base.OnLoad(e);
+        }
+        private void ScaleOnce()
+        {
+            if (AutoScaleMode != AutoScaleMode.None) return;
+            //
+            AutoScaleMode = AutoScaleMode.Font;
+            float widthFactor = GetWidthFactor(CurrentAutoScaleDimensions.Width, DeviceDpi);
+            AutoScaleDimensions = new SizeF(CurrentAutoScaleDimensions.Width / widthFactor, 15F);
+            PerformAutoScale();
+        }
+        // The text is wider by the ratio of the DPI, which is more than the ratio of the font widths
+        public static float GetWidthFactor(float fontWidth, int deviceDpi)
+        {
+            return Math.Max(fontWidth / 7F, deviceDpi / 96F);
         }
         private void propertyGrid_PropertyValueChanged(object s, PropertyValueChangedEventArgs e)
         {

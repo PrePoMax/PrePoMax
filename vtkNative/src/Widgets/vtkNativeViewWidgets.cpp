@@ -25,6 +25,7 @@ namespace vtkn
                 RaiseEvent(VTKN_EVENT_WIDGET_HOVER_CHANGED, values, 2);
             });
         }
+        widget->Content->SetPixelScale(PixelScale);
         widget->Content->SetRenderer(WidgetRenderer);
         Widgets.Add(widget->Content.get());
         AreaWidgets.push_back(std::move(widget));

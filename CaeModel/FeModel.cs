@@ -3094,7 +3094,7 @@ namespace CaeModel
                 }
                 else if (part.PartType != PartType.Solid && part.PartType != PartType.SolidAsShell)
                     meshTypes.Add(MeshTypeEnum.Other);
-                else if (IsPartTransfinite(part, false) == null) meshTypes.Add(MeshTypeEnum.Transfinite);
+                else if (IsPartTransfinite(part) == null) meshTypes.Add(MeshTypeEnum.Transfinite);
                 else
                 {
                     meshTypes.Add(MeshTypeEnum.Tetrahedral);
@@ -3423,9 +3423,15 @@ namespace CaeModel
             }
             return null;
         }
+        /// <summary>
+        /// One of the parts has to be a structured block. The others are meshed by tetrahedra, with pyramids on the
+        /// quadrilaterals they share with the blocks.
+        /// </summary>
         private string IsTransfiniteMeshProperlyDefined(TransfiniteMesh transfiniteMesh)
         {
             string error;
+            string firstError = null;
+            bool anyTransfinite = false;
             GeometryPart part;
             int[] partIds = FeMesh.GetPartIdsFromGeometryIds(transfiniteMesh.CreationIds);
             //
@@ -3433,27 +3439,37 @@ namespace CaeModel
             {
                 part = (GeometryPart)_geometry.GetPartFromId(partId);
                 //
-                error = IsPartTransfinite(part, transfiniteMesh.AllowPyramidElements);
+                error = IsPartCADSolid(part);
                 if (error != null) return error;
+                //
+                error = IsPartTransfinite(part);
+                if (error == null) anyTransfinite = true;
+                else if (firstError == null) firstError = error;
             }
-            return null;
+            // Compatibility for version v3.0.3: an item that allowed pyramid elements needed no structured block
+            if (anyTransfinite || transfiniteMesh.AllowPyramidElements) return null;
+            return firstError;
         }
-        /// <summary>
-        /// Whether one part can be meshed by the transfinite algorithm, or why it cannot. Without pyramid
-        /// elements the part has to be a five or six sided solid whose faces are 3-sided and 4-sided, which
-        /// is the shape gmsh can lay a structured grid over. A face is counted by the number of edges it
-        /// carries, which a face with a hole in it passes although gmsh cannot lay a grid over it: the end
-        /// face of a hollow cylinder whose walls are split in two carries four edges in two loops, and gmsh
-        /// meshes it with the unstructured algorithm and then the volume with tetrahedrons.
-        /// </summary>
-        private string IsPartTransfinite(GeometryPart part, bool allowPyramidElements)
+        private string IsPartCADSolid(GeometryPart part)
         {
             if (!part.IsCADPart)
                 return "The transfinite gmsh setup item cannot be defined on a stl based part.";
             if (part.PartType != PartType.Solid && part.PartType != PartType.SolidAsShell)
                 return "The transfinite gmsh setup item can only be defined on solid parts.";
-            //
-            if (allowPyramidElements) return null;
+            return null;
+        }
+        /// <summary>
+        /// Whether one part can be meshed by the transfinite algorithm, or why it cannot. The part has to be a
+        /// five or six sided solid whose faces are 3-sided and 4-sided, which is the shape gmsh can lay a
+        /// structured grid over. A face is counted by the number of edges it carries, which a face with a hole
+        /// in it passes although gmsh cannot lay a grid over it: the end face of a hollow cylinder whose walls
+        /// are split in two carries four edges in two loops, and gmsh meshes it with the unstructured algorithm
+        /// and then the volume with tetrahedrons.
+        /// </summary>
+        private string IsPartTransfinite(GeometryPart part)
+        {
+            string error = IsPartCADSolid(part);
+            if (error != null) return error;
             //
             if (part.Visualization.FaceCount != 5 && part.Visualization.FaceCount != 6)
                 return part.Name + ": the transfinite gmsh setup item can only be defined on solid parts " +
@@ -4150,7 +4166,7 @@ namespace CaeModel
             foreach (var part in groupParts)
             {
                 if ((partIdSelectedSurfaceIds != null && partIdSelectedSurfaceIds.ContainsKey(part.PartId)) ||
-                    IsPartTransfinite(part, false) == null ||
+                    IsPartTransfinite(part) == null ||
                     (GetCellSweepDetection(part).Error == null && !GetCellSweepDetection(part).IsRevolved))
                     cells.Add(part);
             }
@@ -6093,7 +6109,7 @@ namespace CaeModel
             // the sweep starts from, so none of the measurements below has anything to refuse on it. They
             // would refuse a curved block swept from its inner face to its outer one, where the target is the
             // source stretched in one direction alone and not scaled the way a taper scales it
-            if (maps.IsTransfiniteBlock(part, p => IsPartTransfinite((GeometryPart)p, false) == null)) return null;
+            if (maps.IsTransfiniteBlock(part, p => IsPartTransfinite((GeometryPart)p) == null)) return null;
             //
             VisualizationData vis = part.Visualization;
             int[] sourceSurfaceIdsArray = sourceSurfaceIds.ToArray();
@@ -7098,7 +7114,7 @@ namespace CaeModel
         private string GetWallChainsError(GeometryPart part, HashSet<int> sourceSurfaceIds, int[] wallSurfaceIds,
                                           int[] targetSurfaceIds, HashSet<int> directionEdgeIds, SweepPartMaps maps)
         {
-            if (maps.IsTransfiniteBlock(part, p => IsPartTransfinite((GeometryPart)p, false) == null)) return null;
+            if (maps.IsTransfiniteBlock(part, p => IsPartTransfinite((GeometryPart)p) == null)) return null;
             //
             VisualizationData vis = part.Visualization;
             if (vis.FaceTypes == null) return null;

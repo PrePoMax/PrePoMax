@@ -30,6 +30,11 @@ namespace UserControls
         // Variables                                                                                                                
         [DllImport("user32.dll")]
         private static extern short GetKeyState(int virtualKey);
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        private const int EM_SETMARGINS = 0x00D3;
+        private const int EM_GETMARGINS = 0x00D4;
+        private const int EC_LEFTMARGIN = 0x0001;
         //
         // The grid view of the property grid is internal and reached by reflection; .NET renamed its field
         internal const string GridViewFieldName = "_gridView";
@@ -60,6 +65,8 @@ namespace UserControls
         {
             InitializeComponent();
             //
+            autocompleteMenu.MaximumSize = LogicalToDeviceUnits(autocompleteMenu.MaximumSize);
+            //
             this.LineColor = SystemColors.Control;
             this.DisabledItemForeColor = Color.FromArgb(80, 80, 80);
             //
@@ -72,6 +79,10 @@ namespace UserControls
             BuildAutocompleteMenu(new string[0]);
             //
             _missingValuePainter = new PropertyGridMissingValuePainter(this);
+            //
+            Control gridView = GetGridView();
+            gridView.ControlAdded += GridView_ControlAdded;
+            foreach (Control control in gridView.Controls) AlignEditBoxTextOnChange(control as TextBox);
         }
         private void InitializeComponent()
         {
@@ -93,6 +104,14 @@ namespace UserControls
        
         
         // Event handlers                                                                                                           
+        private void GridView_ControlAdded(object sender, ControlEventArgs e)
+        {
+            AlignEditBoxTextOnChange(e.Control as TextBox);
+        }
+        private void EditBox_Changed(object sender, EventArgs e)
+        {
+            AlignEditBoxText((TextBox)sender);
+        }
         private void Form_KeyDown(object sender, KeyEventArgs e)
         {
             if (!this.ContainsFocus) return;
@@ -461,6 +480,27 @@ namespace UserControls
                                                                    BindingFlags.Instance | BindingFlags.Public |
                                                                    BindingFlags.NonPublic);
             tabSelection?.Invoke(gridView, null);
+        }
+        private void AlignEditBoxTextOnChange(TextBox editBox)
+        {
+            if (editBox == null) return;
+            //
+            editBox.HandleCreated += EditBox_Changed;
+            editBox.FontChanged += EditBox_Changed;
+            editBox.VisibleChanged += EditBox_Changed;
+            AlignEditBoxText(editBox);
+        }
+        // The grid draws a value with a left padding of a sixth of the font height, which is 3 pixels at 96 DPI, while
+        // the edit box of the selected row keeps its place. The left margin of the edit box takes the difference
+        private void AlignEditBoxText(TextBox editBox)
+        {
+            if (!editBox.IsHandleCreated) return;
+            //
+            int fontHeight = TextRenderer.MeasureText("0", editBox.Font).Height;
+            int margin = Math.Max(0, (int)Math.Ceiling(fontHeight / 6F) - 3);
+            int currentMargin = (int)SendMessage(editBox.Handle, EM_GETMARGINS, IntPtr.Zero, IntPtr.Zero) & 0xFFFF;
+            if (currentMargin != margin)
+                SendMessage(editBox.Handle, EM_SETMARGINS, (IntPtr)EC_LEFTMARGIN, (IntPtr)margin);
         }
         private Control GetGridView()
         {

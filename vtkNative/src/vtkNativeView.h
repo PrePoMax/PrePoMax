@@ -81,6 +81,10 @@ namespace vtkn
         void SetEventCallback(vtkn_event_callback callback, void* userData);
         void SetBackground(bool gradient, const double* top, const double* bottom);
         void SetAntiAliasing(bool antiAliasing);
+        // The display pixels of a pixel at 96 DPI (vtkNativeView.cpp): the sizes in pixels of what the view draws
+        // are given at 96 DPI and drawn scaled by it
+        void SetPixelScale(double pixelScale);
+        double GetPixelScale() const { return PixelScale; }
         void Render();
         std::string GetRenderInfo();
 
@@ -291,6 +295,8 @@ namespace vtkn
         void UpdateBasePassForPicture();
         void UpdateAmbientOcclusionRadius();
         void ApplySupersampledPixelSizes();
+        void ApplyLayerPixelSizes(vtkRenderer* renderer, bool supersampled,
+                                  std::map<vtkProperty*, SupersampledSizes>& sizes);
         void PickWithoutBasePass(const std::function<void()>& pick);
         std::string PickActorOnRay(vtkRenderer* renderer,
                                    const std::vector<std::pair<std::string, PartActor*>>& candidates,
@@ -310,6 +316,7 @@ namespace vtkn
 
         bool OffScreen;
         bool Embedded = false;
+        double PixelScale = 1;
         bool CameraAdjustmentSuspended = false;
         bool CameraAdjustmentPending = false;
         vtkn_edges_visibility EdgesVisibility = VTKN_EDGES_ELEMENT_EDGES;
@@ -452,6 +459,8 @@ namespace vtkn
             bool HasOffset;
             double Offset[3];
             bool UseSecondaryHighlightColor;
+            // The font size at 96 DPI
+            int FontSize;
             // A caption: its world point and its text; null for labels
             vtkSmartPointer<vtkCoordinate> Anchor;
             vtkSmartPointer<vtkTextMapper> TextMapper;
@@ -461,6 +470,7 @@ namespace vtkn
         void RemoveCaptions(vtkn_layer layer, const std::set<std::string>* names);
         void ApplyCaptionSelectionFormatting(CaptionEntry& entry);
         void UpdateCaptionPositions();
+        void ApplyCaptionPixelScale(CaptionEntry& entry);
         std::vector<CaptionEntry> Captions;
         vtkSmartPointer<vtkCallbackCommand> CaptionCommand;
         // The coordinate systems of the model in the overlay layer, and in the selection layer the selected ones in the

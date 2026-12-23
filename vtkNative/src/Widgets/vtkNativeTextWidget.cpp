@@ -75,8 +75,17 @@ namespace vtkn
 
     void TextWidget::SetTextStyle(const vtkn_text_style& style)
     {
-        ApplyTextStyle(TextMapper->GetTextProperty(), style);
+        TextStyle = style;
+        HasTextStyle = true;
+        ApplyTextStyle(TextMapper->GetTextProperty(), ScaleTextStyle(style));
         OnSizeChanged();
+    }
+
+    void TextWidget::ApplyPixelScale()
+    {
+        Padding = static_cast<int>(std::round(UnscaledPadding * PixelScale));
+        if (HasTextStyle) ApplyTextStyle(TextMapper->GetTextProperty(), ScaleTextStyle(TextStyle));
+        BorderWidget::ApplyPixelScale();
     }
 
     void TextWidget::SetText(const std::string& text)
@@ -106,8 +115,9 @@ namespace vtkn
 
     void TextWidget::SetPadding(int padding)
     {
-        if (padding == Padding) return;
-        Padding = padding;
+        if (padding == UnscaledPadding) return;
+        UnscaledPadding = padding;
+        Padding = static_cast<int>(std::round(padding * PixelScale));
         OnSizeChanged();
     }
 

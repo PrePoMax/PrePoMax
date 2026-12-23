@@ -128,28 +128,9 @@ namespace CaeMesh
         {
             if (convertToSecondOrder) LinearToParabolic(ref nodes, ref elements);
             //
-            int id;
-            int[] ids;
-            _nodes = new Dictionary<int, FeNode>(nodes.Count);
-            _elements = new Dictionary<int, FeElement>(elements.Count);
-            // Sort nodes is here because of the sort elements
-            ids = nodes.Keys.ToArray();
-            Array.Sort(ids);
-            for (int i = 0; i < ids.Length; i++)
-            {
-                id = ids[i];
-                _nodes.Add(id, nodes[id]);
-            }
-            // Sort elements - the extract part starts at the first element; if this is not the element with
-            // the lowest id then the elements may get renumbered if the part with the lowest element id is
-            // not hte first part
-            ids = elements.Keys.ToArray();
-            Array.Sort(ids);
-            for (int i = 0; i < ids.Length; i++)
-            {
-                id = ids[i];
-                _elements.Add(id, elements[id]);
-            }
+            // Part extraction must encounter the lowest element id first to preserve numbering.
+            _nodes = CopyById(nodes);
+            _elements = CopyById(elements);
             //
             StringComparer sc = StringComparer.OrdinalIgnoreCase;
             //
@@ -517,6 +498,24 @@ namespace CaeMesh
             // The map of the elements at each node is made by its first reader, so a read model is shown sooner
             mesh._nodeIdElementIds = null;
         }
+        private static Dictionary<int, T> CopyById<T>(Dictionary<int, T> source)
+        {
+            // Readers usually supply ascending labels. Keep independent storage even in that case.
+            int previous = int.MinValue;
+            foreach (int id in source.Keys)
+            {
+                if (id < previous)
+                {
+                    int[] ids = source.Keys.ToArray();
+                    Array.Sort(ids);
+                    Dictionary<int, T> sorted = new Dictionary<int, T>(ids.Length);
+                    foreach (int key in ids) sorted.Add(key, source[key]);
+                    return sorted;
+                }
+                previous = id;
+            }
+            return new Dictionary<int, T>(source);
+        }
         private static void SetNodesAndElements(FeMesh mesh, Dictionary<int, FeNode> nodes,
                                                 Dictionary<int, FeElement> elements)
         {
@@ -538,6 +537,21 @@ namespace CaeMesh
             int numOfNodes = br.ReadInt32();
             ReadWrite.CheckRemainingBytes(br, 28L * Math.Max(numOfNodes, 0));
             Dictionary<int, FeNode> nodes = new Dictionary<int, FeNode>(Math.Max(numOfNodes, 0));
+            if (numOfNodes > 0 && BitConverter.IsLittleEndian && br.BaseStream is MemoryStream stream &&
+                stream.TryGetBuffer(out ArraySegment<byte> buffer))
+            {
+                // Node records are packed as a 4-byte id and three 8-byte coordinates.
+                ReadOnlySpan<byte> records = buffer.AsSpan((int)stream.Position, checked(28 * numOfNodes));
+                for (int i = 0; i < records.Length; i += 28)
+                {
+                    int key = BitConverter.ToInt32(records.Slice(i));
+                    nodes.Add(key, new FeNode(key, BitConverter.ToDouble(records.Slice(i + 4)),
+                                              BitConverter.ToDouble(records.Slice(i + 12)),
+                                              BitConverter.ToDouble(records.Slice(i + 20))));
+                }
+                stream.Position += records.Length;
+                return nodes;
+            }
             int id;
             double x, y, z;
             for (int i = 0; i < numOfNodes; i++)
@@ -1997,7 +2011,8 @@ namespace CaeMesh
                 }
             }
             // Create new 
-            partNodeIds = new HashSet<int>();
+            List<int> newPartNodeIds = new List<int>();
+            int[] visitedByPart = null;
             partElementIds = new List<int>();
             partElementTypes = new HashSet<Type>();
             //
@@ -2006,7 +2021,7 @@ namespace CaeMesh
             HashSet<int> addedPartIds = new HashSet<int>();
             string name;
             BasePart part;
-            List<int> sortedPartNodeIds;
+            int[] sortedPartNodeIds;
             HashSet<string> inpElementTypeNames = null;
             HashSet<int> inpElementTypeSetLabels = null;
             // Extract parts
@@ -2017,13 +2032,16 @@ namespace CaeMesh
                 {
                     // Build once before assigning the first seed. Assigned elements cannot join a flood fill.
                     if (nodeElements == null)
+                    {
                         nodeElements = new NodeElementConnectivity(_elements, _nodes.Count, unassignedOnly: true);
+                        visitedByPart = new int[nodeElements.RowCount];
+                    }
                     // Find new free partId
                     partId = 0;
                     do { partId++; } while (addedPartIds.Contains(partId) || existingPartIds.Contains(partId));
                     element.PartId = partId;    // set Part Id to the seed element of the Flood Fill
                     //
-                    partNodeIds.Clear();
+                    newPartNodeIds.Clear();
                     partElementIds.Clear();
                     partElementIds.Add(entry.Key);
                     //
@@ -2045,13 +2063,14 @@ namespace CaeMesh
                         }
                     }
                     // Find connected elements of the same type
-                    FloodFill(element, partId, nodeElements, ref partNodeIds, ref partElementIds,
-                              ref partElementTypes, inpElementTypeSetLabels);
+                    FloodFill(element, partId, nodeElements, visitedByPart, newPartNodeIds, partElementIds,
+                              partElementTypes, inpElementTypeSetLabels);
+                    sortedPartNodeIds = newPartNodeIds.ToArray();
                 }
                 else if (existingPartIds.Contains(element.PartId) && !addedPartIds.Contains(element.PartId))
                 {
                     partId = element.PartId;
-                    partNodeIds = existingPartNodeIds[element.PartId];
+                    sortedPartNodeIds = existingPartNodeIds[element.PartId].ToArray();
                     partElementIds = existingPartElementIds[element.PartId];
                     partElementTypes = existingPartElementTypes[element.PartId];
                 }
@@ -2067,23 +2086,22 @@ namespace CaeMesh
                 else throw new NotSupportedException();
                 name = _parts.GetNextNumberedKey(name);
                 // Sort node ids
-                sortedPartNodeIds = new List<int>(partNodeIds);
-                sortedPartNodeIds.Sort();
+                Array.Sort(sortedPartNodeIds);
                 // Sort element ids
                 partElementIds.Sort();
                 // Create part
                 if (_meshRepresentation == MeshRepresentation.Geometry)
-                    part = new GeometryPart(name, partId, sortedPartNodeIds.ToArray(), partElementIds.ToArray(),
+                    part = new GeometryPart(name, partId, sortedPartNodeIds, partElementIds.ToArray(),
                                             partElementTypes.ToArray());
                 else if (_meshRepresentation == MeshRepresentation.Mesh)
                 {
-                    part = new MeshPart(name, partId, sortedPartNodeIds.ToArray(), partElementIds.ToArray(),
+                    part = new MeshPart(name, partId, sortedPartNodeIds, partElementIds.ToArray(),
                                         partElementTypes.ToArray());
                     if (inpElementTypeNames != null)
                         (part as MeshPart).SetPropertiesFromInpElementTypeName(inpElementTypeNames.ToArray());
                 }
                 else if (_meshRepresentation == MeshRepresentation.Results)
-                    part = new ResultPart(name, partId, sortedPartNodeIds.ToArray(), partElementIds.ToArray(),
+                    part = new ResultPart(name, partId, sortedPartNodeIds, partElementIds.ToArray(),
                                           partElementTypes.ToArray());
                 else throw new NotSupportedException();
                 // Add part
@@ -2172,8 +2190,8 @@ namespace CaeMesh
             _parts.SortKeysAs(partNames);
         }
         private void FloodFill(FeElement element, int partId, NodeElementConnectivity nodeElements,
-                               ref HashSet<int> partNodeIds, ref List<int> partElementIds,
-                               ref HashSet<Type> partElementTypes, HashSet<int> elementTypeSet)
+                               int[] visitedByPart, List<int> partNodeIds, List<int> partElementIds,
+                               HashSet<Type> partElementTypes, HashSet<int> elementTypeSet)
         {
             Queue<FeElement> neighbors = new Queue<FeElement>();
             neighbors.Enqueue(element);
@@ -2185,8 +2203,11 @@ namespace CaeMesh
                 //
                 foreach (var nodeId in el.NodeIds)
                 {
-                    // The dimension and element set are fixed for the whole fill. Visit each node only once.
-                    if (!partNodeIds.Add(nodeId)) continue;
+                    // A shared node can be visited once per part. Connectivity rows also cover sparse labels.
+                    int row = nodeElements.GetRow(nodeId);
+                    if (visitedByPart[row] == partId) continue;
+                    visitedByPart[row] = partId;
+                    partNodeIds.Add(nodeId);
                     foreach (int elementId in nodeElements[nodeId])
                     {
                         FeElement currEl = _elements[elementId];
@@ -5278,10 +5299,10 @@ namespace CaeMesh
         public int[] GetPartIdsFromNodeIds(int[] nodeIds)
         {
             List<int> partIds = new List<int>();
-            HashSet<int> nodeIdsHash = new HashSet<int>();
+            HashSet<int> nodeIdsHash = new HashSet<int>(nodeIds);
             foreach (var entry in _parts)
             {
-                if (entry.Value.NodeLabels.Intersect(nodeIds).Count() > 0) partIds.Add(entry.Value.PartId);
+                if (nodeIdsHash.Overlaps(entry.Value.NodeLabels)) partIds.Add(entry.Value.PartId);
             }
             return partIds.ToArray();
         }
@@ -5293,18 +5314,13 @@ namespace CaeMesh
         public HashSet<BasePart> GetPartsFromSelectionIds(int[] prevIds, vtkSelectItem selectItem)
         {
             HashSet<BasePart> parts = new HashSet<BasePart>();
-            if (selectItem == vtkSelectItem.Node)
+            if (selectItem == vtkSelectItem.Node || selectItem == vtkSelectItem.Element)
             {
+                HashSet<int> selectedIds = new HashSet<int>(prevIds);
                 foreach (var entry in _parts)
                 {
-                    if (entry.Value.NodeLabels.Intersect(prevIds).Count() > 0) parts.Add(entry.Value);
-                }
-            }
-            else if (selectItem == vtkSelectItem.Element)
-            {
-                foreach (var entry in _parts)
-                {
-                    if (entry.Value.Labels.Intersect(prevIds).Count() > 0) parts.Add(entry.Value);
+                    int[] labels = selectItem == vtkSelectItem.Node ? entry.Value.NodeLabels : entry.Value.Labels;
+                    if (selectedIds.Overlaps(labels)) parts.Add(entry.Value);
                 }
             }
             else if (selectItem == vtkSelectItem.GeometryEdge)
@@ -6448,11 +6464,13 @@ namespace CaeMesh
                             graph.AddNode(node1);
                         }
                         //
+                        HashSet<int> nodeIds = null;
                         for (int j = i + 1; j < parts.Length; j++)
                         {
-                            if (partsToInclude.Contains(parts[j]) &&
-                            parts[i].BoundingBox.Intersects(parts[j].BoundingBox, 0.01) &&
-                            parts[i].NodeLabels.Intersect(parts[j].NodeLabels).Count() > 0)
+                            if (!partsToInclude.Contains(parts[j]) ||
+                                !parts[i].BoundingBox.Intersects(parts[j].BoundingBox, 0.01)) continue;
+                            if (nodeIds == null) nodeIds = new HashSet<int>(parts[i].NodeLabels);
+                            if (nodeIds.Overlaps(parts[j].NodeLabels))
                             {
                                 if (!keys.TryGetValue(parts[j], out node2))
                                 {
@@ -6470,7 +6488,7 @@ namespace CaeMesh
                 {
                     connectedParts = new List<BasePart>();
                     foreach (var node in subGraph.Nodes) connectedParts.Add(node.Value);
-                    if (partsToInclude.Intersect(connectedParts).Count() > 0) allConnectedParts.Add(connectedParts);
+                    if (partsToInclude.Overlaps(connectedParts)) allConnectedParts.Add(connectedParts);
                 }
             }
             //
@@ -10053,6 +10071,24 @@ namespace CaeMesh
             CreateSurfaceItems(surface);
         }
         //
+        private static bool HasCommonIds<T>(HashSet<int> ids, Dictionary<int, T> items)
+        {
+            if (ids.Count > items.Count) return ids.Overlaps(items.Keys);
+            foreach (int id in ids)
+            {
+                if (items.ContainsKey(id)) return true;
+            }
+            return false;
+        }
+        private static bool HasCommonIds<T>(Dictionary<int, T> first, Dictionary<int, T> second)
+        {
+            if (first.Count > second.Count) return HasCommonIds(second, first);
+            foreach (int id in first.Keys)
+            {
+                if (second.ContainsKey(id)) return true;
+            }
+            return false;
+        }
         public string[] AddMesh(FeMesh mesh, ICollection<string> reservedPartNames, HashSet<int> reservedPartIds,
                                 bool forceRenameParts = true,
                                 bool renumberNodesAndElements = true)
@@ -10068,29 +10104,36 @@ namespace CaeMesh
             int numOfNodes = mesh.Nodes.Count;
             int numOfElements = mesh.Elements.Count;
             HashSet<int> referencePointNodeIds = GetReferencePointNodeIds();
-            int firstNodeId = _nodes.FindFreeIntervalOfKeys(numOfNodes, GetMaxNodeIdWithReferencePoints(),
-                                                            referencePointNodeIds);
-            int firstElementId = _elements.FindFreeIntervalOfKeys(numOfElements, _maxElementId);
-            //
             if (!renumberNodesAndElements &&
-                (_nodes.Keys.Intersect(mesh.Nodes.Keys).Count() > 0 || _elements.Keys.Intersect(mesh.Elements.Keys).Count() > 0 ||
-                 referencePointNodeIds.Overlaps(mesh.Nodes.Keys)))
+                (HasCommonIds(_nodes, mesh.Nodes) || HasCommonIds(_elements, mesh.Elements) ||
+                 HasCommonIds(referencePointNodeIds, mesh.Nodes)))
             {
                 renumberNodesAndElements = true;
             }
+            // Reserve large batches without defeating geometric growth for many small additions.
+            if (numOfNodes > _nodes.Count) _nodes.EnsureCapacity(_nodes.Count + numOfNodes);
+            if (numOfElements > _elements.Count) _elements.EnsureCapacity(_elements.Count + numOfElements);
             //
             int count;
             string entryName;
             // Renumber nodes
-            if (renumberNodesAndElements) mesh.RenumberNodes(firstNodeId);
+            if (renumberNodesAndElements)
+            {
+                int firstNodeId = _nodes.FindFreeIntervalOfKeys(numOfNodes, GetMaxNodeIdWithReferencePoints(),
+                                                               referencePointNodeIds);
+                mesh.RenumberNodes(firstNodeId);
+            }
             _nodes.AddRange(mesh.Nodes);
             if (_maxNodeId < mesh.MaxNodeId) _maxNodeId = mesh.MaxNodeId;
             // Renumber elements
-            if (renumberNodesAndElements) mesh.RenumberElements(firstElementId);
+            if (renumberNodesAndElements)
+                mesh.RenumberElements(_elements.FindFreeIntervalOfKeys(numOfElements, _maxElementId));
             _elements.AddRange(mesh.Elements);
             if (_maxElementId < mesh.MaxElementId) _maxElementId = mesh.MaxElementId;
             //
-            if (updateNodeIdElementIds) UpdateNodeIdElementIds();
+            // Keep a previously unused map lazy. A batch import must also invalidate any cached map.
+            if (updateNodeIdElementIds && _nodeIdElementIds != null) UpdateNodeIdElementIds();
+            else ResetNodeIdElementIds();
             // Add and rename nodeSets
             count = 1;
             foreach (var entry in mesh.NodeSets)
@@ -14234,19 +14277,19 @@ namespace CaeMesh
         {
             double elementSize;
             double size = 0;
-            double[] cgEl;
+            FeNode cgEl;
             double[] cg = new double[3];
             FeElement element;
             //
             foreach (int elementId in part.Labels)
             {
                 element = _elements[elementId];
-                cgEl = element.GetCG(nodes, out elementSize);
+                cgEl = element.GetCentroid(nodes, out elementSize);
                 //
                 size += elementSize;
-                cg[0] += cgEl[0] * elementSize;
-                cg[1] += cgEl[1] * elementSize;
-                cg[2] += cgEl[2] * elementSize;
+                cg[0] += cgEl.X * elementSize;
+                cg[1] += cgEl.Y * elementSize;
+                cg[2] += cgEl.Z * elementSize;
             }
             cg[0] /= size;
             cg[1] /= size;
@@ -14277,7 +14320,6 @@ namespace CaeMesh
                                                          Type elementFilter)
         {
             double size;
-            double[] cg = new double[3];
             FeElement element;
             Dictionary<int, double> elementIdSize = new Dictionary<int, double>();
             //
@@ -14286,7 +14328,7 @@ namespace CaeMesh
                 element = entry.Value;
                 if (element.GetType().IsSubclassOf(elementFilter))
                 {
-                    element.GetCG(nodes, out size);
+                    element.GetCentroid(nodes, out size);
                     elementIdSize.Add(element.Id, size);
                 }
             }
@@ -14310,22 +14352,7 @@ namespace CaeMesh
             try
             {
                 FeMesh mesh = this.DeepClone();
-                //
-                using (MemoryStream ms = new MemoryStream())
-                {
-                    using (BinaryWriter bw = new BinaryWriter(ms))
-                    {
-                        WriteToBinaryWriter(this, bw);
-                        //
-                        bw.Flush();
-                        bw.BaseStream.Seek(0, SeekOrigin.Begin);
-                        using (BinaryReader br = new BinaryReader(bw.BaseStream))
-                        {
-                            ReadFromBinaryReader(mesh, br, -1);
-                        }
-                    }
-                }
-                //
+                ApplyBinaryData(mesh, CopyBinaryData());
                 return mesh;
             }
             catch

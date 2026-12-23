@@ -93,6 +93,10 @@ namespace PrePoMax
         private bool _startupCompleted;
         private bool _formsCreated;
         private bool _viewportTextEditorFontPending;
+        private int _startDpi;
+        private Dictionary<Control, float> _startFontSizes;
+        private Dictionary<ToolStrip, Size> _startImageScalingSizes;
+        private Dictionary<ToolStripItem, int> _startToolStripControlWidths;
         private Queue<Action> _dialogCreations;
         private System.Windows.Forms.Timer _dialogCreationTimer;
         private bool _dialogCreationFailed;
@@ -288,6 +292,10 @@ namespace PrePoMax
             try
             {
                 InitializeComponent();
+                SetOutputHeightToDpi();
+                ScaleToolStripControlWidths();
+                SetStartToolStripSizes();
+                UserControls.FormDpiScaler.ScaleButtonImages(this);
             }
             finally
             {
@@ -505,11 +513,7 @@ namespace PrePoMax
                 _modelTree.RenderingOff += () => _vtk.RenderingOn = false;
                 _modelTree.RenderingOn += () => _vtk.RenderingOn = true;
                 // Strip menus
-                tsFile.Location = new Point(0, 0);
-                tsViews.Location = new Point(tsFile.Left + tsFile.Width, 0);
-                tsSymbols.Location = new Point(tsViews.Left + tsViews.Width, 0);
-                tsResultDeformation.Location = new Point(0, tsFile.Height);
-                tsResults.Location = new Point(tsResultDeformation.Left + tsResultDeformation.Width, tsFile.Height);
+                SetToolStripLocations();
                 tscbSymbols.SelectedIndexChanged += tscbSymbols_SelectedIndexChanged;
                 tscbColorBy.SelectedIndex = 0;
                 tscbColorBy.SelectedIndexChanged += tscbColorBy_SelectedIndexChanged;
@@ -1048,6 +1052,16 @@ namespace PrePoMax
             if (IsHandleCreated && Visible) ActivateIfApplicationIsInForeground();
             _splash.CloseThreadSafe();
         }
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            base.OnDpiChanged(e);
+            //
+            ScaleToolStripsToDpi();
+            UserControls.FormDpiScaler.ScaleButtonImages(this);
+            if (IsHandleCreated) BeginInvoke(new Action(ScaleAndPlaceToolStripsToDpi));
+            UpdateVtkControlSize();
+            _viewportTextEditorFontPending = true;
+        }
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e);
@@ -1068,7 +1082,7 @@ namespace PrePoMax
             // A window closed meanwhile has no 3D view left
             if (IsDisposed) return;
             //
-            _vtk.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+            panelControl.Resize += panelControl_Resize;
             // Set pass through control for the mouse wheel event
             this.PassThroughControl = _vtk;
             // Vtk
@@ -1560,6 +1574,135 @@ namespace PrePoMax
                     //form.Location = new Point(Left + _formLocation.X, Top + _formLocation.Y);
                 }
             }
+        }
+        private void SetToolStripLocations()
+        {
+            tsFile.Location = new Point(0, 0);
+            tsViews.Location = new Point(tsFile.Left + tsFile.Width, 0);
+            tsSymbols.Location = new Point(tsViews.Left + tsViews.Width, 0);
+            tsResultDeformation.Location = new Point(0, tsFile.Height);
+            tsResults.Location = new Point(tsResultDeformation.Left + tsResultDeformation.Width, tsFile.Height);
+        }
+        private List<ToolStrip> GetMainToolStrips()
+        {
+            List<ToolStrip> toolStrips = new List<ToolStrip>() { menuStripMain, statusStripMain };
+            foreach (Control control in toolStripContainer1.TopToolStripPanel.Controls)
+            {
+                if (control is ToolStrip toolStrip) toolStrips.Add(toolStrip);
+            }
+            return toolStrips;
+        }
+        private void SetOutputHeightToDpi()
+        {
+            float factor = DeviceDpi / 96F / (CurrentAutoScaleDimensions.Height / 15F);
+            if (factor == 1) return;
+            //
+            int height = (int)Math.Round(splitContainer2.Panel2.Height * factor);
+            splitContainer2.SplitterDistance = splitContainer2.Height - splitContainer2.SplitterWidth - height;
+        }
+        private void SetStartToolStripSizes()
+        {
+            _startDpi = DeviceDpi;
+            _startFontSizes = new Dictionary<Control, float>();
+            _startImageScalingSizes = new Dictionary<ToolStrip, Size>();
+            _startToolStripControlWidths = new Dictionary<ToolStripItem, int>();
+            //
+            _startFontSizes.Add(tbOutput, tbOutput.Font.SizeInPoints);
+            foreach (ToolStrip toolStrip in GetMainToolStrips())
+            {
+                _startFontSizes.Add(toolStrip, toolStrip.Font.SizeInPoints);
+                _startImageScalingSizes.Add(toolStrip, toolStrip.ImageScalingSize);
+                foreach (ToolStripItem item in toolStrip.Items)
+                {
+                    if (item is ToolStripControlHost) _startToolStripControlWidths.Add(item, item.Width);
+                }
+            }
+        }
+        private void ScaleToolStripsToDpi()
+        {
+            if (_startFontSizes == null || IsDisposed) return;
+            //
+            float factor = (float)DeviceDpi / _startDpi;
+            toolStripContainer1.TopToolStripPanel.SuspendLayout();
+            foreach (var entry in _startFontSizes)
+            {
+                Control control = entry.Key;
+                float fontSize = entry.Value * factor;
+                if (Math.Abs(control.Font.SizeInPoints - fontSize) > 0.01)
+                    control.Font = new Font(control.Font.FontFamily, fontSize, control.Font.Style);
+                //
+                if (control is ToolStrip toolStrip)
+                {
+                    Size size = _startImageScalingSizes[toolStrip];
+                    toolStrip.ImageScalingSize = new Size((int)Math.Round(size.Width * factor),
+                                                          (int)Math.Round(size.Height * factor));
+                    SetDropDownFonts(toolStrip.Items, toolStrip.Font);
+                    // The width of a button with an image follows the DPI of the system, not of the monitor
+                    foreach (ToolStripItem item in toolStrip.Items)
+                    {
+                        if (item is ToolStripButton button && button.DisplayStyle == ToolStripItemDisplayStyle.Image)
+                        {
+                            button.AutoSize = DeviceDpi == _startDpi;
+                            if (!button.AutoSize) button.Size = new Size(LogicalToDeviceUnits(23), LogicalToDeviceUnits(22));
+                        }
+                    }
+                }
+            }
+            foreach (var entry in _startToolStripControlWidths)
+            {
+                if (entry.Key != tscbResultNames) entry.Key.Width = (int)Math.Round(entry.Value * factor);
+            }
+            toolStripContainer1.TopToolStripPanel.ResumeLayout(true);
+        }
+        private void ScaleAndPlaceToolStripsToDpi()
+        {
+            if (_startFontSizes == null || IsDisposed) return;
+            //
+            ScaleToolStripsToDpi();
+            // The panel keeps the tool strips at the places and widths of the previous scale, so they are added again
+            ToolStripPanel panel = toolStripContainer1.TopToolStripPanel;
+            Control[] toolStrips = new Control[panel.Controls.Count];
+            panel.Controls.CopyTo(toolStrips, 0);
+            panel.SuspendLayout();
+            panel.Controls.Clear();
+            panel.Controls.AddRange(toolStrips);
+            panel.ResumeLayout(true);
+            SetToolStripLocations();
+        }
+        private void SetDropDownFonts(ToolStripItemCollection items, Font font)
+        {
+            foreach (ToolStripItem item in items)
+            {
+                if (item is ToolStripDropDownItem dropDownItem && dropDownItem.HasDropDownItems)
+                {
+                    dropDownItem.DropDown.Font = font;
+                    SetDropDownFonts(dropDownItem.DropDownItems, font);
+                }
+            }
+        }
+        private void ScaleToolStripControlWidths()
+        {
+            float factor = CurrentAutoScaleDimensions.Width / 7F;
+            if (factor == 1) return;
+            //
+            foreach (Control control in toolStripContainer1.TopToolStripPanel.Controls)
+            {
+                if (control is ToolStrip toolStrip)
+                {
+                    foreach (ToolStripItem item in toolStrip.Items)
+                    {
+                        if (item is ToolStripControlHost)
+                        {
+                            item.AutoSize = false;
+                            item.Width = (int)Math.Round(item.Width * factor);
+                        }
+                    }
+                }
+            }
+        }
+        private void panelControl_Resize(object sender, EventArgs e)
+        {
+            UpdateVtkControlSize();
         }
         private void UpdateVtkControlSize()
         {
@@ -3496,8 +3639,15 @@ namespace PrePoMax
             }
             return _advisorPanel;
         }
+        // The framework scales a container that gets another parent by the factor the form read last, which is the
+        // one from before the form was scaled. Reading the factor stores the present one
+        private void RefreshAutoScaleFactor()
+        {
+            SizeF autoScaleFactor = AutoScaleFactor;
+        }
         private void ShowSidePanel(SidePanel sidePanel, double relativeSize, int min, int max, bool fixPanelWith)
         {
+            RefreshAutoScaleFactor();
             // Reset
             if (sidePanel != null) HideSidePanel();
             // Set
@@ -3515,6 +3665,8 @@ namespace PrePoMax
             _sidePanelHost.Dock = DockStyle.Fill;
             parent.Controls.Add(_sidePanelHost);
             // Set the Panel 2 size - min 100 max 300
+            min = LogicalToDeviceUnits(min);
+            max = LogicalToDeviceUnits(max);
             _sidePanelHost.SplitterDistance = Math.Max(min, Math.Max(parent.Width - max,
                                                                      (int)(parent.Width * relativeSize)));
             // Panel 1 - LEFT
@@ -3526,6 +3678,7 @@ namespace PrePoMax
             _sidePanelHost.Panel2.Controls.Add(_visibleSidePanel);
             _visibleSidePanel.Dock = DockStyle.Fill;
             _visibleSidePanel.UpdateDesign();
+            UserControls.FormDpiScaler.ScaleButtonImages(_visibleSidePanel);
             _visibleSidePanel.AutoScroll = !(sidePanel is XYPlotPanel);
             //
             SetVisibleSidePanelWidthRatio(GetStoredSidePanelWidthRatio());
@@ -3536,6 +3689,8 @@ namespace PrePoMax
         {
             bool wasVisible = _visibleSidePanel != null;
             if (!wasVisible && _sidePanelHost == null) return;
+            //
+            RefreshAutoScaleFactor();
             // Save state
             StoreVisibleSidePanelWidthRatio();
             // Detach controls before disposing only the temporary host
@@ -3602,10 +3757,11 @@ namespace PrePoMax
             if (_sidePanelHost == null || ratio <= 0 || ratio >= 1 || _sidePanelHost.Width <= 0) return;
             //
             int available = _sidePanelHost.Width - _sidePanelHost.SplitterWidth;
-            if (available < 200) return;
+            if (available < LogicalToDeviceUnits(200)) return;
             //
             int panel2Width = (int)Math.Round(_sidePanelHost.Width * ratio);
-            panel2Width = Math.Max(100, Math.Min(available - 100, panel2Width));
+            int minPanelWidth = LogicalToDeviceUnits(100);
+            panel2Width = Math.Max(minPanelWidth, Math.Min(available - minPanelWidth, panel2Width));
             //
             _sidePanelHost.SplitterDistance = available - panel2Width;
         }
@@ -11884,6 +12040,7 @@ namespace PrePoMax
             form.Owner = this;
             form.Move += itemForm_Move;
             form.VisibleChanged += itemForm_VisibleChanged;
+            UserControls.FormDpiScaler.Attach(form);
             _allForms.Add(form);
         }
         private void ShowForm(IFormBase form, string text, string itemToEditName)
@@ -12493,9 +12650,9 @@ namespace PrePoMax
             string[] allResultNames = new string[] { tscbResultNames.SelectedItem.ToString() };
             int currentWidth = GetMaxStringWidth(allResultNames, tscbResultNames.Font);
             // Control width
-            currentWidth += 20; // to account for the drop down arrow
-            if (currentWidth < 125) currentWidth = 125;
-            else if (currentWidth > 400) currentWidth = 400;
+            currentWidth += LogicalToDeviceUnits(20); // to account for the drop down arrow
+            if (currentWidth < LogicalToDeviceUnits(125)) currentWidth = LogicalToDeviceUnits(125);
+            else if (currentWidth > LogicalToDeviceUnits(400)) currentWidth = LogicalToDeviceUnits(400);
             tscbResultNames.Size = new Size(currentWidth, tscbResultNames.Height);
             //
             Application.DoEvents();
@@ -13087,7 +13244,7 @@ namespace PrePoMax
             InvokeIfRequired(() =>
             {
                 tscbResultNames.Items.Clear();
-                tscbResultNames.Size = new Size(125, tscbResultNames.Height);
+                tscbResultNames.Size = new Size(LogicalToDeviceUnits(125), tscbResultNames.Height);
                 tscbStepAndIncrement.Items.Clear();
                 _modelTree.ClearResults();
                 //

@@ -2,6 +2,7 @@
 #include "vtkNativeWidgetSet.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 #if defined(_WIN32)
@@ -43,6 +44,12 @@ namespace vtkn
         widget->SetShownHandler(nullptr);
         widget->SetDoubleClickHandler(nullptr);
         Widgets.erase(std::remove(Widgets.begin(), Widgets.end(), widget), Widgets.end());
+    }
+
+    void WidgetSet::SetPixelScale(double pixelScale)
+    {
+        DoubleClickDisplacement = static_cast<int>(std::round(UnscaledDoubleClickDisplacement * pixelScale));
+        for (BorderWidget* widget : Widgets) widget->SetPixelScale(pixelScale);
     }
 
     void WidgetSet::SetDoubleClickHandler(std::function<void(BorderWidget*, int, int)> handler)

@@ -131,10 +131,9 @@ namespace APIs.Python.Model
             else if (item is TransfiniteMesh)
             {
                 // add_transfinite_mesh takes recombination as a switch, which GetSettings reads
-                ModelItemValueReader.AddArguments(names, "allow_pyramid_elements");
                 names.Add("algorithm_2d", new string[] { "algorithm_mesh2_d" });
                 names.Add("algorithm_3d", new string[] { "algorithm_mesh3_d" });
-                ModelItemValueReader.AddArguments(names, "transfinite_min_angle_deg", "transfinite_three_sided");
+                ModelItemValueReader.AddArguments(names, "transfinite_three_sided");
             }
             else if (item is TetrahedralGmsh)
             {
@@ -664,15 +663,17 @@ namespace APIs.Python.Model
 
         [PythonAPI("Adds a Gmsh transfinite mesh item for the selected geometry. algorithm_2d and algorithm_3d, " +
                    "which the dialog keeps hidden, set the mesh size the 2D algorithm needs and mesh the faces " +
-                   "and the volumes that are not structured. " + GmshValueRanges,
-                   Arguments = "name: str, selection: Selection, allow_pyramid_elements: bool = False, " +
-                               "algorithm_2d: str = None, algorithm_3d: str = None, recombine: bool = None, " +
-                               "transfinite_min_angle_deg: float = None, transfinite_three_sided: str = None",
+                   "and the volumes that are not structured. At least one selected part must be a solid block with " +
+                   "five or six 3-sided and 4-sided faces; the other solids are meshed by tetrahedra, with pyramids on " +
+                   "the quadrilaterals they share with a recombined block. transfinite_three_sided is 'Mapped' " +
+                   "(default) or 'Polar'; 'No' is refused.",
+                   Arguments = "name: str, selection: Selection, algorithm_2d: str = None, " +
+                               "algorithm_3d: str = None, recombine: bool = None, " +
+                               "transfinite_three_sided: str = None",
                    Returns = "MeshSetupItem")]
         public MeshSetupItemAPI add_transfinite_mesh(object name, object selection,
-                                                     object allow_pyramid_elements = null, object algorithm_2d = null,
-                                                     object algorithm_3d = null, object recombine = null,
-                                                     object transfinite_min_angle_deg = null,
+                                                     object algorithm_2d = null, object algorithm_3d = null,
+                                                     object recombine = null,
                                                      object transfinite_three_sided = null)
         {
             string nameText = PythonValueConverter.ToText(name, "name", false);
@@ -683,10 +684,7 @@ namespace APIs.Python.Model
                 PythonValueConverter.ToText(transfinite_three_sided, "transfinite_three_sided", true);
             _service.ValidateNewName(nameText);
             TransfiniteMesh item = new TransfiniteMesh(nameText);
-            item.AllowPyramidElements = PythonValueConverter.ToBoolOrDefault(allow_pyramid_elements, false,
-                                                                             "allow_pyramid_elements");
-            ApplyTransfiniteMesh(item, algorithm2d, algorithm3d, recombine, transfinite_min_angle_deg,
-                                 transfiniteThreeSided);
+            ApplyTransfiniteMesh(item, algorithm2d, algorithm3d, recombine, transfiniteThreeSided);
             _service.Add(item, nameText, selectionValue);
             return this[nameText];
         }
@@ -696,9 +694,8 @@ namespace APIs.Python.Model
                                "arguments of add_transfinite_mesh", Returns = "MeshSetupItem")]
         public MeshSetupItemAPI replace_transfinite_mesh(object old_name, object name = null,
                                                          object selection = null,
-                                                         object allow_pyramid_elements = null,
                                                          object algorithm_2d = null, object algorithm_3d = null,
-                                                         object recombine = null, object transfinite_min_angle_deg = null,
+                                                         object recombine = null,
                                                          object transfinite_three_sided = null)
         {
             string oldName = PythonValueConverter.ToText(old_name, "old_name", false);
@@ -709,11 +706,7 @@ namespace APIs.Python.Model
             string transfiniteThreeSided =
                 PythonValueConverter.ToText(transfinite_three_sided, "transfinite_three_sided", true);
             TransfiniteMesh item = _service.CloneItem<TransfiniteMesh>(oldName);
-            if (allow_pyramid_elements != null)
-                item.AllowPyramidElements = PythonValueConverter.ToBool(allow_pyramid_elements,
-                                                                        "allow_pyramid_elements");
-            ApplyTransfiniteMesh(item, algorithm2d, algorithm3d, recombine, transfinite_min_angle_deg,
-                                 transfiniteThreeSided);
+            ApplyTransfiniteMesh(item, algorithm2d, algorithm3d, recombine, transfiniteThreeSided);
             return Replace(oldName, nameText, item, selectionValue);
         }
 
@@ -1304,8 +1297,7 @@ namespace APIs.Python.Model
                 item.BoundaryLayer = PythonValueConverter.ToEnum<GmshBoundaryLayerEnum>(boundaryLayer, "boundary_layer");
         }
         private static void ApplyTransfiniteMesh(TransfiniteMesh item, string algorithm2D, string algorithm3D,
-                                                 object recombine, object transfiniteAngle,
-                                                 string transfiniteThreeSided)
+                                                 object recombine, string transfiniteThreeSided)
         {
             ApplyAlgorithms(item, algorithm2D, algorithm3D);
             if (recombine != null)
@@ -1314,11 +1306,12 @@ namespace APIs.Python.Model
                 item.AlgorithmRecombine = PythonValueConverter.ToBool(recombine, "recombine")
                                           ? GmshAlgorithmRecombineEnum.Simple : GmshAlgorithmRecombineEnum.None;
             }
-            ApplyTransfiniteAngle(item, transfiniteAngle);
-            if (transfiniteThreeSided != null)
-                item.TransfiniteThreeSided =
-                    PythonValueConverter.ToEnum<TransfiniteThreeSidedEnum>(transfiniteThreeSided,
-                                                                           "transfinite_three_sided");
+            TransfiniteThreeSidedEnum threeSided = ToTransfiniteThreeSided(transfiniteThreeSided,
+                                                                           item.TransfiniteThreeSided);
+            if (threeSided == TransfiniteThreeSidedEnum.No)
+                throw new PythonAPIException("The argument 'transfinite_three_sided' of a transfinite mesh must be " +
+                                             "'Mapped' or 'Polar'. With 'No' the volumes would not be structured.");
+            item.TransfiniteThreeSided = threeSided;
         }
         private static void ApplySweepMesh(SweepMesh item, string algorithm2D, object recombineMinQuality,
                                            string algorithmRecombine, string transfiniteThreeSided,

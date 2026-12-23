@@ -10,6 +10,7 @@
 #include <vtkCellArray.h>
 #include <vtkTextMapper.h>
 #include <vtkTextProperty.h>
+#include <vtkTransform.h>
 
 #include <functional>
 #include <string>
@@ -49,7 +50,14 @@ namespace vtkn
         void UpdateOuterBorder();
         void PlaceActors();
         std::vector<vtkActor2D*> GetActors() const;
+        void ApplyPixelScale() override;
 
+        static constexpr double UnscaledBarHeight = 10;
+        // The width of the bar, the padding and the text style as they were set, at 96 DPI
+        double UnscaledWidth = 300;
+        int UnscaledPadding = 5;
+        vtkn_text_style TextStyle = {};
+        bool HasTextStyle = false;
         double Width = 300;
         double BarWidth = 300;
         double BarWidthInModelUnits = 0;
@@ -69,5 +77,6 @@ namespace vtkn
         vtkSmartPointer<vtkCellArray> ScaleBorderLines;
         vtkSmartPointer<vtkPolyData> ScaleBorderPolyData;
         vtkSmartPointer<vtkActor2D> ScaleBorderActor;
+        vtkSmartPointer<vtkTransform> ScaleBorderTransform;
     };
 }

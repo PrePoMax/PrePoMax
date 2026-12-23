@@ -60,7 +60,7 @@ namespace UserControls
 				Panel alphaPanel = new Panel();
 				alphaPanel.BackColor = SystemColors.Control;
 				alphaPanel.Dock = DockStyle.Right;
-				alphaPanel.Width = 28;
+				alphaPanel.Width = _control.LogicalToDeviceUnits(28);
 				_control.Controls.Add(alphaPanel);
 				_tbAlpha = new TrackBar();
 				_tbAlpha.Orientation = Orientation.Vertical;

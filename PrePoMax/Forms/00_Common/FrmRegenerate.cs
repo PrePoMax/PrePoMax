@@ -46,6 +46,9 @@ namespace PrePoMax.Forms
         public FrmRegenerate()
         {
             InitializeComponent();
+            //
+            MaximumSize = Size;
+            MinimumSize = Size;
         }
 
 

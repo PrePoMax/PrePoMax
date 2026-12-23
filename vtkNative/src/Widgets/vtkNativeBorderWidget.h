@@ -71,6 +71,11 @@ namespace vtkn
         void SetBackgroundColor(double r, double g, double b);
         void SetNormalizedPosition(double x, double y);
         void SetKeepInsideVisibleBounds(bool keepInside) { KeepInsideVisibleBounds = keepInside; }
+        // The display pixels of a pixel at 96 DPI. The text, the paddings, the line widths and the sizes of the
+        // widget are given at 96 DPI and drawn scaled by it; its position is in display pixels, and a change of the
+        // scale keeps the widget at its distance from the corner of its quadrant, scaled, and the scale bar centered
+        virtual void SetPixelScale(double pixelScale);
+        double GetPixelScale() const { return PixelScale; }
 
         bool GetVisibility() const { return Visibility; }
         Rect GetRectangle() const;
@@ -94,6 +99,12 @@ namespace vtkn
         // widget is placed through here, at offset from the widget corner; hit boxes keep the fractions
         void PlaceActor(vtkCoordinate* coordinate, const double offset[2], bool text);
         void SetBorderLinePoints(double x, double y);
+        // Everything the pixel scale sizes is made again; the size of the widget follows
+        virtual void ApplyPixelScale();
+        void ApplyPixelScaleToFrame();
+        double ScaledPixels(double pixels) const { return pixels * PixelScale; }
+        int ScaledLineWidth(double lineWidth) const;
+        vtkn_text_style ScaleTextStyle(const vtkn_text_style& style) const;
         static constexpr double TextShiftX = 1;
         static constexpr double TextShiftY = -1;
 
@@ -115,6 +126,8 @@ namespace vtkn
         bool ScaleBySectors = true;
         bool LocalHighlightEnabled = true;
         int Quadrant = 0;
+        double PixelScale = 1;
+        int BorderLineWidth = 1;
         int PrevWindowSize[2] = { 0, 0 };
         double Position[2] = { 100, 100 };
         double Size[2] = { 100, 100 };

@@ -102,7 +102,7 @@ namespace UserControls
                                              ClientRectangle.Width, ClientRectangle.Height - _halfTextHeight);
             GroupBoxRenderer.DrawGroupBox(g, bounds, Enabled ? GroupBoxState.Normal : GroupBoxState.Disabled);
             //
-            int pad = 21;
+            int pad = LogicalToDeviceUnits(21);
             //
             g.DrawLine(SystemPens.Control, pad + 1, _halfTextHeight, _textWidth + pad , _halfTextHeight);
             //
@@ -113,7 +113,7 @@ namespace UserControls
         {
             Rectangle background = _buttonRectangle;
             //
-            background.Inflate(2, 2);
+            background.Inflate(LogicalToDeviceUnits(2), LogicalToDeviceUnits(2));
             g.FillRectangle(SystemBrushes.Control, background);
             //g.DrawRectangle(SystemPens.ActiveBorder, background);
             //
@@ -167,14 +167,15 @@ namespace UserControls
             _halfTextHeight = (int)Math.Ceiling(_textHeight / 2.0);
             //
             _textWidth = _textWidth < 1 ? 1 : _textWidth;
-            _collapseHeight = Math.Max(25, _textHeight + 5);
+            _collapseHeight = Math.Max(LogicalToDeviceUnits(25), _textHeight + LogicalToDeviceUnits(5));
             //
             UpdatebuttonPosition();
         }
         private void UpdatebuttonPosition()
         {
+            _buttonRectangle.Size = LogicalToDeviceUnits(new Size(12, 12));
             _buttonRectangle.Y = _halfTextHeight - _buttonRectangle.Height / 2;
-            _buttonRectangle.X = 9;
+            _buttonRectangle.X = LogicalToDeviceUnits(9);
         }
     }
 }

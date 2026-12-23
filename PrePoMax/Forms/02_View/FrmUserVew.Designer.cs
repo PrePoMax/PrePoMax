@@ -102,9 +102,9 @@ namespace PrePoMax.Forms
             // btnUpdate
             // 
             this.btnUpdate.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnUpdate.Location = new System.Drawing.Point(194, 82);
+            this.btnUpdate.Location = new System.Drawing.Point(188, 82);
             this.btnUpdate.Name = "btnUpdate";
-            this.btnUpdate.Size = new System.Drawing.Size(80, 24);
+            this.btnUpdate.Size = new System.Drawing.Size(86, 24);
             this.btnUpdate.TabIndex = 20;
             this.btnUpdate.Text = "Update";
             this.btnUpdate.UseVisualStyleBackColor = true;
@@ -113,9 +113,9 @@ namespace PrePoMax.Forms
             // btnApply
             // 
             this.btnApply.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnApply.Location = new System.Drawing.Point(194, 52);
+            this.btnApply.Location = new System.Drawing.Point(188, 52);
             this.btnApply.Name = "btnApply";
-            this.btnApply.Size = new System.Drawing.Size(80, 24);
+            this.btnApply.Size = new System.Drawing.Size(86, 24);
             this.btnApply.TabIndex = 19;
             this.btnApply.Text = "Apply";
             this.btnApply.UseVisualStyleBackColor = true;
@@ -124,9 +124,9 @@ namespace PrePoMax.Forms
             // btnCreate
             // 
             this.btnCreate.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnCreate.Location = new System.Drawing.Point(194, 22);
+            this.btnCreate.Location = new System.Drawing.Point(188, 22);
             this.btnCreate.Name = "btnCreate";
-            this.btnCreate.Size = new System.Drawing.Size(80, 24);
+            this.btnCreate.Size = new System.Drawing.Size(86, 24);
             this.btnCreate.TabIndex = 18;
             this.btnCreate.Text = "Create";
             this.btnCreate.UseVisualStyleBackColor = true;
@@ -135,9 +135,9 @@ namespace PrePoMax.Forms
             // btnMoveDown
             // 
             this.btnMoveDown.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnMoveDown.Location = new System.Drawing.Point(194, 142);
+            this.btnMoveDown.Location = new System.Drawing.Point(188, 142);
             this.btnMoveDown.Name = "btnMoveDown";
-            this.btnMoveDown.Size = new System.Drawing.Size(80, 24);
+            this.btnMoveDown.Size = new System.Drawing.Size(86, 24);
             this.btnMoveDown.TabIndex = 16;
             this.btnMoveDown.Text = "Move down";
             this.btnMoveDown.UseVisualStyleBackColor = true;
@@ -146,9 +146,9 @@ namespace PrePoMax.Forms
             // btnMoveUp
             // 
             this.btnMoveUp.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnMoveUp.Location = new System.Drawing.Point(194, 112);
+            this.btnMoveUp.Location = new System.Drawing.Point(188, 112);
             this.btnMoveUp.Name = "btnMoveUp";
-            this.btnMoveUp.Size = new System.Drawing.Size(80, 24);
+            this.btnMoveUp.Size = new System.Drawing.Size(86, 24);
             this.btnMoveUp.TabIndex = 15;
             this.btnMoveUp.Text = "Move up";
             this.btnMoveUp.UseVisualStyleBackColor = true;
@@ -157,9 +157,9 @@ namespace PrePoMax.Forms
             // btnRemove
             // 
             this.btnRemove.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnRemove.Location = new System.Drawing.Point(194, 172);
+            this.btnRemove.Location = new System.Drawing.Point(188, 172);
             this.btnRemove.Name = "btnRemove";
-            this.btnRemove.Size = new System.Drawing.Size(80, 24);
+            this.btnRemove.Size = new System.Drawing.Size(86, 24);
             this.btnRemove.TabIndex = 14;
             this.btnRemove.Text = "Remove";
             this.btnRemove.UseVisualStyleBackColor = true;
@@ -185,7 +185,7 @@ namespace PrePoMax.Forms
             this.lvViews.MultiSelect = false;
             this.lvViews.Name = "lvViews";
             this.lvViews.ShowGroups = false;
-            this.lvViews.Size = new System.Drawing.Size(182, 174);
+            this.lvViews.Size = new System.Drawing.Size(176, 174);
             this.lvViews.TabIndex = 0;
             this.lvViews.UseCompatibleStateImageBehavior = false;
             this.lvViews.View = System.Windows.Forms.View.Details;

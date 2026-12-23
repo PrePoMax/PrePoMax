@@ -37,6 +37,9 @@ namespace PrePoMax.Forms
         public FrmFind()
         {
             InitializeComponent();
+            //
+            MinimumSize = Size;
+            MaximumSize = new Size((int)Math.Round(500 * CurrentAutoScaleDimensions.Width / 7F), Size.Height);
         }
 
 

@@ -1,11 +1,13 @@
 // PrePoMax - Copyright (C) 2016-2026 Matej Borovinsek
 #include "vtkNativeBorderWidget.h"
+#include "vtkNativePixelLines.h"
 
 #include <vtkCellArray.h>
 #include <vtkNew.h>
 #include <vtkPolyDataMapper2D.h>
 #include <vtkProperty2D.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace vtkn
@@ -367,14 +369,79 @@ namespace vtkn
     }
 
     // The border line runs through the centers of the outermost pixels of the widget (vtkNativePixelLines.h), so it
-    // stays inside the window when the widget lies at its edge
+    // stays inside the window when the widget lies at its edge; a wider line lies inside the widget along its edge
     void BorderWidget::SetBorderLinePoints(double x, double y)
     {
-        BorderLinePoints->SetPoint(0, x + 0.5, y + 0.5, 0);
-        BorderLinePoints->SetPoint(1, x + Size[0] - 0.5, y + 0.5, 0);
-        BorderLinePoints->SetPoint(2, x + Size[0] - 0.5, y + Size[1] - 0.5, 0);
-        BorderLinePoints->SetPoint(3, x + 0.5, y + Size[1] - 0.5, 0);
+        double inset = 0.5 * BorderLineWidth;
+        BorderLinePoints->SetPoint(0, x + inset, y + inset, 0);
+        BorderLinePoints->SetPoint(1, x + Size[0] - inset, y + inset, 0);
+        BorderLinePoints->SetPoint(2, x + Size[0] - inset, y + Size[1] - inset, 0);
+        BorderLinePoints->SetPoint(3, x + inset, y + Size[1] - inset, 0);
         BorderLinePoints->Modified();
+    }
+
+    void BorderWidget::SetPixelScale(double pixelScale)
+    {
+        if (pixelScale == PixelScale) return;
+        //
+        double ratio = pixelScale / PixelScale;
+        int windowSize[2] = { 0, 0 };
+        if (Renderer != nullptr)
+        {
+            windowSize[0] = Renderer->GetSize()[0];
+            windowSize[1] = Renderer->GetSize()[1];
+        }
+        bool placed = windowSize[0] > 0 && windowSize[1] > 0;
+        double left = Position[0];
+        double bottom = placed ? PositionY(windowSize) : 0;
+        bool fromRight = placed && left + Size[0] / 2 > windowSize[0] / 2.0;
+        bool fromTop = placed && bottom + Size[1] / 2 > windowSize[1] / 2.0;
+        double centerFraction = placed ? (left + Size[0] / 2) / windowSize[0] : 0;
+        double gap[2] = { fromRight ? windowSize[0] - left - Size[0] : left,
+                          fromTop ? windowSize[1] - bottom - Size[1] : bottom };
+        //
+        PixelScale = pixelScale;
+        ApplyPixelScale();
+        if (!placed) return;
+        //
+        double newLeft = fromRight ? windowSize[0] - Size[0] - ratio * gap[0] : ratio * gap[0];
+        if (Anchor == VTKN_ANCHOR_HORIZONTALLY_RELATIVE) newLeft = centerFraction * windowSize[0] - Size[0] / 2;
+        double newBottom = fromTop ? windowSize[1] - Size[1] - ratio * gap[1] : ratio * gap[1];
+        Position[0] = newLeft;
+        Position[1] = Anchor == VTKN_ANCHOR_TOP_LEFT ? windowSize[1] - Size[1] - newBottom : newBottom;
+        OnMovedOrSizeChanged();
+        // The window follows the scale, and the widget its corner, though the larger widget may reach past the middle
+        // of the window that is still small. The quadrant is measured from the anchor
+        bool upper = Anchor == VTKN_ANCHOR_TOP_LEFT ? !fromTop : fromTop;
+        Quadrant = fromRight ? (upper ? 3 : 2) : (upper ? 4 : 1);
+    }
+
+    void BorderWidget::ApplyPixelScale()
+    {
+        ApplyPixelScaleToFrame();
+        if (Renderer != nullptr) OnSizeChanged();
+    }
+
+    void BorderWidget::ApplyPixelScaleToFrame()
+    {
+        BorderLineWidth = ScaledLineWidth(1);
+        BorderActor->GetProperty()->SetLineWidth(static_cast<float>(BorderLineWidth));
+        Highlight.SetLineWidth(ScaledLineWidth(WidgetHighlight::WidgetBorderLineWidth));
+    }
+
+    int BorderWidget::ScaledLineWidth(double lineWidth) const
+    {
+        return GetScaledLineWidth(lineWidth, PixelScale);
+    }
+
+    // The line offset of a text follows its size in whole pixels
+    vtkn_text_style BorderWidget::ScaleTextStyle(const vtkn_text_style& style) const
+    {
+        vtkn_text_style scaled = style;
+        if (PixelScale == 1) return scaled;
+        scaled.font_size = std::max(1, static_cast<int>(std::round(style.font_size * PixelScale)));
+        scaled.line_offset = std::round(style.line_offset * PixelScale);
+        return scaled;
     }
 
     void BorderWidget::SetPosition(vtkn_widget_anchor anchor, double x, double y)

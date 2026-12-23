@@ -36,8 +36,9 @@ namespace vtkControl
             if (e.Event == VtkNativeEvent.LeftButtonDown) _nativeLeftButtonDown = new int[] { x, y };
             else if (e.Event == VtkNativeEvent.LeftButtonUp)
             {
-                bool click = _nativeLeftButtonDown != null && Math.Abs(x - _nativeLeftButtonDown[0]) <= 2 &&
-                             Math.Abs(y - _nativeLeftButtonDown[1]) <= 2;
+                double clickDistance = 2 * _pixelScale;
+                bool click = _nativeLeftButtonDown != null && Math.Abs(x - _nativeLeftButtonDown[0]) <= clickDistance &&
+                             Math.Abs(y - _nativeLeftButtonDown[1]) <= clickDistance;
                 _nativeLeftButtonDown = null;
                 if (!click) return;
                 ClearNativeMouseSelection();
@@ -181,7 +182,7 @@ namespace vtkControl
         private void ShowNativeProbe(int x, int y, string itemName)
         {
             if (_probeWidget == null) return;
-            _probeWidget.SetPosition(x + 20d, y + 10d);
+            _probeWidget.SetPosition(x + 20 * _pixelScale, y + 10 * _pixelScale);
             _probeWidget.SetText(Controller_GetAnnotationText(itemName));
             if (_probeWidget.GetVisibility() == 0) _probeWidget.VisibilityOn();
         }

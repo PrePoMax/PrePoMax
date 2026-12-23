@@ -44,6 +44,9 @@ namespace vtkn
         // clipping planes of the source actor. With wholeOnly its pieces do not glow on their own
         void Add(vtkDataSet* data, vtkActor* source, const double color[3], bool wholeOnly);
         void Clear();
+        // The display pixels of a pixel at 96 DPI, at which the pixel sizes above and the diameter are given; the
+        // diameter of the spots is scaled with the point sizes of their layer
+        void SetPixelScale(double pixelScale);
 
     private:
         struct Sphere
@@ -97,6 +100,7 @@ namespace vtkn
 
         vtkRenderer* Renderer;
         double SpotRadius;
+        double PixelScale = 1;
         vtkMTimeType ItemsVersion = 0;
         vtkMTimeType ShownState = 0;
         vtkSmartPointer<vtkCallbackCommand> RendererCommand;

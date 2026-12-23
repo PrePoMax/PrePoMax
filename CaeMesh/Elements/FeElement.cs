@@ -200,6 +200,11 @@ namespace CaeMesh
         }
         public abstract double GetArea(FeFaceName faceName, Dictionary<int, FeNode> nodes);
         public abstract double[] GetFaceCG(FeFaceName faceName, Dictionary<int, FeNode> nodes, out double area);
+        // Built-in elements return their centroid by value for mesh-wide measurements.
+        internal virtual FeNode GetCentroid(Dictionary<int, FeNode> nodes, out double elementSize)
+        {
+            return new FeNode(0, GetCG(nodes, out elementSize));
+        }
         virtual public double[] GetCG(Dictionary<int, FeNode> nodes, out double elementSize)
         {
             FeNode node;

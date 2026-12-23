@@ -114,7 +114,8 @@ namespace vtkn
     // The labels of all the symbols share one text property, sized by the shaft of the last added symbol
     void CoorSysSymbolSet::UpdateLabelTextProperty(double shaftLength)
     {
-        int labelFontSize = CoorSysGeometry::GetLabelFontSize(shaftLength);
+        LabelUnscaledShaftLength = shaftLength;
+        int labelFontSize = CoorSysGeometry::GetLabelFontSize(PixelScale * shaftLength);
         if (LabelTextProperty != nullptr && LabelFontSize == labelFontSize &&
             LabelFontGeneration == Fonts::GetGeneration()) return;
         LabelFontSize = labelFontSize;
@@ -143,7 +144,8 @@ namespace vtkn
         std::copy(origin, origin + 3, symbol->Origin);
         for (int i = 0; i < 3; i++) std::copy(axisDirections[i], axisDirections[i] + 3, symbol->AxisDirections[i]);
         symbol->Labels = labels;
-        symbol->Geometry.SetShaftLength(shaftLength);
+        symbol->UnscaledShaftLength = shaftLength;
+        symbol->Geometry.SetShaftLength(PixelScale * shaftLength);
         symbol->Geometry.SetOverrideColor(HasOverrideColor ? OverrideColor : nullptr);
         for (int i = 0; i < 3; i++)
         {
@@ -173,6 +175,16 @@ namespace vtkn
         Symbols.clear();
         // The shared poly data is emptied so that the removed symbols stop being drawn
         GenerateShaftsAndEnds();
+        GeometryGenerated = false;
+    }
+
+    void CoorSysSymbolSet::SetPixelScale(double pixelScale)
+    {
+        if (pixelScale == PixelScale) return;
+        PixelScale = pixelScale;
+        ShaftActor->GetProperty()->SetLineWidth(static_cast<float>(std::max(1.0, std::round(2 * PixelScale))));
+        for (const auto& symbol : Symbols) symbol->Geometry.SetShaftLength(PixelScale * symbol->UnscaledShaftLength);
+        if (LabelTextProperty != nullptr) UpdateLabelTextProperty(LabelUnscaledShaftLength);
         GeometryGenerated = false;
     }
 

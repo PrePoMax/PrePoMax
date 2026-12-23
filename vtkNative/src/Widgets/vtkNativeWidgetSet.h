@@ -46,6 +46,8 @@ namespace vtkn
         bool LastMoveChanged = false;
         // vtkInteractorStyleControl.IsPositionOverWidget: a pick under a widget picks nothing
         bool IsPositionOverWidget(int x, int y);
+        // The pixel scale of every widget and of the double click
+        void SetPixelScale(double pixelScale);
 
     private:
         void PromoteWidget(BorderWidget* widget);
@@ -61,7 +63,8 @@ namespace vtkn
         bool WidgetLocalHighlightEnabled = true;
         std::chrono::steady_clock::time_point LastClickTime;
         std::chrono::milliseconds DoubleClickTime;
-        int DoubleClickDisplacement = 5;
+        static constexpr int UnscaledDoubleClickDisplacement = 5;
+        int DoubleClickDisplacement = UnscaledDoubleClickDisplacement;
         int LastX = 0;
         int LastY = 0;
         std::function<void(BorderWidget*, int, int)> DoubleClickHandler;

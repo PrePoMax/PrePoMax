@@ -105,6 +105,15 @@ namespace PrePoMax.Forms
 
 
         // Event handlers                                                                                                           
+        protected override void OnLoad(EventArgs e)
+        {
+            AnchorStyles anchor = tcProperties.Anchor;
+            tcProperties.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            tcProperties.Width = gbProperties.Width - tcProperties.Left - 1;
+            tcProperties.Anchor = anchor;
+            //
+            base.OnLoad(e);
+        }
         private void FrmMaterial_VisibleChanged(object sender, EventArgs e)
         {
             cbTemperatureDependent.Enabled = !(_useSimpleEditor || _preview);
@@ -525,8 +534,8 @@ namespace PrePoMax.Forms
             }
             else
             {
-                delta = (tvProperties.Bottom + 5) - tcProperties.Top;
-                tcProperties.Top = tvProperties.Bottom + 5;
+                delta = (tvProperties.Bottom + LogicalToDeviceUnits(5)) - tcProperties.Top;
+                tcProperties.Top = tvProperties.Bottom + LogicalToDeviceUnits(5);
                 tcProperties.Height -= delta;
                 this.Height += delta;
             }

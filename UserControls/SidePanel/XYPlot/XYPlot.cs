@@ -184,6 +184,14 @@ namespace UserControls
             }
             return true;
         }
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            //
+            UpdateFonts();
+            UpdateCurveStyles();
+            zedGraph.Invalidate();
+        }
         private void Child_MouseEnter(object sender, EventArgs e)
         {
             UpdateCloseButtonVisibility();
@@ -196,7 +204,7 @@ namespace UserControls
         {
             try
             {
-                btnClose.Image = Properties.Resources.Close_White;
+                FormDpiScaler.SetButtonImage(btnClose, Properties.Resources.Close_White);
             }
             catch
             {
@@ -206,7 +214,7 @@ namespace UserControls
         {
             try
             {
-                btnClose.Image = Properties.Resources.Close;
+                FormDpiScaler.SetButtonImage(btnClose, Properties.Resources.Close);
                 UpdateCloseButtonVisibility();
             }
             catch
@@ -320,7 +328,7 @@ namespace UserControls
             bool visible = _closeButtonEnabled && ClientRectangle.Contains(PointToClient(MousePosition));
             if (visible == btnClose.Visible) return;
             //
-            if (!visible) btnClose.Image = Properties.Resources.Close;
+            if (!visible) FormDpiScaler.SetButtonImage(btnClose, Properties.Resources.Close);
             btnClose.Visible = visible;
         }
         private void InitializeGraphPane()
@@ -489,7 +497,7 @@ namespace UserControls
         private void UpdateFont(FontSpec fontSpec)
         {
             fontSpec.Family = _fontFamily;
-            fontSpec.Size = _fontSize;
+            fontSpec.Size = _fontSize * DeviceDpi / 96F;
         }
         private string GetSingleLineName(string name)
         {

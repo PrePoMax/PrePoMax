@@ -138,8 +138,9 @@ namespace vtkn
         //
         NumOfClicks = 1;
         auto now = std::chrono::steady_clock::now();
-        if (now - LastClickTime < DoubleClickTime && std::abs(x - LastX) < DoubleClickDisplacement &&
-            std::abs(y - LastY) < DoubleClickDisplacement) NumOfClicks = 2;
+        double doubleClickDisplacement = DoubleClickDisplacement * Owner->GetPixelScale();
+        if (now - LastClickTime < DoubleClickTime && std::abs(x - LastX) < doubleClickDisplacement &&
+            std::abs(y - LastY) < doubleClickDisplacement) NumOfClicks = 2;
         HasClickPos = true;
         ClickPos[0] = x;
         ClickPos[1] = y;
@@ -227,7 +228,8 @@ namespace vtkn
         vtkRenderWindowInteractor* rwi = GetInteractor();
         int currClickPos[2] = { rwi->GetEventPosition()[0], rwi->GetEventPosition()[1] };
         // The C# style compares the x coordinates twice, so only a horizontal move counts
-        if (HasClickPos && std::abs(ClickPos[0] - currClickPos[0]) + std::abs(ClickPos[0] - currClickPos[0]) < 2)
+        if (HasClickPos && std::abs(ClickPos[0] - currClickPos[0]) + std::abs(ClickPos[0] - currClickPos[0]) <
+                           2 * Owner->GetPixelScale())
         {
             double point[3];
             double direction[3];
@@ -309,7 +311,8 @@ namespace vtkn
                 if (SelectionBoxEnabled || BoxZoomEnabled)
                 {
                     if (!BoxSelection && LeftMouseButtonPressed && HasClickPos && NumOfClicks != 2 &&
-                        std::abs(X - ClickPos[0]) > 1 && std::abs(Y - ClickPos[1]) > 1) BoxSelection = true;
+                        std::abs(X - ClickPos[0]) > Owner->GetPixelScale() &&
+                        std::abs(Y - ClickPos[1]) > Owner->GetPixelScale()) BoxSelection = true;
                     if (BoxSelection) DrawBoxSelection(X, Y);
                 }
                 break;
@@ -523,6 +526,7 @@ namespace vtkn
         int* clickPos = rwi->GetEventPosition();
         vtkCamera* camera = Owner->Renderer->GetActiveCamera();
         double factor = rwi->GetLastEventPosition()[1] - clickPos[1];
+        factor /= Owner->GetPixelScale();
         if (factor < 0) factor = std::pow(1.001, factor);
         else factor = std::pow(1 / 1.001, -factor);
         factor = std::pow(factor, ZoomSensitivity);
@@ -631,8 +635,8 @@ namespace vtkn
     {
         const double deltaElevation = -20.0 / 500;
         const double deltaAzimuth = -20.0 / 500;
-        double rxf = dx * deltaAzimuth * MotionFactorValue * RotateSensitivity;
-        double ryf = dy * deltaElevation * MotionFactorValue * RotateSensitivity;
+        double rxf = dx / Owner->GetPixelScale() * deltaAzimuth * MotionFactorValue * RotateSensitivity;
+        double ryf = dy / Owner->GetPixelScale() * deltaElevation * MotionFactorValue * RotateSensitivity;
         Rotate(rxf, ryf, 0, render);
     }
 
@@ -816,6 +820,8 @@ namespace vtkn
             id1 = 3;
             id3 = 1;
         }
+        SelectionBorderActor->GetProperty()->SetLineWidth(
+            static_cast<float>(std::max(1.0, std::round(WidgetBorderLineWidth * Owner->GetPixelScale()))));
         SelectionBackgroundPoints->SetPoint(0, clickPos[0], clickPos[1], 0.0);
         SelectionBackgroundPoints->SetPoint(id1, x, clickPos[1], 0.0);
         SelectionBackgroundPoints->SetPoint(id2, x, y, 0.0);
@@ -847,8 +853,8 @@ namespace vtkn
         int* size = renderer->GetSize();
         double minSize = std::min(size[0], size[1]);
         double scale = renderer->GetActiveCamera()->GetParallelScale();
-        double dMin = 30 / minSize * scale;
-        double dMax = 100 / minSize * scale;
+        double dMin = 30 * Owner->GetPixelScale() / minSize * scale;
+        double dMax = 100 * Owner->GetPixelScale() / minSize * scale;
         const double* c = RotationCenterWorld;
         vtkNew<vtkPoints> points;
         points->InsertNextPoint(c[0] + dMin, c[1], c[2]);

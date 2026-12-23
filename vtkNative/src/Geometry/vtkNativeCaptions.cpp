@@ -26,18 +26,24 @@ namespace vtkn
 {
     namespace
     {
-        // The text of a caption from its world point, in pixels
+        void SetTextSize(vtkTextProperty* property, int fontSize, double pixelScale)
+        {
+            property->SetFontSize(std::max(1, static_cast<int>(std::round(fontSize * pixelScale))));
+            property->SetLineOffset(-std::round(16 / 7.0 * pixelScale));
+        }
+
+        // The text of a caption from its world point, in pixels at 96 DPI
         const double CaptionPaddingX = 3;
         const double CaptionPaddingY = 3;
 
-        // CreateNewTextProperty of vtkControl: the line offset follows the default size, not the scaled one
-        void FormatText(vtkTextProperty* property, int fontSize)
+        // CreateNewTextProperty of vtkControl: the line offset follows the default size, not the scaled one; both
+        // follow the pixel scale
+        void FormatText(vtkTextProperty* property, int fontSize, double pixelScale)
         {
             Require(fontSize > 0, "The font size must be positive.");
             property->SetColor(0, 0, 0);
             Fonts::Apply(property, false, false);
-            property->SetFontSize(fontSize);
-            property->SetLineOffset(-std::round(16 / 7.0));
+            SetTextSize(property, fontSize, pixelScale);
             property->SetLineSpacing(1.5);
         }
     }
@@ -81,7 +87,7 @@ namespace vtkn
                           const double* offset, int fontSize, vtkn_layer layer, bool useSecondaryHighlightColor)
     {
         vtkNew<vtkTextMapper> textMapper;
-        FormatText(textMapper->GetTextProperty(), fontSize);
+        FormatText(textMapper->GetTextProperty(), fontSize, PixelScale);
         textMapper->SetInput(caption.c_str());
         vtkNew<vtkCoordinate> anchor;
         anchor->SetCoordinateSystemToWorld();
@@ -91,7 +97,7 @@ namespace vtkn
         captionActor->PickableOff();
         captionActor->GetPositionCoordinate()->SetCoordinateSystemToDisplay();
         captionActor->GetPositionCoordinate()->SetReferenceCoordinate(anchor);
-        captionActor->GetPositionCoordinate()->SetValue(CaptionPaddingX, CaptionPaddingY);
+        captionActor->GetPositionCoordinate()->SetValue(PixelScale * CaptionPaddingX, PixelScale * CaptionPaddingY);
         //
         CaptionEntry entry = {};
         entry.Name = name;
@@ -103,6 +109,7 @@ namespace vtkn
         entry.HasOffset = offset != nullptr;
         if (offset != nullptr) std::copy(offset, offset + 3, entry.Offset);
         entry.UseSecondaryHighlightColor = useSecondaryHighlightColor;
+        entry.FontSize = fontSize;
         AddCaptionEntry(entry);
     }
 
@@ -126,7 +133,7 @@ namespace vtkn
         polyData->GetPointData()->AddArray(labelData);
         //
         vtkNew<vtkTextProperty> textProperty;
-        FormatText(textProperty, fontSize);
+        FormatText(textProperty, fontSize, PixelScale);
         textProperty->SetColor(color[0], color[1], color[2]);
         vtkNew<vtkLabeledDataMapper> mapper;
         mapper->SetInputData(polyData);
@@ -143,6 +150,7 @@ namespace vtkn
         entry.Name = name;
         entry.Actor = labelActor;
         entry.Layer = layer;
+        entry.FontSize = fontSize;
         std::copy(positions, positions + 3, entry.Position);
         AddCaptionEntry(entry);
     }
@@ -176,13 +184,25 @@ namespace vtkn
         double world2[3];
         DisplayToWorld(display1, world1);
         DisplayToWorld(display2, world2);
-        double size = std::sqrt(vtkMath::Distance2BetweenPoints(world1, world2));
+        double size = PixelScale * std::sqrt(vtkMath::Distance2BetweenPoints(world1, world2));
         for (const CaptionEntry& entry : Captions)
         {
             if (!entry.HasOffset || entry.Anchor == nullptr) continue;
             entry.Anchor->SetValue(entry.Position[0] + size * entry.Offset[0], entry.Position[1] + size * entry.Offset[1],
                                    entry.Position[2] + size * entry.Offset[2]);
         }
+    }
+
+    void View::ApplyCaptionPixelScale(CaptionEntry& entry)
+    {
+        if (entry.TextMapper != nullptr)
+        {
+            SetTextSize(entry.TextMapper->GetTextProperty(), entry.FontSize, PixelScale);
+            entry.Actor->GetPositionCoordinate()->SetValue(PixelScale * CaptionPaddingX, PixelScale * CaptionPaddingY);
+            return;
+        }
+        vtkLabeledDataMapper* mapper = vtkLabeledDataMapper::SafeDownCast(entry.Actor->GetMapper());
+        if (mapper != nullptr) SetTextSize(mapper->GetLabelTextProperty(), entry.FontSize, PixelScale);
     }
 
     // UpdateOverlayCaptionActorPosition

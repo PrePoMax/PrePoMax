@@ -155,6 +155,7 @@ namespace PrePoMax.Forms
             this.panel1.Name = "panel1";
             this.panel1.Size = new System.Drawing.Size(131, 537);
             this.panel1.TabIndex = 11;
+            this.panel1.Visible = false;
             // 
             // label2
             // 

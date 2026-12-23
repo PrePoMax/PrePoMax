@@ -43,6 +43,7 @@ namespace PrePoMax.Forms
         public FrmGetColor()
         {
             InitializeComponent();
+            UserControls.FormDpiScaler.Attach(this);
             //
             _viewColor = new ViewColor(Color.Beige);
             //

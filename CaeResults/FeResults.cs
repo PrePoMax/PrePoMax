@@ -314,8 +314,11 @@ namespace CaeResults
                 // Write the result state
                 Tools.WriteIntToFileStream(fileStream, 1);
                 // Write the results mesh data
-                using (BinaryWriter bw = new BinaryWriter(new MemoryStream()))
+                bool direct = !compressBlocks && fileStream is MemoryStream;
+                using (MemoryStream buffer = direct ? null : new MemoryStream())
+                using (BinaryWriter bw = new BinaryWriter(buffer ?? fileStream, Encoding.UTF8, true))
                 {
+                    long start = BeginBlock(bw, direct);
                     Dictionary<int, FeNode> tmp = results.Mesh.Nodes;
                     try
                     {
@@ -339,10 +342,9 @@ namespace CaeResults
                             bw.Write(entry.Value);
                         }
                     }
-                    bw.Flush();
                     using (MemoryStream compressed = compressBlocks ? new MemoryStream() : null)
                     {
-                        WriteBlock(fileStream, (MemoryStream)bw.BaseStream, compressed, compressionLevel);
+                        EndBlock(fileStream, bw, start, buffer, compressed, compressionLevel);
                     }
                 }
                 // Fields
@@ -372,8 +374,30 @@ namespace CaeResults
                 }
             }
         }
-        private static void WriteBlock(Stream destination, MemoryStream data, MemoryStream compressed, CompressionLevel level)
+        // An uncompressed in-memory block can be written in place and its length filled in afterwards.
+        private static long BeginBlock(BinaryWriter writer, bool direct)
         {
+            if (!direct)
+            {
+                writer.BaseStream.SetLength(0);
+                return 0;
+            }
+            long start = writer.BaseStream.Position;
+            writer.Write(0);
+            return start;
+        }
+        private static void EndBlock(Stream destination, BinaryWriter writer, long start, MemoryStream data,
+                                     MemoryStream compressed, CompressionLevel level)
+        {
+            writer.Flush();
+            if (data == null)
+            {
+                long end = destination.Position;
+                destination.Position = start;
+                writer.Write(checked((int)(end - start - sizeof(int))));
+                destination.Position = end;
+                return;
+            }
             if (compressed != null)
             {
                 compressed.SetLength(0);
@@ -403,9 +427,10 @@ namespace CaeResults
                 if (!generated.Contains(entry.Key.Name)) count++;
             }
             Tools.WriteIntToFileStream(stream, count);
-            using (MemoryStream buffer = new MemoryStream())
+            bool direct = !compress && stream is MemoryStream;
+            using (MemoryStream buffer = direct ? null : new MemoryStream())
             using (MemoryStream compressed = compress ? new MemoryStream() : null)
-            using (BinaryWriter writer = new BinaryWriter(buffer))
+            using (BinaryWriter writer = new BinaryWriter(buffer ?? stream, Encoding.UTF8, true))
             {
                 foreach (var entry in _fields)
                 {
@@ -427,11 +452,10 @@ namespace CaeResults
                         recompute = _resultFieldOutputs.TryGetValue(data.Name, out ResultFieldOutput output) &&
                                     output is ResultFieldOutputLimit;
                     }
-                    buffer.SetLength(0);
+                    long start = BeginBlock(writer, direct);
                     FieldData.WriteToBinaryWriter(data, writer);
                     field.WriteOriginalComponents(writer, name, recompute);
-                    writer.Flush();
-                    WriteBlock(stream, buffer, compressed, level);
+                    EndBlock(stream, writer, start, buffer, compressed, level);
                 }
             }
         }
@@ -459,13 +483,7 @@ namespace CaeResults
                         //
                         results.InitializeUndeformedNodes();
                         // Node lookup
-                        if (br.ReadInt32() == 1)
-                        {
-                            int numOfNodes = br.ReadInt32();
-                            Dictionary<int, int> indices = new Dictionary<int, int>(numOfNodes);
-                            for (int i = 0; i < numOfNodes; i++) indices.Add(br.ReadInt32(), br.ReadInt32());
-                            results._nodeIdsLookUp = new ResultNodeLookup(indices, true);
-                        }
+                        if (br.ReadInt32() == 1) results._nodeIdsLookUp = ResultNodeLookup.Read(br);
                     }
                 });
                 // Read the fields state. What follows the mesh task waits for it in any case, so that the mesh is not written
