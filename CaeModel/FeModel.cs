@@ -4652,9 +4652,12 @@ namespace CaeModel
             Dictionary<int, int[]> surfaceIdEdgeIds = new Dictionary<int, int[]>();
             for (int i = 0; i < vis.FaceEdgeIds.Length; i++) surfaceIdEdgeIds.Add(i, vis.FaceEdgeIds[i]);
             Dictionary<int, double[][][]> wallIdSideCentroids = new Dictionary<int, double[][][]>();
-            foreach (var wall in CaeMesh.Sweep.SweepWallTopology.Classify(sourceSurfaceIds, sideSurfaceIds,
-                                                                         targetSurfaceIds, surfaceIdEdgeIds,
-                                                                         alongEdgeIds))
+            List<CaeMesh.Sweep.SweepWall> walls = CaeMesh.Sweep.SweepWallTopology.Classify(sourceSurfaceIds, sideSurfaceIds,
+                                                                                           targetSurfaceIds,
+                                                                                           surfaceIdEdgeIds, alongEdgeIds);
+            error = GetFoldedWallError(part, sourceSurfaceIds, walls);
+            if (error != null) return null;
+            foreach (var wall in walls)
             {
                 List<double[][]> sides = new List<double[][]>();
                 sides.Add(wall.SourceEdgeIds.Select(id => _geometry.ComputeEdgeCentroid(vis, id)).ToArray());
@@ -4707,6 +4710,70 @@ namespace CaeModel
                 }
             }
             return null;
+        }
+        /// <summary>
+        /// Why the automatic search cannot take a block because of its walls: a flat wall whose structured grid folds, as
+        /// the face a notch is cut into does when the sweep runs over it from its outline to the bottom of the notch and
+        /// has to turn round the corners of the notch. Every element standing on the fold is inverted at any element size.
+        /// </summary>
+        private string GetFoldedWallError(GeometryPart part, HashSet<int> sourceSurfaceIds,
+                                          List<CaeMesh.Sweep.SweepWall> walls)
+        {
+            VisualizationData vis = part.Visualization;
+            if (vis.FaceTypes == null) return null;
+            //
+            foreach (var wall in walls)
+            {
+                if (wall.SurfaceId >= vis.FaceTypes.Length || vis.FaceTypes[wall.SurfaceId] != GeomFaceType.Plane) continue;
+                List<List<int>> sourceChains = GetConnectedEdgeChains(vis, wall.SourceEdgeIds.ToList());
+                List<List<int>> targetChains = GetConnectedEdgeChains(vis, wall.TargetEdgeIds.ToList());
+                List<List<int>> sideChains = GetConnectedEdgeChains(vis, wall.DirectionEdgeIds.ToList());
+                if (sourceChains.Count != 1 || targetChains.Count != 1 || sideChains.Count != 2) continue;
+                //
+                List<int> source = GetChainNodeIds(vis, sourceChains[0], null);
+                if (source == null) continue;
+                List<int> first = GetChainNodeIds(vis, sideChains[0], source[0]) ??
+                                  GetChainNodeIds(vis, sideChains[1], source[0]);
+                List<int> second = GetChainNodeIds(vis, sideChains[1], source[source.Count - 1]) ??
+                                   GetChainNodeIds(vis, sideChains[0], source[source.Count - 1]);
+                if (first == null || second == null) continue;
+                List<int> target = GetChainNodeIds(vis, targetChains[0], first[first.Count - 1]);
+                if (target == null || target[target.Count - 1] != second[second.Count - 1]) continue;
+                //
+                Vec3D[][] sides = new List<int>[] { source, target, first, second }
+                    .Select(nodeIds => nodeIds.Select(id => new Vec3D(_geometry.Nodes[id].Coor)).ToArray()).ToArray();
+                if (!CaeMesh.Sweep.SweepWallGrid.IsFolded(sides[0], sides[1], sides[2], sides[3])) continue;
+                //
+                return "The structured mesh of the sweep side " + GetSweepSurfaceName(part, wall.SurfaceId) + " would fold in a " +
+                       "sweep from the source surface/s (" + GetSweepSurfaceNames(part, sourceSurfaceIds) + "). Split the " +
+                       "part so that each piece is swept on its own.";
+            }
+            return null;
+        }
+        /// <summary>
+        /// The nodes along a chain of edges from the given end of it, or from either end when none is given; null when the
+        /// edges do not form an open chain starting there.
+        /// </summary>
+        private static List<int> GetChainNodeIds(VisualizationData vis, List<int> edgeIds, int? startNodeId)
+        {
+            List<int[]> left = edgeIds.Select(vis.GetOrderedNodeIdsForEdgeId).ToList();
+            if (left.Any(edgeNodeIds => edgeNodeIds == null || edgeNodeIds.Length < 2)) return null;
+            int[] endNodeIds = left.SelectMany(edgeNodeIds => new int[] { edgeNodeIds[0], edgeNodeIds[edgeNodeIds.Length - 1] })
+                                   .GroupBy(id => id).Where(group => group.Count() == 1).Select(group => group.Key).ToArray();
+            if (endNodeIds.Length != 2 || (startNodeId.HasValue && !endNodeIds.Contains(startNodeId.Value))) return null;
+            //
+            List<int> nodeIds = new List<int>() { startNodeId ?? endNodeIds[0] };
+            while (left.Count > 0)
+            {
+                int lastNodeId = nodeIds[nodeIds.Count - 1];
+                int next = left.FindIndex(ids => ids[0] == lastNodeId || ids[ids.Length - 1] == lastNodeId);
+                if (next < 0) return null;
+                IEnumerable<int> edgeNodeIds = left[next][0] == lastNodeId ? left[next]
+                                                                       : Enumerable.Reverse(left[next]);
+                nodeIds.AddRange(edgeNodeIds.Skip(1));
+                left.RemoveAt(next);
+            }
+            return nodeIds;
         }
         /// <summary>
         /// The edges split into chains of edges that meet at a vertex.
