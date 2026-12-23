@@ -76,7 +76,6 @@ namespace UserControls
             // 
             // lnklabPrevious
             // 
-            this.lnklabPrevious.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
             this.lnklabPrevious.AutoSize = true;
             this.lnklabPrevious.Font = new System.Drawing.Font("Segoe UI", 9F);
             this.lnklabPrevious.LinkBehavior = System.Windows.Forms.LinkBehavior.NeverUnderline;
@@ -90,7 +89,7 @@ namespace UserControls
             // 
             // lnklabNext
             // 
-            this.lnklabNext.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
+            this.lnklabNext.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.lnklabNext.AutoSize = true;
             this.lnklabNext.Font = new System.Drawing.Font("Segoe UI", 9F);
             this.lnklabNext.LinkBehavior = System.Windows.Forms.LinkBehavior.NeverUnderline;
@@ -121,7 +120,7 @@ namespace UserControls
             // 
             // panLine
             // 
-            this.panLine.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) 
+            this.panLine.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.panLine.BackColor = System.Drawing.SystemColors.Control;
             this.panLine.Location = new System.Drawing.Point(5, 351);
@@ -208,8 +207,7 @@ namespace UserControls
             // 
             // panPage
             // 
-            this.panPage.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
+            this.panPage.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.panPage.Controls.Add(this.label2);
             this.panPage.Controls.Add(this.label1);
