@@ -38,6 +38,7 @@ namespace UserControls
         private readonly MethodInfo _getRectangle;
         private readonly FieldInfo _visibleRows;
         private readonly FieldInfo _hasFocus;
+        private readonly PropertyInfo _shouldRenderReadOnly;
 
 
         // Structures
@@ -74,6 +75,7 @@ namespace UserControls
             _getRectangle = gridViewType.GetMethod("GetRectangle", flags);
             _visibleRows = gridViewType.GetField("_visibleRows", flags);
             _hasFocus = _getGridEntryFromRow?.ReturnType.GetField("_hasFocus", flags);
+            _shouldRenderReadOnly = _getGridEntryFromRow?.ReturnType.GetProperty("ShouldRenderReadOnly", flags);
             if (_getGridEntryFromRow == null || _getRectangle == null || _visibleRows == null) return;
             //
             _gridView.HandleCreated += GridView_HandleCreated;
@@ -236,13 +238,19 @@ namespace UserControls
         }
         private void SetEditBoxColor(IMissingPropertyValues missingPropertyValues)
         {
-            Color foreColor = IsValueMissing(missingPropertyValues, _propertyGrid.SelectedGridItem) ?
-                              MissingValueColor : _gridView.ForeColor;
+            GridItem gridItem = _propertyGrid.SelectedGridItem;
+            Color foreColor = _gridView.ForeColor;
+            if (IsValueMissing(missingPropertyValues, gridItem)) foreColor = MissingValueColor;
+            else if (IsReadOnly(gridItem)) foreColor = _propertyGrid.DisabledItemForeColor;
             //
             foreach (Control control in _gridView.Controls)
             {
                 if (control is TextBox textBox && textBox.ForeColor != foreColor) textBox.ForeColor = foreColor;
             }
+        }
+        private bool IsReadOnly(GridItem gridItem)
+        {
+            return _shouldRenderReadOnly != null && gridItem != null && (bool)_shouldRenderReadOnly.GetValue(gridItem);
         }
         private static bool IsValueMissing(IMissingPropertyValues missingPropertyValues, GridItem gridItem)
         {
