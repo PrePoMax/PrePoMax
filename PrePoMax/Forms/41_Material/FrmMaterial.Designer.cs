@@ -354,7 +354,6 @@ namespace PrePoMax.Forms
             this.dgvData.Name = "dgvData";
             this.dgvData.PasteSplitsOnTabOnly = false;
             this.dgvData.ShowErrorMsg = true;
-            this.dgvData.ShowPlotMenu = false;
             this.dgvData.Size = new System.Drawing.Size(429, 251);
             this.dgvData.StartPlotAtZero = false;
             this.dgvData.TabIndex = 0;
