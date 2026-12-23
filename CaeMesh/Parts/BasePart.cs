@@ -21,6 +21,7 @@ namespace CaeMesh
     public class BasePart : FeGroup, IComparable<BasePart>, IStoreAsNameInCommands
     {
         // Variables                                                                                                                
+        private static long _partIdVersion;
         [PmxKey(0)] protected int _partId;
         [PmxKey(1)] protected PartType _partType;
         [PmxKey(2)] protected System.Drawing.Color _color;
@@ -42,7 +43,18 @@ namespace CaeMesh
 
 
         // Properties                                                                                                               
-        public int PartId { get { return _partId; } set { _partId = value; } }
+        // Parts can move between meshes and their IDs can change without a collection edit.
+        internal static long PartIdVersion { get { return System.Threading.Interlocked.Read(ref _partIdVersion); } }
+        public int PartId
+        {
+            get { return _partId; }
+            set
+            {
+                if (_partId == value) return;
+                _partId = value;
+                System.Threading.Interlocked.Increment(ref _partIdVersion);
+            }
+        }
         public PartType PartType { get { return _partType; } }
         public System.Drawing.Color Color
         {

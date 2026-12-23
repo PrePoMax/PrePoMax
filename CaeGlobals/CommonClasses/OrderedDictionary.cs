@@ -51,6 +51,7 @@ namespace CaeGlobals
         [PmxKey(1)] private List<TKey> _list;                           //ISerializable
         [PmxKey(2)] private Dictionary<TKey, TValue> _dictionary;       //ISerializable
         [PmxKey(3)] private OrderedDictionaryItemLayout<TKey> _itemLayout;
+        [NonSerialized] private long _version;
 
         private const int _itemLayoutMagic = 0x314C444F;     // "ODL1"
         private const int _itemLayoutVersion = 1;
@@ -73,6 +74,8 @@ namespace CaeGlobals
         {
             get { return HasItemLayout ? _itemLayout : null; }
         }
+        // Invalidate derived lookups when keys, values or traversal order change.
+        public long Version { get { return _version; } }
         public IEqualityComparer<TKey> Comparer
         {
             get { return _dictionary.Comparer; }
@@ -279,6 +282,7 @@ namespace CaeGlobals
                     AddItemNodeToRoot(key);
                 }
                 _dictionary[key] = value;
+                _version++;
             }
         }
 
@@ -314,6 +318,7 @@ namespace CaeGlobals
             }
             //
             _list = orderedKeys;
+            _version++;
         }
 
         /// <summary>
@@ -363,6 +368,7 @@ namespace CaeGlobals
             //
             _dictionary.Add(key, value);
             _list.Add(key);
+            _version++;
             AddItemNodeToRoot(key);
         }
 
@@ -398,6 +404,7 @@ namespace CaeGlobals
             InsertItemNodeAtFlattenedIndex(index, key);
             _dictionary.Add(key, value);
             _list.Insert(index, key);
+            _version++;
         }
 
         /// <summary>
@@ -434,6 +441,7 @@ namespace CaeGlobals
             _dictionary.Remove(oldKey);
             _dictionary.Add(newKey, value);
             _list[index] = newKey;
+            _version++;
             return true;
         }
 
@@ -445,6 +453,7 @@ namespace CaeGlobals
         {
             _dictionary.Clear();
             _list.Clear();
+            _version++;
             _itemLayout = null;
         }
 
@@ -594,6 +603,7 @@ namespace CaeGlobals
             List<TKey> flattenedKeys = ValidateItemLayout(layoutCopy.MutableNodes);
             //
             _list = flattenedKeys;
+            _version++;
             _itemLayout = ContainsGroup(layoutCopy.MutableNodes) ? layoutCopy : null;
         }
 
@@ -851,7 +861,9 @@ namespace CaeGlobals
         }
         private void SyncListFromItemLayout()
         {
-            if (_itemLayout != null) _list = GetFlattenedKeys(_itemLayout.MutableNodes);
+            if (_itemLayout == null) return;
+            _list = GetFlattenedKeys(_itemLayout.MutableNodes);
+            _version++;
         }
         private void AddItemNodeToRoot(TKey key)
         {
@@ -899,6 +911,7 @@ namespace CaeGlobals
             int index = FindKeyIndex(key);
             if (index < 0) throw new InvalidOperationException("The ordered key list is inconsistent with the dictionary.");
             _list.RemoveAt(index);
+            _version++;
         }
         private int FindKeyIndex(TKey key)
         {
@@ -1136,6 +1149,7 @@ namespace CaeGlobals
             {
                 _dictionary.Remove(key);
                 if (_list != null && (index = FindKeyIndex(key)) >= 0) _list.RemoveAt(index);
+                _version++;
                 if (_itemLayout != null && TryFindItemNode(_itemLayout.MutableNodes, key, out node, out parent))
                     parent.Remove(node);
                 report.AddWarning("The item " + key + " of " + _name + " was not read since its type no longer exists.");

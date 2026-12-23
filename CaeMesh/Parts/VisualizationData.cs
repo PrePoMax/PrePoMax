@@ -46,6 +46,7 @@ namespace CaeMesh
         [PmxKey(13)] protected int[] _edgeKernelIds;
         [PmxKey(14)] protected int[] _vertexNodeIds;
         [NonSerialized] private volatile DisplayTopology _displayTopology;
+        [NonSerialized] private volatile VisualizationCellIndex _cellIndex;
 
 
         // Properties                                                                                                               
@@ -408,6 +409,16 @@ namespace CaeMesh
                 _displayTopology = topology;
             }
             return topology;
+        }
+        internal void GetSelectedCellIndices(HashSet<int> elementIds, List<int> indices)
+        {
+            VisualizationCellIndex index = _cellIndex;
+            if (index == null || !index.Matches(_cellIds))
+            {
+                index = new VisualizationCellIndex(_cellIds);
+                _cellIndex = index;
+            }
+            index.Find(elementIds, indices);
         }
         public void ExtractVisualizationCellsFromElements3D(Dictionary<int, FeElement> elements, int[] elementIds)
         {

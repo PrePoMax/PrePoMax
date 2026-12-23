@@ -51,6 +51,7 @@ namespace CaeMesh
         [NonSerialized] private Dictionary<int, FeNode> _nodesBeforeExplodedViewOffset;
         [NonSerialized] private Dictionary<string, double[]> _boundingBoxesBeforeExplodedViewOffset;
         [NonSerialized] private MeshVisibilityCache _visibilityCache;
+        [NonSerialized] private volatile PartIdLookup _partIdLookup;
         //
         [PmxKey(0)] private MeshRepresentation _meshRepresentation;                                         //ISerializable
         [PmxKey(1)] private CaeGlobals.OrderedDictionary<string, MeshSetupItem> _meshSetupItems;            //ISerializable
@@ -83,7 +84,11 @@ namespace CaeMesh
         public CaeGlobals.OrderedDictionary<string, BasePart> Parts
         {
             get { return _parts; }
-            set { _parts = value; }
+            set
+            {
+                _parts = value;
+                _partIdLookup = null;
+            }
         }
         public CaeGlobals.OrderedDictionary<string, FeNodeSet> NodeSets
         {
@@ -2010,6 +2015,20 @@ namespace CaeMesh
             partElementTypes = new HashSet<Type>();
             //
             bool toManyPartsId = false;
+            int nextPartId = 1;
+            Dictionary<string, int> nameSuffixes = new Dictionary<string, int>();
+            Dictionary<int, InpElementSet> setsByElement = null;
+            // Index many small sets only. For a few large sets scanning the sets per seed is cheaper.
+            if (inpElementTypeSets != null && inpElementTypeSets.Count >= 64 &&
+                _elements.Count <= 32L * inpElementTypeSets.Count)
+            {
+                // Preserve the first matching set for overlapping definitions.
+                setsByElement = new Dictionary<int, InpElementSet>(_elements.Count);
+                foreach (InpElementSet set in inpElementTypeSets)
+                {
+                    foreach (int id in set.ElementLabels) setsByElement.TryAdd(id, set);
+                }
+            }
             int partId;
             HashSet<int> addedPartIds = new HashSet<int>();
             string name;
@@ -2030,8 +2049,8 @@ namespace CaeMesh
                         visitedByPart = new int[nodeElements.RowCount];
                     }
                     // Find new free partId
-                    partId = 0;
-                    do { partId++; } while (addedPartIds.Contains(partId) || existingPartIds.Contains(partId));
+                    while (existingPartIds.Contains(nextPartId)) nextPartId++;
+                    partId = nextPartId++;
                     element.PartId = partId;    // set Part Id to the seed element of the Flood Fill
                     //
                     newPartNodeIds.Clear();
@@ -2041,19 +2060,22 @@ namespace CaeMesh
                     partElementTypes.Clear();
                     partElementTypes.Add(element.GetType());
                     // Find inp element type set
-                    if (inpElementTypeSets != null)
+                    InpElementSet match = null;
+                    if (setsByElement != null) setsByElement.TryGetValue(element.Id, out match);
+                    else if (inpElementTypeSets != null)
                     {
-                        foreach (var elementTypeEntry in inpElementTypeSets)
+                        foreach (InpElementSet set in inpElementTypeSets)
                         {
-                            if (elementTypeEntry.ElementLabels.Contains(element.Id))
-                            {
-                                if (inpElementTypeNames == null) inpElementTypeNames = new HashSet<string>();
-                                inpElementTypeNames.UnionWith(elementTypeEntry.InpElementTypeNames);
-                                //
-                                inpElementTypeSetLabels = elementTypeEntry.ElementLabels;
-                                break;
-                            }
+                            if (!set.ElementLabels.Contains(element.Id)) continue;
+                            match = set;
+                            break;
                         }
+                    }
+                    if (match != null)
+                    {
+                        if (inpElementTypeNames == null) inpElementTypeNames = new HashSet<string>();
+                        inpElementTypeNames.UnionWith(match.InpElementTypeNames);
+                        inpElementTypeSetLabels = match.ElementLabels;
                     }
                     // Find connected elements of the same type
                     FloodFill(element, partId, nodeElements, visitedByPart, newPartNodeIds, partElementIds,
@@ -2077,7 +2099,11 @@ namespace CaeMesh
                 else if (element is FeElement2D) name += "Shell_part";
                 else if (element is FeElement3D) name += "Solid_part";
                 else throw new NotSupportedException();
-                name = _parts.GetNextNumberedKey(name);
+                // No parts are removed during extraction. Continue each prefix at its next free suffix.
+                string prefix = name;
+                nameSuffixes.TryGetValue(prefix, out int suffix);
+                do { name = prefix + "-" + (++suffix); } while (_parts.ContainsKey(name));
+                nameSuffixes[prefix] = suffix;
                 // Sort node ids
                 Array.Sort(sortedPartNodeIds);
                 // Sort element ids
@@ -5216,28 +5242,24 @@ namespace CaeMesh
         }
         public BasePart GetPartFromId(int id)
         {
-            // Find the part
-            BasePart part = null;
-            foreach (var entry in _parts)
+            if (_parts.Count == 0) return null;
+            if (_parts.Count == 1)
             {
-                if (entry.Value.PartId == id)
-                {
-                    part = entry.Value;
-                    break;
-                }
+                BasePart part = _parts.GetValueByIndex(0);
+                return part.PartId == id ? part : null;
             }
-            return part;
+            PartIdLookup lookup = _partIdLookup;
+            if (lookup == null || !lookup.IsCurrent(_parts))
+            {
+                lookup = new PartIdLookup(_parts);
+                _partIdLookup = lookup;
+            }
+            return lookup.Find(_parts, id);
         }
         public BasePart GetPartContainingElementId(int elementId)
         {
             if (elementId < 0) return null;
-            //
-            FeElement element = _elements[elementId];
-            foreach (var entry in _parts)
-            {
-                if (entry.Value.PartId == element.PartId) return entry.Value;
-            }
-            return null;
+            return GetPartFromId(_elements[elementId].PartId);
         }
         public string[] GetPartNamesFromPartIds(int[] ids)
         {
@@ -8278,106 +8300,93 @@ namespace CaeMesh
             //
             if (nodeIds == null || elementIds == null) return null;
             //
-            HashSet<int> hashElementIds = new HashSet<int>(elementIds);
-            HashSet<int> hashNodeIds;
-            HashSet<int> globalVisualizationFaceIds = new HashSet<int>();
-            // Get all visualization cell ids
-            int elementId;
-            int vtkCellId;
-            int[] vtkCellIds;
-            int[] cell;
-            int minNumberOfNodes;
-            FeElement element;
+            if (nodeIds.Length == 0 || elementIds.Length == 0) return Array.Empty<int>();
+            HashSet<int> hashElementIds = elementIds.Length == 1 ? null : new HashSet<int>(elementIds);
+            HashSet<int> hashNodeIds = nodeIds.Length <= 8 ? null : new HashSet<int>(nodeIds);
+            int capacity = Math.Min(hashElementIds?.Count ?? 1, nodeIds.Length);
+            HashSet<int> globalVisualizationFaceIds = new HashSet<int>(capacity);
             HashSet<int> edgeNodes = new HashSet<int>();
-            //
-            if (nodeIds != null && nodeIds.Length > 0) hashNodeIds = new HashSet<int>(nodeIds);
-            else return new int[0];
-            //
+            List<int> candidates = null;
             foreach (var entry in _parts)
             {
                 if (entry.Value is CompoundGeometryPart) continue;
-                //
-                for (int i = 0; i < entry.Value.Visualization.CellIds.Length; i++)
+                VisualizationData visualization = entry.Value.Visualization;
+                int[] ids = visualization.CellIds;
+                if (elementIds.Length == 1)
                 {
-                    elementId = entry.Value.Visualization.CellIds[i];
-                    //
-                    if (hashElementIds.Contains(elementId))
+                    // A pick needs no index. A solid element may expose several faces.
+                    int start = 0;
+                    while (start < ids.Length)
                     {
-                        cell = entry.Value.Visualization.Cells[i];          // these are surface cells
-                        //
-                        if (containsEdge)
-                        {
-                            if (cell.Length <= 4) minNumberOfNodes = 2;     // linear
-                            else minNumberOfNodes = 3;                      // parabolic
-                        }
-                        else if (containsFace)
-                        {
-                            if (cell.Length <= 4) minNumberOfNodes = 3;     // linear
-                            else minNumberOfNodes = 4;                      // parabolic
-                        }
-                        else
-                        {
-                            if (hashNodeIds.Count > 0) minNumberOfNodes = 1;
-                            else minNumberOfNodes = -1;
-                        }
-                        //
-                        edgeNodes.Clear();
-                        foreach (int nodeId in cell)                        // maybe try the Intersect !!!
-                        {
-                            if (hashNodeIds.Contains(nodeId)) edgeNodes.Add(nodeId);
-                            if (edgeNodes.Count >= minNumberOfNodes) break;
-                        }
-                        //
-                        if (edgeNodes.Count >= minNumberOfNodes)
-                        {
-                            element = _elements[elementId];
-                            //
-                            if (element is FeElement3D element3D)           // solid
-                            {
-                                vtkCellId = element3D.GetVtkCellIdFromCell(cell);
-                                if (vtkCellId != -1) globalVisualizationFaceIds.Add(10 * elementId + vtkCellId);
-                                else
-                                {
-                                    element3D.GetVtkCellIdFromCell(cell);
-                                    throw new Exception();
-                                }
-                            }
-                            else if (element is FeElement2D element2D)      // shell and geometry
-                            {
-                                if (containsEdge) // for shell edge surface
-                                {
-                                    vtkCellIds = element2D.GetAllVtkCellIdsFromNodeIds(edgeNodes);
-                                    //
-                                    if (vtkCellIds.Length > 0)
-                                    {
-                                        foreach (var edgeVtkCellId in vtkCellIds)
-                                        {
-                                            globalVisualizationFaceIds.Add(10 * elementId + edgeVtkCellId);
-                                        }
-                                    }
-                                    else throw new Exception();
-                                }
-                                else
-                                {
-                                    if (faceSide == FrontBackBothFaceSideEnum.Front || faceSide == FrontBackBothFaceSideEnum.Both)
-                                    {
-                                        vtkCellId = 1;
-                                        globalVisualizationFaceIds.Add(10 * elementId + vtkCellId);
-                                    }
-                                    else if (faceSide == FrontBackBothFaceSideEnum.Back || faceSide == FrontBackBothFaceSideEnum.Both)
-                                    {
-                                        vtkCellId = 0;
-                                        globalVisualizationFaceIds.Add(10 * elementId + vtkCellId);
-                                    }
-                                    else throw new NotSupportedException();
-                                }
-                            }
-                            else throw new NotSupportedException();
-                        }
+                        int offset = ids.AsSpan(start).IndexOf(elementIds[0]);
+                        if (offset < 0) break;
+                        start += offset;
+                        AddFace(ids[start], visualization.Cells[start]);
+                        start++;
+                    }
+                }
+                else if (ids.Length >= 1024 && hashElementIds.Count <= ids.Length / 32)
+                {
+                    if (candidates == null) candidates = new List<int>();
+                    visualization.GetSelectedCellIndices(hashElementIds, candidates);
+                    foreach (int i in candidates) AddFace(ids[i], visualization.Cells[i]);
+                }
+                else
+                {
+                    for (int i = 0; i < ids.Length; i++)
+                    {
+                        if (hashElementIds.Contains(ids[i])) AddFace(ids[i], visualization.Cells[i]);
                     }
                 }
             }
             return globalVisualizationFaceIds.ToArray();
+            //
+            void AddFace(int elementId, int[] cell)
+            {
+                int minNumberOfNodes;
+                if (containsEdge)
+                {
+                    if (cell.Length <= 4) minNumberOfNodes = 2;     // linear
+                    else minNumberOfNodes = 3;                      // parabolic
+                }
+                else if (containsFace)
+                {
+                    if (cell.Length <= 4) minNumberOfNodes = 3;     // linear
+                    else minNumberOfNodes = 4;                      // parabolic
+                }
+                else minNumberOfNodes = 1;
+                //
+                edgeNodes.Clear();
+                foreach (int nodeId in cell)
+                {
+                    if (hashNodeIds != null ? hashNodeIds.Contains(nodeId) : nodeIds.AsSpan().Contains(nodeId))
+                        edgeNodes.Add(nodeId);
+                    if (edgeNodes.Count >= minNumberOfNodes) break;
+                }
+                //
+                if (edgeNodes.Count < minNumberOfNodes) return;
+                FeElement element = _elements[elementId];
+                if (element is FeElement3D element3D)
+                {
+                    int vtkCellId = element3D.GetVtkCellIdFromCell(cell);
+                    if (vtkCellId == -1) throw new Exception();
+                    globalVisualizationFaceIds.Add(10 * elementId + vtkCellId);
+                }
+                else if (element is FeElement2D element2D)
+                {
+                    if (containsEdge)
+                    {
+                        int[] edgeIds = element2D.GetAllVtkCellIdsFromNodeIds(edgeNodes);
+                        if (edgeIds.Length == 0) throw new Exception();
+                        foreach (int edgeId in edgeIds) globalVisualizationFaceIds.Add(10 * elementId + edgeId);
+                    }
+                    else if (faceSide == FrontBackBothFaceSideEnum.Front || faceSide == FrontBackBothFaceSideEnum.Both)
+                        globalVisualizationFaceIds.Add(10 * elementId + 1);
+                    else if (faceSide == FrontBackBothFaceSideEnum.Back) globalVisualizationFaceIds.Add(10 * elementId);
+                    else throw new NotSupportedException();
+                }
+                else throw new NotSupportedException();
+            }
         }
         public int[] GetVisualizationFaceIds(int geometrySurfaceId, int partId, bool shellFrontFace)
         {
