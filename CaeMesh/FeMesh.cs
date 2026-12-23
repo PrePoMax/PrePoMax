@@ -2327,7 +2327,7 @@ namespace CaeMesh
                 foreach (var entry in _parts)
                 {
                     if (entry.Value.Name != part.Name)
-                        sharedNodes.UnionWith(entry.Value.Visualization.GetNodeIdsForAllEdges());
+                        entry.Value.Visualization.AddNodeIdsForAllEdges(sharedNodes);
                 }
             }
             //
@@ -2346,8 +2346,9 @@ namespace CaeMesh
             int[] edgeSecondCellIds = new int[maxNumOfEdges];
             int[] edgeNumOfCells = new int[maxNumOfEdges];
             Dictionary<int, List<int>> edgeIdMoreCellIds = new Dictionary<int, List<int>>();
-            // Most edges belong to two cells. Allow another 10% for boundaries.
-            var linearIds = new Dictionary<(int, int), int>(linearCount / 2 + linearCount / 20);
+            // Index linear edges directly into the oriented edge rows. Zero ends a chain, edge IDs are stored plus one.
+            int[] firstLinear = new int[linearCount / 2 + 1];
+            int[] nextLinear = linearCount == 0 ? null : new int[maxNumOfEdges];
             var quadraticIds = new Dictionary<(int, int, int, int), int>(quadraticCount / 2 + quadraticCount / 20);
             int[] linearEdge = new int[2];
             int[] quadraticEdge = new int[3];
@@ -2381,10 +2382,24 @@ namespace CaeMesh
                     }
                     else
                     {
-                        var key = edge[0] < edge[1] ? (edge[0], edge[1]) : (edge[1], edge[0]);
-                        ref int id = ref CollectionsMarshal.GetValueRefOrAddDefault(linearIds, key, out exists);
-                        if (!exists) id = numOfEdges;
-                        edgeId = id;
+                        int low = Math.Min(edge[0], edge[1]);
+                        int high = Math.Max(edge[0], edge[1]);
+                        int bucket = (int)(unchecked((uint)(low * 31 + high)) % (uint)firstLinear.Length);
+                        edgeId = firstLinear[bucket] - 1;
+                        while (edgeId >= 0)
+                        {
+                            int[] candidate = edgeNodeIds[edgeId];
+                            if ((candidate[0] == low && candidate[1] == high) ||
+                                (candidate[0] == high && candidate[1] == low)) break;
+                            edgeId = nextLinear[edgeId] - 1;
+                        }
+                        exists = edgeId >= 0;
+                        if (!exists)
+                        {
+                            edgeId = numOfEdges;
+                            nextLinear[edgeId] = firstLinear[bucket];
+                            firstLinear[bucket] = edgeId + 1;
+                        }
                     }
                     if (exists)
                     {
@@ -2403,7 +2418,7 @@ namespace CaeMesh
                     else
                     {
                         numOfEdges++;
-                        edgeNodeIds[edgeId] = edge.ToArray();
+                        edgeNodeIds[edgeId] = quadratic ? new int[] { edge[0], edge[1], edge[2] } : new int[] { edge[0], edge[1] };
                         edgeFirstCellIds[edgeId] = i;
                         edgeNumOfCells[edgeId] = 1;
                     }

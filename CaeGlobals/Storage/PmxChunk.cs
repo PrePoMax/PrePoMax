@@ -64,14 +64,32 @@ namespace CaeGlobals
             int count = Math.Max(1, (int)(((long)data.Length + SegmentLength - 1) / SegmentLength));
             byte[][] frames = new byte[count][];
             int[] lengths = new int[count];
-            Parallel.For(0, count, i =>
+            // Reuse a compressor and its scratch space across frames. Cap simultaneous large buffers per chunk.
+            int workers = Math.Min(count, Math.Min(Environment.ProcessorCount, 16));
+            int next = -1;
+            Parallel.For(0, workers, worker =>
             {
-                int offset = i * SegmentLength;
-                int length = Math.Min(SegmentLength, data.Length - offset);
-                // Keep the compressor output until it is copied directly into the final chunk.
-                frames[i] = GC.AllocateUninitializedArray<byte>(ZstdSharp.Compressor.GetCompressBound(length));
                 using (ZstdSharp.Compressor compressor = new ZstdSharp.Compressor(compressionLevel))
-                    lengths[i] = compressor.Wrap(data.Span.Slice(offset, length), frames[i].AsSpan());
+                {
+                    byte[] buffer = null;
+                    int i;
+                    while ((i = System.Threading.Interlocked.Increment(ref next)) < count)
+                    {
+                        int offset = i * SegmentLength;
+                        int length = Math.Min(SegmentLength, data.Length - offset);
+                        if (buffer == null)
+                            buffer = GC.AllocateUninitializedArray<byte>(ZstdSharp.Compressor.GetCompressBound(length));
+                        int written = compressor.Wrap(data.Span.Slice(offset, length), buffer.AsSpan());
+                        lengths[i] = written;
+                        // Keep the last buffer or a nearly full frame directly, avoiding an extra large copy.
+                        if (i >= count - workers || written >= buffer.Length / 2)
+                        {
+                            frames[i] = buffer;
+                            buffer = null;
+                        }
+                        else frames[i] = buffer.AsSpan(0, written).ToArray();
+                    }
+                }
             });
             int position = 4 + 8 * count;
             int storedLength = position;
