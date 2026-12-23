@@ -1580,8 +1580,9 @@ namespace PrePoMax
             tsFile.Location = new Point(0, 0);
             tsViews.Location = new Point(tsFile.Left + tsFile.Width, 0);
             tsSymbols.Location = new Point(tsViews.Left + tsViews.Width, 0);
-            tsResultDeformation.Location = new Point(0, tsFile.Height);
-            tsResults.Location = new Point(tsResultDeformation.Left + tsResultDeformation.Width, tsFile.Height);
+            int secondRowTop = Math.Max(tsFile.Bottom, Math.Max(tsViews.Bottom, tsSymbols.Bottom));
+            tsResultDeformation.Location = new Point(0, secondRowTop);
+            tsResults.Location = new Point(tsResultDeformation.Left + tsResultDeformation.Width, secondRowTop);
         }
         private List<ToolStrip> GetMainToolStrips()
         {
