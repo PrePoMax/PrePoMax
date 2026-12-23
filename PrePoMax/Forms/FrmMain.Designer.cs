@@ -5495,7 +5495,7 @@ namespace PrePoMax
             // 
             this.splitContainer2.Panel2.Controls.Add(this.tbOutput);
             this.splitContainer2.Size = new System.Drawing.Size(991, 531);
-            this.splitContainer2.SplitterDistance = 399;
+            this.splitContainer2.SplitterDistance = 457;
             this.splitContainer2.TabIndex = 2;
             // 
             // tbOutput
