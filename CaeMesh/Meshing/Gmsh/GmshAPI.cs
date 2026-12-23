@@ -8286,11 +8286,12 @@ namespace CaeMesh
                 new HashSet<int>(_lensFallbackFaces.Values.Where(face => GmshLensMesher.IsThin(face, naturalCounts))
                                                           .Select(face => face.FaceId));
             // Only a plane face is laid with the rows along its arcs (GmshArcStrip), and its counts balanced for them
-            foreach (var face in submapped) SetArcStrips(face, naturalCounts);
+            foreach (var face in submapped) SetArcStrips(face, edgeId => naturalCounts[edgeId]);
             foreach (var face in submapped.Where(face => face.NeedsArcStrips && face.WithoutArcStrips).ToArray())
             {
                 submapped.Remove(face);
-                WriteSubmapFreeMessage(face.FaceId, "its arc is too short for the rows along it");
+                if (GmshQuadSurface.IsPlane(face.FaceId))
+                    WriteSubmapFreeMessage(face.FaceId, "its arc is too short for the rows along it");
             }
             HashSet<int> trialEdgeIds = new HashSet<int>();
             // A lens face whose grid, laid on the face alone, is not kept is meshed free before it asks for any count
@@ -8375,10 +8376,10 @@ namespace CaeMesh
                                                            .GroupBy(edgeId => edgeId).Where(group => group.Count() > 1)
                                                            .Select(group => group.Key))
                     {
+                        curvedHeldEdgeIds.Add(edgeId);
                         if (pinnedEdgeIds.Contains(edgeId)) continue;
                         if (!edgeIdCount.TryGetValue(edgeId, out heldCount)) heldCount = naturalCounts[edgeId];
                         heldCounts[edgeId] = heldCount;
-                        curvedHeldEdgeIds.Add(edgeId);
                         pinnedEdgeIds.Add(edgeId);
                     }
                     // A tiny trim seam is already much shorter than the local pitch. Do not let
@@ -8491,7 +8492,9 @@ namespace CaeMesh
                         Gmsh.Model.OCC.Synchronize();
                         foreach (var target in group.GetPartialTargets(rim, edgeIdCount, getEdgeLength))
                             naturalCounts[target.Key] = freeCounts[target.Key] = target.Value;
-                        foreach (SubmapFace region in group.MappedRegions) SetArcStrips(region, naturalCounts);
+                        foreach (SubmapFace region in group.MappedRegions)
+                            SetArcStrips(region, edgeId => edgeIdCount.TryGetValue(edgeId, out int count) ?
+                                                           count : naturalCounts[edgeId]);
                         groups.Add(group);
                     }
                     if (groups.Count == 0) return false;
@@ -8500,8 +8503,12 @@ namespace CaeMesh
                     settledPins = pinnedEdgeIds;
                     // A transition strip is laid between sides held at different numbers of elements, and what is held
                     // for the curved faces stays held
+                    HashSet<int> curvedEdgeIds = new HashSet<int>(
+                        patchFaces.Where(face => face.IsCharted)
+                                  .SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids)));
                     heldCounts = transitionStripFaces.SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids))
-                                                     .Concat(curvedHeldEdgeIds).Distinct().Where(edgeIdCount.ContainsKey)
+                                                     .Concat(curvedHeldEdgeIds.Where(curvedEdgeIds.Contains)).Distinct()
+                                                     .Where(edgeIdCount.ContainsKey)
                                                      .ToDictionary(id => id, id => edgeIdCount[id]);
                     pinnedEdgeIds = new HashSet<int>((userPinnedEdgeIds ?? pinnedEdgeIds).Concat(heldCounts.Keys));
                     SaveSettledLayout();
@@ -10210,10 +10217,10 @@ namespace CaeMesh
         /// rounded corner with fewer than MinRoundedStripCount elements, which leave the rows no room inside its curve,
         /// and not where the turns were found by search, as such a face takes the counts the others carry.
         /// </summary>
-        private static void SetArcStrips(SubmapFace face, Dictionary<int, int> naturalCounts)
+        private static void SetArcStrips(SubmapFace face, Func<int, int> getEdgeCount)
         {
             face.WithoutArcStrips = !GmshQuadSurface.IsPlane(face.FaceId) || face.HasSearchedTurns;
-            if (face.GetBalancedArcStripRoundedEdgeIds().Any(edgeId => naturalCounts[edgeId] < MinRoundedStripCount))
+            if (face.GetBalancedArcStripRoundedEdgeIds().Any(edgeId => getEdgeCount(edgeId) < MinRoundedStripCount))
                 face.WithoutArcStrips = true;
         }
         /// <summary>
