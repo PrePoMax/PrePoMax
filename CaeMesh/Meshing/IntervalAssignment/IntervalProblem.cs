@@ -32,9 +32,10 @@ namespace CaeMesh
     /// the price of the counts is the sum of the prices of the sets, so the counts are the same. With the hard rows
     /// relaxed only the sets that have no counts otherwise are solved so. Relaxed as one problem, a part of 1500 edges
     /// in which one set of 48 had no counts took HiGHS 13 s, and its sets take 2 s. A set is first solved with the
-    /// prices of the _nearSegments segments next to each target only, a third of the columns and of the time: beyond
+    /// prices of the _nearSegments segments next to each target only, which takes fewer columns and less time: beyond
     /// them the price of an element stays, which is less than it costs, so counts that all stay within them are the
-    /// counts of the full prices. The edges whose counts leave them are priced in full and the set is solved again.
+    /// counts of the full prices. The edges whose counts leave them are priced in full and the set is solved again. A
+    /// set is searched by IntervalSearch, and by the integer solver of HiGHS only when that gives up.
     /// </summary>
     public class IntervalProblem
     {
@@ -43,6 +44,7 @@ namespace CaeMesh
         private const double _downWeight = 1.0;
         private const int _maxUpRatio = 64;
         private const int _priceResolution = 8;
+        private const double _searchTimeFactor = 4;
         private const double _orderStep = 0.01;
         private const double _hardPenalty = 1E4;
         private const double _maxSizePenalty = 1E3;
@@ -50,7 +52,7 @@ namespace CaeMesh
         private const double _preferredPenalty = 5;
         private const int _minSetEdges = 64;
         private const double _leastTimeShare = 0.1;
-        private const int _nearSegments = 12;
+        private const int _nearSegments = 4;
         private readonly Func<int, int> _getTarget;
         private readonly Dictionary<int, int> _edgeIdTarget;
         private readonly Dictionary<int, int> _edgeIdFixedCount;
@@ -285,6 +287,53 @@ namespace CaeMesh
             return segments;
         }
         /// <summary>
+        /// The price of a count from its minimum up, as the numbers of elements of its pieces and the prices of one element
+        /// of each, below the target the price it saves. A count below maxSizeCount costs _maxSizePenalty more for every
+        /// element short of it.
+        /// </summary>
+        private static List<Tuple<double, double>> GetPieces(int target, int minimum, double maximum,
+                                                             List<Tuple<double, double>> down, List<Tuple<double, double>> up,
+                                                             int maxSizeCount, out double lowestPrice)
+        {
+            List<Tuple<double, double>> pieces = new List<Tuple<double, double>>();
+            lowestPrice = Math.Max(0, maxSizeCount - minimum) * _maxSizePenalty;
+            double price = 0;
+            Action<double, double, double> addPiece = (from, to, elementPrice) =>
+            {
+                if (from < minimum) price += elementPrice * (Math.Min(to, minimum) - from);
+                from = Math.Max(from, minimum);
+                to = Math.Min(to, maximum);
+                if (from < maxSizeCount && from < to)
+                {
+                    double end = Math.Min(to, maxSizeCount);
+                    pieces.Add(new Tuple<double, double>(end - from, elementPrice - _maxSizePenalty));
+                    from = end;
+                }
+                if (from < to) pieces.Add(new Tuple<double, double>(double.IsInfinity(to) ? Highs.Infinity : to - from,
+                                                                    elementPrice));
+            };
+            List<Tuple<double, double, double>> downPieces = new List<Tuple<double, double, double>>();
+            double count = target;
+            foreach (var segment in down)
+            {
+                if (count <= minimum) break;
+                double next = Math.Max(minimum, count - segment.Item1);
+                downPieces.Add(new Tuple<double, double, double>(next, count, segment.Item2));
+                price += (count - next) * segment.Item2;
+                count = next;
+            }
+            downPieces.Reverse();
+            foreach (var piece in downPieces) addPiece(piece.Item1, piece.Item2, -piece.Item3);
+            count = target;
+            foreach (var segment in up)
+            {
+                addPiece(count, count + segment.Item1, segment.Item2);
+                count += segment.Item1;
+            }
+            lowestPrice += price;
+            return pieces;
+        }
+        /// <summary>
         /// The factors that settle which of the edges priced the same gives way first: every edge costs up to
         /// _orderStep more by the place the rows name it at, which follows the faces and their loops and not the
         /// numbers of the edges. The place gives the square root of a prime of its own, less its whole part: no sum of
@@ -476,30 +525,38 @@ namespace CaeMesh
                                           List<int> farEdgeIds, string lpFileName)
         {
             if (farEdgeIds != null) farEdgeIds.Clear();
-            // Columns: the count of every edge with its deviation above and below the target, segment by segment, then
-            // auxiliary integers and the slacks of the rows
-            List<double> lower = new List<double>();
-            List<double> upper = new List<double>();
-            List<bool> integer = new List<bool>();
+            // Every integer is its lower bound and the sum of its columns, the elements it has above it. The columns of a
+            // count are the pieces of its price, and as every piece costs more than the one before they fill up in order.
+            // The other columns are the slacks of the rows
+            List<double> length = new List<double>();
             List<double> cost = new List<double>();
             List<string> columnNames = new List<string>();
-            Func<string, double, double, bool, double, int> addColumn = (name, low, up, isInteger, price) =>
+            Func<string, double, double, int> addColumn = (name, up, price) =>
             {
                 columnNames.Add(name);
-                lower.Add(low);
-                upper.Add(up);
-                integer.Add(isInteger);
+                length.Add(up);
                 cost.Add(price);
-                return lower.Count - 1;
+                return length.Count - 1;
             };
-            List<Tuple<Dictionary<int, double>, double, double>> lpRows =
-                new List<Tuple<Dictionary<int, double>, double, double>>();
+            List<IntervalVariable> variables = new List<IntervalVariable>();
+            Func<string, double, double, List<Tuple<double, double>>, int> addVariable = (name, low, up, pieces) =>
+            {
+                int[] columns = pieces.Select((piece, i) => addColumn(name + "_" + i, piece.Item1, piece.Item2)).ToArray();
+                variables.Add(new IntervalVariable(low, up, columns));
+                return variables.Count - 1;
+            };
+            Func<string, double, int> addFreeVariable = (name, low) =>
+                addVariable(name, low, Highs.Infinity,
+                            new List<Tuple<double, double>>() { new Tuple<double, double>(Highs.Infinity, 0) });
+            List<Tuple<Dictionary<int, double>, Dictionary<int, double>, double, double>> lpRows =
+                new List<Tuple<Dictionary<int, double>, Dictionary<int, double>, double, double>>();
             List<string> rowNames = new List<string>();
             //
+            double fixedPrice = 0;
             int fixedCount;
             double reachUp;
             double reachDown;
-            Dictionary<int, int> edgeIdColumn = new Dictionary<int, int>();
+            Dictionary<int, int> edgeIdVariable = new Dictionary<int, int>();
             Dictionary<int, double[]> edgeIdReach = new Dictionary<int, double[]>();
             foreach (var edgeId in edgeIds)
             {
@@ -509,47 +566,35 @@ namespace CaeMesh
                 if (!_edgeIdMinimum.TryGetValue(edgeId, out minimum)) minimum = 1;
                 int maximum;
                 double upperBound = _edgeIdMaximum.TryGetValue(edgeId, out maximum) ? Math.Max(minimum, maximum) : Highs.Infinity;
-                int column = addColumn("n" + edgeId, isFixed ? fixedCount : minimum, isFixed ? fixedCount : upperBound, true, 0);
-                Dictionary<int, double> targetRow = new Dictionary<int, double>() { { column, 1 } };
+                if (isFixed)
+                {
+                    minimum = fixedCount;
+                    upperBound = fixedCount;
+                }
                 int numOfSegments = isFixed || fullEdgeIds == null || fullEdgeIds.Contains(edgeId) ? int.MaxValue :
                                                                                                     _nearSegments;
-                List<Tuple<double, double>> segments = GetNearSegments(edgeId, target, true, edgeIdOrderFactor[edgeId],
-                                                                       numOfSegments, out reachUp);
-                for (int i = 0; i < segments.Count; i++)
-                {
-                    targetRow.Add(addColumn("up" + edgeId + "_" + i, 0, segments[i].Item1, false, segments[i].Item2),
-                                  -1);
-                }
-                segments = GetNearSegments(edgeId, target, false, edgeIdOrderFactor[edgeId], numOfSegments,
-                                           out reachDown);
-                for (int i = 0; i < segments.Count; i++)
-                {
-                    targetRow.Add(addColumn("down" + edgeId + "_" + i, 0, segments[i].Item1, false, segments[i].Item2),
-                                  1);
-                }
+                List<Tuple<double, double>> down = GetNearSegments(edgeId, target, false, edgeIdOrderFactor[edgeId],
+                                                                   numOfSegments, out reachDown);
+                List<Tuple<double, double>> up = GetNearSegments(edgeId, target, true, edgeIdOrderFactor[edgeId],
+                                                                 numOfSegments, out reachUp);
+                int maxSizeCount;
+                if (isFixed || !_edgeIdMaxSizeCount.TryGetValue(edgeId, out maxSizeCount)) maxSizeCount = 0;
+                double lowestPrice;
+                List<Tuple<double, double>> pieces = GetPieces(target, minimum, upperBound, down, up, maxSizeCount,
+                                                               out lowestPrice);
+                fixedPrice += lowestPrice;
                 if (!double.IsInfinity(reachUp) || !double.IsInfinity(reachDown))
                     edgeIdReach.Add(edgeId, new double[] { reachDown, reachUp });
-                edgeIdColumn.Add(edgeId, column);
-                rowNames.Add("target" + edgeId);
-                lpRows.Add(new Tuple<Dictionary<int, double>, double, double>(targetRow, target, target));
-                int maxSizeCount;
-                if (!isFixed && _edgeIdMaxSizeCount.TryGetValue(edgeId, out maxSizeCount) && maxSizeCount > minimum)
-                {
-                    int shortColumn = addColumn("short" + edgeId, 0, Highs.Infinity, false, _maxSizePenalty);
-                    rowNames.Add("maxSize" + edgeId);
-                    lpRows.Add(new Tuple<Dictionary<int, double>, double, double>(
-                        new Dictionary<int, double>() { { column, 1 }, { shortColumn, 1 } }, maxSizeCount,
-                        Highs.Infinity));
-                }
+                edgeIdVariable.Add(edgeId, addVariable("n" + edgeId, minimum, upperBound, pieces));
             }
             //
             Action<Dictionary<int, double>, int[], double> addSide = (coefficients, side, sign) =>
             {
                 foreach (var edgeId in side)
                 {
-                    int column = edgeIdColumn[edgeId];
-                    coefficients.TryGetValue(column, out double value);
-                    coefficients[column] = value + sign;
+                    int variable = edgeIdVariable[edgeId];
+                    coefficients.TryGetValue(variable, out double value);
+                    coefficients[variable] = value + sign;
                 }
             };
             foreach (var r in rowIds)
@@ -588,75 +633,135 @@ namespace CaeMesh
                 {
                     Dictionary<int, double> coefficients = new Dictionary<int, double>();
                     addSide(coefficients, row.Sides[0], 1);
-                    coefficients.Add(addColumn("k" + r, 0, Highs.Infinity, true, 0), -row.Multiple);
+                    coefficients.Add(addFreeVariable("k" + r, 0), -row.Multiple);
                     rowCoefficients.Add(coefficients);
                 }
                 else
                 {
                     // Side i carries the inner lines i - 1 and i + 1: a = q + r, b = r + p, c = p + q for three sides
                     int numOfSides = row.Sides.Length;
-                    int[] blockColumns = Enumerable.Range(0, numOfSides)
-                                                   .Select(i => addColumn("b" + r + "_" + i, 1, Highs.Infinity, true,
-                                                                          0))
-                                                   .ToArray();
+                    int[] blockVariables = Enumerable.Range(0, numOfSides).Select(i => addFreeVariable("b" + r + "_" + i, 1))
+                                                     .ToArray();
                     for (int i = 0; i < numOfSides; i++)
                     {
                         Dictionary<int, double> coefficients = new Dictionary<int, double>();
                         addSide(coefficients, row.Sides[i], 1);
-                        coefficients.Add(blockColumns[(i + 1) % numOfSides], -1);
-                        coefficients.Add(blockColumns[(i + numOfSides - 1) % numOfSides], -1);
+                        coefficients.Add(blockVariables[(i + 1) % numOfSides], -1);
+                        coefficients.Add(blockVariables[(i + numOfSides - 1) % numOfSides], -1);
                         rowCoefficients.Add(coefficients);
                     }
                 }
                 for (int i = 0; i < rowCoefficients.Count; i++)
                 {
-                    Dictionary<int, double> coefficients = rowCoefficients[i];
+                    Dictionary<int, double> slacks = new Dictionary<int, double>();
                     if (penalty > 0)
                     {
-                        coefficients.Add(addColumn("plus" + r + "_" + i, 0, Highs.Infinity, false, penalty), 1);
-                        coefficients.Add(addColumn("minus" + r + "_" + i, 0, Highs.Infinity, false, penalty), -1);
+                        slacks.Add(addColumn("plus" + r + "_" + i, Highs.Infinity, penalty), 1);
+                        slacks.Add(addColumn("minus" + r + "_" + i, Highs.Infinity, penalty), -1);
                     }
-                    lpRows.Add(new Tuple<Dictionary<int, double>, double, double>(
-                        coefficients, row.Kind == IntervalRowKindEnum.EvenSum ? 0 : row.Bound,
+                    lpRows.Add(new Tuple<Dictionary<int, double>, Dictionary<int, double>, double, double>(
+                        rowCoefficients[i], slacks, row.Kind == IntervalRowKindEnum.EvenSum ? 0 : row.Bound,
                         atLeast ? Highs.Infinity : row.Kind == IntervalRowKindEnum.EvenSum ? 0 : row.Bound));
                     rowNames.Add("row" + r + (rowCoefficients.Count > 1 ? "_" + i : ""));
                 }
             }
             //
-            IntPtr highs = Highs.Create(timeoutSeconds);
+            // The linear problem is searched far beyond the limit in time if need be. The integer solver of HiGHS keeps to
+            // it, for the problems the search gives up
+            IntPtr highs = Highs.Create(double.PositiveInfinity);
             try
             {
-                Highs.Check(Highs.Highs_addVars(highs, lower.Count, lower.ToArray(), upper.ToArray()));
+                Highs.Check(Highs.Highs_addVars(highs, length.Count, new double[length.Count], length.ToArray()));
                 Highs.Check(Highs.Highs_changeColsCostByRange(highs, 0, cost.Count - 1, cost.ToArray()));
-                int[] integrality = integer.Select(isInteger => isInteger ? Highs.Integer : Highs.Continuous).ToArray();
-                Highs.Check(Highs.Highs_changeColsIntegralityByRange(highs, 0, integrality.Length - 1, integrality));
+                Action setIntegrality = () =>
+                {
+                    int[] integrality = new int[length.Count];
+                    Array.Fill(integrality, Highs.Continuous);
+                    foreach (int column in variables.SelectMany(variable => variable.Columns))
+                        integrality[column] = Highs.Integer;
+                    Highs.Check(Highs.Highs_changeColsIntegralityByRange(highs, 0, integrality.Length - 1, integrality));
+                };
                 Highs.Check(Highs.Highs_changeObjectiveSense(highs, Highs.Minimize));
                 foreach (var lpRow in lpRows)
                 {
-                    int[] columns = lpRow.Item1.Where(entry => entry.Value != 0).Select(entry => entry.Key).ToArray();
-                    double[] values = columns.Select(column => lpRow.Item1[column]).ToArray();
-                    Highs.Check(Highs.Highs_addRow(highs, lpRow.Item2, lpRow.Item3, columns.Length, columns, values));
+                    List<int> columns = new List<int>();
+                    List<double> values = new List<double>();
+                    double constant = 0;
+                    foreach (var entry in lpRow.Item1)
+                    {
+                        if (entry.Value == 0) continue;
+                        constant += entry.Value * variables[entry.Key].Lower;
+                        foreach (var column in variables[entry.Key].Columns)
+                        {
+                            columns.Add(column);
+                            values.Add(entry.Value);
+                        }
+                    }
+                    columns.AddRange(lpRow.Item2.Keys);
+                    values.AddRange(lpRow.Item2.Values);
+                    Highs.Check(Highs.Highs_addRow(highs, lpRow.Item3 - constant, lpRow.Item4 - constant, columns.Count,
+                                                   columns.ToArray(), values.ToArray()));
                 }
                 if (lpFileName != null)
                 {
                     for (int i = 0; i < rowNames.Count; i++) Highs.Highs_passRowName(highs, i, rowNames[i]);
                     for (int i = 0; i < columnNames.Count; i++) Highs.Highs_passColName(highs, i, columnNames[i]);
+                    setIntegrality();
                     Highs.Highs_writeModel(highs, lpFileName);
                     File.WriteAllLines(lpFileName + ".rows.txt", _rows.Select((row, index) => "row" + index + ": " +
                                                                                              row.Describe(id => _edgeIdTarget[id])));
                     return null;
                 }
                 //
-                Highs.Highs_run(highs);
-                int status = Highs.Highs_getModelStatus(highs);
-                // No column has a negative price and every priced column starts at 0, so the problem is never unbounded
+                IntervalSearch search = new IntervalSearch(highs, length.ToArray(), variables.ToArray(),
+                                                           _searchTimeFactor * timeoutSeconds);
+                int status;
+                double[] solution;
+                double objective;
+                if (length.Count > 0)
+                {
+                    status = search.Run();
+                    solution = search.BestValues;
+                    objective = search.BestObjective;
+                }
+                else
+                {
+                    // With every count held there is nothing to solve, and HiGHS takes no problem without columns
+                    solution = variables.Select(variable => variable.Lower).ToArray();
+                    objective = 0;
+                    status = Highs.Optimal;
+                    if (lpRows.Any(lpRow =>
+                    {
+                        double sum = lpRow.Item1.Sum(entry => entry.Value * solution[entry.Key]);
+                        return sum < lpRow.Item3 || sum > lpRow.Item4;
+                    }))
+                    {
+                        status = Highs.Infeasible;
+                        solution = null;
+                    }
+                }
+                if (status == Highs.TimeLimit)
+                {
+                    setIntegrality();
+                    Highs.Check(Highs.Highs_zeroAllClocks(highs));
+                    Highs.Check(Highs.Highs_setDoubleOptionValue(highs, "time_limit", timeoutSeconds));
+                    Highs.Highs_run(highs);
+                    status = Highs.Highs_getModelStatus(highs);
+                    if ((status == Highs.Optimal || Highs.HasFeasibleSolution(highs)) &&
+                        Highs.Highs_getObjectiveValue(highs) < objective)
+                    {
+                        solution = search.GetVariableValues(Highs.GetColumnValues(highs, length.Count));
+                        objective = Highs.Highs_getObjectiveValue(highs);
+                    }
+                }
+                // Only columns of a finite length have a negative price, so the problem is never unbounded
                 if (status == Highs.UnboundedOrInfeasible) status = Highs.Infeasible;
-                if (status != Highs.Optimal && !(status == Highs.TimeLimit && Highs.HasFeasibleSolution(highs)))
-                    return new IntervalSolution(status, null, null, 0, 0);
+                if (solution == null) return new IntervalSolution(status, null, null, 0, 0);
+                // The counts found before a solve stopped for any reason are as good as those found in its time
+                if (status != Highs.Optimal) status = Highs.TimeLimit;
                 //
-                double[] solution = Highs.GetColumnValues(highs, lower.Count);
                 Dictionary<int, int> counts = edgeIds.ToDictionary(
-                    edgeId => edgeId, edgeId => (int)Math.Round(solution[edgeIdColumn[edgeId]]));
+                    edgeId => edgeId, edgeId => (int)Math.Round(solution[edgeIdVariable[edgeId]]));
                 if (status == Highs.Optimal && farEdgeIds != null)
                 {
                     foreach (var entry in edgeIdReach)
@@ -665,7 +770,7 @@ namespace CaeMesh
                         if (-difference > entry.Value[0] || difference > entry.Value[1]) farEdgeIds.Add(entry.Key);
                     }
                 }
-                return new IntervalSolution(status, counts, null, Highs.Highs_getObjectiveValue(highs), 0);
+                return new IntervalSolution(status, counts, null, fixedPrice + objective, 0);
             }
             finally
             {

@@ -11,11 +11,13 @@
 #  - patch_corners.brep: the faces of the solids of revolve_split_cells.brep as one shell. Its plane face 38, of the
 #    area 145.6, is the web of a bracket: ten edges round a hole of four arcs that comes within 0.9 of a vertex of
 #    the outer loop. Its only plan cut it from that vertex to the hole and ran both patches beside the cut straight
-#    past the vertex.
-#  - PatchFaceDetector finds no patches for the face.
+#    past the vertex. The plan it has since keeps the rule at that vertex (Test_Model_Meshing_Patch_Vertex_Cuts.py).
 #  - Meshed by the shell item with the quad-dominant recombination at the element size 2.63, the face has no element
 #    whose longest side is more than MAX_ASPECT times its shortest (339 before, from the two nodes 0.007 apart), and
 #    the output has no "Patches:" line for it.
+#  - No two neighbouring elements of the shell turn against each other. Some of its plane faces are reversed, and gmsh
+#    turns their elements with the normal of the face, against its parameters; the patches of a face left empty until
+#    they are laid must be turned the same way.
 #  The model is written by Models/Generators/Make_Patch_Corners.py.
 #
 #  PrePoMax.com -f patch_corners.brep -u MM_TON_S_C --script Test_Model_Meshing_Patch_Corners.py -g No -x Yes -w <dir>
@@ -99,6 +101,20 @@ def worst_aspect(part, geometry_id):
     return worst, len(ids)
 
 
+def turned_neighbours():
+    """The number of edges between two elements of the model that turn against each other."""
+    data = pmx.model.elements.get_data()
+    offsets = [int(i) for i in data.offsets]
+    connectivity = [int(i) for i in data.connectivity]
+    edges = {}
+    for i, node_count in enumerate(data.node_counts):
+        corners = connectivity[offsets[i]:offsets[i] + (4 if int(node_count) in (4, 8) else 3)]
+        for k in range(len(corners)):
+            a, b = corners[k - 1], corners[k]
+            edges.setdefault((min(a, b), max(a, b)), []).append(a < b)
+    return sum(1 for ways in edges.values() if len(ways) == 2 and ways[0] == ways[1])
+
+
 def main():
     check(pmx.model.is_open(), "a model must be open")
     parts = list(pmx.model.geometry.parts)
@@ -110,8 +126,7 @@ def main():
     check(FACE_ID in faces and abs(faces[FACE_ID][1] - FACE_AREA) < 0.1, "face " + str(FACE_ID) + " is not the web " +
           "of the bracket: " + str(faces.get(FACE_ID)))
     detected = detected_patch_faces(part)
-    check(len(detected) == 0, "the web of the bracket must not be split into patches: " +
-          str([face.NumberOfCuts for face in detected]) + " cuts")
+    print("web of the bracket: cuts", [face.NumberOfCuts for face in detected])
     mesh(part)
     aspect, number = worst_aspect(part, faces[FACE_ID][0])
     written = patch_messages(part.name)
@@ -119,6 +134,9 @@ def main():
     check(number > 0 and aspect <= MAX_ASPECT, "the web of the bracket has an element with sides in the ratio " +
           str(round(aspect, 1)))
     check(not written, "the web of the bracket wrote: " + str(written))
+    turned = turned_neighbours()
+    print("edges between elements that turn against each other:", turned)
+    check(turned == 0, str(turned) + " edges lie between two elements that turn against each other")
     print("TEST PASSED")
 
 

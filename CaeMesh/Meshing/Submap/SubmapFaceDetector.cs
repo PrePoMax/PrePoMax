@@ -110,7 +110,7 @@ namespace CaeMesh
         private const int NumOfOutlineDivisions = 64;
         private const int NumOfOutlineRefinements = 3;
         /// <summary>
-        /// The most cells the lattice of a face with holes is refined to when its holes find no place.
+        /// The trial grid budget for a single loop or a face with holes. Final mesh counts are independent.
         /// </summary>
         private const long MaxNumOfTrialCells = 1000;
         // A plate with several holes needs enough intervals to separate the windows and their surrounding
@@ -132,6 +132,11 @@ namespace CaeMesh
         /// its smallest elements there.
         /// </summary>
         public const double MaxSearchedSizeRatio = 2;
+        /// <summary>
+        /// The same for a face laid with two rows along an arc its lattice turns on (SubmapFace.GetArcStrips): the trial
+        /// grid turns on the arc itself and has its smallest elements there, which the rows even out.
+        /// </summary>
+        public const double MaxStripSizeRatio = 2.5;
         /// <summary>
         /// The mean scaled Jacobian of the quad corners of the grid of a face whose turns are found by search.
         /// </summary>
@@ -220,6 +225,30 @@ namespace CaeMesh
                 SubmapFace submapFace = DetectFaceByTurnSearch(mesh, vis, faceId, edgeIdVertexIds,
                                                                MinSearchedGridQuality);
                 if (submapFace != null) submapFaces.Add(submapFace);
+            }
+            return submapFaces.ToArray();
+        }
+        /// <summary>
+        /// Of the given faces of the part, which neither a grid nor patches were found for, those the angles tell a grid
+        /// for that turns on an arc two rows follow (SubmapFace.GetArcStrips) and whose sizes are within
+        /// MaxStripSizeRatio, which DetectFace left out by MaxSearchedSizeRatio.
+        /// </summary>
+        public static SubmapFace[] DetectByArcStrips(FeMesh mesh, BasePart part, IEnumerable<int> faceIds,
+                                                     double transfiniteAngleDeg)
+        {
+            VisualizationData vis = part.Visualization;
+            if (vis == null || vis.FaceCount == 0 || vis.FaceEdgeIds == null || vis.CellIdsByFace == null)
+                return new SubmapFace[0];
+            //
+            Dictionary<int, int[]> edgeIdVertexIds = new Dictionary<int, int[]>();
+            List<SubmapFace> submapFaces = new List<SubmapFace>();
+            foreach (var faceId in faceIds)
+            {
+                SubmapFace submapFace = DetectFaceByAngles(mesh, vis, faceId, transfiniteAngleDeg, edgeIdVertexIds, true);
+                if (submapFace == null || submapFace.GetArcStrips().Count == 0) continue;
+                if (!IsGridEven(mesh, vis, submapFace, MaxStripSizeRatio)) continue;
+                submapFace.NeedsArcStrips = true;
+                submapFaces.Add(submapFace);
             }
             return submapFaces.ToArray();
         }
@@ -336,16 +365,17 @@ namespace CaeMesh
         }
         /// <summary>
         /// Whether the trial grid of the face is as even as one with the turns found by search must be: its corners
-        /// of MinSearchedMeanQuality in the mean and its largest elements no more than MaxSearchedSizeRatio times as
-        /// long as its smallest. A face whose grid is not judged is.
+        /// of MinSearchedMeanQuality in the mean and its largest elements no more than maxSizeRatio times as long as
+        /// its smallest. A face whose grid is not judged is.
         /// </summary>
-        private static bool IsGridEven(FeMesh mesh, VisualizationData vis, SubmapFace face)
+        private static bool IsGridEven(FeMesh mesh, VisualizationData vis, SubmapFace face,
+                                       double maxSizeRatio = MaxSearchedSizeRatio)
         {
             double sizeRatio;
             double meanQuality;
             double quality = GetGridQuality(mesh, vis, face, out sizeRatio, out meanQuality);
             if (double.IsNaN(quality)) return true;
-            return meanQuality >= MinSearchedMeanQuality && sizeRatio <= MaxSearchedSizeRatio * MaxSearchedSizeRatio;
+            return meanQuality >= MinSearchedMeanQuality && sizeRatio <= maxSizeRatio * maxSizeRatio;
         }
         private static SubmapFace DetectFaceByAngles(FeMesh mesh, VisualizationData vis, int faceId,
                                                      double transfiniteAngleDeg, Dictionary<int, int[]> edgeIdVertexIds,
@@ -777,7 +807,7 @@ namespace CaeMesh
                 {
                     double[][] loopFrame = GetLoopFrame(polylines[o]);
                     round[o] = loopFrame != null && IsRoundLoop(anglesDeg[l], polylines[o], loopFrame,
-                                                                transfiniteAngleDeg, out unequalRound[o]);
+                                                                transfiniteAngleDeg, out unequalRound[o], true);
                     roundInOwnPlane[o] = round[o];
                 }
                 if (o == 0 && unequalRound[o]) round[o] = false;
@@ -875,7 +905,7 @@ namespace CaeMesh
         /// the one by the angles of its vertices when they add up, otherwise those by the turns of its vertices and of
         /// its edges. Empty when a vertex is no end, side or corner, or no assignment adds up within the limits.
         /// </summary>
-        private static List<int[][]> GetLoopAssignments(double[] anglesDeg, double[] edgeTurnsDeg, int target,
+        internal static List<int[][]> GetLoopAssignments(double[] anglesDeg, double[] edgeTurnsDeg, int target,
                                                         double transfiniteAngleDeg)
         {
             List<int[][]> assignments = new List<int[][]>();
@@ -920,8 +950,8 @@ namespace CaeMesh
         /// they are spread. hasUnequalEdges tells a circle whose edges differ in length by more than
         /// MaxRoundLengthDeviation, as one a vertex of a neighbouring solid splits off its quarters.
         /// </summary>
-        private static bool IsRoundLoop(double[] anglesDeg, List<double[]>[] polylines, double[][] frame,
-                                        double transfiniteAngleDeg, out bool hasUnequalEdges)
+        internal static bool IsRoundLoop(double[] anglesDeg, List<double[]>[] polylines, double[][] frame,
+                                        double transfiniteAngleDeg, out bool hasUnequalEdges, bool ownFrame = false)
         {
             hasUnequalEdges = false;
             for (int k = 0; k < anglesDeg.Length; k++)
@@ -976,11 +1006,28 @@ namespace CaeMesh
             double radiusSquared = 0.25 * (d * d + e * e) - f;
             if (!(radiusSquared > 0)) return false;
             double radius = Math.Sqrt(radiusSquared);
+            double tolerance = MaxRoundRadiusDeviation * radius;
+            if (ownFrame)
+            {
+                // A circular drill intersecting a curved shell can look slightly oval in the plane
+                // of its rim. Limit extra radial deviation by the measured relief of that rim.
+                double relief = 0;
+                foreach (var line in polylines)
+                {
+                    foreach (var p in line)
+                    {
+                        double height = 0;
+                        for (int j = 0; j < 3; j++) height += (p[j] - frame[0][j]) * frame[1][j];
+                        relief = Math.Max(relief, Math.Abs(height));
+                    }
+                }
+                tolerance = Math.Max(tolerance, Math.Min(relief, 2 * tolerance));
+            }
             foreach (var point in points)
             {
                 double distance = Math.Sqrt((point[0] - centre[0]) * (point[0] - centre[0]) +
                                             (point[1] - centre[1]) * (point[1] - centre[1]));
-                if (Math.Abs(distance - radius) > MaxRoundRadiusDeviation * radius) return false;
+                if (Math.Abs(distance - radius) > tolerance) return false;
             }
             return true;
         }
@@ -1134,7 +1181,7 @@ namespace CaeMesh
         /// The angle of the logical frame of a loop in the plane: the length-weighted circular mean, over its logical
         /// edges, of the angle of the chord of an edge less 90° times its direction. NaN when the chords have no length.
         /// </summary>
-        private static double GetFrameAngle(List<double[]>[] polylines, int[] directions, int[] edgeTurns, double[][] frame)
+        internal static double GetFrameAngle(List<double[]>[] polylines, int[] directions, int[] edgeTurns, double[][] frame)
         {
             double sumSin = 0;
             double sumCos = 0;
@@ -1162,7 +1209,7 @@ namespace CaeMesh
             if (sumSin == 0 && sumCos == 0) return double.NaN;
             return Math.Atan2(sumSin, sumCos);
         }
-        private static void AddChordAngle(double[] start, double[] end, int direction, ref double sumSin, ref double sumCos)
+        internal static void AddChordAngle(double[] start, double[] end, int direction, ref double sumSin, ref double sumCos)
         {
             double dx = end[0] - start[0];
             double dy = end[1] - start[1];
@@ -1374,7 +1421,9 @@ namespace CaeMesh
                 if (!(lengths[k] > 0)) return -1;
             }
             int[] counts = GetProportionalCounts(directions, lengths);
-            if (counts == null) return -1;
+            // Short trims can drive the snapped outline to 512 divisions. Solving and untangling that
+            // lattice for every start and turn assignment costs more than meshing the face itself.
+            if (counts == null || CountTrialCells(directions, counts) > MaxNumOfTrialCells) return -1;
             //
             double[][][] edgeXyz = new double[n][][];
             double length;
@@ -1647,22 +1696,22 @@ namespace CaeMesh
             return numOfColumns * numOfRows;
         }
         /// <summary>
-        /// The nodes of a round hole for the grid of GetGridQuality, edgeCount elements on each of its four logical edges:
-        /// spread evenly over the polylines of its edges, as many on each, in boundary order.
+        /// Sample the complete circumference for the trial lattice. Its four logical sides are
+        /// independent of the number and length of CAD arcs. The final mesh keeps every CAD vertex.
         /// </summary>
         private static double[][] GetRoundLoopNodes(List<double[]>[] polylines, int numOfNodes)
         {
-            if (numOfNodes % polylines.Length != 0) return null;
-            int numOfEdgeElements = numOfNodes / polylines.Length;
-            List<double[]> ringXyz = new List<double[]>();
-            double length;
+            List<double[]> loop = new List<double[]>();
             foreach (var polyline in polylines)
             {
-                double[][] samples = TransfiniteFaceDetector.Resample(polyline, numOfEdgeElements, out length);
-                if (samples == null) return null;
-                for (int i = 0; i < numOfEdgeElements; i++) ringXyz.Add(samples[i]);
+                for (int i = 0; i < polyline.Count - 1; i++) loop.Add(polyline[i]);
             }
-            return ringXyz.ToArray();
+            if (loop.Count == 0) return null;
+            loop.Add(loop[0]);
+            double[][] samples = TransfiniteFaceDetector.Resample(loop, numOfNodes, out _);
+            if (samples == null) return null;
+            Array.Resize(ref samples, numOfNodes);
+            return samples;
         }
         /// <summary>
         /// Where the polyline of an edge with the given turn is split into its logical edges, as fractions of its length:
@@ -1817,6 +1866,19 @@ namespace CaeMesh
             string reason;
             if (!SubmapMapping.AreCountsValid(loopDirections, counts, null, out reason)) return null;
             return counts;
+        }
+        // The snapped loop is closed and simple. Sum x dy along its vertical sides to count only
+        // cells inside the loop. A narrow U can occupy a small fraction of its bounding rectangle.
+        private static long CountTrialCells(int[] directions, int[] counts)
+        {
+            long x = 0;
+            long area = 0;
+            for (int k = 0; k < directions.Length; k++)
+            {
+                x += DirectionI[directions[k]] * counts[k];
+                area += x * DirectionJ[directions[k]] * counts[k];
+            }
+            return Math.Abs(area);
         }
         private static double GetAngleDeg(double[] a, double[] b)
         {

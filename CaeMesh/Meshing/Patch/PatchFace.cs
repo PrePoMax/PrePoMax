@@ -15,7 +15,7 @@ using CaeGlobals;
 namespace CaeMesh
 {
     /// <summary>
-    /// A plane face split by straight cuts into patches (PatchPartition), as GmshPatchMesher meshes it. The loops run
+    /// A face in a plane or chart split by straight cuts into patches (PatchPartition), as GmshPatchMesher meshes it. The loops run
     /// with the face on their left in its plane: the outer loop first, then the holes; vertex k of a loop starts its edge
     /// k, and the edges are numbered over all loops in that order. A point of the plane has the coordinates
     /// ToPlane gives in the frame, the second of them negated when the frame is mirrored.
@@ -25,6 +25,8 @@ namespace CaeMesh
     /// shares of their length, or cuts, forward from their start or reversed. A lattice gives every piece the direction
     /// of its first logical side, 0, 1, 2 and 3 for +i, +j, -i and -j, and the quarter turns it takes along the piece,
     /// where the piece splits into that many more logical sides of as many elements.
+    /// In a transition with five, six or eight sides, the directions are consecutive side indices.
+    /// PatchFan fills it with corner blocks and shared spokes after the counts are known.
     /// A face split along a mirror line of its own names the image of every edge across that line, which runs
     /// against it. A curved face of one loop with four corners that stand out may name them as the corners of the
     /// transition strip it is laid as when its patches cannot be kept (GmshPatchMesher.LayStrip).
@@ -60,7 +62,15 @@ namespace CaeMesh
         [PmxKey(23)] private double[] _cutTurnsDeg;
         [PmxKey(24)] private int[] _stripCorners;
         [PmxKey(25)] private double[] _vertexAnglesDeg;
+        [PmxKey(26)] private bool _compared;
         [NonSerialized] private bool _laidAsStrip;
+        [NonSerialized] private int[][] _balancedRim;
+        [NonSerialized] private bool _hasWindow;
+        [NonSerialized] private bool _hasRoundRim;
+        [NonSerialized] private bool _radialSweeps;
+        [NonSerialized] private bool _hasSlottedRim;
+        [NonSerialized] private bool _hasSlottedWeb;
+        [NonSerialized] private double _scallopBoreDiameter;
 
 
         // Properties
@@ -92,9 +102,32 @@ namespace CaeMesh
         /// </summary>
         public double[] VertexAnglesDeg { get { return _vertexAnglesDeg; } }
         /// <summary>
+        /// Whether the patches are kept only when the free mesh is no better at the edges (PatchPlan.IsCompared).
+        /// </summary>
+        public bool IsCompared { get { return _compared; } set { _compared = value; } }
+        /// <summary>
         /// Whether the face is laid as its transition strip instead of its patches.
         /// </summary>
         public bool IsLaidAsStrip { get { return _laidAsStrip; } set { _laidAsStrip = value; } }
+        // Recomputed from the CAD loops when the patch count layout is built.
+        internal int[][] BalancedRim { get { return _balancedRim; } set { _balancedRim = value; } }
+        internal bool HasWindow { get { return _hasWindow; } set { _hasWindow = value; } }
+        internal double ScallopBoreDiameter { get { return _scallopBoreDiameter; } set { _scallopBoreDiameter = value; } }
+        internal bool HasSlottedRim { get { return _hasSlottedRim; } set { _hasSlottedRim = value; } }
+        internal bool HasSlottedWeb { get { return _hasSlottedWeb; } set { _hasSlottedWeb = value; } }
+        internal bool HasScallops { get { return _scallopBoreDiameter > 0; } }
+        internal bool HasNarrowWeb { get { return HasScallops && CutLengths.Any(v => v < 0.4 * _scallopBoreDiameter); } }
+        internal bool HasThinWeb { get { return HasScallops && CutLengths.Any(v => v < 0.13 * _scallopBoreDiameter); } }
+        internal bool RadialSweeps { get { return _radialSweeps; } set { _radialSweeps = value; } }
+        internal bool HasRoundRim { get { return _hasRoundRim; } set { _hasRoundRim = value; } }
+        internal bool HasSmoothOpenings
+        {
+            get
+            {
+                return IsCharted && _loopEdgeIds.Length > 1 && _vertexAnglesDeg != null &&
+                       _vertexAnglesDeg.Skip(_loopEdgeIds[0].Length).All(angle => GetCornerCount(angle) == 2);
+            }
+        }
         public int NumberOfCuts { get { return _cutStartVertices.Length; } }
         public int[] CutStartVertices { get { return _cutStartVertices; } }
         public int[] CutStartEdges { get { return _cutStartEdges; } }
@@ -162,6 +195,45 @@ namespace CaeMesh
 
 
         // Methods
+        // When an opening is swept against three or more openings, its first row has to
+        // accommodate independent pitches. Identify the strips by their actual cut endpoints.
+        internal int[] GetSweepHubs(out int maxSweeps)
+        {
+            maxSweeps = 0;
+            if (NumberOfCuts < 3 * (_loopEdgeIds.Length - 1)) return Array.Empty<int>();
+            int[] loop = new int[_loopEdgeIds.Sum(edges => edges.Length)];
+            int offset = 0;
+            for (int i = 0; i < _loopEdgeIds.Length; i++)
+            {
+                for (int j = 0; j < _loopEdgeIds[i].Length; j++) loop[offset++] = i;
+            }
+            int[] neighbours = new int[_loopEdgeIds.Length];
+            HashSet<(int, int)> pairs = new HashSet<(int, int)>();
+            HashSet<(int, int)> swept = new HashSet<(int, int)>();
+            for (int c = 0; c < NumberOfCuts; c++)
+            {
+                int i = loop[_cutStartVertices[c] >= 0 ? _cutStartVertices[c] : _cutStartEdges[c]];
+                int j = loop[_cutEndVertices[c] >= 0 ? _cutEndVertices[c] : _cutEndEdges[c]];
+                if (i == j || i == 0 || j == 0) continue;
+                var pair = (Math.Min(i, j), Math.Max(i, j));
+                if (pairs.Add(pair) || !swept.Add(pair)) continue;
+                neighbours[i]++;
+                neighbours[j]++;
+            }
+            maxSweeps = neighbours.Max();
+            return Enumerable.Range(1, neighbours.Length - 1).Where(i => neighbours[i] >= 3).ToArray();
+        }
+        // The three runs of a rounded prong meet at a three-valent node. Every
+        // change of side including the wrap from run 2 back to 0 is one corner.
+        internal bool IsThreeSidedFan(int patch)
+        {
+            int[] sides = _pieceDirections[patch];
+            if (sides.Max() != 2 || !HasSmoothOpenings || _pieceEdgeTurns[patch].Any(t => t != 0)) return false;
+            int turns = 0;
+            for (int i = 0; i < sides.Length; i++)
+                if (sides[i] != sides[(i + 1) % sides.Length]) turns++;
+            return turns == 3;
+        }
         /// <summary>
         /// The same face with other ids of its face and edges.
         /// </summary>
@@ -172,7 +244,7 @@ namespace CaeMesh
                                  _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli, _pieceKinds,
                                  _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections, _pieceEdgeTurns,
                                  _pieceCycles, _edgeImages, _charted, _cutTurnsDeg,
-                                 _stripCorners, _vertexAnglesDeg);
+                                 _stripCorners, _vertexAnglesDeg) { IsCompared = _compared };
         }
         /// <summary>
         /// The same face with other ids of its face, edges and vertices.
@@ -183,16 +255,19 @@ namespace CaeMesh
                                  _cutStartEdges, _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli,
                                  _pieceKinds, _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections,
                                  _pieceEdgeTurns, _pieceCycles, _edgeImages, _charted, _cutTurnsDeg,
-                                 _stripCorners, _vertexAnglesDeg);
+                                 _stripCorners, _vertexAnglesDeg) { IsCompared = _compared };
         }
         /// <summary>
-        /// The fewest elements a cut takes for the elements per full turn of the normal that the curvature of the surface
-        /// asks for; one when it asks for none or the face is plane.
+        /// The minimum division count required by the patch layout and the turn of the surface normal.
         /// </summary>
         public int GetCutMinimum(int cut, double elementsPerTurn)
         {
-            if (_cutTurnsDeg == null || !(elementsPerTurn > 0)) return 1;
-            return Math.Max(1, (int)Math.Ceiling(_cutTurnsDeg[cut] * elementsPerTurn / 360 - 1E-6));
+            // Keep two rows on either side of the junction in a narrow slotted web.
+            // Very thin webs have a dedicated swept strip with its own interval constraints.
+            bool web = HasSlottedWeb && !HasThinWeb && CutLengths[cut] < 0.63 * ScallopBoreDiameter;
+            int minimum = web ? 4 : 1;
+            if (_cutTurnsDeg == null || !(elementsPerTurn > 0)) return minimum;
+            return Math.Max(minimum, (int)Math.Ceiling(_cutTurnsDeg[cut] * elementsPerTurn / 360 - 1E-6));
         }
         /// <summary>
         /// Why the patches would put another number of elements at a point of the boundary than the boundary rule gives
@@ -222,6 +297,7 @@ namespace CaeMesh
             for (int p = 0; p < NumberOfPatches; p++)
             {
                 int m = _pieceKinds[p].Length;
+                bool fan = !_annuli[p] && (_pieceDirections[p].Max() >= 4 || IsThreeSidedFan(p));
                 for (int i = 0; i < m; i++)
                 {
                     int turn = _pieceEdgeTurns[p][i];
@@ -236,7 +312,9 @@ namespace CaeMesh
                     if (!_annuli[p])
                     {
                         int junctionTurn = ((_pieceDirections[p][j] - _pieceDirections[p][i] - turn) % 4 + 4) % 4;
-                        numOfElements = 2 - (junctionTurn == 3 ? -1 : junctionTurn);
+                        if (fan)
+                            numOfElements = _pieceDirections[p][j] == _pieceDirections[p][i] ? 2 : 1;
+                        else numOfElements = 2 - (junctionTurn == 3 ? -1 : junctionTurn);
                     }
                     string key;
                     int keyEdge;

@@ -32,9 +32,10 @@
 #  - ring_long_face.brep: the web of the revolved bracket of revolve_bracket.brep, a plane face 30 mm long and 10 mm
 #    high with a hole of r 3 near its lower edge. Its inner loop is 0.27 of its outer one, so it is no small hole, but
 #    its loops do not run side by side: the ring grid laid for the detection has a quad corner of 0.23, below the 0.5
-#    a ring is admitted with. It is no ring and is meshed free at the element size 2.63 without a message: the hole
-#    carries the 16 elements its size asks for, and the face is quadrilaterals only, fewer than 100, none with a
-#    corner below 0.4. As a ring both loops carried 36 elements and the face 180 quads with a worst corner of 0.2.
+#    a ring is admitted with. It is no ring and is split into patches by cuts from its vertices at the element size 2.63
+#    without a message: the hole carries 12 elements at least, and the face is quadrilaterals only, fewer than 100, none
+#    with a corner below 0.7. As a ring both loops carried 36 elements and the face 180 quads with a worst corner of 0.2;
+#    meshed free it had a worst corner of 0.44.
 #  - ring_split_end.brep: a pipe of r 5.72 and r 3.72, 2.5 mm long, whose end in z = 0 is a plane annulus of two closed
 #    circles and whose end in z = 2.5 has both circles split in two, the outer one at 143 degrees from the seam and
 #    the inner one at 58 degrees. The sweep carries the two vertices across to the other end, which splits the
@@ -674,13 +675,13 @@ def check_long_face():
     print("long face with a hole: ring", len(rings), "mapping", mapping, "elements", face.kinds(), "loops",
           [len(loop) for loop in loops], "worst corner", round(quality, 3), "messages", messages)
     check(len(rings) == 0, "the long face with a hole is detected as a ring")
-    check(mapping == "free" and len(messages) == 0, "the long face with a hole is meshed by " + mapping +
+    check(mapping == "lattice" and len(messages) == 0, "the long face with a hole is meshed by " + mapping +
           " and wrote: " + str(messages))
-    check(len(loops) == 2 and len(loops[1]) == 16, "the hole of the long face does not carry 16 elements: " +
+    check(len(loops) == 2 and 12 <= len(loops[1]) <= 16, "the hole of the long face does not carry 12 to 16 elements: " +
           str([len(loop) for loop in loops]))
     check(list(face.kinds().keys()) == ["quadrilateral"] and len(face.elements) < 100,
           "the long face with a hole must be fewer than 100 quadrilaterals: " + str(face.kinds()))
-    check(quality > 0.4, "the long face with a hole has a corner of the sine " + str(quality))
+    check(quality > 0.7, "the long face with a hole has a corner of the sine " + str(quality))
 
 
 def main():

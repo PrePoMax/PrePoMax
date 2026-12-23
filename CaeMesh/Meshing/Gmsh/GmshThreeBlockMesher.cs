@@ -367,8 +367,7 @@ namespace CaeMesh
         }
         internal static double[][] GetParametricCoordinates(int surfaceId, List<double[]> xyz)
         {
-            double[] uv;
-            Gmsh.Model.GetParametrization(2, surfaceId, xyz.SelectMany(point => point).ToArray(), out uv);
+            double[] uv = GmshSurfaceProjector.GetParameters(surfaceId, xyz.SelectMany(point => point).ToArray());
             if (uv.Length != 2 * xyz.Count)
                 throw new CaeException("The nodes on the sides of Surface " + surfaceId + " could not be placed on it.");
             return Enumerable.Range(0, xyz.Count).Select(i => new double[] { uv[2 * i], uv[2 * i + 1] }).ToArray();
@@ -385,23 +384,24 @@ namespace CaeMesh
             return 0.5 * area;
         }
         /// <summary>
-        /// Whether the elements gmsh meshed on the surface turn with its parameters (1) or against them (-1).
+        /// Whether the elements gmsh meshed on the surface turn with its parameters (1) or against them (-1). Those of a
+        /// surface left empty would turn with its normal, which is against its parameters on a reversed face.
         /// </summary>
-        private static int GetGmshOrientation(int surfaceId)
+        internal static int GetGmshOrientation(int surfaceId)
         {
             IntPtr[] tags;
             double[] coor;
             Gmsh.Model.Mesh.GetNodes(out tags, out coor, 2, surfaceId, true, false);
             Dictionary<IntPtr, int> tagIndex = new Dictionary<IntPtr, int>();
             for (int i = 0; i < tags.Length; i++) tagIndex[tags[i]] = i;
-            double[] uv;
-            Gmsh.Model.GetParametrization(2, surfaceId, coor, out uv);
-            if (uv.Length != 2 * tags.Length) return 1;
+            double[] uv = GmshSurfaceProjector.GetParameters(surfaceId, coor);
+            if (uv.Length != 2 * tags.Length) return GetNormalOrientation(surfaceId);
             //
             int[] elementTypes;
             IntPtr[][] elementTags;
             IntPtr[][] nodeTags;
             Gmsh.Model.Mesh.GetElements(out elementTypes, out elementTags, out nodeTags, 2, surfaceId);
+            if (elementTypes.Length == 0) return GetNormalOrientation(surfaceId);
             double signedArea = 0;
             for (int t = 0; t < elementTypes.Length; t++)
             {
@@ -423,6 +423,28 @@ namespace CaeMesh
                 }
             }
             return signedArea < 0 ? -1 : 1;
+        }
+        private static int GetNormalOrientation(int surfaceId)
+        {
+            double[] low;
+            double[] high;
+            Gmsh.Model.GetParametrizationBounds(2, surfaceId, out low, out high);
+            if (low.Length != 2 || high.Length != 2) return 1;
+            // The parameters may have no direction of their own at a pole, so more than one point is looked at
+            foreach (double share in new double[] { 0.5, 0.4, 0.7 })
+            {
+                double[] uv = new double[] { low[0] + share * (high[0] - low[0]), low[1] + share * (high[1] - low[1]) };
+                double[] derivatives;
+                double[] normal;
+                Gmsh.Model.GetDerivative(2, surfaceId, uv, out derivatives);
+                Gmsh.Model.GetNormal(surfaceId, uv, out normal);
+                if (derivatives.Length != 6 || normal.Length != 3) return 1;
+                double dot = (derivatives[1] * derivatives[5] - derivatives[2] * derivatives[4]) * normal[0] +
+                             (derivatives[2] * derivatives[3] - derivatives[0] * derivatives[5]) * normal[1] +
+                             (derivatives[0] * derivatives[4] - derivatives[1] * derivatives[3]) * normal[2];
+                if (dot != 0 && !double.IsNaN(dot)) return dot < 0 ? -1 : 1;
+            }
+            return 1;
         }
     }
 }

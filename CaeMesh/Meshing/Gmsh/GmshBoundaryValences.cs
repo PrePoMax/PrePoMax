@@ -175,8 +175,10 @@ namespace CaeMesh
                 }
                 List<Tuple<double, List<Turn>>> sequences = new List<Tuple<double, List<Turn>>>();
                 Search(region, new List<Turn>(), 0, elements, nodeElements, ideals, weights, boundaryNodes,
-                       frozenNodes, refusedPairs, sequences);
-                foreach (var sequence in sequences.OrderByDescending(t => t.Item1).Take(NumOfPairStarts))
+                       frozenNodes, sequences);
+                foreach (var sequence in sequences.OrderByDescending(t => t.Item1)
+                                                  .Where(t => !refusedPairs.Contains(GetSequenceKey(t.Item2)))
+                                                  .Take(NumOfPairStarts))
                 {
                     if (numOfTried >= MaxNumOfTriedTurns || IsSpent()) break;
                     List<TurnUndo> undos = new List<TurnUndo>();
@@ -211,30 +213,35 @@ namespace CaeMesh
         private static void Search(IEnumerable<int> nodes, List<Turn> sequence, double gain, int[][] elements,
                                    List<int>[] nodeElements, int[] ideals, double[] weights,
                                    ICollection<int> boundaryNodes, ICollection<int> frozenNodes,
-                                   HashSet<string> refused, List<Tuple<double, List<Turn>>> sequences)
+                                   List<Tuple<double, List<Turn>>> sequences)
         {
             List<Turn> turns = GetTurns(nodes, elements, nodeElements, ideals, weights, boundaryNodes, frozenNodes)
-                               .Where(turn => !double.IsNegativeInfinity(turn.Gain))
                                .OrderByDescending(turn => turn.Gain).Take(NumOfBranches).ToList();
+            bool isLast = sequence.Count == MaxNumOfLinkedTurns - 1;
             foreach (var turn in turns)
             {
                 double total = gain + turn.Gain;
-                Turn applied = Apply(elements, nodeElements, turn);
                 sequence.Add(turn);
-                if (total > 0 && sequence.Count > 1 && !refused.Contains(GetSequenceKey(sequence)))
-                    sequences.Add(Tuple.Create(total, new List<Turn>(sequence)));
-                if (sequence.Count < MaxNumOfLinkedTurns)
+                if (total > 0 && sequence.Count > 1) sequences.Add(Tuple.Create(total, new List<Turn>(sequence)));
+                if (isLast)
                 {
+                    // The order the turn and its undoing would leave the elements of the nodes in
+                    MoveToEnd(nodeElements, turn.First, elements[turn.First]);
+                    MoveToEnd(nodeElements, turn.Second, elements[turn.Second]);
+                }
+                else
+                {
+                    Turn applied = Apply(elements, nodeElements, turn);
                     HashSet<int> next = new HashSet<int>(turn.Hexagon);
                     foreach (var node in turn.Hexagon)
                     {
                         foreach (var e in nodeElements[node]) next.UnionWith(elements[e]);
                     }
                     Search(next, sequence, total, elements, nodeElements, ideals, weights, boundaryNodes, frozenNodes,
-                           refused, sequences);
+                           sequences);
+                    Unapply(elements, nodeElements, applied);
                 }
                 sequence.RemoveAt(sequence.Count - 1);
-                Unapply(elements, nodeElements, applied);
             }
         }
         private static string GetSequenceKey(List<Turn> sequence)
@@ -242,8 +249,7 @@ namespace CaeMesh
             return string.Join("/", sequence.Select(turn => turn.Key));
         }
         /// <summary>
-        /// The turns of the edges of the elements of the nodes, each with its gain - negative infinity when it is not
-        /// allowed.
+        /// The allowed turns of the edges of the elements of the nodes, each with its gain.
         /// </summary>
         private static List<Turn> GetTurns(IEnumerable<int> nodes, int[][] elements, List<int>[] nodeElements,
                                            int[] ideals, double[] weights, ICollection<int> boundaryNodes,
@@ -251,6 +257,7 @@ namespace CaeMesh
         {
             List<Turn> turns = new List<Turn>();
             HashSet<long> seen = new HashSet<long>();
+            Span<int> hexagon = stackalloc int[6];
             foreach (var node in nodes)
             {
                 if (nodeElements[node] == null) continue;
@@ -265,18 +272,21 @@ namespace CaeMesh
                         int first;
                         int second;
                         if (!TryGetQuadPair(a, b, elements, nodeElements, out first, out second)) continue;
-                        int[] hexagon = GetHexagon(elements[first], elements[second], a, b);
-                        if (hexagon == null) continue;
+                        if (!TryGetHexagon(elements[first], elements[second], a, b, hexagon)) continue;
+                        int[] turnHexagon = null;
                         for (int j = 1; j <= 2; j++)
                         {
+                            double gain = GetGain(a, b, hexagon[j], hexagon[j + 3], ideals, weights, nodeElements,
+                                                  boundaryNodes, frozenNodes, elements);
+                            if (double.IsNegativeInfinity(gain)) continue;
+                            if (turnHexagon == null) turnHexagon = hexagon.ToArray();
                             Turn turn = new Turn();
                             turn.First = first;
                             turn.Second = second;
-                            turn.Hexagon = hexagon;
+                            turn.Hexagon = turnHexagon;
                             turn.J = j;
                             turn.Key = GetEdgeKey(a, b) * 4 + j;
-                            turn.Gain = GetGain(a, b, hexagon[j], hexagon[j + 3], ideals, weights, nodeElements,
-                                                boundaryNodes, frozenNodes, elements);
+                            turn.Gain = gain;
                             turns.Add(turn);
                         }
                     }
@@ -418,6 +428,14 @@ namespace CaeMesh
                 nodeElements[node].Add(e);
             }
         }
+        private static void MoveToEnd(List<int>[] nodeElements, int e, int[] element)
+        {
+            foreach (var node in element)
+            {
+                nodeElements[node].Remove(e);
+                nodeElements[node].Add(e);
+            }
+        }
         /// <summary>
         /// The two quads that share the edge from a to b and no other element; false when there are not two.
         /// </summary>
@@ -444,13 +462,13 @@ namespace CaeMesh
         }
         /// <summary>
         /// The six nodes around two quads sharing the edge from a to b, in their order around them, starting at a, so
-        /// that b is the fourth; null when they do not join that way.
+        /// that b is the fourth; false when they do not join that way.
         /// </summary>
-        private static int[] GetHexagon(int[] first, int[] second, int a, int b)
+        private static bool TryGetHexagon(int[] first, int[] second, int a, int b, Span<int> hexagon)
         {
             // The edges of the two quads but the shared one, each from its node to the next
-            int[] froms = new int[8];
-            int[] tos = new int[8];
+            Span<int> froms = stackalloc int[8];
+            Span<int> tos = stackalloc int[8];
             int numOfEdges = 0;
             for (int q = 0; q < 2; q++)
             {
@@ -460,28 +478,26 @@ namespace CaeMesh
                     int from = element[k];
                     int to = element[(k + 1) % 4];
                     if ((from == a && to == b) || (from == b && to == a)) continue;
-                    if (GetNext(froms, tos, numOfEdges, from) != -1) return null;
+                    if (GetNext(froms, tos, numOfEdges, from) != -1) return false;
                     froms[numOfEdges] = from;
                     tos[numOfEdges] = to;
                     numOfEdges++;
                 }
             }
-            int[] hexagon = new int[6];
             hexagon[0] = a;
             for (int k = 1; k < 6; k++)
             {
                 int following = GetNext(froms, tos, numOfEdges, hexagon[k - 1]);
-                if (following == -1 || following == a) return null;
+                if (following == -1 || following == a) return false;
                 for (int j = 0; j < k; j++)
                 {
-                    if (hexagon[j] == following) return null;
+                    if (hexagon[j] == following) return false;
                 }
                 hexagon[k] = following;
             }
-            if (GetNext(froms, tos, numOfEdges, hexagon[5]) != a || hexagon[3] != b) return null;
-            return hexagon;
+            return GetNext(froms, tos, numOfEdges, hexagon[5]) == a && hexagon[3] == b;
         }
-        private static int GetNext(int[] froms, int[] tos, int numOfEdges, int from)
+        private static int GetNext(ReadOnlySpan<int> froms, ReadOnlySpan<int> tos, int numOfEdges, int from)
         {
             for (int k = 0; k < numOfEdges; k++)
             {

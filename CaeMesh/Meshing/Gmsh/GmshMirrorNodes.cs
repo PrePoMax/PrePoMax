@@ -248,6 +248,63 @@ namespace CaeMesh
             return mirroredSurfaceIds;
         }
         /// <summary>
+        /// Gives the plane surfaces that are mirror images of each other but not meshed so the mesh of the best of them
+        /// (GmshBoundaryRows.GetLayoutRank): rows at the edges and layouts of a part of a face are found for each surface
+        /// alone. One that is its own image gets the better of its halves on both sides. Two that the user set differently
+        /// (haveSameSetting) stay as they are. Returns the surfaces that have the mesh of another one now, with that one.
+        /// </summary>
+        public static Dictionary<int, int> CopyMeshes(List<GmshMirrorPlane> planes, Func<int, int, bool> haveSameSetting,
+                                                      bool quads)
+        {
+            List<HashSet<int>> mirrored = planes.Select(plane => new HashSet<int>(Place(plane))).ToList();
+            for (int p = 0; p < planes.Count; p++)
+            {
+                foreach (var entry in planes[p].SurfaceIdImageId.Where(entry => entry.Key == entry.Value).OrderBy(entry => entry.Key))
+                {
+                    if (!mirrored[p].Contains(entry.Key) && GmshQuadSurface.IsPlane(entry.Key) &&
+                        GetEdgeNodeImages(planes[p], out Dictionary<long, long> nodeImage, out _, out _, out _))
+                        GmshBoundaryRows.MakeSymmetric(planes[p], entry.Key, nodeImage, quads);
+                }
+            }
+            HashSet<int> visited = new HashSet<int>();
+            Dictionary<int, int> copies = new Dictionary<int, int>();
+            foreach (int surfaceId in planes.SelectMany(plane => plane.SurfaceIdImageId.Keys).Distinct().OrderBy(id => id))
+            {
+                if (!visited.Add(surfaceId) || !GmshQuadSurface.IsPlane(surfaceId)) continue;
+                List<int> images = new List<int> { surfaceId };
+                bool copy = false;
+                for (int i = 0; i < images.Count; i++)
+                {
+                    for (int p = 0; p < planes.Count; p++)
+                    {
+                        if (!planes[p].SurfaceIdImageId.TryGetValue(images[i], out int imageId) || imageId == images[i] ||
+                            !haveSameSetting(images[i], imageId)) continue;
+                        copy |= !mirrored[p].Contains(images[i]);
+                        if (visited.Add(imageId)) images.Add(imageId);
+                    }
+                }
+                if (!copy) continue;
+                var ranks = images.Select(id => new { Id = id, Rank = GmshBoundaryRows.GetLayoutRank(id) }).ToList();
+                if (ranks.Any(entry => entry.Rank == null)) continue;
+                List<int> sources = new List<int> { ranks.OrderBy(entry => entry.Rank[0]).ThenBy(entry => entry.Rank[1])
+                                                         .ThenBy(entry => entry.Rank[2]).ThenBy(entry => entry.Rank[3])
+                                                         .ThenBy(entry => entry.Id).First().Id };
+                for (int i = 0; i < sources.Count; i++)
+                {
+                    foreach (GmshMirrorPlane plane in planes)
+                    {
+                        if (!plane.SurfaceIdImageId.TryGetValue(sources[i], out int imageId) || sources.Contains(imageId) ||
+                            !haveSameSetting(sources[i], imageId) ||
+                            !GetEdgeNodeImages(plane, out Dictionary<long, long> nodeImage, out _, out _, out _) ||
+                            !GmshBoundaryRows.CopyMirrored(plane, sources[i], imageId, nodeImage, quads)) continue;
+                        sources.Add(imageId);
+                        copies[imageId] = sources[0];
+                    }
+                }
+            }
+            return copies;
+        }
+        /// <summary>
         /// The image of every element among the elements, -1 for none, and the images of their nodes added to those
         /// the nodes of the edges have. The match starts at the sides both of whose nodes have images and is carried
         /// across the sides: the image of an element is the element of as many nodes at the image of the side whose

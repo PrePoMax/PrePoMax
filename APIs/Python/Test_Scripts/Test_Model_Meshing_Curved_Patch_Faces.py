@@ -11,12 +11,9 @@
 #    to 30 degrees of latitude, each with a round hole off its middle; and two faces that other grids cover and that stay
 #    so: the cylinder with a round notch in the middle of its top rim, and an arched bicubic B-spline sheet with a round
 #    hole; then the cylinder, the cone and the sphere again with the rim of the hole made of four quarter circles.
-#    The holes of the cylinder and of the sphere are round in their own planes, so those faces are submapped with a
-#    ring of quads round the hole (Test_Model_Meshing_Submap_Hole_Ring), as is the B-spline sheet, whatever the rim is
-#    made of. The rim of the hole of the cone is not round in its plane: of four edges it is split into patches whose
-#    cuts end at its vertices, two elements at every node of the rim; of one closed edge it leaves the lattices only
-#    points inside it to turn at, three elements at a smooth point, which the boundary rule refuses, and the face is
-#    meshed free with that message.
+#    A radial drill on the cone makes a nonplanar rim slightly oval in its best-fit plane. Both the single
+#    edge and four-arc versions must receive a ring with two incident quads at every rim node. A split
+#    into four arcs used to put a third quad at each artificial corner and a closed rim fell back to free meshing.
 #    Every face is quadrilaterals only, every node of a surface of revolution close to it; every other face has as many
 #    as recorded, every inner node in four of them but four nodes in five round a ringed hole, with a worst corner
 #    sine as recorded and no message.
@@ -57,10 +54,9 @@ EXPECTED = {"cylinder notch": (768, 0.83, []),
             "sphere hole": (600, 0.87, [5, 5, 5, 5]),
             "bspline hole": (974, 0.66, [5, 5, 5, 5]),
             "cylinder hole4": (812, 0.76, [5, 5, 5, 5]),
-            "cone hole4": (828, 0.74, []),
+            "cone hole": (864, 0.80, [5, 5, 5, 5]),
+            "cone hole4": (864, 0.80, [5, 5, 5, 5]),
             "sphere hole4": (600, 0.87, [5, 5, 5, 5])}
-# The faces whose rim is one closed edge, meshed free with the message that their lattices turn inside it
-DECLINED = ["cone hole"]
 RECORD = os.environ.get("PMX_PATCH_RECORD") is not None
 
 
@@ -171,10 +167,17 @@ def main():
               "worst corner sine", quality, "largest distance from the surface", round(distance, 6), "messages",
               written)
         check(distance < MAX_SURFACE_DISTANCE, "a node of the " + name + " lies " + str(distance) + " off its surface")
-        if name in DECLINED:
-            check(triangles == 0 and len(written) == 1 and "meshed free - a lattice of its patches turns along Edge" in
-                  written[0], "the " + name + " has triangles or wrote: " + str(written))
-            continue
+        if name in ("cone hole", "cone hole4"):
+            # Measure from the radial drill axis in the generator. Count corner nodes only.
+            angle = math.radians(15)
+            uses = {}
+            for element in face.elements:
+                for node in element:
+                    x, y, z = face.xyz[node]
+                    across = y * math.cos(angle) - (x - SPACING * i) * math.sin(angle)
+                    if abs(math.hypot(across, z - 65) - 12) < 0.01:
+                        uses[node] = uses.get(node, 0) + 1
+            check(len(uses) == 32 and set(uses.values()) == {2}, name + " lost its continuous ring")
         check(triangles == 0 and not written, "the " + name + " has triangles or wrote: " + str(written))
         expected = EXPECTED[name]
         if expected is None:

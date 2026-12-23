@@ -11,6 +11,8 @@
 #  - The same edges added the other way round, the variables first: the same counts.
 #  - A row that names no edge at all is kept or not whatever the counts are, and the other rows are still solved.
 #  - The same problem solved five times: the same counts every time.
+#  - Two edges in one row, both held: the counts they are held at when these are equal, no counts when they differ.
+#    Nothing is left to solve in such a set, and the solver takes no problem without columns.
 #
 #  PrePoMax.com -u MM_TON_S_C --script Test_Model_Meshing_Interval_Sets.py -g No -x Yes -w <dir>
 #
@@ -61,6 +63,15 @@ def solve(problem, name):
     return counts
 
 
+def solve_held(first, second):
+    problem = IntervalProblem(Func[int, int](lambda edge_id: 5))
+    for edge_id, count in ((1, first), (2, second)):
+        problem.AddEdge(edge_id)
+        problem.FixEdge(edge_id, count)
+    problem.AddEqualSums("Sides", IntervalRowTierEnum.Hard, ids([1]), ids([2]))
+    return problem.Solve(False, TIMEOUT_SECONDS)
+
+
 def main():
     first = solve(make_problem(False), "edges first")
     print("edges first: chain %d, -1 %d, -2 %d, -3 %d" % (first[1], first[-1], first[-2], first[-3]))
@@ -69,6 +80,9 @@ def main():
     solve(make_problem(False, True), "empty row")
     for run in range(5):
         check(solve(make_problem(False), "run %d" % run) == first, "run %d: other counts" % run)
+    held = solve_held(4, 4)
+    check(held.HasCounts and [held.EdgeIdNumOfElements[i] for i in (1, 2)] == [4, 4], "the held counts are not kept")
+    check(not solve_held(3, 5).HasCounts, "edges held at 3 and 5 were taken as equal")
     print("TEST PASSED")
 
 

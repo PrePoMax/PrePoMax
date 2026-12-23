@@ -229,6 +229,22 @@ for key in (0, 150, 900):
     check(grid.node_counts == {4} and len(grid.elements) == 160 and lean < 0.1 and not output,
           "the unassigned plate changed")
 
+# A count on the unsplit side determines the total. The opposite pieces should divide it by length
+# even when the solver can put all the extra intervals on either piece at the same cost.
+for key, length, total, split, left, project in ((0, 100, 28, 30, 8, planar(0)),
+                                                (600, 50 * math.radians(120), 27, 50 * math.radians(36), 8, cylinder)):
+    part = parts[key]
+    data = part.get_edge_data()
+    opposite = [int(i) for i, size in zip(data.ids, data.lengths) if abs(size - length) < EPS]
+    check(len(opposite) == 1, "the unsplit edge is missing or ambiguous")
+    mesh(part, [(opposite[0], total)], "Simple", False, "Automatic")
+    grid = FaceMesh(part, project)
+    check(grid.node_counts == {4}, "the split side lost its grid")
+    check_count(grid.row(0), 0, split, left)
+    check_count(grid.row(0), split, length, total - left)
+    check_count(grid.row(40), 0, length, total)
+    check(max_lean(grid.row(0), grid.row(40), 40) < 0.1, "the opposite edge missed the split")
+
 for count, total in ((12, 26), (3, 20)):
     grid, rows, lean, worst, output = case("split pin " + str(count), 0, count)
     check(grid.node_counts == {4} and len(grid.elements) == 8 * total and not output, "expected a grid of quads")
@@ -301,9 +317,10 @@ check_count(rows[0], 0, 30, 12)
 
 # The neighbour, a face of five corners, is laid as five blocks of quads around one inner node since the faces of five
 # to seven sides are (submapped with turns found by search before, and meshed free before 2026-12-06); the nodes of
-# its edges still move with the plate as those of a free face do
+# its edges still move with the plate as those of a free face do. With the quad-dominant recombination the inner node
+# is two elements away from every side, so that it lies on no element at the edges
 free_neighbour_baseline = {"Simple": "d45ec17b9362666a6926a401ac5e0d8863147309b83583fede9817ad066f91a6",
-                           "QuadDominant": "d45ec17b9362666a6926a401ac5e0d8863147309b83583fede9817ad066f91a6"}
+                           "QuadDominant": "ea0acbaab20221181a387355ddec33451db7da374e2e3c058ba734912a7cee60"}
 for recombine in ("Simple", "QuadDominant"):
     grid, rows, lean, worst, output = case("free neighbour " + recombine, 1200, 12, recombine=recombine)
     plate = [element for element in grid.elements if max(grid.uv[node][1] for node in element) <= 40 + EPS]
@@ -577,12 +594,13 @@ def check_free_face_guard():
     submap = face_elements(part, grid, 9)
     # The face beside the chain is split into patches, their worst corners raised; a free mesh of 683 quads with a
     # worst corner of 0.644742 beside a chain of 476 quads with 0.414856 before the patches, 0.323134 beside 0.324132
-    # with the patches before the worst corners of patches and plane submapped grids were raised
+    # with the patches before the worst corners of patches and plane submapped grids were raised, 464 quads with 0.707527
+    # and six nodes of its hole in a wrong number of quads before two rows were laid around the hole
     check(boundary_fingerprint(grid, free) == "281e8f5a47fbceaf4e08667a5f86030c74bbf7c101f0abf5506ebf0df0d73d20",
           "the face beside the chain changed its boundary")
-    check(len(free) == 464 and abs(grid.worst_corner(free) - 0.707527) < EPS,
+    check(len(free) == 510 and abs(grid.worst_corner(free) - 0.752061) < EPS,
           "the face beside the chain changed its quads or quality")
-    check(grid.fingerprint(free) == "211695356bd5215a9adbf6944509c3164cabf56e31d8b6341de6cee8b20bb948",
+    check(grid.fingerprint(free) == "d046c9e9c7e7e97f548a3fe35072ab945b05c6e1959aaf6b1cfdf1fc573fb664",
           "the face beside the chain changed from its baseline mesh")
     check(len(submap) == 455 and abs(grid.worst_corner(submap) - 0.645252) < EPS,
           "the chain beside the face changed its grid")

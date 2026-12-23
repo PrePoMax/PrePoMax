@@ -29,6 +29,10 @@ namespace CaeMesh
         public const int MaxNumOfTriangles = 40000;
         private const double DegenerateAreaShare = 1E-8;
         private const double SolverTolerance = 1E-11;
+        // A corner about ten degrees from square in the tangent plane.
+        private const double SurfaceCornerTarget = 0.985;
+        private const double StretchedEdgeRatio = 2;
+        private const double RelaxedCornerTarget = 0.97;
         private readonly double[][] _xyz;
         private readonly double[][] _uv;
         private readonly int[][] _triangles;
@@ -80,7 +84,7 @@ namespace CaeMesh
             if (!SubmapFaceDetector.GetBoundaryLoops(vis, TransfiniteFaceDetector.GetBoundaryEdgeIds(vis, faceId),
                                                      edgeIdVertexIds, out edgeIdLoops, out vertexIdLoops)) return null;
             int numOfLoops = edgeIdLoops.Count;
-            if (numOfLoops == 0 || edgeIdLoops.Sum(loop => loop.Length) > PatchPartition.MaxNumOfLoopEdges) return null;
+            if (numOfLoops == 0 || !PatchPartition.CanChart(edgeIdLoops.Sum(loop => loop.Length), numOfLoops)) return null;
             int[] loopEdgeIds = edgeIdLoops.SelectMany(loop => loop).ToArray();
             if (loopEdgeIds.Distinct().Count() != loopEdgeIds.Length) return null;
             List<double[]>[][] polylines = new List<double[]>[numOfLoops][];
@@ -138,6 +142,10 @@ namespace CaeMesh
         /// unevenly.
         /// </summary>
         public static PatchChart Create(double[][] points, int[][] triangles, out string reason)
+        {
+            return Create(points, triangles, DegenerateAreaShare, out reason);
+        }
+        private static PatchChart Create(double[][] points, int[][] triangles, double threshold, out string reason)
         {
             reason = null;
             if (triangles.Length == 0)
@@ -262,7 +270,7 @@ namespace CaeMesh
             bool[] solid = new bool[numOfTriangles];
             for (int t = 0; t < numOfTriangles; t++)
             {
-                solid[t] = areas[t] > DegenerateAreaShare * totalArea;
+                solid[t] = areas[t] > threshold * totalArea;
                 if (!solid[t]) continue;
                 double[][] p = localPoints[t];
                 double d = 2 * areas[t];
@@ -308,6 +316,8 @@ namespace CaeMesh
             {
                 if (!solid[t]) continue;
                 double w = Math.Sqrt(areas[t]);
+                // Give restored triangles enough weight to keep their two trim vertices separated.
+                if (areas[t] <= DegenerateAreaShare * totalArea) w *= 4;
                 for (int residual = 0; residual < 2; residual++)
                 {
                     for (int k = 0; k < 3; k++)
@@ -411,6 +421,10 @@ namespace CaeMesh
         /// </summary>
         public static PatchChart FromGmshSurface(PatchFace face, out string reason)
         {
+            return FromGmshSurface(face, false, out reason);
+        }
+        private static PatchChart FromGmshSurface(PatchFace face, bool includeSlivers, out string reason)
+        {
             reason = null;
             int surfaceId = face.FaceId;
             IntPtr[] nodeTags;
@@ -454,7 +468,8 @@ namespace CaeMesh
                 }
             }
             string chartReason;
-            PatchChart chart = Create(points, triangles.ToArray(), out chartReason);
+            double threshold = includeSlivers ? 1E-12 : DegenerateAreaShare;
+            PatchChart chart = Create(points, triangles.ToArray(), threshold, out chartReason);
             if (chart == null)
             {
                 reason = "its chart failed: " + chartReason;
@@ -499,6 +514,9 @@ namespace CaeMesh
             string loopReason;
             if (!AreLoopsValid(loops, out loopReason))
             {
+                // A tiny trim can leave its two ends independent when the adjacent triangle
+                // has negligible area. Rebuild with the triangle and repeat all chart checks.
+                if (face.HasSmoothOpenings && !includeSlivers) return FromGmshSurface(face, true, out reason);
                 reason = loopReason;
                 return null;
             }
@@ -726,9 +744,17 @@ namespace CaeMesh
         /// measured in space against the normal of the surface, and the largest angle the normal turns through along
         /// an edge of a quad. Null with the reason when the nodes cannot be placed.
         /// </summary>
-        public double[][] MapToSurface(int surfaceId, double[][] points, int numOfBoundaryNodes, int[][] quads,
+        public double[][] MapToSurface(int surfaceId, double[][] points, int numOfBoundaryNodes, int[][] quads, bool smoothInterfaces,
                                        out double[][] innerUv, out int numOfFolded, out double minScaledJacobian,
                                        out double maxCellTurnDeg, out string reason)
+        {
+            return MapToSurface(surfaceId, points, numOfBoundaryNodes, quads, smoothInterfaces, out innerUv, out numOfFolded,
+                                out minScaledJacobian, out maxCellTurnDeg, out reason, false);
+        }
+        internal double[][] MapToSurface(int surfaceId, double[][] points, int numOfBoundaryNodes, int[][] quads,
+                                         bool smoothInterfaces, out double[][] innerUv, out int numOfFolded,
+                                         out double minScaledJacobian, out double maxCellTurnDeg, out string reason,
+                                         bool smoothOpenings, bool window = false, bool scalloped = false)
         {
             reason = null;
             innerUv = null;
@@ -774,6 +800,56 @@ namespace CaeMesh
                     uv[numOfBoundaryNodes + i] = innerUv[i];
                 }
             }
+            // The chart and the projection both distort angles. Relax the joined lattice in the tangent
+            // planes with the CAD boundary fixed, then check folds and curvature on the final coordinates.
+            // A transition strip has no shared cuts. Keep its collar aligned with the sweep source. Around openings the
+            // relaxation makes the rows lean at the edges, and improving the corners alone gives as good ones, but it
+            // takes no folded lattice.
+            if (smoothInterfaces && numOfInnerNodes > 0 &&
+                (!smoothOpenings || !(GetSurfaceQuality(surfaceId, xyz, uv, quads, out _, out _) > 0)))
+            {
+                double[][] boundary = boundaryXyz.ToArray();
+                if (GmshQuadSurface.SmoothGrid(surfaceId, boundary, boundaryUv, innerXyz, innerUv, quads, null,
+                                               smoothOpenings ? 0.9 : SurfaceCornerTarget))
+                {
+                    // Maximizing the corner sine alone can pinch a row against a fixed boundary. Retry
+                    // from the original projection and accept less stretching only with good angles.
+                    double ratio = GetMaxEdgeRatio(boundary, innerXyz, quads);
+                    if (!smoothOpenings && ratio > StretchedEdgeRatio)
+                    {
+                        double[][] trialXyz = xyz.Skip(numOfBoundaryNodes).ToArray();
+                        double[][] trialUv = uv.Skip(numOfBoundaryNodes).ToArray();
+                        if (GmshQuadSurface.SmoothGrid(surfaceId, boundary, boundaryUv, trialXyz, trialUv, quads, null,
+                                                       RelaxedCornerTarget) && GetMaxEdgeRatio(boundary, trialXyz, quads) < ratio &&
+                            GmshQuadSurface.Judge(surfaceId, boundary.Concat(trialXyz).ToArray(),
+                                                  boundaryUv.Concat(trialUv).ToArray(), quads, null, out _) >= 0.96)
+                        {
+                            innerXyz = trialXyz;
+                            innerUv = trialUv;
+                        }
+                    }
+                    Array.Copy(innerXyz, 0, xyz, numOfBoundaryNodes, numOfInnerNodes);
+                    Array.Copy(innerUv, 0, uv, numOfBoundaryNodes, numOfInnerNodes);
+                }
+            }
+            if (smoothInterfaces && smoothOpenings && numOfInnerNodes > 0)
+            {
+                ImproveCorners(surfaceId, xyz, uv, quads, numOfBoundaryNodes, false);
+                ImproveCorners(surfaceId, xyz, uv, quads, numOfBoundaryNodes, true);
+                RestoreShape(surfaceId, xyz, uv, quads, numOfBoundaryNodes);
+                if (window) RestoreShape(surfaceId, xyz, uv, quads, numOfBoundaryNodes, true, true);
+                if (scalloped) RelaxRecoveredRows(surfaceId, xyz, uv, quads, numOfBoundaryNodes, null, true);
+                Array.Copy(xyz, numOfBoundaryNodes, innerXyz, 0, numOfInnerNodes);
+                Array.Copy(uv, numOfBoundaryNodes, innerUv, 0, numOfInnerNodes);
+            }
+            minScaledJacobian = GetSurfaceQuality(surfaceId, xyz, uv, quads, out numOfFolded, out maxCellTurnDeg);
+            return innerXyz;
+        }
+        internal static double GetSurfaceQuality(int surfaceId, double[][] xyz, double[][] uv, int[][] quads,
+                                                 out int numOfFolded, out double maxCellTurnDeg)
+        {
+            numOfFolded = 0;
+            maxCellTurnDeg = 0;
             double[][] normals = GmshQuadMesher.GetNormals(surfaceId, uv);
             double sum = 0;
             foreach (var quad in quads)
@@ -802,8 +878,677 @@ namespace CaeMesh
                     maxCellTurnDeg = Math.Max(maxCellTurnDeg, Math.Acos(cos) * 180 / Math.PI);
                 }
             }
-            minScaledJacobian = min;
-            return innerXyz;
+            return min;
+        }
+        // A very short trim can constrain the first few rows more tightly than the corner
+        // smoother can reach. Project the length and angle constraints locally, weighting
+        // each free vertex by its shortest incident edge squared. CAD vertices never move.
+        internal static void RestoreShape(int surfaceId, double[][] xyz, double[][] uv, int[][] cells, int start,
+                                          bool grade = false, bool window = false,
+                                          List<(int Edge, int[] Nodes, double[] Parameters)> curves = null,
+                                          bool recover = false, bool scalloped = false)
+        {
+            double[][] boundary = xyz.Take(start).ToArray();
+            double ratio = GetMaxEdgeRatio(boundary, xyz.Skip(start).ToArray(), cells);
+            if (!grade && !(ratio > 3.5)) return;
+            double orientation;
+            double[][] normals = GmshQuadSurface.GetUnitNormals(surfaceId, xyz, uv, cells, null, out orientation);
+            if (normals.Any(n => n == null)) return;
+            double before = QuadSmoothing.GetSpaceMinScaledJacobian(xyz, normals, cells, orientation);
+            bool untangle = scalloped && recover && before < 0.1;
+            if (!grade && !(before > 0)) return;
+            double[][] trial = xyz.Select(point => (double[])point.Clone()).ToArray();
+            double target = scalloped ? 3.04 : recover ? 3.17 : curves != null ? 2.95 :
+                            window ? 3 : grade ? 2.85 : ratio > 5 ? 3.92 : 3.1;
+            double aim = recover ? 1.18 : window ? 1.38 : 1.45;
+            double jump = recover ? 1.91 : curves == null ? 1.85 : 1.8;
+            List<int>[] incident = new List<int>[xyz.Length];
+            for (int i = 0; i < xyz.Length; i++) incident[i] = new List<int>();
+            for (int i = 0; i < cells.Length; i++)
+                foreach (int node in cells[i]) incident[node].Add(i);
+            if (!PatchLineSmoothing.GetBends(xyz.Length, cells, start, incident, false, out var lines)) return;
+            var walls = grade ? GetSmoothWalls(xyz, cells, incident, start) :
+                                new List<(int Wall, int Inner, double[] Tangent, int A, int B)>();
+            // Do not trade away a sound fixed-rim layout for a small improvement in incidence.
+            if (curves != null && ratio <= 3.5 && before >= 0.75)
+            {
+                int skew = 0;
+                foreach (var wall in walls)
+                {
+                    double[] a = xyz[wall.Inner], b = xyz[wall.Wall];
+                    double along = 0;
+                    for (int k = 0; k < 3; k++) along += wall.Tangent[k] * (a[k] - b[k]);
+                    if (Math.Abs(along) > 0.35 * GetDistance(a, b)) skew++;
+                }
+                if (20 * skew <= walls.Count) return;
+            }
+            // A station on a free curve has just one degree of freedom. Limit its motion
+            // to less than half of either interval, so two neighbours can never swap.
+            double[][] axis = new double[start][];
+            double[] radius = new double[start];
+            double fractionLimit = recover ? 0.49 : 0.45;
+            void SetCurveDirections()
+            {
+                foreach (var curve in curves)
+                {
+                    int[] row = curve.Nodes;
+                    for (int j = 1; j + 1 < row.Length; j++)
+                    {
+                        int id = row[j];
+                        double[] a = boundary[row[j - 1]], b = boundary[row[j + 1]];
+                        double span = GetDistance(a, b);
+                        if (!(span > 0)) continue;
+                        axis[id] = new double[3];
+                        for (int k = 0; k < 3; k++) axis[id][k] = (b[k] - a[k]) / span;
+                        double prev = GetDistance(boundary[id], a), next = GetDistance(boundary[id], b);
+                        radius[id] = fractionLimit * (recover ? Math.Max(prev, next) : Math.Min(prev, next));
+                    }
+                }
+            }
+            if (recover)
+            {
+                // A failed trial must leave the original grading parameters intact.
+                curves = curves.Select(c => (c.Edge, c.Nodes, (double[])c.Parameters.Clone())).ToList();
+            }
+            if (curves != null) SetCurveDirections();
+            PatchShapeProjection projection =
+                new PatchShapeProjection(trial, normals, orientation, cells, start, lines, walls,
+                                         curves?.Select(curve => curve.Nodes).ToArray(), axis, radius, boundary, target, aim,
+                                         jump, window, recover, untangle);
+            for (int iteration = 0; iteration < (scalloped ? 756 : recover ? 396 : window ? 264 : 180); iteration++)
+            {
+                if (!projection.Sweep(iteration, ratio > 5)) return;
+                // Accept only on the actual CAD surface. Reject a projection failure or
+                // inversion without changing the last accepted surface parameters.
+                if (iteration % 12 != 11) continue;
+                target = projection.Target;
+                projection.CopyTo(trial);
+                if (!grade && GetMaxEdgeRatio(boundary, trial.Skip(start).ToArray(), cells) >= 0.995 * ratio) continue;
+                List<int> moved = new List<int>();
+                for (int i = start; i < trial.Length; i++)
+                    if (GetDistance(trial[i], xyz[i]) > 1E-11) moved.Add(i);
+                double[][] trialUv = (double[][])uv.Clone();
+                double[][] trialNormals = (double[][])normals.Clone();
+                if (GmshQuadSurface.PlaceByParameters(surfaceId, trial, trialUv, trialNormals, moved, xyz).Count > 0) return;
+                if (curves != null)
+                {
+                    // Evaluate a bounded step in curve parameters. A closest-point query alone
+                    // could jump to a different part of a returning spline.
+                    foreach (var curve in curves)
+                    {
+                        int[] row = curve.Nodes;
+                        double[] values = new double[row.Length - 2];
+                        for (int j = 1; j + 1 < row.Length; j++)
+                        {
+                            int i = row[j];
+                            double t = axis[i] == null ? 0 : Dot(axis[i], trial[i]) - Dot(axis[i], boundary[i]);
+                            int neighbour = t < 0 ? j - 1 : j + 1;
+                            double length = GetDistance(boundary[i], boundary[row[neighbour]]);
+                            double fraction = length > 0 ? Math.Min(fractionLimit, Math.Abs(t) / length) : 0;
+                            double u = curve.Parameters[j];
+                            values[j - 1] = u + fraction * (curve.Parameters[neighbour] - u);
+                        }
+                        GmshCommon.Gmsh.Model.GetValue(1, curve.Edge, values, out double[] points);
+                        if (points.Length != 3 * values.Length) return;
+                        for (int j = 1; j + 1 < row.Length; j++)
+                        {
+                            int i = row[j];
+                            for (int k = 0; k < 3; k++) trial[i][k] = points[3 * (j - 1) + k];
+                            if (!(GetDistance(trial[i], boundary[i]) <= 1.1 * radius[i] + 1E-10))
+                                trial[i] = (double[])xyz[i].Clone();
+                        }
+                    }
+                }
+                projection.CopyFrom(trial);
+                double after = QuadSmoothing.GetSpaceMinScaledJacobian(trial, trialNormals, cells, orientation);
+                double[][] rim = curves == null ? boundary : trial.Take(start).ToArray();
+                double result = GetMaxEdgeRatio(rim, trial.Skip(start).ToArray(), cells);
+                if (grade)
+                {
+                    if (window)
+                    {
+                        // An almost collapsed edge can still have excellent angles. Recover
+                        // its length first. The final surface must pass both quality limits.
+                        double minimum = curves == null ? 0.765 : ratio > 5 ? 0.50 : ratio > 3.5 ? 0.60 : 0.72;
+                        if ((!untangle || iteration >= 132) && (after < Math.Min(before, minimum) ||
+                            result > Math.Max(ratio * 1.01, target + 0.3))) continue;
+                    }
+                    else if (after <= before || result > Math.Max(ratio, target + 0.2)) continue;
+                    before = after;
+                }
+                else if (!(after >= Math.Min(before, 0.70)) || !(result < 0.995 * ratio)) continue;
+                ratio = result;
+                if (curves != null)
+                    for (int i = 0; i < start; i++)
+                        if (axis[i] != null) xyz[i] = (double[])trial[i].Clone();
+                // One short trim can constrain several consecutive stations. Rebase the
+                // movement limits on the accepted row, preserving strict parameter order.
+                if (recover && (iteration % 60 == 59 || untangle && iteration < 390 && iteration % 24 == 23))
+                {
+                    foreach (var curve in curves)
+                    {
+                        int[] row = curve.Nodes;
+                        double[] points = row.SelectMany(i => xyz[i]).ToArray();
+                        GmshCommon.Gmsh.Model.GetParametrization(1, curve.Edge, points, out double[] values);
+                        if (values.Length != row.Length) return;
+                        for (int j = 1; j < row.Length; j++)
+                        {
+                            double span = curve.Parameters[j] - curve.Parameters[j - 1];
+                            if (!((values[j] - values[j - 1]) * span > 0)) return;
+                        }
+                        Array.Copy(values, curve.Parameters, row.Length);
+                        foreach (int id in row) boundary[id] = xyz[id];
+                    }
+                    SetCurveDirections();
+                }
+                foreach (int i in moved)
+                {
+                    xyz[i] = (double[])trial[i].Clone();
+                    uv[i] = trialUv[i];
+                }
+                if (ratio < target + 0.05 && (grade ? iteration >= 107 && after > 0.80 : after > before)) break;
+            }
+        }
+
+
+        // First recover the worst angles with small displacements. Then balance wall incidence,
+        // edge ratios and row continuity in the tangent planes, keeping the recovered minimum.
+        private static void ImproveCorners(int surfaceId, double[][] xyz, double[][] uv, int[][] cells, int start, bool balance)
+        {
+            double orientation;
+            double[][] normals = GmshQuadSurface.GetUnitNormals(surfaceId, xyz, uv, cells, null, out orientation);
+            if (normals.Any(n => n == null)) return;
+            double before = QuadSmoothing.GetSpaceMinScaledJacobian(xyz, normals, cells, orientation);
+            const double targetRatio = 2.3;
+            double[][] boundary = xyz.Take(start).ToArray();
+            double initial = GetMaxEdgeRatio(boundary, xyz.Skip(start).ToArray(), cells);
+            if (!(before > 0) || !balance && before >= 0.84) return;
+            double[] longest = new double[xyz.Length];
+            double[] radius = Enumerable.Repeat(double.MaxValue, xyz.Length).ToArray();
+            foreach (int[] cell in cells)
+            {
+                for (int j = 0; j < 4; j++)
+                {
+                    int a = cell[(j + 1) % 4], b = cell[j];
+                    double length = GetDistance(xyz[a], xyz[b]);
+                    double limit = (a < start || b < start ? 0.04 : 0.10) * length;
+                    longest[a] = Math.Max(longest[a], length);
+                    longest[b] = Math.Max(longest[b], length);
+                    radius[a] = Math.Min(radius[a], limit);
+                    radius[b] = Math.Min(radius[b], limit);
+                }
+            }
+            // A movement bound based only on the short edge can trap a nearly collapsed row.
+            if (balance)
+                for (int i = start; i < xyz.Length; i++) radius[i] = Math.Max(radius[i], 0.25 * longest[i]);
+            double[][] trial = xyz.Select(point => (double[])point.Clone()).ToArray();
+            double[][] delta = xyz.Select(point => new double[3]).ToArray();
+            List<int>[] incident = new List<int>[xyz.Length];
+            for (int i = 0; i < xyz.Length; i++) incident[i] = new List<int>();
+            for (int i = 0; i < cells.Length; i++)
+                foreach (int node in cells[i]) incident[node].Add(i);
+            if (!PatchLineSmoothing.GetBends(xyz.Length, cells, start, incident, false, out var lines)) return;
+            for (int pass = 0; pass < (balance ? 48 : 12); pass++)
+            {
+                foreach (int[] cell in cells)
+                {
+                    for (int j = 0; j < 4; j++)
+                    {
+                        int a = cell[(j + 1) % 4], b = cell[j], c = cell[(j + 3) % 4];
+                        double u = GetDistance(trial[a], trial[b]), v = GetDistance(trial[c], trial[b]);
+                        if (!(u * v > 0)) return;
+                        double cosine = 0;
+                        for (int k = 0; k < 3; k++)
+                            cosine += (trial[a][k] - trial[b][k]) * (trial[c][k] - trial[b][k]);
+                        cosine /= u * v;
+                        // Restore the shorter edge while letting the longer one contract in proportion.
+                        if (balance && Math.Max(u, v) > targetRatio * Math.Min(u, v))
+                        {
+                            int near = u < v ? a : c, far = u < v ? c : a;
+                            double shortEdge = Math.Min(u, v), longEdge = Math.Max(u, v);
+                            double correction = 0.12 * (longEdge / targetRatio - shortEdge);
+                            for (int k = 0; k < 3; k++)
+                            {
+                                double grow = correction * (trial[near][k] - trial[b][k]) / shortEdge;
+                                double shrink = correction * (trial[far][k] - trial[b][k]) / (longEdge * targetRatio);
+                                if (near >= start) delta[near][k] += grow;
+                                if (far >= start) delta[far][k] -= shrink;
+                                if (b >= start) delta[b][k] += shrink - grow;
+                            }
+                        }
+                        bool atEdge = balance && b < start && (a < start) != (c < start);
+                        double error = Math.Abs(cosine) - (!balance ? 0.53 : atEdge ? 0.05 : 0.42);
+                        if (error <= 0) continue;
+                        // Negative gradient of the squared excess cosine, scaled by the local pitch squared.
+                        double step = (atEdge ? -0.09 : -0.17) * error * Math.Sign(cosine) * Math.Min(u * u, v * v);
+                        for (int k = 0; k < 3; k++)
+                        {
+                            double x = (trial[a][k] - trial[b][k]) / u, y = (trial[c][k] - trial[b][k]) / v;
+                            double first = step * (y - cosine * x) / u;
+                            double second = step * (x - cosine * y) / v;
+                            if (a >= start) delta[a][k] += first;
+                            if (c >= start) delta[c][k] += second;
+                            if (b >= start) delta[b][k] -= first + second;
+                        }
+                    }
+                }
+                // Opposite edges of a regular node are a continuous row. Straighten their
+                // tangents and reduce large changes of pitch without moving any boundary node.
+                if (balance)
+                {
+                    foreach (var line in lines)
+                    {
+                        int a = line.A, b = line.B, c = line.C;
+                        double u = GetDistance(trial[a], trial[b]), v = GetDistance(trial[c], trial[b]);
+                        if (!(u * v > 0)) return;
+                        double diff = 0.14 * Math.Max(0, Math.Max(u, v) - 1.65 * Math.Min(u, v));
+                        double pitch = 0.01 * Math.Min(u, v);
+                        for (int k = 0; k < 3; k++)
+                        {
+                            double x = (trial[a][k] - trial[b][k]) / u, y = (trial[c][k] - trial[b][k]) / v;
+                            double bend = pitch * (x + y);
+                            double da = (u < v ? diff : -diff / 1.65) * x - bend * 0.5;
+                            double dc = (u > v ? diff : -diff / 1.65) * y - bend * 0.5;
+                            if (a >= start) delta[a][k] += da;
+                            if (c >= start) delta[c][k] += dc;
+                            delta[b][k] -= da + dc;
+                        }
+                    }
+                }
+                for (int i = start; i < trial.Length; i++)
+                {
+                    double off = Dot(normals[i], delta[i]);
+                    for (int k = 0; k < 3; k++)
+                    {
+                        trial[i][k] += delta[i][k] - off * normals[i][k];
+                        delta[i][k] = 0;
+                    }
+                    double length = GetDistance(trial[i], xyz[i]);
+                    if (length <= radius[i]) continue;
+                    for (int k = 0; k < 3; k++) trial[i][k] = xyz[i][k] + radius[i] / length * (trial[i][k] - xyz[i][k]);
+                }
+            }
+            //
+            List<int> moved = new List<int>();
+            for (int i = start; i < trial.Length; i++)
+                if (GetDistance(trial[i], xyz[i]) > 1E-8 * radius[i]) moved.Add(i);
+            if (moved.Count == 0) return;
+            double limitRatio = Math.Max(2, 1.06 * initial);
+            double Jump(double[][] points, int a, int b, int c)
+            {
+                double u = GetDistance(points[a], points[b]), v = GetDistance(points[c], points[b]);
+                return Math.Max(u, v) / Math.Min(u, v);
+            }
+            int jumps = lines.Count(l => Jump(xyz, l.A, l.B, l.C) > 2);
+            // Shorten the correction if the improved angles cost too much stretch or pinch a continuous row.
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                if (attempt > 0)
+                {
+                    foreach (int i in moved)
+                        for (int k = 0; k < 3; k++) trial[i][k] = (trial[i][k] + xyz[i][k]) / 2;
+                }
+                double[][] trialUv = (double[][])uv.Clone();
+                double[][] trialNormals = (double[][])normals.Clone();
+                if (GmshQuadSurface.PlaceByParameters(surfaceId, trial, trialUv, trialNormals, moved, xyz).Count > 0) return;
+                double after = QuadSmoothing.GetSpaceMinScaledJacobian(trial, trialNormals, cells, orientation);
+                double ratio = GetMaxEdgeRatio(boundary, trial.Skip(start).ToArray(), cells);
+                if (ratio > limitRatio) continue;
+                if (!balance)
+                {
+                    if (!(after > before + 0.002)) continue;
+                    if (lines.Any(l => Jump(trial, l.A, l.B, l.C) > Math.Max(2, Jump(xyz, l.A, l.B, l.C)))) continue;
+                }
+                else if (!(after >= before - 1E-5)) continue;
+                if (lines.Count(l => Jump(trial, l.A, l.B, l.C) > 2) > jumps) continue;
+                foreach (int i in moved)
+                {
+                    xyz[i] = trial[i];
+                    uv[i] = trialUv[i];
+                }
+                break;
+            }
+        }
+
+        private static List<(int Wall, int Inner, double[] Tangent, int A, int B)> GetSmoothWalls(double[][] xyz, int[][] cells,
+                                                                                  List<int>[] incident, int start)
+        {
+            // On a graded rim the two neighbouring segments can have very different lengths.
+            // Measure the wall tangent from the bisector of their unit directions.
+            List<(int Wall, int Inner, double[] Tangent, int A, int B)> walls = new List<(int, int, double[], int, int)>();
+            for (int i = 0; i < start; i++)
+            {
+                if (incident[i].Count != 2) continue;
+                int a = -1, b = -1, inner = -1;
+                foreach (int index in incident[i])
+                {
+                    int[] cell = cells[index];
+                    int j = Array.IndexOf(cell, i);
+                    int left = cell[(j + 3) % 4], right = cell[(j + 1) % 4];
+                    if (left < start) a = left;
+                    else inner = left;
+                    if (right < start) b = right;
+                    else inner = right;
+                }
+                if (a < 0 || b < 0 || inner < 0) continue;
+                double u = GetDistance(xyz[a], xyz[i]), v = GetDistance(xyz[b], xyz[i]);
+                if (!(u * v > 0)) continue;
+                double[] dir = new double[3];
+                for (int k = 0; k < 3; k++) dir[k] = (xyz[a][k] - xyz[i][k]) / u - (xyz[b][k] - xyz[i][k]) / v;
+                double norm = Math.Sqrt(Dot(dir, dir));
+                if (norm < 1.93) continue;
+                for (int k = 0; k < 3; k++) dir[k] /= norm;
+                walls.Add((i, inner, dir, a, b));
+            }
+            return walls;
+        }
+        //
+        internal static void RelaxRecoveredRows(int surface, double[][] xyz, double[][] uv, int[][] cells, int start,
+                                                List<(int Edge, int[] Nodes, double[] Parameters)> curves = null,
+                                                bool scalloped = false, int stage = 0, bool polish = false)
+        {
+            double[][] normals = GmshQuadSurface.GetUnitNormals(surface, xyz, uv, cells, null, out double sign);
+            if (normals.Any(n => n == null)) return;
+            double initial = QuadSmoothing.GetSpaceMinScaledJacobian(xyz, normals, cells, sign);
+            if (polish && initial < 0.65) return;
+            if (!polish && stage == 0 &&
+                (initial < 0.55 || curves == null && (scalloped ? initial <= 0.79 : initial > 0.79))) return;
+            List<int>[] incident = new List<int>[xyz.Length];
+            for (int i = 0; i < xyz.Length; i++) incident[i] = new List<int>();
+            double[] scale = Enumerable.Repeat(double.MaxValue, xyz.Length).ToArray();
+            for (int i = 0; i < cells.Length; i++)
+            {
+                int[] cell = cells[i];
+                for (int j = 0; j < 4; j++)
+                {
+                    int a = cell[j], b = cell[(j + 1) % 4];
+                    double h = GetDistance(xyz[a], xyz[b]);
+                    if (!(h > 0)) return;
+                    scale[a] = Math.Min(scale[a], h);
+                    scale[b] = Math.Min(scale[b], h);
+                    incident[a].Add(i);
+                }
+            }
+            if (!PatchLineSmoothing.GetBends(xyz.Length, cells, start, incident, false, out var lines)) return;
+            double[][] axes = new double[start][];
+            if (curves != null)
+            {
+                foreach (var curve in curves)
+                {
+                    int[] nodes = curve.Nodes;
+                    for (int j = 1; j + 1 < nodes.Length; j++)
+                    {
+                        double[] a = xyz[nodes[j - 1]], c = xyz[nodes[j + 1]];
+                        double span = GetDistance(a, c);
+                        if (!(span > 0)) continue;
+                        double[] axis = new double[3];
+                        for (int k = 0; k < 3; k++) axis[k] = (c[k] - a[k]) / span;
+                        axes[nodes[j]] = axis;
+                    }
+                }
+            }
+            int begin = curves == null ? start : 0;
+            // Protect the tightest webs during the final row smoothing. Let the rest of the
+            // mesh straighten without trading the worst corner against the average bend.
+            if (scalloped && stage == 0 && initial >= 0.65 && initial < 0.71)
+            {
+                foreach (int[] cell in cells)
+                {
+                    bool protect = false;
+                    double min = double.MaxValue, max = 0;
+                    for (int j = 0; j < 4; j++)
+                    {
+                        int a = cell[(j + 3) % 4], b = cell[j], c = cell[(j + 1) % 4];
+                        double u = GetDistance(xyz[a], xyz[b]), w = GetDistance(xyz[b], xyz[c]);
+                        double h = 0;
+                        for (int k = 0; k < 3; k++) h += (xyz[a][k] - xyz[b][k]) * (xyz[c][k] - xyz[b][k]);
+                        if (Math.Abs(h) > 0.705 * u * w) protect = true;
+                        min = Math.Min(min, u);
+                        max = Math.Max(max, u);
+                    }
+                    if (protect || max > 3.32 * min)
+                        foreach (int a in cell) scale[a] = 0;
+                }
+            }
+            var rim = GetSmoothWalls(xyz, cells, incident, start);
+            double[] allowed = polish ? GetRowTurns(xyz, cells, start, incident, lines) : null;
+            if (polish && allowed == null) return;
+            // Work in tangent planes, or along the free curve tangent
+            bool repair = stage > 0;
+            PatchRowRelaxation relaxation = new PatchRowRelaxation(xyz, normals, sign, cells, lines, allowed, rim, axes, scale,
+                                                                   begin, start, initial, stage, curves != null, scalloped,
+                                                                   polish);
+            double[][] x = relaxation.Run(xyz, polish ? 64 : 96);
+            if (polish) LimitRowSteps(xyz, x, cells, normals, start, initial, sign, lines, rim);
+            List<int> moved = Enumerable.Range(start, xyz.Length - start).Where(i => scale[i] > 0 && x[i] != xyz[i]).ToList();
+            if (polish && moved.Count == 0) return;
+            double baseline = polish ? GetSurfaceQuality(surface, xyz, uv, cells, out _, out _) : 0;
+            double ratioLimit = 3.5;
+            if (polish)
+            {
+                double old = GetMaxEdgeRatio(xyz.Take(start).ToArray(), xyz.Skip(start).ToArray(), cells);
+                ratioLimit = Math.Min(ratioLimit, 1.08 * old);
+            }
+            double[][] optimum = x;
+            double[][] trialUv = null;
+            bool Project(double step)
+            {
+                if (curves != null || polish)
+                {
+                    x = xyz.Select(point => (double[])point.Clone()).ToArray();
+                    for (int i = 0; i < x.Length; i++)
+                        for (int k = 0; k < 3; k++) x[i][k] += step * (optimum[i][k] - xyz[i][k]);
+                }
+                trialUv = (double[][])uv.Clone();
+                double[][] trialNormals = (double[][])normals.Clone();
+                if (GmshQuadSurface.PlaceByParameters(surface, x, trialUv, trialNormals, moved, xyz).Count > 0) return false;
+                if (curves != null)
+                {
+                    foreach (var curve in curves)
+                    {
+                        int[] row = curve.Nodes;
+                        double[] values = new double[row.Length - 2];
+                        for (int j = 1; j + 1 < row.Length; j++)
+                        {
+                            int i = row[j];
+                            double t = axes[i] == null ? 0 : Dot(axes[i], x[i]) - Dot(axes[i], xyz[i]);
+                            int other = t < 0 ? j - 1 : j + 1;
+                            double length = GetDistance(xyz[i], xyz[row[other]]);
+                            double fraction = length > 0 ? Math.Min(0.44, Math.Abs(t) / length) : 0;
+                            double u = curve.Parameters[j];
+                            values[j - 1] = u + fraction * (curve.Parameters[other] - u);
+                        }
+                        GmshCommon.Gmsh.Model.GetValue(1, curve.Edge, values, out double[] points);
+                        if (points.Length != 3 * values.Length) return false;
+                        for (int j = 1; j + 1 < row.Length; j++)
+                            for (int k = 0; k < 3; k++) x[row[j]][k] = points[3 * (j - 1) + k];
+                    }
+                    double[][] surfaceUv = GmshThreeBlockMesher.GetParametricCoordinates(surface, x.Take(start).ToList());
+                    Array.Copy(surfaceUv, trialUv, start);
+                }
+                double after = QuadSmoothing.GetSpaceMinScaledJacobian(x, trialNormals, cells, sign);
+                double loss = polish ? 1E-10 : curves == null ? 0 : 0.008;
+                if (repair)
+                {
+                    return after >= Math.Min(0.65, initial - 0.05);
+                }
+                if (!(after >= initial - loss)) return false;
+                if (polish && !ImprovesRows(xyz, x, lines, allowed)) return false;
+                if (polish)
+                {
+                    for (int i = start; i < x.Length; i++)
+                        if (optimum[i] == xyz[i]) x[i] = xyz[i];
+                    if (!LimitRowSteps(xyz, x, cells, normals, start, initial, sign, lines, rim, trialNormals)) return false;
+                    double quality = GetSurfaceQuality(surface, x, trialUv, cells, out int folds, out double turn);
+                    double rate = GmshCommon.Gmsh.Option.GetNumber("Mesh.MeshSizeFromCurvature");
+                    if (folds > 0 || !(quality >= baseline) || rate > 0 && turn > 1.5 * 360 / rate) return false;
+                    double[] inside = trialUv.Skip(start).SelectMany(p => p).ToArray();
+                    if (!GmshParameterRegion.ContainsAll(surface, inside)) return false;
+                }
+                if (GetMaxEdgeRatio(x.Take(start).ToArray(), x.Skip(start).ToArray(), cells) > ratioLimit) return false;
+                return true;
+            }
+            if (!Project(1) && (curves == null && !polish || !Project(0.5) && !Project(0.25))) return;
+            Array.Copy(x, begin, xyz, begin, xyz.Length - begin);
+            Array.Copy(trialUv, begin, uv, begin, xyz.Length - begin);
+        }
+        private static bool ImprovesRows(double[][] before, double[][] after, List<(int A, int B, int C)> lines,
+                                         double[] allowed)
+        {
+            // Judge the projected mesh. Local backtracking can leave a new spacing jump
+            // on the next row even if it removed the original kink.
+            double Energy(double[][] points, out int jumps)
+            {
+                double sum = 0;
+                jumps = 0;
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    var line = lines[i];
+                    double[] a = points[line.A], b = points[line.B], c = points[line.C];
+                    double u = GetDistance(a, b), w = GetDistance(c, b);
+                    if (!(u * w > 0)) return double.PositiveInfinity;
+                    if (Math.Max(u, w) > 2 * Math.Min(u, w)) jumps++;
+                    double turn = 0;
+                    for (int j = 0; j < 3; j++) turn += (a[j] - b[j]) * (c[j] - b[j]);
+                    double excess = Math.Max(0, allowed[i] + turn / (u * w));
+                    sum += excess * excess;
+                }
+                return sum;
+            }
+            double old = Energy(before, out int previous), current = Energy(after, out int next);
+            return current < 0.95 * old && next <= previous;
+        }
+        private static double[] GetRowTurns(double[][] xyz, int[][] cells, int start, List<int>[] incident,
+                                            List<(int A, int B, int C)> lines)
+        {
+            // In the first row the run parallel to a curved wall is supposed to turn.
+            // Keep the normal run straight, but allow the other one to follow the rim.
+            double[] turns = new double[xyz.Length];
+            for (int i = 0; i < start; i++)
+            {
+                if (incident[i].Count != 2) continue;
+                int[] q = cells[incident[i][0]], r = cells[incident[i][1]];
+                int j = Array.IndexOf(q, i), k = Array.IndexOf(r, i);
+                int a = q[(j + 1) % 4], b = r[(k + 1) % 4];
+                int inner = a >= start ? a : b;
+                if (a >= start) a = q[(j + 3) % 4];
+                if (b >= start) b = r[(k + 3) % 4];
+                if (inner < start || a >= start || b >= start || a == b || Array.IndexOf(r, inner) < 0) continue;
+                double u = GetDistance(xyz[a], xyz[i]), w = GetDistance(xyz[b], xyz[i]);
+                double h = 0;
+                for (int l = 0; l < 3; l++) h += (xyz[a][l] - xyz[i][l]) * (xyz[i][l] - xyz[b][l]);
+                if (u * w > 0) turns[inner] = Math.Acos(Math.Min(1, Math.Max(0.5, h / (u * w))));
+            }
+            double[] allowed = new double[lines.Count];
+            int bent = 0;
+            for (int j = 0; j < lines.Count; j++)
+            {
+                var line = lines[j];
+                double arc = line.A >= start && line.C >= start ? turns[line.B] : 0;
+                allowed[j] = Math.Cos(0.226 + 0.67 * arc);
+                double u = GetDistance(xyz[line.A], xyz[line.B]), w = GetDistance(xyz[line.C], xyz[line.B]);
+                double h = 0;
+                for (int l = 0; l < 3; l++) h += (xyz[line.A][l] - xyz[line.B][l]) * (xyz[line.B][l] - xyz[line.C][l]);
+                if (h < Math.Cos(0.42 + arc) * u * w) bent++;
+            }
+            return bent < Math.Max(4, lines.Count / 35) ? null : allowed;
+        }
+        private static bool LimitRowSteps(double[][] xyz, double[][] x, int[][] cells, double[][] normals, int start,
+                                          double initial, double sign, List<(int A, int B, int C)> lines,
+                                          List<(int Wall, int Inner, double[] Tangent, int A, int B)> rim,
+                                          double[][] projected = null)
+        {
+            // Shorten the step locally when straightening a row would pinch a corner
+            // elsewhere. A poor cell in one ligament must not freeze the entire surface.
+            bool[] limitStep = new bool[xyz.Length];
+            for (int pass = 0; pass < 12; pass++)
+            {
+                bool changed = false;
+                foreach (var wall in rim)
+                {
+                    int i = wall.Inner, b = wall.Wall;
+                    double before = 0, after = 0;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        before += wall.Tangent[k] * (xyz[i][k] - xyz[b][k]);
+                        after += wall.Tangent[k] * (x[i][k] - x[b][k]);
+                    }
+                    double original = Math.Abs(before) / GetDistance(xyz[b], xyz[i]);
+                    double limit = Math.Max(0.10, original + 0.008) + (projected == null ? 0 : 0.009);
+                    if (Math.Abs(after) <= limit * GetDistance(x[b], x[i])) continue;
+                    limitStep[i] = true;
+                }
+                foreach (var line in lines)
+                {
+                    double u = GetDistance(x[line.A], x[line.B]), w = GetDistance(x[line.C], x[line.B]);
+                    if (Math.Max(u, w) < (projected == null ? 1.982 : 2) * Math.Min(u, w)) continue;
+                    double m = GetDistance(xyz[line.A], xyz[line.B]), n = GetDistance(xyz[line.C], xyz[line.B]);
+                    if (Math.Max(u, w) * Math.Min(m, n) <= Math.Max(m, n) * Math.Min(u, w)) continue;
+                    limitStep[line.A] = limitStep[line.B] = limitStep[line.C] = true;
+                }
+                foreach (int[] q in cells)
+                {
+                    double lo = double.MaxValue, hi = 0;
+                    for (int j = 0; j < 4; j++)
+                    {
+                        double len = GetDistance(x[q[j]], x[q[(j + 1) % 4]]);
+                        lo = Math.Min(lo, len);
+                        hi = Math.Max(hi, len);
+                    }
+                    if (projected == null && hi > 3.12 * lo)
+                    {
+                        foreach (int k in q) limitStep[k] = true;
+                    }
+                    for (int j = 0; j < 4; j++)
+                    {
+                        double quality = GmshQuadMesher.GetSpaceScaledJacobian(q, j, x, projected ?? normals, sign);
+                        if (quality >= Math.Max(0.806, initial + 0.006)) continue;
+                        double old = GmshQuadMesher.GetSpaceScaledJacobian(q, j, xyz, normals, sign);
+                        if (projected != null && quality >= Math.Min(0.8, old - 0.04)) continue;
+                        if (quality >= old + 0.0004 ||
+                            quality >= Math.Max(initial + 0.006, Math.Min(0.805, old - 0.034))) continue;
+                        for (int k = 0; k < 4; k++)
+                        {
+                            int i = q[k];
+                            if (i < start || x[i] == xyz[i]) continue;
+                            limitStep[i] = true;
+                        }
+                        break;
+                    }
+                }
+                for (int i = start; i < x.Length; i++)
+                {
+                    if (!limitStep[i] || x[i] == xyz[i]) continue;
+                    if (projected != null) return false;
+                    changed = true;
+                    if (pass >= 5) x[i] = xyz[i];
+                    else
+                        for (int j = 0; j < 3; j++) x[i][j] = (x[i][j] + xyz[i][j]) / 2;
+                    limitStep[i] = false;
+                }
+                if (!changed) break;
+            }
+            return true;
+        }
+        //
+        internal static double GetMaxEdgeRatio(double[][] boundary, double[][] inner, int[][] quads)
+        {
+            double[][] xyz = boundary.Concat(inner).ToArray();
+            double ratio = 1;
+            foreach (int[] quad in quads)
+            {
+                double shortest = double.MaxValue;
+                double longest = 0;
+                for (int i = 0; i < quad.Length; i++)
+                {
+                    double length = GetDistance(xyz[quad[i]], xyz[quad[(i + 1) % quad.Length]]);
+                    shortest = Math.Min(shortest, length);
+                    longest = Math.Max(longest, length);
+                }
+                if (!(shortest > 0)) return double.PositiveInfinity;
+                ratio = Math.Max(ratio, longest / shortest);
+            }
+            return ratio;
         }
         private void Mirror()
         {

@@ -37,6 +37,12 @@ namespace CaeMesh
         public double MinQuality { get { return _minQuality; } }
         public double MeanQuality { get { return _meanQuality; } }
         public double[][] MirrorLine { get { return _mirrorLine; } }
+        /// <summary>
+        /// Whether the face keeps the mesh of the plan only when the free one is no better at the edges: a cut from a
+        /// vertex (PatchPartition.AddVertexCuts) made the plan possible and a lattice turns along an edge, which leaves a
+        /// node there off the rule of the boundary nodes.
+        /// </summary>
+        public bool IsCompared { get; set; }
 
 
         // Constructors

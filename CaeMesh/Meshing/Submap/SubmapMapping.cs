@@ -308,7 +308,8 @@ namespace CaeMesh
         /// </summary>
         internal static SubmapGrid Map(int[][] loopDirections, double[][][][] loopUv, double[][][][] loopXyz,
                                        int[][] holeOffsets, Func<double[], double[]> evaluate, bool keepOrthogonal,
-                                       bool keepStraight, bool[] freeLoops, int maxNumOfSweeps = 0)
+                                       bool keepStraight, bool[] freeLoops, int maxNumOfSweeps = 0,
+                                       bool partition = false)
         {
             int numOfLoops = loopDirections == null ? 0 : loopDirections.Length;
             if (numOfLoops == 0 || loopUv == null || loopXyz == null || loopUv.Length != numOfLoops ||
@@ -436,16 +437,6 @@ namespace CaeMesh
             }
             int numOfNodes = logical.Count;
             int numOfInnerNodes = numOfNodes - numOfBoundaryNodes;
-            List<int[]> quads = new List<int[]>();
-            for (int j = 0; j < height; j++)
-            {
-                for (int i = 0; i < width; i++)
-                {
-                    if (!cellsInside[j * width + i]) continue;
-                    int p = j * rowLength + i;
-                    quads.Add(new int[] { nodeIds[p], nodeIds[p + 1], nodeIds[p + 1 + rowLength], nodeIds[p + rowLength] });
-                }
-            }
             // The frame in which the parameters are close to isometric, fitted over the whole outer loop as one side
             double[][] outerUv = new double[numOfOuterNodes + 1][];
             double[][] outerXyz = new double[numOfOuterNodes + 1][];
@@ -466,12 +457,27 @@ namespace CaeMesh
             double[][] points = new double[numOfNodes][];
             for (int b = 0; b < numOfBoundaryNodes; b++) points[b] = ThreeBlockMapping.ToFrame(w, boundaryUv[b]);
             //
+            // The boundary counts and the hole offsets define the topology of both sides of each cut.
+            // Plan before placing any interior node, even when the uncut map later supplies the initial guess.
+            int[][] interfaces = partition ? SubmapGeometryPartition.GetInterfaces(points, boundaryEdges, boundaryI,
+                boundaryJ, nextNodeIds, freeNodes, nodeIds, cellsInside, rowLength, height) : null;
+            List<int[]> quads = new List<int[]>();
+            for (int j = 0; j < height; j++)
+            {
+                for (int i = 0; i < width; i++)
+                {
+                    if (!cellsInside[j * width + i]) continue;
+                    int p = j * rowLength + i;
+                    quads.Add(new int[] { nodeIds[p], nodeIds[p + 1], nodeIds[p + 1 + rowLength], nodeIds[p + rowLength] });
+                }
+            }
             int[][] quadArray = quads.ToArray();
             double orientation = ThreeBlockMapping.GetSignedArea(points, numOfOuterNodes) < 0 ? -1 : 1;
             int numOfFoldedQuads = 0;
             bool aligned = keepOrthogonal && TrySetOrthogonalPoints(points, nodeIds, boundaryI, boundaryJ, nextNodeIds,
                                                                      rowLength, height) &&
-                           QuadSmoothing.GetMinScaledJacobian(points, quadArray, orientation) >= MinAlignedGridQuality;
+                           QuadSmoothing.GetMinScaledJacobian(points, quadArray, orientation) >= MinAlignedGridQuality &&
+                           (!partition || !HasCompressedRows(points, logical, nodeIds, numOfBoundaryNodes, rowLength));
             int[][] fixedQuads = freeNodes == null ? quadArray :
                                  quadArray.Where(quad => quad.All(node => node >= numOfBoundaryNodes || !freeNodes[node]))
                                           .ToArray();
@@ -479,7 +485,8 @@ namespace CaeMesh
                             TrySetStraightLinePoints(points, nodeIds, numOfBoundaryNodes, rowLength, height,
                                                      freeNodes) &&
                             QuadSmoothing.GetMinScaledJacobian(points, fixedQuads, orientation) >=
-                            MinStraightGridQuality;
+                            MinStraightGridQuality &&
+                            (!partition || !HasCompressedRows(points, logical, nodeIds, numOfBoundaryNodes, rowLength));
             double[][] bentPoints = null;
             double[] smoothShares = null;
             bool bent = !aligned && !straight && keepStraight && freeNodes == null &&
@@ -520,7 +527,8 @@ namespace CaeMesh
                     numOfFoldedQuads = QuadSmoothing.CountFoldedElements(points, quadArray, orientation);
                 }
                 if (bent && numOfFoldedQuads == 0)
-                    BlendBentLines(points, bentPoints, smoothShares, numOfBoundaryNodes, quadArray, orientation);
+                    BlendBentLines(points, bentPoints, smoothShares, numOfBoundaryNodes, quadArray, orientation,
+                                   partition ? logical : null, nodeIds, rowLength);
             }
             //
             double[][] innerUv = new double[numOfInnerNodes][];
@@ -545,7 +553,26 @@ namespace CaeMesh
             return new SubmapGrid(edgeDirectionList.ToArray(), edgeCountList.ToArray(), loopNumOfEdges, logical.ToArray(),
                                   innerUv, innerXyz, quadArray, numOfFoldedQuads,
                                   QuadSmoothing.GetMinScaledJacobian(points, quadArray, orientation),
-                                  aligned || straight);
+                                  aligned || straight) { Interfaces = interfaces };
+        }
+        // A straight grid can have square corners even where two rows nearly coincide. Check the
+        // four steps at every interior crossing in the metric frame. A uniform anisotropic strip
+        // has no jump along either line and keeps its prescribed spacing.
+        private static bool HasCompressedRows(double[][] points, List<int[]> logical, int[] ids, int boundary, int stride)
+        {
+            for (int n = boundary; n < points.Length; n++)
+            {
+                int pos = logical[n][1] * stride + logical[n][0];
+                double left = GetDistance(points[n], points[ids[pos - 1]]);
+                double right = GetDistance(points[n], points[ids[pos + 1]]);
+                double down = GetDistance(points[n], points[ids[pos - stride]]);
+                double up = GetDistance(points[n], points[ids[pos + stride]]);
+                double shortest = Math.Min(Math.Min(left, right), Math.Min(down, up));
+                double longest = Math.Max(Math.Max(left, right), Math.Max(down, up));
+                if (longest > 3 * shortest && (Math.Max(left, right) > 2 * Math.Min(left, right) ||
+                                               Math.Max(down, up) > 2 * Math.Min(down, up))) return true;
+            }
+            return false;
         }
         /// <summary>
         /// Places every inner node at the crossing of its two lattice lines when the two boundary nodes each of them ends
@@ -724,7 +751,8 @@ namespace CaeMesh
         /// MinStraightGridQuality or loses more than MaxBentLineQualityLoss of the worst corner of the smoothed grid.
         /// </summary>
         private static bool BlendBentLines(double[][] points, double[][] bentPoints, double[] smoothShares,
-                                           int numOfBoundaryNodes, int[][] quads, double orientation)
+                                           int numOfBoundaryNodes, int[][] quads, double orientation,
+                                           List<int[]> logical, int[] nodeIds, int rowLength)
         {
             double[][] blended = (double[][])points.Clone();
             for (int n = 0; n < smoothShares.Length; n++)
@@ -736,7 +764,8 @@ namespace CaeMesh
                                                                  bent[1] + share * (smoothed[1] - bent[1]) };
             }
             double quality = QuadSmoothing.GetMinScaledJacobian(blended, quads, orientation);
-            if (QuadSmoothing.CountFoldedElements(blended, quads, orientation) > 0 ||
+            if ((logical != null && HasCompressedRows(blended, logical, nodeIds, numOfBoundaryNodes, rowLength)) ||
+                QuadSmoothing.CountFoldedElements(blended, quads, orientation) > 0 ||
                 !(quality >= MinStraightGridQuality) ||
                 !(quality >= QuadSmoothing.GetMinScaledJacobian(points, quads, orientation) - MaxBentLineQualityLoss))
                 return false;

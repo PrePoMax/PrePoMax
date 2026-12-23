@@ -12,16 +12,10 @@
 #    a square hole in its long leg, a U with a hole in its web, the rectangle with its hole sheared by 15 degrees, the
 #    L with its hole mirrored, a square with a diamond hole (the square turned by 45 degrees), the rectangle with a
 #    round hole of two half circles, and the rectangle with a hole 1 mm from its border.
-#    At the element size 5 every face but the diamond and the round hole is detected with its holes, each hole turned
-#    into the frame of the outer loop by a multiple of 90 degrees, and meshed as quadrilaterals only with four quads
-#    around every inner node, no folded quad, a worst scaled Jacobian of 0.2 at least and as many quads as recorded.
-#    At size 2.24 the two aligned holes share their lattice rows and the plate gets 522 right-angled quads.
-#    The diamond hole is turned 45 degrees off the frame of the outer loop, and the visualization of the round hole
-#    plate is triangulated only in part and shows only the hole, a disc of two half circles to the detection, which
-#    leaves a round loop of one face free (round holes: Test_Model_Meshing_Submap_Round): both faces are not detected.
-#    The round hole plate is meshed free without a submapping message (the disc the detection sees is a lens face,
-#    left free with the message that gmsh bounds its surface by other edges), and the diamond hole, a face of two
-#    loops, as a ring
+#    At element size 5 every face but the diamond hole is detected with its holes. The round hole of two
+#    semicircles must subtract area and be detected as a hole with a ring, even when both ends are diametrically
+#    opposite. At size 2.24 the two aligned holes share their lattice rows and the plate gets 522 right-angled quads.
+#    The diamond hole is turned 45 degrees off the outer frame. Its face is meshed as a ring
 #    (Test_Model_Meshing_Ring) of as many quads as recorded. The hole 1 mm from the border keeps one cell between it
 #    and the border, so the wall of 1 mm is one element thick.
 #  - The off-centre hole at size 5 and the two-hole plate at size 5.7 have right-angled lattices after matching.
@@ -63,7 +57,6 @@ MAX_SIZE = 5.0
 SPACING = 150.0
 SHELLS = ["centred hole", "off-centre hole", "two holes", "L-shaped hole", "filleted hole", "L with hole",
           "U with hole", "sheared", "mirrored L with hole", "diamond hole", "round hole", "thin border"]
-FREE = ["round hole"]
 # The faces no lattice can take that are meshed as rings (Test_Model_Meshing_Ring), by their quads
 RINGS = {"diamond hole": 336}
 SOLIDS = ["tube", "thin tube", "box section", "L with hole", "filleted tube"]
@@ -73,11 +66,11 @@ SOLIDS = ["tube", "thin tube", "box section", "L with hole", "filleted tube"]
 EXPECTED = {"centred hole": (1, [1], [], 72), "off-centre hole": (1, [1], [], 88), "two holes": (2, [1, 1], [], 96),
             "L-shaped hole": (1, [1], [], 124), "filleted hole": (1, [1], [-1, -1, -1, -1], 118),
             "L with hole": (1, [1], [], 68), "U with hole": (1, [1], [], 84), "sheared": (1, [1], [], 73),
-            "mirrored L with hole": (1, [1], [], 68), "thin border": (1, [1], [], 80)}
+            "mirrored L with hole": (1, [1], [], 68), "thin border": (1, [1], [], 80), "round hole": (1, [0], [], 112)}
 # The hexahedra of the swept solids at the element size 5
 EXPECTED_HEXAHEDRA = {"tube": 384, "thin tube": 336, "box section": 312, "L with hole": 408, "filleted tube": 910}
 # By shape: the inner nodes without four quads where the ring around a hole without corners meets the lattice
-RINGED_HOLES = {"filleted hole": 4, "filleted tube": 4}
+RINGED_HOLES = {"round hole": 4, "filleted hole": 4, "filleted tube": 4}
 
 
 def check(condition, message):
@@ -311,15 +304,6 @@ def check_shells(parts):
                   round(quality, 3))
             plot("holes_" + name.replace(" ", "_"), name + ": a ring of " + str(len(face.elements)) + " quads",
                  face.elements, face.uv)
-            continue
-        if name in FREE:
-            check(len(faces) == 0, "the " + name + " must not be detected")
-            mesh(part)
-            face = FaceMesh(part.name)
-            check(is_free(face) and len(submapping_messages(part.name)) == 0,
-                  "the " + name + " must be meshed free without a message: " + str(face.kinds()))
-            print(name + ": not detected, free", face.kinds())
-            plot("holes_" + name.replace(" ", "_"), name + ": free " + str(face.kinds()), face.elements, face.uv)
             continue
         check(len(faces) == 1, "the " + name + " must be detected as submapped: " + str(len(faces)) + " faces")
         holes, starts, turns = describe(faces[0])

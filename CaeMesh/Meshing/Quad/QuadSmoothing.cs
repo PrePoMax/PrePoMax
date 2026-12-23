@@ -9,6 +9,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.Intrinsics;
 
 namespace CaeMesh
 {
@@ -47,6 +49,9 @@ namespace CaeMesh
         private static readonly int[] PreviousCorner = new int[] { 3, 0, 1, 2 };
         private static readonly double TriangleScale = 2 / Math.Sqrt(3);
         private static readonly double SqrtThree = Math.Sqrt(3);
+        private static readonly double[][] SearchDirections = GetSearchDirections();
+        private static readonly Vector256<double>[] SearchX = GetSearchVectors(0);
+        private static readonly Vector256<double>[] SearchY = GetSearchVectors(1);
 
 
         // Methods                                                                                                                  
@@ -97,7 +102,7 @@ namespace CaeMesh
                                       int[] cornerQuads, int[] cornerIndices, int numOfBoundaryNodes, double orientation)
         {
             int numOfNodes = points.Length;
-            double[][] directions = GetSearchDirections();
+            QuadPlaneStencil stencil = new QuadPlaneStencil(points, orientation);
             //
             for (int sweep = 0; sweep < MaxNumOfUntangleSweeps; sweep++)
             {
@@ -110,6 +115,8 @@ namespace CaeMesh
                     if (current > 0) continue;
                     folded = true;
                     double[] point = points[node];
+                    stencil.Load(node, quads, cornerQuads, cornerIndices, cornerStart[node], cornerStart[node + 1]);
+                    Vector256<double> minCorners = default(Vector256<double>);
                     double length = 0;
                     foreach (var neighbour in neighbours[node])
                     {
@@ -124,12 +131,12 @@ namespace CaeMesh
                         double y0 = point[1];
                         double best = current + 1E-12;
                         int bestDirection = -1;
-                        for (int d = 0; d < directions.Length; d++)
+                        for (int d = 0; d < SearchDirections.Length; d++)
                         {
-                            point[0] = x0 + directions[d][0] * step;
-                            point[1] = y0 + directions[d][1] * step;
-                            double q = GetMinScaledJacobian(points, quads, cornerStart, cornerQuads, cornerIndices, node,
-                                                            orientation);
+                            if (d % 4 == 0)
+                                minCorners = stencil.MeasureCorners(Vector256.Create(x0) + SearchX[d / 4] * step,
+                                                                    Vector256.Create(y0) + SearchY[d / 4] * step);
+                            double q = minCorners[d % 4];
                             if (q > best)
                             {
                                 best = q;
@@ -138,8 +145,8 @@ namespace CaeMesh
                         }
                         if (bestDirection >= 0)
                         {
-                            point[0] = x0 + directions[bestDirection][0] * step;
-                            point[1] = y0 + directions[bestDirection][1] * step;
+                            point[0] = x0 + SearchDirections[bestDirection][0] * step;
+                            point[1] = y0 + SearchDirections[bestDirection][1] * step;
                             current = best;
                             moved = true;
                         }
@@ -178,7 +185,7 @@ namespace CaeMesh
             int numOfNodes = points.Length;
             bool[] changed = new bool[numOfNodes];
             for (int node = numOfBoundaryNodes; node < numOfNodes; node++) changed[node] = true;
-            double[][] directions = GetSearchDirections();
+            QuadPlaneStencil stencil = new QuadPlaneStencil(points, orientation);
             for (int sweep = 0; sweep < maxNumOfSweeps; sweep++)
             {
                 bool moved = false;
@@ -196,8 +203,9 @@ namespace CaeMesh
                         length += Math.Sqrt(dx * dx + dy * dy);
                     }
                     double step = DescentStepFactor * length / neighbours[node].Length;
-                    double current = GetNodeQuality(points, quads, cornerStart, cornerQuads, cornerIndices, node,
-                                                    orientation);
+                    stencil.Load(node, quads, cornerQuads, cornerIndices, cornerStart[node], cornerStart[node + 1]);
+                    Vector256<double> energies = stencil.MeasureEnergy(Vector256.Create(point[0]), Vector256.Create(point[1]));
+                    double current = -energies[0];
                     bool nodeMoved = false;
                     for (int trial = 0; trial < NumOfDescentStepTrials; trial++)
                     {
@@ -206,12 +214,12 @@ namespace CaeMesh
                         double bestQuality = double.IsNegativeInfinity(current) ? double.MinValue :
                                              current + DescentMinImprovement * Math.Max(1, Math.Abs(current));
                         int best = -1;
-                        for (int d = 0; d < directions.Length; d++)
+                        for (int d = 0; d < SearchDirections.Length; d++)
                         {
-                            point[0] = x0 + directions[d][0] * step;
-                            point[1] = y0 + directions[d][1] * step;
-                            double q = GetNodeQuality(points, quads, cornerStart, cornerQuads, cornerIndices, node,
-                                                      orientation);
+                            if (d % 4 == 0)
+                                energies = stencil.MeasureEnergy(Vector256.Create(x0) + SearchX[d / 4] * step,
+                                                                 Vector256.Create(y0) + SearchY[d / 4] * step);
+                            double q = -energies[d % 4];
                             if (q > bestQuality)
                             {
                                 bestQuality = q;
@@ -220,8 +228,8 @@ namespace CaeMesh
                         }
                         if (best >= 0)
                         {
-                            point[0] = x0 + directions[best][0] * step;
-                            point[1] = y0 + directions[best][1] * step;
+                            point[0] = x0 + SearchDirections[best][0] * step;
+                            point[1] = y0 + SearchDirections[best][1] * step;
                             current = bestQuality;
                             nodeMoved = true;
                         }
@@ -332,9 +340,10 @@ namespace CaeMesh
             GetRegionCorners(elements, freeNodes, out nodeIndex, out cornerStart, out cornerElements, out cornerIndices,
                              out neighbours);
             int index;
+            Vector256<double> minCorners, energies;
+            QuadPlaneStencil stencil = new QuadPlaneStencil(points, orientation);
             // Untangling, and the worst corners raised
             double floor = GetMinScaledJacobian(points, elements, orientation);
-            double[][] directions = GetSearchDirections();
             if (floor <= 0 || floor < target)
             {
                 int maxNumOfRaiseSweeps = Math.Min(MaxNumOfUntangleSweeps, 3 * maxNumOfSweeps);
@@ -345,12 +354,12 @@ namespace CaeMesh
                     double maxRaise = 0;
                     for (int i = 0; i < numOfFree; i++)
                     {
-                        double energy;
-                        double current = GetRegionNodeQuality(points, elements, cornerElements, cornerIndices,
-                                                              cornerStart[i], cornerStart[i + 1], orientation, out energy);
+                        double[] point = points[freeNodes[i]];
+                        stencil.Load(freeNodes[i], elements, cornerElements, cornerIndices, cornerStart[i], cornerStart[i + 1]);
+                        stencil.Measure(Vector256.Create(point[0]), Vector256.Create(point[1]), out minCorners, out energies);
+                        double current = minCorners[0];
                         if ((current > 0 && current >= target) || neighbours[i].Length == 0) continue;
                         folded = true;
-                        double[] point = points[freeNodes[i]];
                         double step = 0.5 * GetMeanLength(points, point, neighbours[i]);
                         double start = current;
                         for (int trial = 0; trial < NumOfUntangleStepTrials; trial++)
@@ -359,13 +368,12 @@ namespace CaeMesh
                             double y0 = point[1];
                             double best = current + 1E-12;
                             int bestDirection = -1;
-                            for (int d = 0; d < directions.Length; d++)
+                            for (int d = 0; d < SearchDirections.Length; d++)
                             {
-                                point[0] = x0 + directions[d][0] * step;
-                                point[1] = y0 + directions[d][1] * step;
-                                double q = GetRegionNodeQuality(points, elements, cornerElements, cornerIndices,
-                                                                cornerStart[i], cornerStart[i + 1], orientation,
-                                                                out energy);
+                                if (d % 4 == 0)
+                                    stencil.Measure(Vector256.Create(x0) + SearchX[d / 4] * step,
+                                                    Vector256.Create(y0) + SearchY[d / 4] * step, out minCorners, out energies);
+                                double q = minCorners[d % 4];
                                 if (q > best)
                                 {
                                     best = q;
@@ -374,8 +382,8 @@ namespace CaeMesh
                             }
                             if (bestDirection >= 0)
                             {
-                                point[0] = x0 + directions[bestDirection][0] * step;
-                                point[1] = y0 + directions[bestDirection][1] * step;
+                                point[0] = x0 + SearchDirections[bestDirection][0] * step;
+                                point[1] = y0 + SearchDirections[bestDirection][1] * step;
                                 current = best;
                                 moved = true;
                             }
@@ -404,10 +412,6 @@ namespace CaeMesh
                     changed[i] = false;
                     if (cornerStart[i] == cornerStart[i + 1] || neighbours[i].Length == 0) continue;
                     double[] point = points[freeNodes[i]];
-                    double energy;
-                    GetRegionNodeQuality(points, elements, cornerElements, cornerIndices, cornerStart[i],
-                                         cornerStart[i + 1], orientation, out energy);
-                    double current = -energy;
                     bool nodeMoved = false;
                     // The mean of the neighbours first
                     double startX = point[0];
@@ -423,13 +427,16 @@ namespace CaeMesh
                     }
                     point[0] = meanX / neighbours[i].Length;
                     point[1] = meanY / neighbours[i].Length;
+                    // The node where it is and at the mean
+                    stencil.Load(freeNodes[i], elements, cornerElements, cornerIndices, cornerStart[i], cornerStart[i + 1]);
+                    stencil.Measure(Vector256.Create(x0, point[0], point[0], point[0]),
+                                    Vector256.Create(y0, point[1], point[1], point[1]), out minCorners, out energies);
+                    double current = -energies[0];
                     double threshold = double.IsNegativeInfinity(current) ? double.MinValue :
                                        current + DescentMinImprovement * Math.Max(1, Math.Abs(current));
-                    double minCorner = GetRegionNodeQuality(points, elements, cornerElements, cornerIndices,
-                                                            cornerStart[i], cornerStart[i + 1], orientation, out energy);
-                    if (-energy > threshold && minCorner >= floor)
+                    if (-energies[1] > threshold && minCorners[1] >= floor)
                     {
-                        current = -energy;
+                        current = -energies[1];
                         nodeMoved = true;
                     }
                     else
@@ -446,22 +453,21 @@ namespace CaeMesh
                         double bestQuality = double.IsNegativeInfinity(current) ? double.MinValue :
                                              current + DescentMinImprovement * Math.Max(1, Math.Abs(current));
                         int best = -1;
-                        for (int d = 0; d < directions.Length; d++)
+                        for (int d = 0; d < SearchDirections.Length; d++)
                         {
-                            point[0] = x0 + directions[d][0] * step;
-                            point[1] = y0 + directions[d][1] * step;
-                            minCorner = GetRegionNodeQuality(points, elements, cornerElements, cornerIndices,
-                                                             cornerStart[i], cornerStart[i + 1], orientation, out energy);
-                            if (-energy > bestQuality && minCorner >= floor)
+                            if (d % 4 == 0)
+                                stencil.Measure(Vector256.Create(x0) + SearchX[d / 4] * step,
+                                                Vector256.Create(y0) + SearchY[d / 4] * step, out minCorners, out energies);
+                            if (-energies[d % 4] > bestQuality && minCorners[d % 4] >= floor)
                             {
-                                bestQuality = -energy;
+                                bestQuality = -energies[d % 4];
                                 best = d;
                             }
                         }
                         if (best >= 0)
                         {
-                            point[0] = x0 + directions[best][0] * step;
-                            point[1] = y0 + directions[best][1] * step;
+                            point[0] = x0 + SearchDirections[best][0] * step;
+                            point[1] = y0 + SearchDirections[best][1] * step;
                             current = bestQuality;
                             nodeMoved = true;
                         }
@@ -565,7 +571,8 @@ namespace CaeMesh
             GetRegionCorners(elements, freeNodes, out nodeIndex, out cornerStart, out cornerElements, out cornerIndices,
                              out neighbours);
             int index;
-            double energy;
+            Vector256<double> minCorners, energies;
+            QuadNodeStencil stencil = new QuadNodeStencil(xyz, normals, orientation);
             double[] e1 = new double[3];
             double[] e2 = new double[3];
             double[] origin = new double[3];
@@ -573,10 +580,10 @@ namespace CaeMesh
             List<double[]> previousXyz = new List<double[]>();
             // Untangling, and the worst corners raised
             double floor = GetSpaceMinScaledJacobian(xyz, normals, elements, orientation);
-            double[][] directions = GetSearchDirections();
             if (floor <= 0 || floor < target)
             {
                 int maxNumOfRaiseSweeps = Math.Min(MaxNumOfUntangleSweeps, 3 * maxNumOfSweeps);
+                bool[] stuck = new bool[numOfFree];
                 for (int sweep = 0; sweep < maxNumOfRaiseSweeps; sweep++)
                 {
                     bool folded = false;
@@ -585,9 +592,14 @@ namespace CaeMesh
                     {
                         int node = freeNodes[i];
                         if (normals[node] == null || neighbours[i].Length == 0) continue;
-                        double current = GetSpaceRegionNodeQuality(xyz, normals, elements, cornerElements, cornerIndices,
-                                                                   cornerStart[i], cornerStart[i + 1], orientation,
-                                                                   out energy);
+                        if (stuck[i])
+                        {
+                            folded = true;
+                            continue;
+                        }
+                        stencil.Load(elements, cornerElements, cornerIndices, cornerStart[i], cornerStart[i + 1]);
+                        MeasurePoint(stencil, xyz[node], out minCorners, out energies);
+                        double current = minCorners[0];
                         if (current > 0 && current >= target) continue;
                         folded = true;
                         double[] previous = xyz[node];
@@ -595,9 +607,7 @@ namespace CaeMesh
                         xyz[node] = point;
                         double step = 0.5 * GetSpaceMeanLength(xyz, point, neighbours[i]);
                         GetTangents(normals[node], e1, e2);
-                        TurnTangentsDownhill(xyz, normals, elements, cornerElements, cornerIndices, cornerStart[i],
-                                             cornerStart[i + 1], orientation, point, normals[node],
-                                             SlopeStepFactor * step, false, e1, e2);
+                        TurnTangentsDownhill(stencil, point, normals[node], SlopeStepFactor * step, false, e1, e2);
                         double start = current;
                         bool nodeMoved = false;
                         for (int trial = 0; trial < NumOfUntangleStepTrials; trial++)
@@ -605,12 +615,10 @@ namespace CaeMesh
                             Array.Copy(point, origin, 3);
                             double best = current + 1E-12;
                             int bestDirection = -1;
-                            for (int d = 0; d < directions.Length; d++)
+                            for (int d = 0; d < SearchDirections.Length; d++)
                             {
-                                SetTangentPoint(point, origin, e1, e2, directions[d][0] * step, directions[d][1] * step);
-                                double q = GetSpaceRegionNodeQuality(xyz, normals, elements, cornerElements,
-                                                                     cornerIndices, cornerStart[i], cornerStart[i + 1],
-                                                                     orientation, out energy);
+                                if (d % 4 == 0) MeasureDirections(stencil, origin, e1, e2, d, step, out minCorners, out energies);
+                                double q = minCorners[d % 4];
                                 if (q > best)
                                 {
                                     best = q;
@@ -619,8 +627,8 @@ namespace CaeMesh
                             }
                             if (bestDirection >= 0)
                             {
-                                SetTangentPoint(point, origin, e1, e2, directions[bestDirection][0] * step,
-                                                directions[bestDirection][1] * step);
+                                SetTangentPoint(point, origin, e1, e2, SearchDirections[bestDirection][0] * step,
+                                                SearchDirections[bestDirection][1] * step);
                                 current = best;
                                 nodeMoved = true;
                             }
@@ -635,11 +643,27 @@ namespace CaeMesh
                             movedNodes.Add(node);
                             previousXyz.Add(previous);
                         }
-                        else xyz[node] = previous;
+                        else
+                        {
+                            xyz[node] = previous;
+                            stuck[i] = true;
+                        }
                         maxRaise = Math.Max(maxRaise, current - start);
                     }
                     bool moved = movedNodes.Count > 0;
                     surface.Project(xyz, normals, movedNodes, previousXyz.ToArray());
+                    // A node that could not be raised is tried again when a node of its elements has moved
+                    foreach (var node in movedNodes)
+                    {
+                        int i = nodeIndex[node];
+                        for (int k = cornerStart[i]; k < cornerStart[i + 1]; k++)
+                        {
+                            foreach (var elementNode in elements[cornerElements[k]])
+                            {
+                                if (nodeIndex.TryGetValue(elementNode, out index)) stuck[index] = false;
+                            }
+                        }
+                    }
                     movedNodes.Clear();
                     previousXyz.Clear();
                     if (!folded || !moved || maxRaise < RegionMinRaise) break;
@@ -663,9 +687,6 @@ namespace CaeMesh
                     double[] previous = xyz[node];
                     double[] point = (double[])previous.Clone();
                     xyz[node] = point;
-                    GetSpaceRegionNodeQuality(xyz, normals, elements, cornerElements, cornerIndices, cornerStart[i],
-                                              cornerStart[i + 1], orientation, out energy);
-                    double current = -energy;
                     bool nodeMoved = false;
                     // The mean of the neighbours first, in the tangent plane
                     double[] mean = new double[3];
@@ -680,14 +701,17 @@ namespace CaeMesh
                         height += (mean[d] - previous[d]) * normal[d];
                     }
                     for (int d = 0; d < 3; d++) point[d] = mean[d] - height * normal[d];
+                    // The node where it is and at the mean
+                    stencil.Load(elements, cornerElements, cornerIndices, cornerStart[i], cornerStart[i + 1]);
+                    stencil.Measure(Vector256.Create(previous[0], point[0], point[0], point[0]),
+                                    Vector256.Create(previous[1], point[1], point[1], point[1]),
+                                    Vector256.Create(previous[2], point[2], point[2], point[2]), out minCorners, out energies);
+                    double current = -energies[0];
                     double threshold = double.IsNegativeInfinity(current) ? double.MinValue :
                                        current + DescentMinImprovement * Math.Max(1, Math.Abs(current));
-                    double minCorner = GetSpaceRegionNodeQuality(xyz, normals, elements, cornerElements, cornerIndices,
-                                                                 cornerStart[i], cornerStart[i + 1], orientation,
-                                                                 out energy);
-                    if (-energy > threshold && minCorner >= floor)
+                    if (-energies[1] > threshold && minCorners[1] >= floor)
                     {
-                        current = -energy;
+                        current = -energies[1];
                         nodeMoved = true;
                     }
                     else Array.Copy(previous, point, 3);
@@ -696,9 +720,7 @@ namespace CaeMesh
                     if (!nodeMoved)
                     {
                         GetTangents(normal, e1, e2);
-                        TurnTangentsDownhill(xyz, normals, elements, cornerElements, cornerIndices, cornerStart[i],
-                                             cornerStart[i + 1], orientation, point, normal, SlopeStepFactor * step,
-                                             true, e1, e2);
+                        TurnTangentsDownhill(stencil, point, normal, SlopeStepFactor * step, true, e1, e2);
                     }
                     for (int trial = 0; trial < (nodeMoved ? 0 : NumOfDescentStepTrials); trial++)
                     {
@@ -706,21 +728,19 @@ namespace CaeMesh
                         double bestQuality = double.IsNegativeInfinity(current) ? double.MinValue :
                                              current + DescentMinImprovement * Math.Max(1, Math.Abs(current));
                         int best = -1;
-                        for (int d = 0; d < directions.Length; d++)
+                        for (int d = 0; d < SearchDirections.Length; d++)
                         {
-                            SetTangentPoint(point, origin, e1, e2, directions[d][0] * step, directions[d][1] * step);
-                            minCorner = GetSpaceRegionNodeQuality(xyz, normals, elements, cornerElements, cornerIndices,
-                                                                  cornerStart[i], cornerStart[i + 1], orientation,
-                                                                  out energy);
-                            if (-energy > bestQuality && minCorner >= floor)
+                            if (d % 4 == 0) MeasureDirections(stencil, origin, e1, e2, d, step, out minCorners, out energies);
+                            if (-energies[d % 4] > bestQuality && minCorners[d % 4] >= floor)
                             {
-                                bestQuality = -energy;
+                                bestQuality = -energies[d % 4];
                                 best = d;
                             }
                         }
                         if (best >= 0)
                         {
-                            SetTangentPoint(point, origin, e1, e2, directions[best][0] * step, directions[best][1] * step);
+                            SetTangentPoint(point, origin, e1, e2, SearchDirections[best][0] * step,
+                                            SearchDirections[best][1] * step);
                             current = bestQuality;
                             nodeMoved = true;
                         }
@@ -784,29 +804,13 @@ namespace CaeMesh
         /// node is then moved in belong to the mesh alone: turned in space or numbered another way it is smoothed
         /// the same. The vectors stay as they are where the measure is not finite or does not change.
         /// </summary>
-        private static void TurnTangentsDownhill(double[][] xyz, double[][] normals, int[][] elements,
-                                                 int[] cornerElements, int[] cornerIndices, int start, int end,
-                                                 double orientation, double[] point, double[] normal, double h,
+        private static void TurnTangentsDownhill(QuadNodeStencil stencil, double[] point, double[] normal, double h,
                                                  bool byEnergy, double[] e1, double[] e2)
         {
-            double[] origin = (double[])point.Clone();
-            double[] slope = new double[2];
-            for (int k = 0; k < 2; k++)
-            {
-                double[] e = k == 0 ? e1 : e2;
-                double[] values = new double[2];
-                for (int side = 0; side < 2; side++)
-                {
-                    double x = side == 0 ? h : -h;
-                    for (int d = 0; d < 3; d++) point[d] = origin[d] + x * e[d];
-                    double energy;
-                    double minCorner = GetSpaceRegionNodeQuality(xyz, normals, elements, cornerElements, cornerIndices,
-                                                                 start, end, orientation, out energy);
-                    values[side] = byEnergy ? energy : -minCorner;
-                }
-                slope[k] = values[0] - values[1];
-            }
-            Array.Copy(origin, point, 3);
+            Vector256<double> minCorners, energies;
+            MeasureDirections(stencil, point, e1, e2, 0, h, out minCorners, out energies);
+            Vector256<double> values = byEnergy ? energies : -minCorners;
+            double[] slope = new double[] { values[0] - values[1], values[2] - values[3] };
             double length = Math.Sqrt(slope[0] * slope[0] + slope[1] * slope[1]);
             if (!(length > 0) || double.IsInfinity(length)) return;
             double[] first = new double[3];
@@ -820,6 +824,21 @@ namespace CaeMesh
         {
             for (int d = 0; d < 3; d++) point[d] = origin[d] + x * e1[d] + y * e2[d];
         }
+        private static void MeasurePoint(QuadNodeStencil stencil, double[] point, out Vector256<double> minCorners,
+                                         out Vector256<double> energies)
+        {
+            stencil.Measure(Vector256.Create(point[0]), Vector256.Create(point[1]), Vector256.Create(point[2]), out minCorners,
+                            out energies);
+        }
+        // Four of the search directions, from the given one on
+        private static void MeasureDirections(QuadNodeStencil stencil, double[] origin, double[] e1, double[] e2, int first,
+                                              double step, out Vector256<double> minCorners, out Vector256<double> energies)
+        {
+            Vector256<double> x = SearchX[first / 4] * step, y = SearchY[first / 4] * step;
+            stencil.Measure(Vector256.Create(origin[0]) + x * e1[0] + y * e2[0],
+                            Vector256.Create(origin[1]) + x * e1[1] + y * e2[1],
+                            Vector256.Create(origin[2]) + x * e1[2] + y * e2[2], out minCorners, out energies);
+        }
         private static double GetSpaceMeanLength(double[][] xyz, double[] point, int[] neighbours)
         {
             double length = 0;
@@ -831,22 +850,6 @@ namespace CaeMesh
                 length += Math.Sqrt(dx * dx + dy * dy + dz * dz);
             }
             return length / neighbours.Length;
-        }
-        private static double GetSpaceRegionNodeQuality(double[][] xyz, double[][] normals, int[][] elements,
-                                                        int[] cornerElements, int[] cornerIndices, int start, int end,
-                                                        double orientation, out double energy)
-        {
-            double min = double.MaxValue;
-            energy = 0;
-            for (int k = start; k < end; k++)
-            {
-                double cornerEnergy;
-                double scaledJacobian = GetSpaceCornerQuality(xyz, normals, elements[cornerElements[k]], cornerIndices[k],
-                                                              orientation, out cornerEnergy);
-                if (scaledJacobian < min) min = scaledJacobian;
-                energy += cornerEnergy;
-            }
-            return min;
         }
         /// <summary>
         /// The scaled Jacobian of corner c of a quad or a triangle in space and its condition energy, as
@@ -933,26 +936,6 @@ namespace CaeMesh
             return length / neighbours.Length;
         }
         /// <summary>
-        /// The worst scaled Jacobian of the corners a free node of a region changes, and their condition energy, infinite
-        /// when one of them folds.
-        /// </summary>
-        private static double GetRegionNodeQuality(double[][] points, int[][] elements, int[] cornerElements,
-                                                   int[] cornerIndices, int start, int end, double orientation,
-                                                   out double energy)
-        {
-            double min = double.MaxValue;
-            energy = 0;
-            for (int k = start; k < end; k++)
-            {
-                double cornerEnergy;
-                double scaledJacobian = GetCornerQuality(points, elements[cornerElements[k]], cornerIndices[k], orientation,
-                                                         out cornerEnergy);
-                if (scaledJacobian < min) min = scaledJacobian;
-                energy += cornerEnergy;
-            }
-            return min;
-        }
-        /// <summary>
         /// The scaled Jacobian of corner c of a quad or a triangle and its condition energy, infinite where the corner
         /// turns against the orientation or has no area.
         /// </summary>
@@ -1025,7 +1008,12 @@ namespace CaeMesh
             }
             return numOfFolded;
         }
-        internal static double[][] GetSearchDirections()
+        private static Vector256<double>[] GetSearchVectors(int axis)
+        {
+            double[] values = SearchDirections.Select(direction => direction[axis]).ToArray();
+            return new Vector256<double>[] { Vector256.Create(values, 0), Vector256.Create(values, 4) };
+        }
+        private static double[][] GetSearchDirections()
         {
             double diagonal = Math.Sqrt(0.5);
             return new double[][]
@@ -1050,38 +1038,6 @@ namespace CaeMesh
             double lengths = Math.Sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
             if (!(lengths > 0)) return -1;
             return orientation * (ax * by - ay * bx) / lengths;
-        }
-        /// <summary>
-        /// The negative condition energy of the corners a node changes, minus infinity when one of them folds.
-        /// </summary>
-        internal static double GetNodeQuality(double[][] points, int[][] quads, int[] cornerStart, int[] cornerQuads,
-                                              int[] cornerIndices, int node, double orientation)
-        {
-            double energy = 0;
-            for (int i = cornerStart[node]; i < cornerStart[node + 1]; i++)
-            {
-                double cornerEnergy = GetConditionEnergy(points, quads[cornerQuads[i]], cornerIndices[i], orientation);
-                if (double.IsPositiveInfinity(cornerEnergy)) return double.NegativeInfinity;
-                energy += cornerEnergy;
-            }
-            return -energy;
-        }
-        /// <summary>
-        /// (|a|^2 + |b|^2) / (2 a x b) of corner c of the quad, infinite where the corner turns against the orientation
-        /// or has no area.
-        /// </summary>
-        private static double GetConditionEnergy(double[][] points, int[] quad, int c, double orientation)
-        {
-            double[] p = points[quad[c]];
-            double[] next = points[quad[NextCorner[c]]];
-            double[] previous = points[quad[PreviousCorner[c]]];
-            double ax = next[0] - p[0];
-            double ay = next[1] - p[1];
-            double bx = previous[0] - p[0];
-            double by = previous[1] - p[1];
-            double cross = orientation * (ax * by - ay * bx);
-            if (!(cross > 0)) return double.PositiveInfinity;
-            return (ax * ax + ay * ay + bx * bx + by * by) / (2 * cross);
         }
         private static double GetMinScaledJacobian(double[][] points, int[][] quads, int[] cornerStart, int[] cornerQuads,
                                                    int[] cornerIndices, int node, double orientation)

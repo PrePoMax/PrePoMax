@@ -225,6 +225,15 @@ namespace CaeMesh
                 problem.AddAtLeastDifference("Centered opening " + span.FaceId, IntervalRowTierEnum.Preferred,
                                              span.TowardsEdgeIds, span.BackEdgeIds, span.Bound, span.FaceId);
             }
+            foreach (var triple in triples.Where(triple => triple.KeepsNodeInside))
+            {
+                for (int k = 0; k < triple.Sides.Length; k++)
+                {
+                    if (triple.GetInnerLineSides(k, out int[] addedEdgeIds, out int[] subtractedEdgeIds))
+                        problem.AddAtLeastDifference("Inner node " + triple.FaceId, IntervalRowTierEnum.Preferred,
+                                                     addedEdgeIds, subtractedEdgeIds, 4, triple.FaceId);
+                }
+            }
             if (evenSides != null)
             {
                 for (int i = 0; i < evenSides.Count; i++)

@@ -28,11 +28,14 @@ namespace CaeMesh
         private const int NumOfGridSmoothingSweeps = 50;
         private const double ParameterTolerance = 1E-6;
         private const double ParameterStep = 1E-6;
+        private const double MaxPlacedDistance = 0.02;
         private const int NumOfPlaneSamples = 5;
         private const double PlaneTolerance = 1E-9;
         private readonly int _surfaceId;
         private readonly double[][] _uv;
         private readonly double _size;
+        private GmshSurfaceProjector _projector;
+        private bool _hasExactProjection;
 
 
         // Properties                                                                                                   
@@ -315,15 +318,15 @@ namespace CaeMesh
         /// inner nodes were moved.
         /// </summary>
         public static bool SmoothGrid(int surfaceId, double[][] boundaryXyz, double[][] boundaryUv, double[][] innerXyz,
-                                      double[][] innerUv, int[][] elements, ICollection<int> poleNodes = null)
+                                      double[][] innerUv, int[][] elements, ICollection<int> poleNodes = null,
+                                      double target = SubmapFaceDetector.MinScaledJacobian)
         {
             if (innerUv.Length == 0 || GmshQuadSurface.IsPlane(surfaceId)) return false;
             int numOfBoundaryNodes = boundaryXyz.Length;
             double[][] xyz = boundaryXyz.Concat(innerXyz).ToArray();
             double[][] uv = boundaryUv.Concat(innerUv).ToArray();
             int[] freeNodes = Enumerable.Range(numOfBoundaryNodes, innerUv.Length).ToArray();
-            if (!Smooth(surfaceId, xyz, uv, elements, freeNodes, poleNodes, NumOfGridSmoothingSweeps,
-                        SubmapFaceDetector.MinScaledJacobian)) return false;
+            if (!Smooth(surfaceId, xyz, uv, elements, freeNodes, poleNodes, NumOfGridSmoothingSweeps, target)) return false;
             for (int n = 0; n < innerUv.Length; n++)
             {
                 innerXyz[n] = xyz[numOfBoundaryNodes + n];
@@ -339,10 +342,11 @@ namespace CaeMesh
         /// </summary>
         public static bool SmoothGrid(int surfaceId, double[][] boundaryXyz, double[][] boundaryUv, double[][] innerXyz,
                                       double[][] innerUv, int[][] elements, ICollection<int> poleNodes,
-                                      ref int numOfFoldedElements, ref double minScaledJacobian)
+                                      ref int numOfFoldedElements, ref double minScaledJacobian,
+                                      double target = SubmapFaceDetector.MinScaledJacobian)
         {
             if (GmshQuadSurface.IsPlane(surfaceId)) return false;
-            SmoothGrid(surfaceId, boundaryXyz, boundaryUv, innerXyz, innerUv, elements, poleNodes);
+            SmoothGrid(surfaceId, boundaryXyz, boundaryUv, innerXyz, innerUv, elements, poleNodes, target);
             minScaledJacobian = Judge(surfaceId, boundaryXyz.Concat(innerXyz).ToArray(),
                                       boundaryUv.Concat(innerUv).ToArray(), elements, poleNodes,
                                       out numOfFoldedElements);
@@ -371,9 +375,66 @@ namespace CaeMesh
             for (int d = 0; d < 3; d++) size2 += (high[d] - low[d]) * (high[d] - low[d]);
             return xyz.Length > 0 ? Math.Sqrt(size2) : 0;
         }
+        /// <summary>
+        /// Puts the nodes on the points of the surface nearest to them without gmsh, from the parameters they had when
+        /// those are known. Returns the places in the list of the nodes left to gmsh, also those that ended farther
+        /// than the node moved and those without parameters between two sheets of the surface.
+        /// </summary>
+        private List<int> ProjectBySteps(double[][] xyz, double[][] normals, IList<int> nodes, double[][] previousXyz)
+        {
+            if (_projector == null)
+            {
+                _projector = new GmshSurfaceProjector(_surfaceId);
+                _hasExactProjection = GmshSurfaceProjector.HasExactProjection(_surfaceId);
+            }
+            bool isStarted = _uv != null && previousXyz != null;
+            if (_hasExactProjection && !isStarted) return Enumerable.Range(0, nodes.Count).ToList();
+            double[][] targets = nodes.Select(node => xyz[node]).ToArray();
+            double[] maxDistance2 = new double[nodes.Count];
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                for (int d = 0; d < 3 && previousXyz != null; d++)
+                    maxDistance2[i] += (targets[i][d] - previousXyz[i][d]) * (targets[i][d] - previousXyz[i][d]);
+                if (previousXyz == null) maxDistance2[i] = MaxPlacedDistance * _size * MaxPlacedDistance * _size;
+            }
+            for (int i = 0; i < nodes.Count && !isStarted; i++)
+            {
+                if (_projector.IsBetweenSheets(targets[i])) maxDistance2[i] = -1;
+            }
+            List<int> left = _projector.Project(targets, isStarted ? nodes.Select(node => _uv[node]).ToArray() : null,
+                                                maxDistance2, _size, out double[][] points, out double[][] parameters);
+            HashSet<int> leftSet = new HashSet<int>(left);
+            int[] placed = Enumerable.Range(0, nodes.Count).Where(i => !leftSet.Contains(i)).ToArray();
+            if (placed.Length == 0) return left;
+            Gmsh.Model.GetNormal(_surfaceId, placed.SelectMany(i => parameters[i]).ToArray(), out double[] flatNormals);
+            for (int j = 0; j < placed.Length; j++)
+            {
+                int i = placed[j];
+                double length = flatNormals == null || flatNormals.Length != 3 * placed.Length ? 0 :
+                                Math.Sqrt(flatNormals[3 * j] * flatNormals[3 * j] +
+                                          flatNormals[3 * j + 1] * flatNormals[3 * j + 1] +
+                                          flatNormals[3 * j + 2] * flatNormals[3 * j + 2]);
+                if (!(length > 0))
+                {
+                    left.Add(i);
+                    continue;
+                }
+                int node = nodes[i];
+                xyz[node] = points[i];
+                normals[node] = new double[] { flatNormals[3 * j] / length, flatNormals[3 * j + 1] / length,
+                                               flatNormals[3 * j + 2] / length };
+                if (_uv != null) _uv[node] = parameters[i];
+            }
+            left.Sort();
+            return left;
+        }
         public void Project(double[][] xyz, double[][] normals, IList<int> nodes, double[][] previousXyz)
         {
             if (nodes.Count == 0) return;
+            List<int> left = ProjectBySteps(xyz, normals, nodes, previousXyz);
+            if (left.Count == 0) return;
+            nodes = left.Select(i => nodes[i]).ToArray();
+            if (previousXyz != null) previousXyz = left.Select(i => previousXyz[i]).ToArray();
             double[] coor = new double[3 * nodes.Count];
             for (int i = 0; i < nodes.Count; i++) Array.Copy(xyz[nodes[i]], 0, coor, 3 * i, 3);
             double[] closest;

@@ -20,8 +20,9 @@
 #    are free.
 #    At the element size 5, without the three-sided mapping so that the triangle is meshed free as well: Simple leaves
 #    triangles on the free faces; QuadDominant gives an even number of elements around every face and quads only, none
-#    folded, a worst scaled Jacobian of 0.2 at least measured in space, the same boundary nodes as Simple where it has
-#    as many elements around the face as Simple, and no quad-dominant message. The table of both and the time are
+#    folded, a worst scaled Jacobian of 0.2 at least measured in space, and no quad-dominant message. Equal totals
+#    keep the boundary nodes of Simple except on the three-hole plate, where the patch fit redistributes straight
+#    sides with abrupt changes of pitch and keeps the holes and all four corners. The table of both and the time are
 #    printed. Simple meshes every face as recorded, as before the quad-dominant recombination existed, but for the half
 #    disc and the disc, which are lens faces, the three-hole plate with CAD curve clearance, and the cylinder patch,
 #    whose grid is judged on its surface.
@@ -276,6 +277,34 @@ def describe(face, name, dx):
 
 
 # Checks ---------------------------------------------------------------------------------------------------------------
+def check_plate_spacing(simple, face, dx):
+    """The patch fit may slide nodes along the straight sides of the three-hole plate."""
+    def measure(mesh):
+        sides = [[], [], [], []]
+        holes = []
+        for x, y, z in mesh.boundary_points():
+            check(z == 0 and dx <= x <= dx+80 and 0 <= y <= 50, "a boundary node left the plate")
+            if x == dx or x == dx+80:
+                sides[0 if x == dx else 1].append(y)
+            if y == 0 or y == 50:
+                sides[2 if y == 0 else 3].append(x)
+            if dx < x < dx+80 and 0 < y < 50:
+                holes.append((x, y, z))
+        worst = 1
+        for side, ends in zip(sides, [(0, 50), (0, 50), (dx, dx+80), (dx, dx+80)]):
+            side.sort()
+            check((side[0], side[-1]) == ends, "a corner of the three-hole plate moved")
+            lengths = [b-a for a, b in zip(side, side[1:])]
+            check(min(lengths) > 0, "a boundary interval collapsed")
+            worst = max(worst, max(max(a, b)/min(a, b) for a, b in zip(lengths, lengths[1:])))
+        return holes, [len(side) for side in sides], worst
+
+    old_holes, old_counts, before = measure(simple)
+    holes, counts, after = measure(face)
+    check(holes == old_holes and counts == old_counts, "the bores or side counts changed on the three-hole plate")
+    check(after < before and after < 1.9, "the worst boundary spacing ratio went from %g to %g" % (before, after))
+
+
 def check_shells(parts):
     rows = []
     for i, name in enumerate(SHELLS):
@@ -313,7 +342,9 @@ def check_shells(parts):
         check(triangles == 0, "the " + name + " keeps " + str(triangles) + " triangles with QuadDominant")
         check(quality >= FLOOR, "the " + name + " has a corner of the scaled Jacobian " + str(quality))
         check(len(messages) == 0, "the " + name + " wrote: " + str(messages))
-        if total == simple_total:
+        if name == "three holes":
+            check_plate_spacing(simple, face, dx)
+        elif total == simple_total:
             check(face.boundary_points() == simple.boundary_points(), "the " + name + " has other boundary nodes " +
                   "with QuadDominant than with Simple")
         rows.append((name, s_quads, s_triangles, round(s_quality, 3), quads, round(quality, 3), s_irregular, irregular,

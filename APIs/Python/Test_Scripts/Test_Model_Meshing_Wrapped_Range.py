@@ -27,7 +27,8 @@
 #    four-sided, submapped and ring, 1 three-sided, 2 lens of two corners, 4 lens of none, 3 reentrant pole, and 4 of
 #    five quads where the submapped grid meets the ring around the hole), quads
 #    only, two triangles per quad under None, a worst scaled Jacobian of 0.5 at least measured in space against the
-#    normals of the mesh (a corner at a pole against the normal of its element), no message; the area of the mesh within
+#    normals of the mesh (a corner at a pole against the normal of its element), only the expected split message for the two
+#    notches under QuadDominant, the area of the mesh within
 #    3 % of the area of the face and every node within 0.5 of the box of the geometry, so no node lies on the other side
 #    of the surface. The grid of the patch with the hole, and of its twin, is smoothed and judged on the cylinder
 #    itself; the plane of its parameters, in which it was judged before, refused it.
@@ -367,7 +368,11 @@ def check_shapes(parts, size):
                   str(round(face.area(), 2)) + " against the face of " + str(area) + ", and " + str(outside) +
                   " nodes outside the box of the geometry")
             check(quality > 0, title + " has a folded element: " + str(quality))
-            check(len(messages) == 0, title + " wrote: " + str(messages))
+            if recombine == "QuadDominant" and name in ("cylinder notch", "cylinder notch plain"):
+                check(len(messages) == 1 and messages[0].startswith("Submapping: Surface ") and
+                      messages[0].endswith(" split into 2 curved patches."), title + " expected two patches: " + str(messages))
+            else:
+                check(len(messages) == 0, title + " wrote: " + str(messages))
             if recombine == "None":
                 check(quads == 0 and triangles % 2 == 0, title + " has " + str(face.kinds()))
             else:

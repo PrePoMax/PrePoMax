@@ -184,8 +184,7 @@ namespace CaeMesh
                 for (int c = 0; c < elements[e].Length; c++) elements[e][c] = tagIndex[gmshElements[e][c]];
             }
             // The parameters, in the frame fitted over the segments of the boundary
-            double[] flatUv;
-            Gmsh.Model.GetParametrization(2, surfaceId, flatXyz, out flatUv);
+            double[] flatUv = GmshSurfaceProjector.GetParameters(surfaceId, flatXyz);
             if (flatUv.Length != 2 * numOfNodes)
             {
                 reason = "its nodes could not be placed on its surface";
@@ -840,8 +839,7 @@ namespace CaeMesh
             {
                 for (int d = 0; d < 3; d++) centre[d] += xyz[node][d] / element.Length;
             }
-            double[] parameters;
-            Gmsh.Model.GetParametrization(2, surfaceId, centre, out parameters);
+            double[] parameters = GmshSurfaceProjector.GetParameters(surfaceId, centre);
             if (parameters == null || parameters.Length != 2) return null;
             for (int k = 0; k < 2; k++)
             {
@@ -990,8 +988,7 @@ namespace CaeMesh
                 if (result.IsNodeUsed[i]) flatXyz.AddRange(result.Points[i]);
             }
             if (flatXyz.Count == 0) return true;
-            double[] flatUv;
-            Gmsh.Model.GetParametrization(2, surfaceId, flatXyz.ToArray(), out flatUv);
+            double[] flatUv = GmshSurfaceProjector.GetParameters(surfaceId, flatXyz.ToArray());
             if (flatUv == null || flatUv.Length != 2 * innerUv.Count) return false;
             for (int i = 0; i < innerUv.Count; i++) innerUv[i] = new double[] { flatUv[2 * i], flatUv[2 * i + 1] };
             return true;
