@@ -12,6 +12,9 @@
 #    The faces have quadrilaterals only, no more irregular inner nodes than recorded and none of them on an element at the
 #    edges. No more nodes on the edges than recorded break the rule: the number of quarter turns nearest to the angle and
 #    one at least, either number within a tenth of half way between two. The worst corner sine is as recorded or better.
+#    What the user sets goes before the mirror image: with face 2 set free, face 2 is meshed freely and face 16 is not.
+#    Before that face 2 got the mesh of face 16. With face 9 set transfinite and different numbers of elements set on two
+#    opposite sides of it, the part is refused with a message that names the sides, as without a face laid in part.
 #  The models are written by Models/Generators/Make_Patch_Mirrored.py and Make_Patch_Shared_Edges.py.
 #
 #  PrePoMax.com -f patch_mirrored.brep -u MM_TON_S_C --script Test_Model_Meshing_Patch_Mirrored.py -g No -x Yes -w <dir>
@@ -114,6 +117,36 @@ def check_mirrored(part, axis, place, size):
     check(missing == 0, str(missing) + " nodes have no mirror image")
 
 
+def check_settings(part, size, geometry_ids):
+    items = pmx.model.mesh.setup_items
+
+    def count(face):
+        return len(list(pmx.create.selection_by_ids('femodel', 'elements', 'geometry', [geometry_ids[face]]).preview().ids))
+
+    def select(kind, ids):
+        return pmx.create.selection_by_ids('geometry', 'geometry', kind, {part.id: ids})
+
+    laid = (count(2), count(16))
+    items.add_face_meshing("PyTest_Mirrored_Face", select('surfaces', [2]), mesh_type="Free")
+    mesh(part, size)
+    free = (count(2), count(16))
+    print("elements of faces 2 and 16", laid, "with face 2 set free", free)
+    check(laid[0] == laid[1], "faces 2 and 16 have different meshes")
+    check(free[0] != laid[0], "face 2 set free has the mesh of its mirror image")
+    check(free[1] == laid[1], "face 16 lost its patches with face 2 set free")
+    items.replace_face_meshing("PyTest_Mirrored_Face", selection=select('surfaces', [9]), mesh_type="Transfinite")
+    items.add_local_mesh_size("PyTest_Mirrored_Side_1", select('edges', [23]), number_of_elements=8)
+    items.add_local_mesh_size("PyTest_Mirrored_Side_2", select('edges', [25]), number_of_elements=13)
+    try:
+        mesh(part, size)
+        reason = ""
+    except Exception as ex:
+        reason = str(ex)
+    items.remove(["PyTest_Mirrored_Face", "PyTest_Mirrored_Side_1", "PyTest_Mirrored_Side_2"])
+    print("refused:", " ".join(reason.split())[:200])
+    check("opposite sides" in reason, "unequal sides of face 9 were not refused by their sides: " + reason)
+
+
 def main():
     check(pmx.model.is_open(), "a model must be open")
     meshed_parts = []
@@ -135,6 +168,7 @@ def main():
             check(broken <= max_broken, text + " has " + str(broken) + " nodes off the boundary rule")
             check(worst >= min_sine, text + " has the worst corner sine " + str(round(worst, 3)))
         check_mirrored(part, axis, place, size)
+    check_settings(part, size, geometry_ids)
     print("TEST PASSED")
 
 

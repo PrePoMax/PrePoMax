@@ -58,6 +58,7 @@ namespace CaeMesh
         [PmxKey(11)] internal int RefinementCount;
         // A region of a partial layout: the points of its vertices inside an edge of the face, by their negative ids
         [PmxKey(12)] internal Dictionary<int, double[]> Stations;
+        [PmxKey(13)] private bool _needsArcStrips;
         [NonSerialized] private bool _withoutArcStrips;
         /// <summary>
         /// How far from a right angle a corner a strip of rows ends at may lie, and from a straight one a vertex along
@@ -279,6 +280,11 @@ namespace CaeMesh
         /// cannot take them; the balance of the counts sets it.
         /// </summary>
         public bool WithoutArcStrips { get { return _withoutArcStrips; } set { _withoutArcStrips = value; } }
+        /// <summary>
+        /// Whether the grid of the face is too uneven without the rows along its arcs (SubmapFaceDetector.DetectByArcStrips):
+        /// it is meshed freely when it cannot have them.
+        /// </summary>
+        public bool NeedsArcStrips { get { return _needsArcStrips; } set { _needsArcStrips = value; } }
         /// <summary>
         /// Whether the counts of the face are balanced for the rows along an arc that turns once (GetArcStrips):
         /// such a strip takes two elements from the edge at either end of it, so its sides no longer balance as those

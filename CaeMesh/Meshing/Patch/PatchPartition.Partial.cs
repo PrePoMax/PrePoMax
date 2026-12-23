@@ -24,12 +24,22 @@ namespace CaeMesh
         private const double PartialCutCost = 0.03;
         private const int MaxPartialDepth = 3;
         private const int MaxNumOfPartialEvaluations = 60;
+        // The regions looked at, also those with holes, which are not evaluated
+        private const int MaxNumOfPartialRegions = 500;
         private int _partialEvaluationsAtStart;
+        private int _numOfPartialRegions;
         private readonly Dictionary<string, PartialSolution> _partialSolutions = new Dictionary<string, PartialSolution>();
 
 
         // Properties                                                                                                   
-        private bool IsPartialSearchOver { get { return _evaluations.Count - _partialEvaluationsAtStart >= MaxNumOfPartialEvaluations; } }
+        private bool IsPartialSearchOver
+        {
+            get
+            {
+                return _evaluations.Count - _partialEvaluationsAtStart >= MaxNumOfPartialEvaluations ||
+                       _numOfPartialRegions >= MaxNumOfPartialRegions;
+            }
+        }
 
 
         // Methods                                                                                                      
@@ -80,6 +90,7 @@ namespace CaeMesh
         {
             PartialSolution best = null;
             _partialEvaluationsAtStart = _evaluations.Count;
+            _numOfPartialRegions = 0;
             for (int numOfLevels = 1; numOfLevels <= MaxPartialDepth && !IsPartialSearchOver; numOfLevels++)
             {
                 PartialSolution solution = SolvePartly(graph, region, numOfLevels, area);
@@ -94,6 +105,8 @@ namespace CaeMesh
         {
             if (cuts == null || cuts.Any(cut => !graph.AddCut(cut))) return null;
             PatchRegion[] finalRegions = graph.GetRegions().ToArray();
+            // A cut that a region has on both sides bounds no face of its own
+            if (finalRegions.Any(region => region.HasSlit)) return null;
             PatchEvaluation[] evaluations = finalRegions.Select(region => region.Holes.Count > 0 ? null : Evaluate(region))
                                                         .ToArray();
             PatchEvaluation[] mapped = evaluations.Where(evaluation => evaluation != null).ToArray();
@@ -108,6 +121,7 @@ namespace CaeMesh
             string key = numOfLevels + " " + region.Key;
             PartialSolution best;
             if (_partialSolutions.TryGetValue(key, out best)) return best;
+            _numOfPartialRegions++;
             best = new PartialSolution(new List<PatchCut>(), 0);
             if (graph.Cuts.Count > 0 && region.Holes.Count == 0 && Evaluate(region) != null)
                 best = new PartialSolution(new List<PatchCut>(), region.Area);

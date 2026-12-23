@@ -936,7 +936,7 @@ namespace CaeMesh
                     double step = double.MaxValue;
                     foreach (int[] cell in star)
                     {
-                        int next = cell[(Array.IndexOf(cell, n) + 1) % 4];
+                        int next = cell[(Array.IndexOf(cell, n) + 1) % cell.Length];
                         step = Math.Min(step, 0.25 * PatchPiece.GetDistance(p, uv[next]));
                     }
                     int[][] local = star.ToArray();

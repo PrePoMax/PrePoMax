@@ -1221,11 +1221,14 @@ namespace CaeMesh
             {
                 Tuple<int, int>[] surfaceDimTags;
                 Gmsh.Model.GetEntities(out surfaceDimTags, 2);
-                if (trialGrids.Count > 0) trialQuadMessages = trialGrids.ToDictionary(grid => grid.FaceId,
-                                                                                      grid => (string)null);
+                int[] partialParents = _patchRegions.Where(r => r.IsPartial).Select(r => r.Parent).ToArray();
+                if (trialGrids.Count + partialParents.Length > 0)
+                    trialQuadMessages = trialGrids.Select(grid => grid.FaceId).Concat(partialParents)
+                                                  .ToDictionary(id => id, id => (string)null);
                 MeshQuadDominantSurfaces(surfaceDimTags.Select(dimTag => dimTag.Item2)
                                                        .Where(surfaceId => !structuredSurfaceIds.Contains(surfaceId) &&
-                                                                           !_patchRegions.Any(r => r.Parent == surfaceId)),
+                                                                           !_patchRegions.Any(r => r.Parent == surfaceId &&
+                                                                                                   !r.IsPartial)),
                                          trialQuadMessages);
             }
             else if (fullQuad && trialGrids.Count > 0)
@@ -1280,7 +1283,12 @@ namespace CaeMesh
                 int mapped = regions.Join(structuredSurfaceIds, _rowRestores);
                 if (mapped == 0 && _refinedParents.TryGetValue(regions.Parent, out int parent))
                     _rejectedRefinements.Add(parent);
-                if (mapped == 0) MeshQuadDominantSurfaces(new[] { regions.Parent });
+                if (mapped == 0 && regions.IsPartial)
+                {
+                    if (trialQuadMessages != null && trialQuadMessages[regions.Parent] != null)
+                        _writeOutput?.Invoke(trialQuadMessages[regions.Parent]);
+                }
+                else if (mapped == 0) MeshQuadDominantSurfaces(new[] { regions.Parent });
                 else
                 {
                     int total = regions.Surfaces.Count();
@@ -1314,7 +1322,7 @@ namespace CaeMesh
                 // The nodes of the edges still lie as the counts were balanced; a patched face moves them later
                 if (_mirrorPlanes.Count > 0)
                 {
-                    foreach (var entry in GmshMirrorNodes.CopyMeshes(_mirrorPlanes, true))
+                    foreach (var entry in GmshMirrorNodes.CopyMeshes(_mirrorPlanes, HasSameSetting, true))
                     {
                         if (structuredSurfaceIds.Contains(entry.Value)) structuredSurfaceIds.Add(entry.Key);
                         else structuredSurfaceIds.Remove(entry.Key);
@@ -1359,7 +1367,7 @@ namespace CaeMesh
                         " kept " + strips + (strips == 1 ? " mapped strip" : " mapped strips") + " within its free mesh."));
                 }
             }
-            if (recombine && _mirrorPlanes.Count > 0) GmshMirrorNodes.CopyMeshes(_mirrorPlanes, true);
+            if (recombine && _mirrorPlanes.Count > 0) GmshMirrorNodes.CopyMeshes(_mirrorPlanes, HasSameSetting, true);
             MirrorSurfaceNodes(null);
         }
         // A densely cut round rim carries the same short-arc constraints as a large internal window.
@@ -1500,7 +1508,7 @@ namespace CaeMesh
                         Action restore = onlySurfaceIds != null ? GmshBoundaryRows.GetFreeMeshRestore(surfaceId) : null;
                         bool laid = !GmshBoundaryRows.KeepBetterLayout(surfaceId, quads, () =>
                             GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, out _),
-                            onlySurfaceIds == null);
+                            true, onlySurfaceIds == null);
                         if (laid && restore != null) _rowRestores[surfaceId] = restore;
                         changed |= laid;
                     }
@@ -1567,18 +1575,23 @@ namespace CaeMesh
                 Gmsh.Model.GetVisibility(2, surfaceId) != 1 || GmshBoundaryRows.KeepsRule(surfaceId)) return;
             bool kept = GmshBoundaryRows.KeepBetterLayout(surfaceId, true, () =>
             {
-                Gmsh.Model.Mesh.Clear(new[] { Tuple.Create(2, surfaceId) });
-                MeshShellSurfaceFreely(surfaceId, true);
-                if (boundaryLayer == GmshBoundaryLayerEnum.None || GmshBoundaryRows.KeepsRule(surfaceId)) return true;
-                GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries);
-                try { GmshBoundaryRows.Lay(surfaceId, boundaryLayer, true, true, true, out _); }
-                finally { GmshBoundaryValences.ClearBudget(); }
-                return true;
+                try { return MeshFreelyWithRows(surfaceId, boundaryLayer); }
+                catch (Exception ex) when (!(ex is OutOfMemoryException)) { return false; }
             });
             if (kept) return;
             structuredSurfaceIds.Remove(surfaceId);
             _writeOutput?.Invoke(NameGmshEntities("Patches: Surface " + surfaceId + " is meshed free - its patches leave more " +
                                                   "irregular nodes on the elements at its edges."));
+        }
+        private bool MeshFreelyWithRows(int surfaceId, GmshBoundaryLayerEnum boundaryLayer)
+        {
+            Gmsh.Model.Mesh.Clear(new[] { Tuple.Create(2, surfaceId) });
+            MeshShellSurfaceFreely(surfaceId, true);
+            if (boundaryLayer == GmshBoundaryLayerEnum.None || GmshBoundaryRows.KeepsRule(surfaceId)) return true;
+            GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries);
+            try { GmshBoundaryRows.Lay(surfaceId, boundaryLayer, true, true, true, out _); }
+            finally { GmshBoundaryValences.ClearBudget(); }
+            return true;
         }
         private void MeshShellSurfaceFreely(int surfaceId, bool quadDominant)
         {
@@ -2216,6 +2229,14 @@ namespace CaeMesh
         private bool IsSetTransfinite(int surfaceId)
         {
             return _gmshData.TransfiniteFaceIdPattern != null && _gmshData.TransfiniteFaceIdPattern.ContainsKey(surfaceId);
+        }
+        private bool HasSameSetting(int surfaceId, int otherSurfaceId)
+        {
+            int pattern = -1;
+            int otherPattern = -1;
+            if (IsSetTransfinite(surfaceId)) pattern = _gmshData.TransfiniteFaceIdPattern[surfaceId];
+            if (IsSetTransfinite(otherSurfaceId)) otherPattern = _gmshData.TransfiniteFaceIdPattern[otherSurfaceId];
+            return IsSetFree(surfaceId) == IsSetFree(otherSurfaceId) && pattern == otherPattern;
         }
         private bool HasPyramids(int surfaceId)
         {
@@ -7554,6 +7575,7 @@ namespace CaeMesh
             foreach (var face in _gmshData.PatchFaces)
             {
                 int id = face.FaceId;
+                if (face.IsCompared) continue;
                 if (!sweptSourceIds.Contains(id) || revolvedSourceIds.Contains(id) || wallSurfaceIds.Contains(id) ||
                     _freeMeshedSurfaceIds.Contains(id) || _tetrahedralSurfaceIds.Contains(id) ||
                     surfaceIdsWithInternalCurves.Contains(id) || !surfaceIdSurface.TryGetValue(id, out surface) ||
@@ -8024,7 +8046,8 @@ namespace CaeMesh
             HashSet<int> modelSurfaceIds = new HashSet<int>(surfaceDimTags.Select(dimTag => dimTag.Item2));
             List<PatchFace> patchFaces = (_gmshData.PatchFaces ?? new PatchFace[0])
                 .Where(face => modelSurfaceIds.Contains(face.FaceId) && !otherKindFaceIds.Contains(face.FaceId) &&
-                               !surfaceIdsWithInternalCurves.Contains(face.FaceId)).ToList();
+                               !surfaceIdsWithInternalCurves.Contains(face.FaceId) &&
+                               (!face.IsCompared || quadDominant && _isOCC)).ToList();
             foreach (var face in patchFaces) face.IsLaidAsStrip = false;
             List<SubmapFace[]> partialRegions = new List<SubmapFace[]>();
             if (quadDominant && _isOCC && _gmshData.PatchRegions != null)
@@ -8274,6 +8297,11 @@ namespace CaeMesh
                 // A face whose turns were found by search takes the counts the others carry, which leave its rows no room
                 if (face.HasSearchedTurns) face.WithoutArcStrips = true;
             }
+            foreach (var face in submapped.Where(face => face.NeedsArcStrips && face.WithoutArcStrips).ToArray())
+            {
+                submapped.Remove(face);
+                WriteSubmapFreeMessage(face.FaceId, "its arc is too short for the rows along it");
+            }
             HashSet<int> trialEdgeIds = new HashSet<int>();
             // A lens face whose grid, laid on the face alone, is not kept is meshed free before it asks for any count
             string lensReason;
@@ -8439,12 +8467,20 @@ namespace CaeMesh
             Dictionary<int, int> settledCounts = null;
             MirrorCountRows settledMirrorRows = null;
             HashSet<int> settledPins = null;
+            Dictionary<PatchFace, int[][]> settledRims = null;
+            Dictionary<int, (int, int, int, int)> settledBends = null;
+            void SaveSettledLayout()
+            {
+                settledRims = patchFaces.ToDictionary(face => face, face => face.BalancedRim);
+                settledBends = new Dictionary<int, (int, int, int, int)>(_shellBends);
+            }
             bool TryPartialLayouts()
             {
                 if (partialTrials == null)
                 {
                     partialTrials = new List<List<GmshPatchRegions>>();
-                    if (partialRegions.Count == 0 || fullQuad) return false;
+                    if (partialRegions.Count == 0 || fullQuad || unbalanced.Count > 0 ||
+                        unbalancedTriples.Count > 0) return false;
                     HashSet<int> mappedFaceIds = new HashSet<int>(submapped.Concat(searchedFaces).Select(face => face.FaceId)
                         .Concat(faces.Select(face => face.FaceId)).Concat(rings.Select(face => face.FaceId))
                         .Concat(tubes.Select(face => face.FaceId)).Concat(caps.Select(face => face.FaceId))
@@ -8468,8 +8504,12 @@ namespace CaeMesh
                     settledCounts = edgeIdCount;
                     settledMirrorRows = mirrorRows;
                     settledPins = pinnedEdgeIds;
-                    pinnedEdgeIds = userPinnedEdgeIds ?? pinnedEdgeIds;
-                    heldCounts = null;
+                    // A transition strip is laid between sides held at different numbers of elements
+                    heldCounts = transitionStripFaces.SelectMany(face => face.LoopEdgeIds.SelectMany(ids => ids))
+                                                     .Distinct().Where(edgeIdCount.ContainsKey)
+                                                     .ToDictionary(id => id, id => edgeIdCount[id]);
+                    pinnedEdgeIds = new HashSet<int>((userPinnedEdgeIds ?? pinnedEdgeIds).Concat(heldCounts.Keys));
+                    SaveSettledLayout();
                     partialTrials.Add(groups);
                     if (groups.Count > 1) partialTrials.AddRange(groups.Select(group => new List<GmshPatchRegions> { group }));
                 }
@@ -8503,12 +8543,16 @@ namespace CaeMesh
                 {
                     settledCounts = edgeIdCount;
                     settledMirrorRows = mirrorRows;
+                    SaveSettledLayout();
                     if (partialTrial.Count > 1) partialTrials.Clear();
                 }
                 else
                 {
                     edgeIdCount = settledCounts;
                     mirrorRows = settledMirrorRows;
+                    foreach (var entry in settledRims) entry.Key.BalancedRim = entry.Value;
+                    _shellBends.Clear();
+                    foreach (var entry in settledBends) _shellBends.Add(entry.Key, entry.Value);
                     unbalanced.Clear();
                     unbalancedTriples.Clear();
                     foreach (GmshPatchRegions group in partialTrial)
@@ -8539,8 +8583,12 @@ namespace CaeMesh
                                                    settledCounts.TryGetValue(image, out int imageCount) &&
                                                    imageCount == entry.Value && edgeIdCount[image] != count)) return false;
                 }
-                return partialTrial.SelectMany(group => group.MappedRegions)
-                                   .All(region => IsSubmapGridKept(region, edgeIdCount, trialEdgeIds));
+                List<SubmapFace> regions = partialTrial.SelectMany(group => group.MappedRegions).ToList();
+                return regions.All(region => IsSubmapGridKept(region, edgeIdCount, trialEdgeIds)) &&
+                       submapped.Except(regions).Where(face => face.AllEdgeIds.Any(id =>
+                           settledCounts.TryGetValue(id, out int count) && edgeIdCount[id] != count)).ToList().All(face =>
+                               IsSubmapGridKept(face, edgeIdCount, trialEdgeIds) ||
+                               !IsSubmapGridKept(face, settledCounts, trialEdgeIds));
             }
             while (true)
             {
@@ -9107,6 +9155,15 @@ namespace CaeMesh
                              "its transition strip has no two opposite sides held at different numbers of elements";
                     if (reason != null) droppedStrips.Add(face, reason);
                 }
+                if (partialTrial != null)
+                {
+                    EndPartialTrial(unbalanced.Count == 0 && unbalancedTriples.Count == 0 && dropped.Count == 0 &&
+                                    droppedRings.Count == 0 && droppedTubes.Count == 0 && droppedCaps.Count == 0 &&
+                                    droppedLenses.Count == 0 && droppedPatches.Count == 0 && droppedStrips.Count == 0 &&
+                                    IsPartialTrialKept());
+                    if (TryPartialLayouts()) continue;
+                    break;
+                }
                 // A curved face whose patches are given up is laid as its transition strip in the next balance
                 PatchFace[] stripCandidates = droppedPatches.Keys.Where(face => face.IsCharted && face.StripCorners != null)
                                                                  .ToArray();
@@ -9158,15 +9215,6 @@ namespace CaeMesh
                                                                     !tubePairFaces.ContainsKey(pair) &&
                                                                     !patchPairFaces.ContainsKey(pair) &&
                                                                     !stripPairFaces.ContainsKey(pair));
-                if (partialTrial != null)
-                {
-                    EndPartialTrial(unbalanced.Count == 0 && unbalancedTriples.Count == 0 && dropped.Count == 0 &&
-                                    droppedRings.Count == 0 && droppedTubes.Count == 0 && droppedCaps.Count == 0 &&
-                                    droppedLenses.Count == 0 && droppedPatches.Count == 0 && droppedStrips.Count == 0 &&
-                                    IsPartialTrialKept());
-                    if (TryPartialLayouts()) continue;
-                    break;
-                }
                 // A submapped face left out on trial is the one meshed free when the others agree without it and none
                 // of them is given up; otherwise the next one is left out, and after the last all join again
                 if (leftOutFace != null)
@@ -9283,6 +9331,12 @@ namespace CaeMesh
                     {
                         foreach (var face in refusedStripFaces)
                         {
+                            if (face.NeedsArcStrips)
+                            {
+                                submapped.Remove(face);
+                                WriteSubmapFreeMessage(face.FaceId, "its grid with the rows along its arc is not kept");
+                                continue;
+                            }
                             face.WithoutArcStrips = true;
                             _writeOutput?.Invoke(NameGmshEntities("Submapping: Surface " + face.FaceId + " is laid without " +
                                                                   "the rows along its arc - its grid with them is not kept."));
@@ -9316,6 +9370,7 @@ namespace CaeMesh
                 }
                 // A face that cannot take the counts the rows along its arc ask for joins the next balance without them
                 List<SubmapFace> stripFaces = submapped.Where(face => dropped.ContainsKey(face) && face.HasBalancedArcStrip &&
+                                                                      !face.NeedsArcStrips &&
                                                                       face.GetIndivisibleCountReason(edgeIdCount) == null)
                                                        .ToList();
                 if (stripFaces.Count > 0)
@@ -11669,7 +11724,7 @@ namespace CaeMesh
                 {
                     if (region.BeforeRefinement != null && netgenFaceIdGmshFaceId.TryGetValue(region.FaceId, out int surface))
                         _refinedParents[surface] = region.FaceId;
-                    foreach (int id in region.VertexNodeIds) if (id < 0) vertices[id] = id;
+                    foreach (int id in region.Loops.SelectMany(loop => loop.VertexNodeIds)) if (id < 0) vertices[id] = id;
                 }
                 _gmshData.PatchRegions = RenumberSubmapFaces(_gmshData.PatchRegions, vertices, edges,
                                                              netgenFaceIdGmshFaceId);
@@ -11948,7 +12003,7 @@ namespace CaeMesh
             if (!mapped) return null;
             return new SubmapFace(surfaceId, vertexIds, edgeIds, loop.EdgeDirections, loop.VertexAnglesDeg, loop.EdgeTurns,
                                   holes, loop.IsRound, loop.HasUnequalRoundEdges)
-            { HasSearchedTurns = loop.HasSearchedTurns, Stations = loop.Stations };
+            { HasSearchedTurns = loop.HasSearchedTurns, NeedsArcStrips = loop.NeedsArcStrips, Stations = loop.Stations };
         }
         // A round hole whose edges a fragmentation split, of the pieces in the order the loop runs: every vertex of it
         // lies on the circle, at a straight angle, and pieces of unequal length each carry their own number of

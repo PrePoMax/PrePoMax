@@ -1152,8 +1152,12 @@ namespace CaeMesh
         /// </summary>
         private static int GetIdealCount(int node, RowFace face)
         {
-            double quarters = GetFanAngleDeg(node, face) / 90;
             int count = face.NodeElements[node] == null ? 0 : face.NodeElements[node].Count;
+            return GetIdealCount(GetFanAngleDeg(node, face), count);
+        }
+        private static int GetIdealCount(double angleDeg, int count)
+        {
+            double quarters = angleDeg / 90;
             if (Math.Abs(quarters - Math.Floor(quarters) - 0.5) < HalfwayTolerance &&
                 (count == Math.Max(1, (int)Math.Floor(quarters)) || count == (int)Math.Ceiling(quarters)))
                 return count;

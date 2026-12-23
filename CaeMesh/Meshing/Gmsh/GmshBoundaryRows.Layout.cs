@@ -22,6 +22,8 @@ namespace CaeMesh
         private const double LayoutCornerShare = 0.9;
         internal const double MaxLayoutRatio = 5;
         private const int MaxNumOfGridViolations = 20;
+        // Two rows turn a node of an arc in a wrong number of elements into this many irregular ones inside
+        private const int IrregularNodesPerBrokenNode = 3;
 
 
         // Methods                                                                                                      
@@ -55,16 +57,19 @@ namespace CaeMesh
         /// <summary>
         /// Lays the face once more by the given mesher and puts its mesh back unless the new one has fewer irregular nodes
         /// on the elements at its edges, no more triangles and a worst corner that is not much lower. A grid gives way only
-        /// to a mesh that keeps the rule at all edges and adds no more irregular inner nodes than it puts nodes there right.
+        /// to a mesh that adds no more irregular inner nodes than the ones it puts right at the edges are worth:
+        /// IrregularNodesPerBrokenNode for a node of an edge, one for a node beside it. A whole face, unlike a region of a
+        /// split one, must also keep the rule at all its edges then.
         /// Returns whether the face has its mesh back.
         /// </summary>
-        internal static bool KeepBetterLayout(int surfaceId, bool quads, Func<bool> mesh, bool isGrid = false)
+        internal static bool KeepBetterLayout(int surfaceId, bool quads, Func<bool> mesh, bool isGrid = false,
+                                              bool isWhole = false)
         {
             if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace face, out _)) return true;
             bool other = false;
             try
             {
-                other = mesh() && HasCleanerEdges(surfaceId, face, isGrid);
+                other = mesh() && HasCleanerEdges(surfaceId, face, isGrid) && (!isWhole || KeepsRule(surfaceId));
             }
             finally
             {
@@ -78,9 +83,9 @@ namespace CaeMesh
             GetLayoutCounts(before.Uv, before.Elements, out int brokenBefore, out int firstRowBefore, out int irregularBefore,
                             out double cornerBefore);
             GetLayoutCounts(face.Uv, face.Elements, out int broken, out int firstRow, out int irregular, out double corner);
-            int numOfRight = brokenBefore + firstRowBefore - broken - firstRow;
-            if (isGrid && (irregular - irregularBefore > numOfRight || !KeepsRule(surfaceId))) return false;
-            return numOfRight > 0 &&
+            int numOfAllowed = IrregularNodesPerBrokenNode * (brokenBefore - broken) + firstRowBefore - firstRow;
+            if (isGrid && irregular - irregularBefore > numOfAllowed) return false;
+            return broken + firstRow < brokenBefore + firstRowBefore &&
                    face.Elements.Count(element => element.Length == 3) <= before.Elements.Count(element => element.Length == 3) &&
                    corner >= GetLayoutFloor(cornerBefore);
         }
@@ -99,7 +104,7 @@ namespace CaeMesh
             double[] weights = Enumerable.Repeat(1.0, uv.Length).ToArray();
             for (int node = 0; node < numOfFixedNodes; node++)
             {
-                ideals[node] = Math.Max(1, (int)Math.Round(angles[node] / 90));
+                ideals[node] = GetIdealCount(angles[node], valences[node]);
                 weights[node] = BoundaryWeight;
             }
             foreach (int[] element in elements.Where(element => element.Any(node => node < numOfFixedNodes)))
@@ -126,7 +131,7 @@ namespace CaeMesh
                                             out int irregular, out double corner)
         {
             GetValences(uv, elements, out int[] valences, out double[] angles, out HashSet<int> rim, out corner);
-            broken = rim.Count(node => valences[node] != Math.Max(1, (int)Math.Round(angles[node] / 90)));
+            broken = rim.Count(node => valences[node] != GetIdealCount(angles[node], valences[node]));
             HashSet<int> row = new HashSet<int>(elements.Where(element => element.Any(rim.Contains))
                                                         .SelectMany(element => element).Where(node => !rim.Contains(node)));
             firstRow = row.Count(node => valences[node] != 4);

@@ -250,10 +250,11 @@ namespace CaeMesh
         /// <summary>
         /// Gives the plane surfaces that are mirror images of each other but not meshed so the mesh of the best of them
         /// (GmshBoundaryRows.GetLayoutRank): rows at the edges and layouts of a part of a face are found for each surface
-        /// alone. One that is its own image gets the better of its halves on both sides. Returns the surfaces that have the
-        /// mesh of another one now, with that one.
+        /// alone. One that is its own image gets the better of its halves on both sides. Two that the user set differently
+        /// (haveSameSetting) stay as they are. Returns the surfaces that have the mesh of another one now, with that one.
         /// </summary>
-        public static Dictionary<int, int> CopyMeshes(List<GmshMirrorPlane> planes, bool quads)
+        public static Dictionary<int, int> CopyMeshes(List<GmshMirrorPlane> planes, Func<int, int, bool> haveSameSetting,
+                                                      bool quads)
         {
             List<HashSet<int>> mirrored = planes.Select(plane => new HashSet<int>(Place(plane))).ToList();
             for (int p = 0; p < planes.Count; p++)
@@ -276,7 +277,8 @@ namespace CaeMesh
                 {
                     for (int p = 0; p < planes.Count; p++)
                     {
-                        if (!planes[p].SurfaceIdImageId.TryGetValue(images[i], out int imageId) || imageId == images[i]) continue;
+                        if (!planes[p].SurfaceIdImageId.TryGetValue(images[i], out int imageId) || imageId == images[i] ||
+                            !haveSameSetting(images[i], imageId)) continue;
                         copy |= !mirrored[p].Contains(images[i]);
                         if (visited.Add(imageId)) images.Add(imageId);
                     }
@@ -292,6 +294,7 @@ namespace CaeMesh
                     foreach (GmshMirrorPlane plane in planes)
                     {
                         if (!plane.SurfaceIdImageId.TryGetValue(sources[i], out int imageId) || sources.Contains(imageId) ||
+                            !haveSameSetting(sources[i], imageId) ||
                             !GetEdgeNodeImages(plane, out Dictionary<long, long> nodeImage, out _, out _, out _) ||
                             !GmshBoundaryRows.CopyMirrored(plane, sources[i], imageId, nodeImage, quads)) continue;
                         sources.Add(imageId);

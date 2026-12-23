@@ -5795,7 +5795,7 @@ namespace CaeMesh
             return new SubmapFace(faceId, loop.VertexNodeIds.ToArray(), edgeIds, loop.EdgeDirections.ToArray(),
                                   loop.VertexAnglesDeg.ToArray(), loop.EdgeTurns == null ? null : loop.EdgeTurns.ToArray(),
                                   holes, loop.IsRound, loop.HasUnequalRoundEdges)
-            { HasSearchedTurns = loop.HasSearchedTurns };
+            { HasSearchedTurns = loop.HasSearchedTurns, NeedsArcStrips = loop.NeedsArcStrips };
         }
         /// <summary>
         /// The ring faces with gmsh topology ids, other than the structured faces already found: of the shells, or, where

@@ -246,7 +246,9 @@ namespace CaeMesh
             {
                 SubmapFace submapFace = DetectFaceByAngles(mesh, vis, faceId, transfiniteAngleDeg, edgeIdVertexIds, true);
                 if (submapFace == null || submapFace.GetArcStrips().Count == 0) continue;
-                if (IsGridEven(mesh, vis, submapFace, MaxStripSizeRatio)) submapFaces.Add(submapFace);
+                if (!IsGridEven(mesh, vis, submapFace, MaxStripSizeRatio)) continue;
+                submapFace.NeedsArcStrips = true;
+                submapFaces.Add(submapFace);
             }
             return submapFaces.ToArray();
         }
