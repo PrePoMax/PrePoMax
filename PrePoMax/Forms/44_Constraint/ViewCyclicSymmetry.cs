@@ -271,6 +271,12 @@ namespace PrePoMax
                        IsSelectionEmpty(_cyclicSymmetry.RegionType, _cyclicSymmetry.CreationIds);
             else return base.IsPropertyValueMissing(propertyName);
         }
+        public override bool IsPropertyValueSelection(string propertyName)
+        {
+            if (propertyName == nameof(AffectedRegionType))
+                return _cyclicSymmetry.NumberOfGraphSectors > 1 && _cyclicSymmetry.RegionType == RegionTypeEnum.Selection;
+            else return base.IsPropertyValueSelection(propertyName);
+        }
         public IContainsPropertyEquations GetPropertyEquationsOwner()
         {
             return _cyclicSymmetry;

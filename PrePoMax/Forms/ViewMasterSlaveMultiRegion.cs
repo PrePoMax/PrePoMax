@@ -19,7 +19,8 @@ using DynamicTypeDescriptor;
 namespace PrePoMax
 {
     [PmxType(10520)]
-    public class ViewMasterSlaveMultiRegion : UserControls.IMissingPropertyValues
+    public class ViewMasterSlaveMultiRegion : UserControls.IMissingPropertyValues,
+                                              UserControls.IMultiSelectionPropertyValues
     {
         // Variables                                                                                                                
         [PmxKey(0)] private IMasterSlaveMultiRegion _region;
@@ -218,6 +219,19 @@ namespace PrePoMax
             else if (propertyName == nameof(SlaveRegionType))
                 return IsSelectionEmpty(_region.SlaveRegionType, _region.SlaveCreationIds);
             else return false;
+        }
+        public virtual bool IsPropertyValueSelection(string propertyName)
+        {
+            if (_region == null || !AreBothRegionsSelectable()) return false;
+            else if (propertyName == nameof(MasterRegionType)) return _region.MasterRegionType == RegionTypeEnum.Selection;
+            else if (propertyName == nameof(SlaveRegionType)) return _region.SlaveRegionType == RegionTypeEnum.Selection;
+            else return false;
+        }
+        private bool AreBothRegionsSelectable()
+        {
+            return _masterRegionTypePropertyNamePairs != null && _slaveRegionTypePropertyNamePairs != null &&
+                   _masterRegionTypePropertyNamePairs.ContainsKey(RegionTypeEnum.Selection) &&
+                   _slaveRegionTypePropertyNamePairs.ContainsKey(RegionTypeEnum.Selection);
         }
         protected static bool IsSelectionEmpty(RegionTypeEnum regionType, int[] creationIds)
         {

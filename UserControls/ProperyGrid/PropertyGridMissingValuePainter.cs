@@ -19,12 +19,14 @@ using System.Windows.Forms;
 namespace UserControls
 {
     // The property grid cannot color the text of a single row. The grid view is painted into a bitmap, the text of the
-    // missing values is recolored there and the bitmap is then copied to the screen, so the uncolored text is never
-    // shown. The grid view and its row geometry are internal and are reached by reflection
+    // missing values and of the selected row of a multi selection is recolored there and the bitmap is then copied to
+    // the screen, so the uncolored text is never shown. The grid view and its row geometry are internal and are
+    // reached by reflection
     public class PropertyGridMissingValuePainter : NativeWindow
     {
         // Variables
         public static readonly Color MissingValueColor = Color.Red;
+        public static readonly Color ActiveSelectionColor = SystemColors.Highlight;
         private const int WM_PAINT = 0x000F;
         private const int RowValueRectangle = 2;
         private static readonly FieldInfo _gridViewField =
@@ -96,23 +98,22 @@ namespace UserControls
                 return;
             }
             //
-            IMissingPropertyValues missingPropertyValues = _propertyGrid.SelectedObject as IMissingPropertyValues;
             bool painted = false;
             try
             {
-                if (m.WParam == IntPtr.Zero && GetMissingValueRectangles(missingPropertyValues).Count > 0)
-                    painted = PaintWithMissingValues(ref m, missingPropertyValues);
+                if (m.WParam == IntPtr.Zero && GetColoredValueRectangles().Count > 0)
+                    painted = PaintWithColoredValues(ref m);
             }
             catch { }
             if (!painted) base.WndProc(ref m);
             //
-            try { SetEditBoxColor(missingPropertyValues); }
+            try { SetEditBoxColor(); }
             catch { }
         }
 
 
         // Methods
-        private bool PaintWithMissingValues(ref Message m, IMissingPropertyValues missingPropertyValues)
+        private bool PaintWithColoredValues(ref Message m)
         {
             Rectangle clientRectangle = _gridView.ClientRectangle;
             if (clientRectangle.Width <= 0 || clientRectangle.Height <= 0) return false;
@@ -139,8 +140,8 @@ namespace UserControls
                         }
                     }
                     //
-                    foreach (Rectangle rectangle in GetMissingValueRectangles(missingPropertyValues))
-                        RecolorText(bitmap, rectangle);
+                    foreach (KeyValuePair<Rectangle, Color> entry in GetColoredValueRectangles())
+                        RecolorText(bitmap, entry.Key, entry.Value);
                     //
                     using (Graphics screenGraphics = Graphics.FromHdc(screenHdc))
                     {
@@ -156,23 +157,25 @@ namespace UserControls
             }
             return true;
         }
-        private List<Rectangle> GetMissingValueRectangles(IMissingPropertyValues missingPropertyValues)
+        private Dictionary<Rectangle, Color> GetColoredValueRectangles()
         {
-            List<Rectangle> rectangles = new List<Rectangle>();
-            if (missingPropertyValues == null) return rectangles;
+            Dictionary<Rectangle, Color> rectangles = new Dictionary<Rectangle, Color>();
+            if (!(_propertyGrid.SelectedObject is IMissingPropertyValues) &&
+                !(_propertyGrid.SelectedObject is IMultiSelectionPropertyValues)) return rectangles;
             //
             int visibleRows = (int)_visibleRows.GetValue(_gridView);
             for (int row = 0; row <= visibleRows; row++)
             {
                 GridItem gridItem = _getGridEntryFromRow.Invoke(_gridView, new object[] { row }) as GridItem;
-                if (IsValueMissing(missingPropertyValues, gridItem))
-                    rectangles.Add((Rectangle)_getRectangle.Invoke(_gridView, new object[] { row, RowValueRectangle }));
+                Color color = GetValueColor(gridItem);
+                if (color != _gridView.ForeColor)
+                    rectangles[(Rectangle)_getRectangle.Invoke(_gridView, new object[] { row, RowValueRectangle })] = color;
             }
             return rectangles;
         }
         // The text is antialiased against the view back color, so each color channel tells how much of the pixel the
-        // text covers. Blending the missing value color by the same amount keeps the glyphs and their position
-        private void RecolorText(Bitmap bitmap, Rectangle valueRectangle)
+        // text covers. Blending the given color by the same amount keeps the glyphs and their position
+        private void RecolorText(Bitmap bitmap, Rectangle valueRectangle, Color color)
         {
             Rectangle rectangle = Rectangle.Intersect(Rectangle.Inflate(valueRectangle, -1, -1),
                                                       new Rectangle(Point.Empty, bitmap.Size));
@@ -182,7 +185,7 @@ namespace UserControls
             Color foreColor = _gridView.ForeColor;
             byte[] back = { backColor.B, backColor.G, backColor.R };
             byte[] fore = { foreColor.B, foreColor.G, foreColor.R };
-            byte[] target = { MissingValueColor.B, MissingValueColor.G, MissingValueColor.R };
+            byte[] target = { color.B, color.G, color.R };
             //
             BitmapData data = bitmap.LockBits(rectangle, ImageLockMode.ReadWrite, PixelFormat.Format32bppRgb);
             try
@@ -213,21 +216,27 @@ namespace UserControls
                 bitmap.UnlockBits(data);
             }
         }
-        private void SetEditBoxColor(IMissingPropertyValues missingPropertyValues)
+        private void SetEditBoxColor()
         {
-            Color foreColor = IsValueMissing(missingPropertyValues, _propertyGrid.SelectedGridItem) ?
-                              MissingValueColor : _gridView.ForeColor;
+            Color foreColor = GetValueColor(_propertyGrid.SelectedGridItem);
             //
             foreach (Control control in _gridView.Controls)
             {
                 if (control is TextBox textBox && textBox.ForeColor != foreColor) textBox.ForeColor = foreColor;
             }
         }
-        private static bool IsValueMissing(IMissingPropertyValues missingPropertyValues, GridItem gridItem)
+        private Color GetValueColor(GridItem gridItem)
         {
-            return missingPropertyValues != null && gridItem != null &&
-                   gridItem.GridItemType == GridItemType.Property && gridItem.PropertyDescriptor != null &&
-                   missingPropertyValues.IsPropertyValueMissing(gridItem.PropertyDescriptor.Name);
+            if (gridItem == null || gridItem.GridItemType != GridItemType.Property || gridItem.PropertyDescriptor == null)
+                return _gridView.ForeColor;
+            //
+            string propertyName = gridItem.PropertyDescriptor.Name;
+            if (gridItem == _propertyGrid.SelectedGridItem &&
+                _propertyGrid.SelectedObject is IMultiSelectionPropertyValues multiSelectionPropertyValues &&
+                multiSelectionPropertyValues.IsPropertyValueSelection(propertyName)) return ActiveSelectionColor;
+            else if (_propertyGrid.SelectedObject is IMissingPropertyValues missingPropertyValues &&
+                     missingPropertyValues.IsPropertyValueMissing(propertyName)) return MissingValueColor;
+            else return _gridView.ForeColor;
         }
     }
 }
