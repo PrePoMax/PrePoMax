@@ -57,6 +57,12 @@
 #well, where every mesh part must fill its own cell, and then at either order again with a boundary condition on a
 #face of the plate.
 #
+#sweep_notched_block.brep is a block with a notch cut into one of its top edges and a cube filling the notch. From the
+#bottom of the block the walls lead over its top onto the end of the notch, a target of the very shape of the source,
+#but the structured mesh of the top would have to turn round the corners of the notch and folds there. The automatic
+#sweep took that way and left 272 inverted hexahedra; it sweeps the cube and leaves the block to tetrahedra, with the
+#fold named as the reason.
+#
 #At the second order with the midside nodes on the geometry, gmsh places the midside node of an edge on a surface
 #by the parametric coordinates of the edge's end nodes. sweep_frustum.brep and sweep_split_target.brep are swept so,
 #and every midside node must lie within a quarter of its edge length of the edge's midpoint. The target nodes took
@@ -345,14 +351,19 @@ def element_kinds(part):
     return kinds
 
 
-def structured_tetrahedral_faces(part_name):
-    """The structured and all four-sided faces that bound only the cells left to tetrahedra, as the last meshing
-    of the part wrote them to the output window, or None when it wrote no such line."""
+def output_of_last_meshing(part_name):
+    """The lines the last meshing of the part wrote to the output window."""
     form = [form for form in Application.OpenForms if form.GetType().Name == "FrmMain"][0]
     lines = list(form.GetType().GetField("_outputLines", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form))
     starts = [i for i, line in enumerate(lines) if line.rstrip().endswith("Create mesh: " + part_name)]
     check(len(starts) > 0, "the output window does not show the meshing of " + part_name)
-    for line in lines[starts[-1]:]:
+    return lines[starts[-1]:]
+
+
+def structured_tetrahedral_faces(part_name):
+    """The structured and all four-sided faces that bound only the cells left to tetrahedra, as the last meshing
+    of the part wrote them to the output window, or None when it wrote no such line."""
+    for line in output_of_last_meshing(part_name):
         match = re.search(r"Sweep: (\d+) of the (\d+) four-sided surface/s that bound only the cells left to "
                           r"tetrahedra", line)
         if match: return int(match.group(1)), int(match.group(2))
@@ -403,6 +414,27 @@ def test_plate_imprinted_on_both_sides():
         check(items[SWEEP_NAME].valid, "the automatic sweep of " + file_name + " is not valid")
         mesh_with_tetrahedral_cells(solids, compound, 1, "the automatic sweep of " + file_name, 4)
         items.remove([SWEEP_NAME])
+
+
+def test_notched_block():
+    # The part selection of the sweep item and the automatic meshing without any item take the same way
+    items = pmx.model.mesh.setup_items
+    solids, compound = import_geometry("sweep_notched_block.brep")
+    check(compound is not None and len(solids) == 2, "the block and the cube in its notch must import as a compound of 2")
+    block = [solid for solid in solids if solid.get_face_data().count == 10][0]
+    for with_item in (False, True):
+        what = "the automatic sweep of the notched block " + ("by an item" if with_item else "without an item")
+        if with_item:
+            items.add_sweep_mesh(SWEEP_NAME, pmx.create.selection_by_ids('geometry', 'parts', 'parts', [compound.id]))
+        mesh_with_tetrahedral_cells(solids, compound, 1, what)
+        for part in [part for part in pmx.model.parts if part.name in [solid.name for solid in solids]]:
+            check(("tetrahedron" in element_kinds(part)) == (part.name == block.name),
+                  what + " must sweep the cube and leave the block to tetrahedra")
+            inverted = len(list(part.get_inverted_element_ids()))
+            check(inverted == 0, "%s left %d inverted elements in %s" % (what, inverted, part.name))
+        reason = [line for line in output_of_last_meshing(compound.name) if block.name + " is meshed by tetrahedra" in line]
+        check(len(reason) == 1 and "would fold" in reason[0], what + " does not name the fold: " + str(reason))
+    items.remove([SWEEP_NAME])
 
 
 def check_cell_volumes(solids, what):
@@ -845,6 +877,7 @@ def main():
     test_perpendicular_bores()
     test_two_parts_apart()
     test_plate_imprinted_on_both_sides()
+    test_notched_block()
     test_cells_at_either_order()
     test_midside_nodes_on_geometry()
     test_spline_edges_and_round_post()
