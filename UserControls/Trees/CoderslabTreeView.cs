@@ -207,8 +207,9 @@ namespace UserControls
                     //
                     base.WndProc(ref m);
                     //
-                    // The drop indicator is painted over the tree, so it is restored after every repaint.
-                    if (m.Msg == WM_PAINT && _lineToChildrenImageKey != null) DrawLinesToChildren();
+                    // The dotted lines and the drop indicator are painted over the tree after every repaint.
+                    if ((m.Msg == WM_PAINT || m.Msg == WM_PRINTCLIENT) && _dottedLineImageKey != null)
+                        DrawDottedLines(m.WParam);
                     if (m.Msg == WM_PAINT && _dropInsertionLineNode != null) DrawDropInsertionLine();
                     if (m.Msg == 277 || m.Msg == 276) OnAfterScroll();
                     if (m.Msg == WM_REFLECT_NOTIFY || TreeViewLabelEditHooks.Pending) TreeViewLabelEditHooks.Update(this);
@@ -231,24 +232,34 @@ namespace UserControls
                 GetScrollPos((int)this.Handle, ScrollBarHorizontal),
                 GetScrollPos((int)this.Handle, ScrollBarVertical));
         }
-        // Line to children
-        private string _lineToChildrenImageKey;
-        public string LineToChildrenImageKey
+        // Dotted lines
+        private string _dottedLineImageKey;
+        private string _dottedLineToChildrenImageKey;
+        /// <summary>
+        /// Sets the image keys of the nodes without an icon. The tree continues its dotted line over the empty image
+        /// of such a node and, for the second key, down to the children of an expanded node.
+        /// </summary>
+        public void SetDottedLineImageKeys(string dottedLineImageKey, string dottedLineToChildrenImageKey)
         {
-            get { return _lineToChildrenImageKey; }
-            set { _lineToChildrenImageKey = value; Invalidate(); }
+            _dottedLineImageKey = dottedLineImageKey;
+            _dottedLineToChildrenImageKey = dottedLineToChildrenImageKey;
+            Invalidate();
         }
-        private void DrawLinesToChildren()
+        public static Bitmap GetEmptyImage(Size size)
+        {
+            return new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        }
+        private void DrawDottedLines(IntPtr hdc)
         {
             if (ImageList == null) return;
             //
-            int imageSize = ImageList.ImageSize.Height;
+            int imageSize = ImageList.ImageSize.Width;
             int indent = Indent;
             int column = indent - indent / 2 - 2;
             int clientHeight = ClientSize.Height;
             //
-            using (Graphics graphics = CreateGraphics())
-            using (SolidBrush brush = new SolidBrush(Color.FromArgb(102, 102, 102)))
+            using (Graphics graphics = hdc == IntPtr.Zero ? CreateGraphics() : Graphics.FromHdc(hdc))
+            using (SolidBrush brush = new SolidBrush(SystemColors.GrayText))
             {
                 TreeNode node = TopNode;
                 while (node != null)
@@ -256,13 +267,20 @@ namespace UserControls
                     Rectangle bounds = node.Bounds;
                     if (bounds.Top >= clientHeight) break;
                     //
-                    if (node.IsExpanded && node.Nodes.Count > 0 && node.ImageKey == _lineToChildrenImageKey)
+                    string imageKey = node.IsSelected ? node.SelectedImageKey : node.ImageKey;
+                    if (imageKey == _dottedLineImageKey || imageKey == _dottedLineToChildrenImageKey)
                     {
-                        int x = bounds.Left - 3 - imageSize + column;
-                        int imageBottom = bounds.Top + (bounds.Height - imageSize) / 2 + imageSize;
-                        for (int y = imageBottom; y < bounds.Bottom; y++)
+                        int imageLeft = bounds.Left - 3 - imageSize;
+                        int lineX = imageLeft + column;
+                        int lineY = bounds.Top + (bounds.Height / 2 + 1) / 2 * 2;
+                        //
+                        for (int x = imageLeft; x < imageLeft + imageSize; x++)
                         {
-                            if ((y - bounds.Top) % 2 == 0) graphics.FillRectangle(brush, x, y, 1, 1);
+                            if ((x - lineX + indent) % 2 == 0) graphics.FillRectangle(brush, x, lineY, 1, 1);
+                        }
+                        if (imageKey == _dottedLineToChildrenImageKey)
+                        {
+                            for (int y = lineY + 2; y < bounds.Bottom; y += 2) graphics.FillRectangle(brush, lineX, y, 1, 1);
                         }
                     }
                     node = node.NextVisibleNode;
@@ -271,6 +289,7 @@ namespace UserControls
         }
         // Drag and drop indicator
         private const int WM_PAINT = 0x000F;
+        private const int WM_PRINTCLIENT = 0x0318;
         private const int WM_REFLECT_NOTIFY = 0x204E;
         private const int _dropInsertionLineHalfHeight = 6;
         private TreeNode _dragOverNode;

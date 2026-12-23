@@ -665,11 +665,12 @@ namespace PrePoMax.Forms
             keywordImageList.ColorDepth = ColorDepth.Depth32Bit;
             keywordImageList.ImageSize = new Size(LogicalToDeviceUnits(16), LogicalToDeviceUnits(16));
             keywordImageList.TransparentColor = Color.Transparent;
-            keywordImageList.Images.Add(DotsImageKey, Properties.Resources.Dots);
-            keywordImageList.Images.Add(DotsTransparentImageKey, Properties.Resources.Dots_t);
+            keywordImageList.Images.Add(DotsImageKey, CodersLabTreeView.GetEmptyImage(keywordImageList.ImageSize));
+            keywordImageList.Images.Add(DotsTransparentImageKey, CodersLabTreeView.GetEmptyImage(keywordImageList.ImageSize));
             keywordImageList.Images.Add(AddedKeywordImageKey, Properties.Resources.Keyword_added);
             keywordImageList.Images.Add(ModifiedKeywordImageKey, Properties.Resources.Keyword_modified);
             cltvKeywordsTree.ImageList = keywordImageList;
+            cltvKeywordsTree.SetDottedLineImageKeys(DotsImageKey, DotsTransparentImageKey);
         }
         private void UpdateKeywordDataInTree()
         {

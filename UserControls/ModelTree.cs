@@ -141,6 +141,8 @@ namespace UserControls
         private ViewType _batchedAddedNodeView;
         private bool _doubleClick;
         private const int WM_MOUSEMOVE = 0x0200;
+        private const string DottedLineImageKey = "Dots.ico";
+        private const string DottedLineToChildrenImageKey = "Dots_t.ico";
         private bool _disableMouse;
         private bool _disableSelectionsChanged;
         private Dictionary<CodersLabTreeView, bool[]> _prevStates;
@@ -404,6 +406,17 @@ namespace UserControls
 
 
         // Constructors                                                                                                             
+        private void SetDottedLineIcons()
+        {
+            string[] imageKeys = new string[] { DottedLineImageKey, DottedLineToChildrenImageKey };
+            foreach (string imageKey in imageKeys)
+            {
+                ilIcons.Images[ilIcons.Images.IndexOfKey(imageKey)] = CodersLabTreeView.GetEmptyImage(ilIcons.ImageSize);
+            }
+            cltvGeometry.SetDottedLineImageKeys(DottedLineImageKey, DottedLineToChildrenImageKey);
+            cltvModel.SetDottedLineImageKeys(DottedLineImageKey, DottedLineToChildrenImageKey);
+            cltvResults.SetDottedLineImageKeys(DottedLineImageKey, DottedLineToChildrenImageKey);
+        }
         private void ScaleSearchBoxes()
         {
             float factor = DeviceDpi / 96F;
@@ -443,9 +456,9 @@ namespace UserControls
                     images[i] = new Bitmap(_iconImages[i]);
                     continue;
                 }
-                if (_iconKeys[i] == "Dots.ico" || _iconKeys[i] == "Dots_t.ico")
+                if (_iconKeys[i] == DottedLineImageKey || _iconKeys[i] == DottedLineToChildrenImageKey)
                 {
-                    images[i] = GetDottedLineIcon(size, _iconKeys[i] == "Dots_t.ico");
+                    images[i] = CodersLabTreeView.GetEmptyImage(new Size(size, size));
                     continue;
                 }
                 //
@@ -463,26 +476,6 @@ namespace UserControls
             ilIcons.ColorDepth = ColorDepth.Depth32Bit;
             ilIcons.ImageSize = new Size(size, size);
             for (int i = 0; i < images.Length; i++) ilIcons.Images.Add(_iconKeys[i], images[i]);
-            //
-            string lineToChildrenImageKey = size == _iconImages[0].Width ? null : "Dots_t.ico";
-            cltvGeometry.LineToChildrenImageKey = lineToChildrenImageKey;
-            cltvModel.LineToChildrenImageKey = lineToChildrenImageKey;
-            cltvResults.LineToChildrenImageKey = lineToChildrenImageKey;
-        }
-        private static Bitmap GetDottedLineIcon(int size, bool lineToChildren)
-        {
-            Color color = Color.FromArgb(102, 102, 102);
-            int row = size / 2;
-            int indent = size + 3;
-            int column = indent - indent / 2 - 2;
-            Bitmap image = new Bitmap(size, size);
-            //
-            for (int x = 1; x < size; x += 2) image.SetPixel(x, row, color);
-            if (lineToChildren)
-            {
-                for (int y = row + 2; y < size; y += 2) image.SetPixel(column, y, color);
-            }
-            return image;
         }
         protected override void OnDpiChangedAfterParent(EventArgs e)
         {
@@ -505,6 +498,7 @@ namespace UserControls
         public ModelTree()
         {
             InitializeComponent();
+            SetDottedLineIcons();
             _startDpi = DeviceDpi;
             _startFontSize = cltvModel.Font.SizeInPoints;
             ScaleSearchBoxes();
@@ -5105,10 +5099,10 @@ namespace UserControls
         // Node status                                                                                                              
         private void SetAllNodesStatusIcons(TreeNode node)
         {
-            if (node.ImageKey == "Dots.ico" || node.ImageKey == "Dots_t.ico")
+            if (node.ImageKey == DottedLineImageKey || node.ImageKey == DottedLineToChildrenImageKey)
             {
-                if (node.Nodes.Count == 0 || !node.IsExpanded) SetNodeImage(node, "Dots.ico");
-                else SetNodeImage(node, "Dots_t.ico");
+                if (node.Nodes.Count == 0 || !node.IsExpanded) SetNodeImage(node, DottedLineImageKey);
+                else SetNodeImage(node, DottedLineToChildrenImageKey);
             }
 
             foreach (TreeNode child in node.Nodes)
@@ -5202,8 +5196,8 @@ namespace UserControls
                             }
                             else
                             {
-                                if (node.Nodes.Count == 0 || !node.IsExpanded) SetNodeImage(node, "Dots.ico");
-                                else SetNodeImage(node, "Dots_t.ico");
+                                if (node.Nodes.Count == 0 || !node.IsExpanded) SetNodeImage(node, DottedLineImageKey);
+                                else SetNodeImage(node, DottedLineToChildrenImageKey);
                             }
                             //
                             if (item is GeometryPart gp)
@@ -5342,14 +5336,14 @@ namespace UserControls
                 }
                 node.Name = node.Text;
                 node.Tag = new Field(fieldNames[i]);
-                SetNodeImage(node, "Dots.ico");
+                SetNodeImage(node, DottedLineImageKey);
                 //
                 for (int j = 0; j < components[i].Length; j++)
                 {
                     child = node.Nodes.Add(components[i][j]);
                     child.Name = child.Text;
                     child.Tag = new FieldData(child.Name);
-                    SetNodeImage(child, "Dots.ico");
+                    SetNodeImage(child, DottedLineImageKey);
                 }
                 //
                 if (i <= 1) node.Expand();
@@ -5423,21 +5417,21 @@ namespace UserControls
                 }
                 node1.Name = node1.Text;
                 node1.Tag = historyResultSets[i];
-                SetNodeImage(node1, "Dots.ico");
+                SetNodeImage(node1, DottedLineImageKey);
                 //
                 foreach (var fieldEntry in historyResultSets[i].Fields)
                 {
                     node2 = node1.Nodes.Add(fieldEntry.Key);
                     node2.Name = node2.Text;
                     node2.Tag = fieldEntry.Value;
-                    SetNodeImage(node2, "Dots.ico");
+                    SetNodeImage(node2, DottedLineImageKey);
                     //
                     foreach (var componentEntry in fieldEntry.Value.Components)
                     {
                         node3 = node2.Nodes.Add(componentEntry.Key);
                         node3.Name = node3.Text;
                         node3.Tag = new HistoryResultData(historyResultSets[i].Name, fieldEntry.Key, componentEntry.Key); // to view
-                        SetNodeImage(node3, "Dots.ico");
+                        SetNodeImage(node3, DottedLineImageKey);
                     }
                     if (_resultHistoryOutputs.Nodes.Count <= 1 && node2.Nodes.Count > 0) node2.Expand();
                 }
