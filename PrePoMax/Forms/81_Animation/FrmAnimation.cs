@@ -116,8 +116,8 @@ namespace PrePoMax.Forms
             else
             {
                 btnMoreLess.Text = "More";
-                size = new Size((int)Math.Round(320 * CurrentAutoScaleDimensions.Width / 7F),
-                                (int)Math.Round(118 * CurrentAutoScaleDimensions.Height / 15F));
+                size = new Size(_expandedSize.Width,
+                                Height - ClientSize.Height + (int)Math.Round(79 * CurrentAutoScaleDimensions.Height / 15F));
             }
 
             this.MaximumSize = size;
