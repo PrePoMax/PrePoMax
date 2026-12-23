@@ -3630,8 +3630,15 @@ namespace PrePoMax
             }
             return _advisorPanel;
         }
+        // The framework scales a container that gets another parent by the factor the form read last, which is the
+        // one from before the form was scaled. Reading the factor stores the present one
+        private void RefreshAutoScaleFactor()
+        {
+            SizeF autoScaleFactor = AutoScaleFactor;
+        }
         private void ShowSidePanel(SidePanel sidePanel, double relativeSize, int min, int max, bool fixPanelWith)
         {
+            RefreshAutoScaleFactor();
             // Reset
             if (sidePanel != null) HideSidePanel();
             // Set
@@ -3673,6 +3680,8 @@ namespace PrePoMax
         {
             bool wasVisible = _visibleSidePanel != null;
             if (!wasVisible && _sidePanelHost == null) return;
+            //
+            RefreshAutoScaleFactor();
             // Save state
             StoreVisibleSidePanelWidthRatio();
             // Detach controls before disposing only the temporary host
