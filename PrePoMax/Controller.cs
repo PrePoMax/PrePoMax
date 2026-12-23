@@ -38616,9 +38616,9 @@ namespace PrePoMax
             {
                 if (entry.Value is ResultPart)
                 {
-                    // Get visualization nodes and renumbered elements - to scale min nad max nodes coor
+                    // The actor already owns its geometry. Only refresh values in display node order.
                     PartExchangeData actorResultData =
-                        _allResults.CurrentResult.GetVisualizationNodesCellsAndValues(entry.Value, _currentFieldData);
+                        _allResults.CurrentResult.GetVisualizationValues(entry.Value, _currentFieldData);
                     // The volume grid values are fetched when the grid is next built
                     _form.UpdateActorSurfaceScalarField(entry.Key, actorResultData.Nodes.Values, actorResultData.ExtremeNodes,
                                                         actorResultData.Nodes.ResultField, false);

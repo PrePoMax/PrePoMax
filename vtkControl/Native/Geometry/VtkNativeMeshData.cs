@@ -8,7 +8,6 @@
 // Contributors:
 
 using System;
-using System.Collections.Generic;
 using CaeGlobals;
 
 namespace vtkControl.Native
@@ -57,7 +56,7 @@ namespace vtkControl.Native
             double[] coordinates;
             if (data.Nodes.Coor != null)
             {
-                coordinates = new double[3 * data.Nodes.Coor.Length];
+                coordinates = GC.AllocateUninitializedArray<double>(checked(3 * data.Nodes.Coor.Length));
                 for (int i = 0; i < data.Nodes.Coor.Length; i++)
                 {
                     coordinates[3 * i] = data.Nodes.Coor[i][0];
@@ -67,26 +66,29 @@ namespace vtkControl.Native
             }
             else if (data.Nodes.FlatCoor != null)
             {
-                coordinates = new double[data.Nodes.FlatCoor.Length];
+                coordinates = GC.AllocateUninitializedArray<double>(data.Nodes.FlatCoor.Length);
                 for (int i = 0; i < coordinates.Length; i++) coordinates[i] = data.Nodes.FlatCoor[i];
             }
-            else coordinates = new double[0];
+            else coordinates = Array.Empty<double>();
             //
-            int[][] cellNodeIds = data.Cells.CellNodeIds ?? new int[0][];
+            int[][] cellNodeIds = data.Cells.CellNodeIds ?? Array.Empty<int[]>();
             int length = 0;
-            for (int i = 0; i < cellNodeIds.Length; i++) length += cellNodeIds[i].Length + 1;
-            List<int> cells = new List<int>(length);
+            for (int i = 0; i < cellNodeIds.Length; i++) length = checked(length + cellNodeIds[i].Length + 1);
+            int[] cells = GC.AllocateUninitializedArray<int>(length);
+            int offset = 0;
             byte[] cellTypes = new byte[cellNodeIds.Length];
             for (int i = 0; i < cellNodeIds.Length; i++)
             {
-                cells.Add(cellNodeIds[i].Length);
-                cells.AddRange(cellNodeIds[i]);
+                int[] cell = cellNodeIds[i];
+                cells[offset++] = cell.Length;
+                cell.AsSpan().CopyTo(cells.AsSpan(offset));
+                offset += cell.Length;
                 cellTypes[i] = (byte)data.Cells.Types[i];
             }
             //
             int[] pointIds = data.Nodes.Ids != null && data.Nodes.Ids.Length == coordinates.Length / 3 ? data.Nodes.Ids : null;
             int[] cellIds = data.Cells.Ids != null && data.Cells.Ids.Length == cellTypes.Length ? data.Cells.Ids : null;
-            return new VtkNativeMeshData(coordinates, cells.ToArray(), cellTypes, pointIds, cellIds);
+            return new VtkNativeMeshData(coordinates, cells, cellTypes, pointIds, cellIds);
         }
 
 

@@ -7113,6 +7113,18 @@ namespace CaeResults
             PartExchangeData pData = new PartExchangeData();
             _mesh.GetVisualizationNodesAndCells(part, out pData.Nodes.Ids, out pData.Nodes.Coor, out pData.Cells.Ids,
                                                 out pData.Cells.CellNodeIds, out pData.Cells.Types);
+            SetVisualizationValues(part, fData, pData);
+            return pData;
+        }
+        public PartExchangeData GetVisualizationValues(BasePart part, FieldData fData)
+        {
+            PartExchangeData pData = new PartExchangeData();
+            pData.Nodes.Ids = _mesh.GetVisualizationNodeIds(part);
+            SetVisualizationValues(part, fData, pData);
+            return pData;
+        }
+        private void SetVisualizationValues(BasePart part, FieldData fData, PartExchangeData pData)
+        {
             if (!fData.Valid) pData.Nodes.Values = null;
             else
             {
@@ -7120,7 +7132,6 @@ namespace CaeResults
                 pData.Nodes.ResultField = GetResultFieldExchangeData(fData, pData.Nodes.Ids);
                 pData.ExtremeNodes = GetScaledExtremeValues(part.Name, fData, 1);
             }
-            return pData;
         }
         public PartExchangeData GetEdgesNodesAndCells(FeGroup elementSet, FieldData fData)  // must use fData
         {

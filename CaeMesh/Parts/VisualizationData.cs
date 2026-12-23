@@ -45,6 +45,7 @@ namespace CaeMesh
         [PmxKey(12)] protected int[] _faceKernelIds;
         [PmxKey(13)] protected int[] _edgeKernelIds;
         [PmxKey(14)] protected int[] _vertexNodeIds;
+        [NonSerialized] private volatile DisplayTopology _displayTopology;
 
 
         // Properties                                                                                                               
@@ -397,6 +398,16 @@ namespace CaeMesh
             int[][] copy = new int[rows.Length][];
             for (int i = 0; i < rows.Length; i++) copy[i] = (int[])rows[i]?.Clone();
             return copy;
+        }
+        internal DisplayTopology GetDisplayTopology()
+        {
+            DisplayTopology topology = _displayTopology;
+            if (topology == null || !topology.Matches(this))
+            {
+                topology = new DisplayTopology(this);
+                _displayTopology = topology;
+            }
+            return topology;
         }
         public void ExtractVisualizationCellsFromElements3D(Dictionary<int, FeElement> elements, int[] elementIds)
         {

@@ -1404,15 +1404,8 @@ namespace CaeMesh
             {
                 if (nodeIds != null && nodeIds.Length > 0)
                 {
-                    FeNode node;
-                    node = _nodes[nodeIds[0]];
-                    boundingBox.IncludeFirstCoor(node.Coor);
-                    //
-                    for (int i = 1; i < nodeIds.Length; i++)
-                    {
-                        node = _nodes[nodeIds[i]];
-                        boundingBox.IncludeCoorFast(node.Coor);
-                    }
+                    boundingBox.IncludeFirstCoor(_nodes[nodeIds[0]].Coor);
+                    for (int i = 1; i < nodeIds.Length; i++) boundingBox.IncludeNode(_nodes[nodeIds[i]]);
                 }
             }
             //
@@ -7631,7 +7624,7 @@ namespace CaeMesh
             {
                 bb.IncludeFirstCoor(_nodes[nodeSet.Labels[0]].Coor);
                 //
-                for (int i = 0; i < nodeSet.Labels.Length; i++) bb.IncludeCoorFast(_nodes[nodeSet.Labels[i]].Coor);
+                for (int i = 1; i < nodeSet.Labels.Length; i++) bb.IncludeNode(_nodes[nodeSet.Labels[i]]);
             }
             return bb;
         }
@@ -11772,6 +11765,11 @@ namespace CaeMesh
             cell = drawnElement.GetVtkNodeIds();
             cellType = drawnElement.GetVtkCellType();
         }
+        public int[] GetVisualizationNodeIds(BasePart part)
+        {
+            if (part.PartType == PartType.Wire) return GetSortedUniqueIds(part.Visualization.Cells);
+            return part.Visualization.GetDisplayTopology().CopyNodeIds();
+        }
         public void GetVisualizationNodesAndCells(BasePart part, out int[] nodeIds, out double[][] nodeCoor, out int[] cellIds,
                                                   out int[][] cells, out int[] cellTypes)
         {
@@ -11779,57 +11777,12 @@ namespace CaeMesh
             //
             if (part.PartType == PartType.Solid || part.PartType == PartType.SolidAsShell || part.PartType == PartType.Shell)
             {
-                // A node shared by two faces needs a separate display index on each face.
-                int[][] faces = part.Visualization.CellIdsByFace;
-                int[][] faceNodeIds = new int[faces.Length][];
-                int cellCount = 0;
-                int nodeCount = 0;
-                for (int i = 0; i < faces.Length; i++)
-                {
-                    int[] face = faces[i];
-                    HashSet<int> uniqueIds = new HashSet<int>(face.Length / 2);
-                    foreach (int cellId in face)
-                    {
-                        foreach (int nodeId in visualizationCells[cellId]) uniqueIds.Add(nodeId);
-                    }
-                    faceNodeIds[i] = uniqueIds.ToArray();
-                    Array.Sort(faceNodeIds[i]);
-                    cellCount += face.Length;
-                    nodeCount += faceNodeIds[i].Length;
-                }
-                //
-                nodeIds = faces.Length == 1 ? faceNodeIds[0] : new int[nodeCount];
-                nodeCoor = new double[nodeCount][];
-                cellIds = new int[cellCount];
-                cells = new int[cellCount][];
-                cellTypes = new int[cellCount];
-                int nodeIndex = 0;
-                int cellIndex = 0;
-                for (int i = 0; i < faces.Length; i++)
-                {
-                    int[] ids = faceNodeIds[i];
-                    if (faces.Length > 1) ids.CopyTo(nodeIds, nodeIndex);
-                    Dictionary<int, int> displayIds = new Dictionary<int, int>(ids.Length);
-                    foreach (int id in ids)
-                    {
-                        displayIds.Add(id, nodeIndex);
-                        nodeCoor[nodeIndex++] = _nodes[id].Coor;
-                    }
-                    foreach (int cellId in faces[i])
-                    {
-                        int[] source = visualizationCells[cellId];
-                        int[] cell = new int[source.Length];
-                        for (int j = 0; j < source.Length; j++) cell[j] = displayIds[source[j]];
-                        //
-                        if (cell.Length == 3) cellTypes[cellIndex] = (int)vtkCellType.VTK_TRIANGLE;
-                        else if (cell.Length == 4) cellTypes[cellIndex] = (int)vtkCellType.VTK_QUAD;
-                        else if (cell.Length == 6) cellTypes[cellIndex] = (int)vtkCellType.VTK_QUADRATIC_TRIANGLE;
-                        else if (cell.Length == 8) cellTypes[cellIndex] = (int)vtkCellType.VTK_QUADRATIC_QUAD;
-                        else throw new NotSupportedException();
-                        cellIds[cellIndex] = part.Visualization.CellIds[cellId];
-                        cells[cellIndex++] = cell;
-                    }
-                }
+                VisualizationData visualization = part.Visualization;
+                DisplayTopology topology = visualization.GetDisplayTopology();
+                nodeIds = topology.CopyNodeIds();
+                nodeCoor = new double[nodeIds.Length][];
+                for (int i = 0; i < nodeIds.Length; i++) nodeCoor[i] = _nodes[nodeIds[i]].Coor;
+                topology.CopyCells(visualization, out cellIds, out cells, out cellTypes);
             }
             else if (part.PartType == PartType.Wire)
             {
