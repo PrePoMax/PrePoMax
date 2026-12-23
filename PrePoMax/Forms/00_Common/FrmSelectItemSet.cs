@@ -377,9 +377,20 @@ namespace PrePoMax
         }
         public void ResetLocation()
         {
-            Point location = ItemSetDataEditor.ParentForm.Location.DeepClone();
-            location.X += ItemSetDataEditor.ParentForm.Width - 15 + 3;
+            Form parentForm = ItemSetDataEditor.ParentForm;
+            // A form that was not loaded yet does not have its final size
+            parentForm.Load -= ParentForm_Load;
+            parentForm.Load += ParentForm_Load;
+            //
+            Point location = parentForm.Location.DeepClone();
+            location.X += parentForm.Width - LogicalToDeviceUnits(12);
             Location = location;
+        }
+        private void ParentForm_Load(object sender, EventArgs e)
+        {
+            Form parentForm = (Form)sender;
+            parentForm.Load -= ParentForm_Load;
+            if (parentForm == ItemSetDataEditor.ParentForm) ResetLocation();
         }
         private void SetControllerGeometrySelectMode()
         {
