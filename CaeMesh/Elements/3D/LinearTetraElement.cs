@@ -175,7 +175,7 @@ namespace CaeMesh
         public override double[] GetFaceCG(FeFaceName faceName, Dictionary<int, FeNode> nodes, out double area)
         {
             int[] cell = GetVtkCellFromFaceName(faceName);
-            double[] cg = GeometryTools.TriangleCG(nodes[cell[0]], nodes[cell[1]], nodes[cell[2]], out area);
+            double[] cg = GeometryTools.TriangleCG(nodes[cell[0]], nodes[cell[1]], nodes[cell[2]], out area).Coor;
             return cg;
         }
         public override double GetVolume(Dictionary<int, FeNode> nodes)
@@ -184,6 +184,10 @@ namespace CaeMesh
                                                    nodes[NodeIds[2]], nodes[NodeIds[3]]);
         }
         public override double[] GetCG(Dictionary<int, FeNode> nodes, out double volume)
+        {
+            return GetCentroid(nodes, out volume).Coor;
+        }
+        internal override FeNode GetCentroid(Dictionary<int, FeNode> nodes, out double volume)
         {
             return GeometryTools.TetrahedronCG(nodes[NodeIds[0]], nodes[NodeIds[1]],
                                                nodes[NodeIds[2]], nodes[NodeIds[3]], out volume);

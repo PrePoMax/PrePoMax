@@ -245,9 +245,9 @@ namespace CaeMesh
             double[] cg;
             int[] cell = GetVtkCellFromFaceName(faceName);
             if (cell.Length == 3)   //(faceName == FeFaceName.S1 || faceName == FeFaceName.S2)
-                cg = GeometryTools.TriangleCG(nodes[cell[0]], nodes[cell[1]], nodes[cell[2]], out area);
+                cg = GeometryTools.TriangleCG(nodes[cell[0]], nodes[cell[1]], nodes[cell[2]], out area).Coor;
             else
-                cg = GeometryTools.QuadrilateralCG(nodes[cell[0]], nodes[cell[1]], nodes[cell[2]], nodes[cell[3]], out area);
+                cg = GeometryTools.QuadrilateralCG(nodes[cell[0]], nodes[cell[1]], nodes[cell[2]], nodes[cell[3]], out area).Coor;
             return cg;
         }
         public override double GetVolume(Dictionary<int, FeNode> nodes)
@@ -256,6 +256,10 @@ namespace CaeMesh
                                              nodes[NodeIds[3]], nodes[NodeIds[4]], nodes[NodeIds[5]]);
         }
         public override double[] GetCG(Dictionary<int, FeNode> nodes, out double volume)
+        {
+            return GetCentroid(nodes, out volume).Coor;
+        }
+        internal override FeNode GetCentroid(Dictionary<int, FeNode> nodes, out double volume)
         {
             return GeometryTools.WedgeCG(nodes[NodeIds[0]], nodes[NodeIds[1]], nodes[NodeIds[2]],
                                          nodes[NodeIds[3]], nodes[NodeIds[4]], nodes[NodeIds[5]], out volume);

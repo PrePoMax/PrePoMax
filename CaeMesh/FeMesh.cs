@@ -14271,19 +14271,19 @@ namespace CaeMesh
         {
             double elementSize;
             double size = 0;
-            double[] cgEl;
+            FeNode cgEl;
             double[] cg = new double[3];
             FeElement element;
             //
             foreach (int elementId in part.Labels)
             {
                 element = _elements[elementId];
-                cgEl = element.GetCG(nodes, out elementSize);
+                cgEl = element.GetCentroid(nodes, out elementSize);
                 //
                 size += elementSize;
-                cg[0] += cgEl[0] * elementSize;
-                cg[1] += cgEl[1] * elementSize;
-                cg[2] += cgEl[2] * elementSize;
+                cg[0] += cgEl.X * elementSize;
+                cg[1] += cgEl.Y * elementSize;
+                cg[2] += cgEl.Z * elementSize;
             }
             cg[0] /= size;
             cg[1] /= size;
@@ -14314,7 +14314,6 @@ namespace CaeMesh
                                                          Type elementFilter)
         {
             double size;
-            double[] cg = new double[3];
             FeElement element;
             Dictionary<int, double> elementIdSize = new Dictionary<int, double>();
             //
@@ -14323,7 +14322,7 @@ namespace CaeMesh
                 element = entry.Value;
                 if (element.GetType().IsSubclassOf(elementFilter))
                 {
-                    element.GetCG(nodes, out size);
+                    element.GetCentroid(nodes, out size);
                     elementIdSize.Add(element.Id, size);
                 }
             }
