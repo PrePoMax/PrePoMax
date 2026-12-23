@@ -43,6 +43,8 @@ namespace UserControls
             //
             InitializeComponent();
             //
+            ClientSizeChanged += AdvisorPanel_Resize;
+            //
             _currentPageNode = null;
             _pages = new LinkedList<PanelPage>();
             //
@@ -277,16 +279,17 @@ namespace UserControls
         private void UpdateBackgroundWidth()
         {
             int margin = label3.Left;
-            int width = Width - 2 * margin;
+            int backgroundWidth = VScroll ? Width - SystemInformation.VerticalScrollBarWidth : Width;
+            int width = backgroundWidth - 2 * margin;
             //
-            panBackground.Width = Width;
+            panBackground.Width = backgroundWidth;
             label3.Width = width;
             panContents.Width = width;
             labTitle.Width = width;
             panPage.Width = width;
             panLine.Width = width;
-            btnClose.Left = Width - margin - btnClose.Width;
-            lnklabNext.Left = Width - lnklabPrevious.Left - 2 - lnklabNext.Width;
+            btnClose.Left = backgroundWidth - margin - btnClose.Width;
+            lnklabNext.Left = backgroundWidth - lnklabPrevious.Left - 2 - lnklabNext.Width;
         }
         private void UpdateCurrentPageControlPositionsOnce()
         {
