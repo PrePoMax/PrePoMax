@@ -195,6 +195,9 @@ namespace UserControls
                     form.MinimumSize = Size.Empty;
                     form.MaximumSize = Size.Empty;
                     SizeF factor = new SizeF(newDimensions.Width / oldDimensions.Width, newDimensions.Height / oldDimensions.Height);
+                    if (form is FrmProperties)
+                        factor.Width = FrmProperties.GetWidthFactor(newDimensions.Width, e.DeviceDpiNew) /
+                                       FrmProperties.GetWidthFactor(oldDimensions.Width, e.DeviceDpiOld);
                     form.Scale(factor);
                     //
                     foreach (Control container in containers)
