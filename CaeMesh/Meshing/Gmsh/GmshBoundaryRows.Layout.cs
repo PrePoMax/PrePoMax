@@ -21,6 +21,7 @@ namespace CaeMesh
         private const double MinLayoutCorner = 0.5;
         private const double LayoutCornerShare = 0.9;
         internal const double MaxLayoutRatio = 5;
+        private const int MaxNumOfGridViolations = 20;
 
 
         // Methods                                                                                                      
@@ -39,7 +40,53 @@ namespace CaeMesh
             if (elements.Any(element => GmshPatchRegions.EdgeRatio(uv, element) > ratioBefore)) return false;
             return irregular < irregularBefore && firstRow <= firstRowBefore && broken <= brokenBefore &&
                    elements.Count(element => element.Length == 3) <= face.Elements.Count(element => element.Length == 3) &&
-                   corner >= Math.Min(cornerBefore, Math.Max(MinLayoutCorner, LayoutCornerShare * cornerBefore)) - 1E-8;
+                   corner >= GetLayoutFloor(cornerBefore);
+        }
+        /// <summary>
+        /// Whether some nodes at the edges of a structured face break the rule, and so few that rows may set them right:
+        /// one with many of them is no grid that turns at a few nodes, and its rows cost much and are not kept.
+        /// </summary>
+        internal static bool HasFewViolations(int surfaceId)
+        {
+            if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.Irregular, out RowFace face, out _)) return false;
+            int numOfViolations = GetViolationCount(face);
+            return numOfViolations > 0 && numOfViolations <= MaxNumOfGridViolations;
+        }
+        /// <summary>
+        /// Lays the face once more by the given mesher and puts its mesh back unless the new one has fewer irregular nodes
+        /// on the elements at its edges, no more triangles and a worst corner that is not much lower. A grid gives way only
+        /// to a mesh that keeps the rule at all edges and adds no more irregular inner nodes than it puts nodes there right.
+        /// Returns whether the face has its mesh back.
+        /// </summary>
+        internal static bool KeepBetterLayout(int surfaceId, bool quads, Func<bool> mesh, bool isGrid = false)
+        {
+            if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace face, out _)) return true;
+            bool other = false;
+            try
+            {
+                other = mesh() && HasCleanerEdges(surfaceId, face, isGrid);
+            }
+            finally
+            {
+                if (!other) Write(face, face.Elements, face.Xyz, face.Uv, quads);
+            }
+            return !other;
+        }
+        private static bool HasCleanerEdges(int surfaceId, RowFace before, bool isGrid)
+        {
+            if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace face, out _)) return false;
+            GetLayoutCounts(before.Uv, before.Elements, out int brokenBefore, out int firstRowBefore, out int irregularBefore,
+                            out double cornerBefore);
+            GetLayoutCounts(face.Uv, face.Elements, out int broken, out int firstRow, out int irregular, out double corner);
+            int numOfRight = brokenBefore + firstRowBefore - broken - firstRow;
+            if (isGrid && (irregular - irregularBefore > numOfRight || !KeepsRule(surfaceId))) return false;
+            return numOfRight > 0 &&
+                   face.Elements.Count(element => element.Length == 3) <= before.Elements.Count(element => element.Length == 3) &&
+                   corner >= GetLayoutFloor(cornerBefore);
+        }
+        private static double GetLayoutFloor(double corner)
+        {
+            return Math.Min(corner, Math.Max(MinLayoutCorner, LayoutCornerShare * corner)) - 1E-8;
         }
         /// <summary>
         /// Turns edges of the elements of a mesh of the plane face, counterclockwise in uv, so that the irregular nodes

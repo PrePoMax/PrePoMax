@@ -62,6 +62,7 @@ namespace CaeMesh
         [PmxKey(23)] private double[] _cutTurnsDeg;
         [PmxKey(24)] private int[] _stripCorners;
         [PmxKey(25)] private double[] _vertexAnglesDeg;
+        [PmxKey(26)] private bool _compared;
         [NonSerialized] private bool _laidAsStrip;
         [NonSerialized] private int[][] _balancedRim;
         [NonSerialized] private bool _hasWindow;
@@ -100,6 +101,10 @@ namespace CaeMesh
         /// The angle on the face at every vertex over all loops, in degrees; null when it is not known.
         /// </summary>
         public double[] VertexAnglesDeg { get { return _vertexAnglesDeg; } }
+        /// <summary>
+        /// Whether the patches are kept only when the free mesh is no better at the edges (PatchPlan.IsCompared).
+        /// </summary>
+        public bool IsCompared { get { return _compared; } set { _compared = value; } }
         /// <summary>
         /// Whether the face is laid as its transition strip instead of its patches.
         /// </summary>
@@ -239,7 +244,7 @@ namespace CaeMesh
                                  _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli, _pieceKinds,
                                  _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections, _pieceEdgeTurns,
                                  _pieceCycles, _edgeImages, _charted, _cutTurnsDeg,
-                                 _stripCorners, _vertexAnglesDeg);
+                                 _stripCorners, _vertexAnglesDeg) { IsCompared = _compared };
         }
         /// <summary>
         /// The same face with other ids of its face, edges and vertices.
@@ -250,7 +255,7 @@ namespace CaeMesh
                                  _cutStartEdges, _cutStartShares, _cutEndVertices, _cutEndEdges, _cutEndShares, _cutLengths, _annuli,
                                  _pieceKinds, _pieceIds, _pieceFromShares, _pieceToShares, _pieceDirections,
                                  _pieceEdgeTurns, _pieceCycles, _edgeImages, _charted, _cutTurnsDeg,
-                                 _stripCorners, _vertexAnglesDeg);
+                                 _stripCorners, _vertexAnglesDeg) { IsCompared = _compared };
         }
         /// <summary>
         /// The minimum division count required by the patch layout and the turn of the surface normal.

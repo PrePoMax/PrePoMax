@@ -74,9 +74,11 @@ namespace CaeMesh
             if (plan == null || plan.Cuts.Length == 0) return null;
             int[] edgeImages = plan.MirrorLine != null ? GetEdgeImages(loops, plan.MirrorLine) : null;
             double[][] anglesDeg = chart != null ? loops.Select(GetLoopAnglesDeg).ToArray() : null;
-            return GetPatchFace(faceId, loopsEdgeIds, loopsVertexIds, frame, mirrored, plan, edgeImages, chart,
-                                chart != null && loops.Length == 1 ? GetStripCorners(anglesDeg[0]) : null,
-                                anglesDeg?.SelectMany(angles => angles).ToArray());
+            PatchFace face = GetPatchFace(faceId, loopsEdgeIds, loopsVertexIds, frame, mirrored, plan, edgeImages, chart,
+                                          chart != null && loops.Length == 1 ? GetStripCorners(anglesDeg[0]) : null,
+                                          anglesDeg?.SelectMany(angles => angles).ToArray());
+            if (face != null) face.IsCompared = plan.IsCompared && !charted;
+            return face;
         }
         /// <summary>
         /// The angle on the face at every vertex of the loop, which runs with the face on its left: vertex k between

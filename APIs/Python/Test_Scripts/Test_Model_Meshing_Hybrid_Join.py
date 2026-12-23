@@ -9,8 +9,8 @@ clr.AddReference("GmshCommon")
 clr.AddReference("CaeMesh")
 from GmshCommon import Gmsh
 from CaeMesh import SubmapMapping
-from System import Activator, Array, Int32, Object, Tuple
-from System.Collections.Generic import HashSet
+from System import Action, Activator, Array, Int32, Object, Tuple
+from System.Collections.Generic import Dictionary, HashSet
 from System.Reflection import BindingFlags
 
 model = Gmsh.Model
@@ -47,7 +47,7 @@ try:
     field("_cuts").GetValue(regions).Add(Tuple[Int32, Int32](p[1], p[4]), cut)
     held = HashSet[Int32]()
     held.Add(grid)
-    assert group.GetMethod("Join").Invoke(regions, Array[Object]([held])) == 1
+    assert group.GetMethod("Join").Invoke(regions, Array[Object]([held, Dictionary[Int32, Action]()])) == 1
     assert list(held) == [parent]
     types, tags, nodes = mesh.GetElements(None, None, None, 2, parent)
     assert dict(zip(types, map(len, tags))) == {2: 6, 3: 9}

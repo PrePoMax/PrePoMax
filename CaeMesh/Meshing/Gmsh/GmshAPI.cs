@@ -52,6 +52,8 @@ namespace CaeMesh
         // The ring faces of a shell whose counts are balanced, meshed by RingMapping once gmsh has meshed the surfaces
         private List<RingFace> _ringFaces = new List<RingFace>();
         private List<PatchFace> _patchFaces = new List<PatchFace>();
+        // What puts back the meshes the temporary regions of split faces had before they got rows
+        private readonly Dictionary<int, Action> _rowRestores = new Dictionary<int, Action>();
         private Dictionary<int, PatchFace> _patchSources = new Dictionary<int, PatchFace>();
         // The counts the sweep settled before its curved patch sources and its sources submapped with turns found by
         // search joined (SolveCurvedSweepSources), null before; the edges of the curved patch sources held at them, shared
@@ -1275,7 +1277,7 @@ namespace CaeMesh
             }
             foreach (GmshPatchRegions regions in _patchRegions)
             {
-                int mapped = regions.Join(structuredSurfaceIds);
+                int mapped = regions.Join(structuredSurfaceIds, _rowRestores);
                 if (mapped == 0 && _refinedParents.TryGetValue(regions.Parent, out int parent))
                     _rejectedRefinements.Add(parent);
                 if (mapped == 0) MeshQuadDominantSurfaces(new[] { regions.Parent });
@@ -1304,6 +1306,12 @@ namespace CaeMesh
                 InsertBoundaryRows(shellGmsh.BoundaryLayer, structuredSurfaceIds, recombine, !fullQuad,
                                    gmshSetupItem.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant,
                                    alignPatches: shellGmsh.TransfiniteSubmapped, checkedOpenings: checkedOpenings);
+            if (shellGmsh != null && !fullQuad && recombine &&
+                gmshSetupItem.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant)
+            {
+                foreach (PatchFace face in _patchFaces.Where(face => face.IsCompared))
+                    ComparePatchesWithFreeMesh(face.FaceId, shellGmsh.BoundaryLayer, structuredSurfaceIds);
+            }
             // The mapping faces have gone after the join. Work on the surviving parent and
             // keep the endpoints of its projected cuts on their original normals.
             if (adaptRows)
@@ -1322,6 +1330,7 @@ namespace CaeMesh
                     }
             }
             _patchRegions.Clear();
+            _rowRestores.Clear();
             foreach (var entry in patchInterfaces)
             {
                 if (!structuredSurfaceIds.Contains(entry.Key)) continue;
@@ -1473,6 +1482,17 @@ namespace CaeMesh
                     GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries);
                     bool hold = checkedOpenings != null && checkedOpenings.Contains(surfaceId);
                     changed = GmshBoundaryRows.Tidy(surfaceId, quads, triangles, quadDominant, out _, hold);
+                    // Two rows take the turn of a grid off the edge its own turns of edges leave it at
+                    if (alignPatches && quadDominant && !hold && _isOCC && GmshQuadSurface.IsPlane(surfaceId) &&
+                        GmshBoundaryRows.HasFewViolations(surfaceId))
+                    {
+                        GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries);
+                        Action restore = onlySurfaceIds != null ? GmshBoundaryRows.GetFreeMeshRestore(surfaceId) : null;
+                        bool laid = !GmshBoundaryRows.KeepBetterLayout(surfaceId, quads, () =>
+                            GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, out _), true);
+                        if (laid && restore != null) _rowRestores[surfaceId] = restore;
+                        changed |= laid;
+                    }
                 }
                 catch (Exception ex) when (!(ex is OutOfMemoryException))
                 {
@@ -1515,7 +1535,42 @@ namespace CaeMesh
         private double? TrialFreeShellSurface(int surfaceId, bool quadDominant)
         {
             if (IsPeriodicSurface(surfaceId) || Gmsh.Model.GetVisibility(2, surfaceId) != 1) return null;
-            Tuple<int, int>[] target = new[] { Tuple.Create(2, surfaceId) };
+            try
+            {
+                MeshShellSurfaceFreely(surfaceId, quadDominant);
+                return GmshShellGridQuality.GetFreeQuality(surfaceId, false, out _);
+            }
+            finally
+            {
+                Gmsh.Model.Mesh.Clear(new[] { Tuple.Create(2, surfaceId) });
+            }
+        }
+        /// <summary>
+        /// Meshes a face freely, with its rows, whose patches leave a node of its edges off the rule of the boundary nodes,
+        /// and keeps the patches unless the free mesh has fewer irregular nodes on the elements at the edges.
+        /// </summary>
+        private void ComparePatchesWithFreeMesh(int surfaceId, GmshBoundaryLayerEnum boundaryLayer,
+                                                HashSet<int> structuredSurfaceIds)
+        {
+            if (!structuredSurfaceIds.Contains(surfaceId) || IsPeriodicSurface(surfaceId) ||
+                Gmsh.Model.GetVisibility(2, surfaceId) != 1 || GmshBoundaryRows.KeepsRule(surfaceId)) return;
+            bool kept = GmshBoundaryRows.KeepBetterLayout(surfaceId, true, () =>
+            {
+                Gmsh.Model.Mesh.Clear(new[] { Tuple.Create(2, surfaceId) });
+                MeshShellSurfaceFreely(surfaceId, true);
+                if (boundaryLayer == GmshBoundaryLayerEnum.None || GmshBoundaryRows.KeepsRule(surfaceId)) return true;
+                GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries);
+                try { GmshBoundaryRows.Lay(surfaceId, boundaryLayer, true, true, true, out _); }
+                finally { GmshBoundaryValences.ClearBudget(); }
+                return true;
+            });
+            if (kept) return;
+            structuredSurfaceIds.Remove(surfaceId);
+            _writeOutput?.Invoke(NameGmshEntities("Patches: Surface " + surfaceId + " is meshed free - its patches leave more " +
+                                                  "irregular nodes on the elements at its edges."));
+        }
+        private void MeshShellSurfaceFreely(int surfaceId, bool quadDominant)
+        {
             Gmsh.Model.GetEntities(out Tuple<int, int>[] surfaces, 2);
             Tuple<int, int>[] hidden = surfaces.Where(surface => surface.Item2 != surfaceId &&
                                                                  Gmsh.Model.GetVisibility(2, surface.Item2) == 1)
@@ -1533,17 +1588,12 @@ namespace CaeMesh
                     try { GmshQuadMesher.Mesh(surfaceId, out _, out _); }
                     catch (Exception ex) when (!(ex is OutOfMemoryException)) { }
                 }
-                return GmshShellGridQuality.GetFreeQuality(surfaceId, false, out _);
             }
             finally
             {
-                try { Gmsh.Model.Mesh.Clear(target); }
-                finally
-                {
-                    Gmsh.Option.SetNumber("Mesh.MeshOnlyEmpty", onlyEmpty);
-                    Gmsh.Option.SetNumber("Mesh.MeshOnlyVisible", onlyVisible);
-                    Gmsh.Model.SetVisibility(hidden, 1);
-                }
+                Gmsh.Option.SetNumber("Mesh.MeshOnlyEmpty", onlyEmpty);
+                Gmsh.Option.SetNumber("Mesh.MeshOnlyVisible", onlyVisible);
+                Gmsh.Model.SetVisibility(hidden, 1);
             }
         }
         private static void SetShellRecombination(HashSet<int> unrecombinedSurfaceIds)

@@ -555,7 +555,12 @@ namespace CaeMesh
             double meanQuality = 0;
             for (int i = 0; i < finalRegions.Length; i++)
                 meanQuality += evaluations[i].MeanQuality * finalRegions[i].Area / area;
-            return new PatchPlan(final, finalRegions, evaluations, minQuality, meanQuality, mirrorLine);
+            return new PatchPlan(final, finalRegions, evaluations, minQuality, meanQuality, mirrorLine)
+            {
+                IsCompared = cuts.Any(_vertexCuts.Contains) &&
+                             Enumerable.Range(0, finalRegions.Length)
+                                       .Any(i => GetNumOfEdgeTurns(finalRegions[i], evaluations[i]) > 0)
+            };
         }
         /// <summary>
         /// The cuts along the mirror line, of the regions on one side of it and their mirror images; null when a
@@ -752,8 +757,10 @@ namespace CaeMesh
             AddTangentNormals(graph, region, add);
             foreach (var neck in necks)
                 if (neck.Count == 1) add(neck);
-            maxNumOfMoves = moves.Count + MaxNumOfVertexCuts;
+            int numOfMoves = moves.Count;
+            maxNumOfMoves = numOfMoves + MaxNumOfVertexCuts;
             AddVertexCuts(graph, region, add);
+            foreach (var move in moves.Skip(numOfMoves)) _vertexCuts.UnionWith(move);
             return moves;
         }
         private void AddReflexCuts(PatchGraph graph, PatchRegion region, Action<List<PatchCut>> add)

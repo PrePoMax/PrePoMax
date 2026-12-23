@@ -823,26 +823,19 @@ namespace CaeMesh
             }
             return changed;
         }
-        public int Join(HashSet<int> structured)
+        public int Join(HashSet<int> structured, Dictionary<int, Action> rowRestores)
         {
             try
             {
-                Dictionary<int, Action> restores = TryFixedSubmaps(structured);
-                int mapped = _surfaces.Count(structured.Contains);
-                if (mapped == 0 || !TryJoin(structured))
+                int mapped = TryJoinRegions(structured);
+                Action[] restores = _surfaces.Where(rowRestores.ContainsKey).Select(id => rowRestores[id]).ToArray();
+                if (mapped == 0 && restores.Length > 0)
                 {
-                    // A local improvement can still crowd a different patch when the shared
-                    // seams relax. Retry the original hybrid before giving up the entire face.
-                    if (restores.Count == 0 || restores.Count == mapped) return 0;
-                    foreach (var pair in restores)
-                    {
-                        pair.Value();
-                        structured.Remove(pair.Key);
-                    }
-                    mapped -= restores.Count;
-                    if (!TryJoin(structured)) return 0;
+                    // The rows laid in the regions can crowd the seams between them
+                    foreach (Action restore in restores) restore();
+                    mapped = TryJoinRegions(structured);
                 }
-                structured.Add(_parent);
+                if (mapped > 0) structured.Add(_parent);
                 return mapped;
             }
             finally
@@ -850,6 +843,21 @@ namespace CaeMesh
                 Remove();
                 structured.ExceptWith(_surfaces);
             }
+        }
+        private int TryJoinRegions(HashSet<int> structured)
+        {
+            Dictionary<int, Action> restores = TryFixedSubmaps(structured);
+            int mapped = _surfaces.Count(structured.Contains);
+            if (mapped > 0 && TryJoin(structured)) return mapped;
+            foreach (var pair in restores)
+            {
+                pair.Value();
+                structured.Remove(pair.Key);
+            }
+            // A local improvement can still crowd a different patch when the shared
+            // seams relax. Retry the original hybrid before giving up the entire face.
+            if (restores.Count == 0 || restores.Count == mapped) return 0;
+            return TryJoin(structured) ? mapped - restores.Count : 0;
         }
         private static Tuple<int, int> Edge(int i, int j)
         {
