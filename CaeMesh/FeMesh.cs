@@ -537,6 +537,21 @@ namespace CaeMesh
             int numOfNodes = br.ReadInt32();
             ReadWrite.CheckRemainingBytes(br, 28L * Math.Max(numOfNodes, 0));
             Dictionary<int, FeNode> nodes = new Dictionary<int, FeNode>(Math.Max(numOfNodes, 0));
+            if (numOfNodes > 0 && BitConverter.IsLittleEndian && br.BaseStream is MemoryStream stream &&
+                stream.TryGetBuffer(out ArraySegment<byte> buffer))
+            {
+                // Node records are packed as a 4-byte id and three 8-byte coordinates.
+                ReadOnlySpan<byte> records = buffer.AsSpan((int)stream.Position, checked(28 * numOfNodes));
+                for (int i = 0; i < records.Length; i += 28)
+                {
+                    int key = BitConverter.ToInt32(records.Slice(i));
+                    nodes.Add(key, new FeNode(key, BitConverter.ToDouble(records.Slice(i + 4)),
+                                              BitConverter.ToDouble(records.Slice(i + 12)),
+                                              BitConverter.ToDouble(records.Slice(i + 20))));
+                }
+                stream.Position += records.Length;
+                return nodes;
+            }
             int id;
             double x, y, z;
             for (int i = 0; i < numOfNodes; i++)

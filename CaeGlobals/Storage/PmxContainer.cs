@@ -153,6 +153,12 @@ namespace CaeGlobals
 
 
         // Methods                                                                                                                  
+        // The caller can reuse the source buffer as soon as the chunk has been added.
+        public void Add(string name, ReadOnlyMemory<byte> data, int compressionLevel)
+        {
+            if (compressionLevel > 0) Add(PmxChunk.Compress(name, data, compressionLevel));
+            else Add(PmxChunk.Create(name, data.ToArray(), PmxChunk.CodecNone, 0));
+        }
         public void Add(PmxChunk chunk)
         {
             if (_chunkByName.ContainsKey(chunk.Name)) throw new ArgumentException("The chunk " + chunk.Name + " exists.");

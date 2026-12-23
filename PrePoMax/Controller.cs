@@ -4424,7 +4424,8 @@ namespace PrePoMax
                 // The file keeps the mesh types, so a recognition left for its first reader is made before it is written
                 if (_meshTypesDetectionDeferred) DetectMeshTypes();
                 //
-                List<KeyValuePair<string, byte[]>> chunks = new List<KeyValuePair<string, byte[]>>();
+                PmxContainer container = new PmxContainer(Globals.ProgramName);
+                int level = GetZstdLevel(compressionLevel);
                 ResultsCollection allResults = _allResults;
                 // When the document is written, the results should be empty if set in settings
                 if (!_settings.General.SaveResultsInPmx) _allResults = new ResultsCollection();
@@ -4436,24 +4437,23 @@ namespace PrePoMax
                     PmxDocument document = new PmxDocument(_model, _allResults, _commands, _annotations, _jobs, states,
                                                            sidePanelsState);
                     // The document holds the model without its mesh data and the results without their field data
-                    chunks.Add(new KeyValuePair<string, byte[]>(_pmxDocumentChunkName,
-                                                                new PmxObjectSerializer().SerializeToBytes(document)));
+                    PmxBufferWriter buffer = new PmxBufferWriter();
+                    new PmxObjectSerializer().WriteTo(buffer, document);
+                    container.Add(_pmxDocumentChunkName, buffer.Buffer.AsMemory(0, buffer.Length), level);
+                    // Reuse the same stream for the mesh and every result. Only the stored chunks need to survive.
                     using (MemoryStream stream = new MemoryStream())
                     using (BinaryWriter bw = new BinaryWriter(stream))
                     {
                         FeModel.WriteToBinaryWriter(_model, bw);
                         bw.Flush();
-                        chunks.Add(new KeyValuePair<string, byte[]>(_pmxMeshChunkName, stream.ToArray()));
-                    }
-                    // Each result in a chunk of its own, compressed by the container
-                    foreach (var resultName in _allResults.GetResultNames())
-                    {
-                        using (MemoryStream stream = new MemoryStream())
+                        container.Add(_pmxMeshChunkName, stream.GetBuffer().AsMemory(0, (int)stream.Length), level);
+                        foreach (var resultName in _allResults.GetResultNames())
                         {
+                            stream.SetLength(0);
                             FeResults.WriteToFileStream(_allResults.GetResult(resultName), stream,
                                                         CompressionLevel.NoCompression, false);
-                            chunks.Add(new KeyValuePair<string, byte[]>(_pmxResultChunkPrefix + resultName,
-                                                                    stream.ToArray()));
+                            container.Add(_pmxResultChunkPrefix + resultName, stream.GetBuffer().AsMemory(0, (int)stream.Length),
+                                          level);
                         }
                     }
                 }
@@ -4461,8 +4461,6 @@ namespace PrePoMax
                 {
                     _allResults = allResults;
                 }
-                PmxContainer container = new PmxContainer(Globals.ProgramName);
-                foreach (var chunk in PmxContainer.CreateChunks(chunks, GetZstdLevel(compressionLevel))) container.Add(chunk);
                 using (FileStream fs = new FileStream(tmpFileName, FileMode.Create)) container.Write(fs);
                 //
                 ResumeExplodedViews(false);

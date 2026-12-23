@@ -9,6 +9,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
 
 namespace CaeResults
 {
@@ -26,6 +28,11 @@ namespace CaeResults
 
 
         // Constructor                                                                                                              
+        private ResultNodeLookup(int first, int[] indices)
+        {
+            _first = first;
+            _indices = indices;
+        }
         public ResultNodeLookup(Dictionary<int, int> indices, bool compact)
         {
             _sparse = indices;
@@ -63,6 +70,30 @@ namespace CaeResults
 
 
         // Methods                                                                                                                  
+        public static ResultNodeLookup Read(BinaryReader reader)
+        {
+            int count = reader.ReadInt32();
+            CaeGlobals.ReadWrite.CheckRemainingBytes(reader, 8L * count);
+            // Inspect the labels in place before allocating. Unordered and sparse data keep the dictionary path.
+            if (count > 0 && BitConverter.IsLittleEndian && reader.BaseStream is MemoryStream stream &&
+                stream.TryGetBuffer(out ArraySegment<byte> buffer))
+            {
+                ReadOnlySpan<int> pairs = MemoryMarshal.Cast<byte, int>(buffer.AsSpan((int)stream.Position, checked(count * 8)));
+                int first = pairs[0];
+                int i = 1;
+                while (i < count && pairs[2 * i] == (long)first + i) i++;
+                if (i == count)
+                {
+                    int[] indices = new int[count];
+                    for (int j = 0; j < count; j++) indices[j] = pairs[2 * j + 1];
+                    stream.Position += count * 8;
+                    return new ResultNodeLookup(first, indices);
+                }
+            }
+            Dictionary<int, int> sparse = new Dictionary<int, int>(count);
+            for (int i = 0; i < count; i++) sparse.Add(reader.ReadInt32(), reader.ReadInt32());
+            return new ResultNodeLookup(sparse, true);
+        }
         public bool TryGetResultNodeId(int id, out int index)
         {
             if (_indices == null) return _sparse.TryGetValue(id, out index) && index >= 0;
