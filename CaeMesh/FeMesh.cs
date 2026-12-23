@@ -5299,10 +5299,10 @@ namespace CaeMesh
         public int[] GetPartIdsFromNodeIds(int[] nodeIds)
         {
             List<int> partIds = new List<int>();
-            HashSet<int> nodeIdsHash = new HashSet<int>();
+            HashSet<int> nodeIdsHash = new HashSet<int>(nodeIds);
             foreach (var entry in _parts)
             {
-                if (entry.Value.NodeLabels.Intersect(nodeIds).Count() > 0) partIds.Add(entry.Value.PartId);
+                if (nodeIdsHash.Overlaps(entry.Value.NodeLabels)) partIds.Add(entry.Value.PartId);
             }
             return partIds.ToArray();
         }
@@ -5314,18 +5314,13 @@ namespace CaeMesh
         public HashSet<BasePart> GetPartsFromSelectionIds(int[] prevIds, vtkSelectItem selectItem)
         {
             HashSet<BasePart> parts = new HashSet<BasePart>();
-            if (selectItem == vtkSelectItem.Node)
+            if (selectItem == vtkSelectItem.Node || selectItem == vtkSelectItem.Element)
             {
+                HashSet<int> selectedIds = new HashSet<int>(prevIds);
                 foreach (var entry in _parts)
                 {
-                    if (entry.Value.NodeLabels.Intersect(prevIds).Count() > 0) parts.Add(entry.Value);
-                }
-            }
-            else if (selectItem == vtkSelectItem.Element)
-            {
-                foreach (var entry in _parts)
-                {
-                    if (entry.Value.Labels.Intersect(prevIds).Count() > 0) parts.Add(entry.Value);
+                    int[] labels = selectItem == vtkSelectItem.Node ? entry.Value.NodeLabels : entry.Value.Labels;
+                    if (selectedIds.Overlaps(labels)) parts.Add(entry.Value);
                 }
             }
             else if (selectItem == vtkSelectItem.GeometryEdge)
@@ -6469,11 +6464,13 @@ namespace CaeMesh
                             graph.AddNode(node1);
                         }
                         //
+                        HashSet<int> nodeIds = null;
                         for (int j = i + 1; j < parts.Length; j++)
                         {
-                            if (partsToInclude.Contains(parts[j]) &&
-                            parts[i].BoundingBox.Intersects(parts[j].BoundingBox, 0.01) &&
-                            parts[i].NodeLabels.Intersect(parts[j].NodeLabels).Count() > 0)
+                            if (!partsToInclude.Contains(parts[j]) ||
+                                !parts[i].BoundingBox.Intersects(parts[j].BoundingBox, 0.01)) continue;
+                            if (nodeIds == null) nodeIds = new HashSet<int>(parts[i].NodeLabels);
+                            if (nodeIds.Overlaps(parts[j].NodeLabels))
                             {
                                 if (!keys.TryGetValue(parts[j], out node2))
                                 {
@@ -6491,7 +6488,7 @@ namespace CaeMesh
                 {
                     connectedParts = new List<BasePart>();
                     foreach (var node in subGraph.Nodes) connectedParts.Add(node.Value);
-                    if (partsToInclude.Intersect(connectedParts).Count() > 0) allConnectedParts.Add(connectedParts);
+                    if (partsToInclude.Overlaps(connectedParts)) allConnectedParts.Add(connectedParts);
                 }
             }
             //
@@ -10074,6 +10071,15 @@ namespace CaeMesh
             CreateSurfaceItems(surface);
         }
         //
+        private static bool HasCommonIds<T>(HashSet<int> ids, Dictionary<int, T> items)
+        {
+            if (ids.Count > items.Count) return ids.Overlaps(items.Keys);
+            foreach (int id in ids)
+            {
+                if (items.ContainsKey(id)) return true;
+            }
+            return false;
+        }
         private static bool HasCommonIds<T>(Dictionary<int, T> first, Dictionary<int, T> second)
         {
             if (first.Count > second.Count) return HasCommonIds(second, first);
@@ -10100,7 +10106,7 @@ namespace CaeMesh
             HashSet<int> referencePointNodeIds = GetReferencePointNodeIds();
             if (!renumberNodesAndElements &&
                 (HasCommonIds(_nodes, mesh.Nodes) || HasCommonIds(_elements, mesh.Elements) ||
-                 referencePointNodeIds.Overlaps(mesh.Nodes.Keys)))
+                 HasCommonIds(referencePointNodeIds, mesh.Nodes)))
             {
                 renumberNodesAndElements = true;
             }

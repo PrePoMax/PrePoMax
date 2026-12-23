@@ -8,6 +8,8 @@
 // Contributors:
 
 using System;
+using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -24,11 +26,11 @@ namespace FileInOut.Input
     static public class InpFileReader
     {
         // Variables                                                                                                                
-        private delegate FeElement ElementReader(ReadOnlySpan<char> line, InpLineReader rows);
+        private delegate T RowReader<T>(ReadOnlySpan<char> line, InpLineReader rows);
         // Keep the supported element type names and their readers in one place so that exact and fallback matching
         // cannot get out of sync with element creation.
-        private static readonly Dictionary<string, ElementReader> _elementReaders =
-            new Dictionary<string, ElementReader>(StringComparer.Ordinal)
+        private static readonly Dictionary<string, RowReader<FeElement>> _elementReaders =
+            new Dictionary<string, RowReader<FeElement>>(StringComparer.Ordinal)
             {
                 // Linear beam
                 { "T3D2", GetLinearBeamElement },
@@ -622,20 +624,14 @@ namespace FileInOut.Input
             using (FileStream file = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
                 List<int> counts = CountBlockRows(file);
-                if (counts != null) return ReadBlocks(file, counts, readModel, nodes, elements, nodeSets, elementSets);
+                return ReadBlocks(file, counts, readModel, nodes, elements, nodeSets, elementSets);
             }
-            // Includes can split a block across files. Keep the existing expansion and line diagnostics.
-            string[] lines = ReadIncludes(Tools.ReadAllLines(fileName), 0, Path.GetDirectoryName(fileName));
-            string[][] expanded = GetDataSets(lines);
-            foreach (string[] block in expanded)
-                ReadMeshBlock(block[0], new InpLineReader(block), readModel, nodes, elements, nodeSets, elementSets);
-            return expanded;
         }
         private static List<int> CountBlockRows(FileStream file)
         {
             // Size the mesh dictionaries without keeping the numeric text in memory.
             using StreamReader input = new StreamReader(file, Encoding.UTF8, true, 65536, true);
-            InpLineReader reader = new InpLineReader(input);
+            using InpLineReader reader = new InpLineReader(input, file.Name, _errors);
             List<int> counts = new List<int>();
             int count = -1;
             ReadOnlySpan<char> line;
@@ -643,7 +639,6 @@ namespace FileInOut.Input
             {
                 if (line.Length > 1 && line[0] == '*')
                 {
-                    if (line.StartsWith("*INCLUDE", StringComparison.CurrentCultureIgnoreCase)) return null;
                     if (count >= 0) counts.Add(count);
                     count = 0;
                 }
@@ -659,7 +654,7 @@ namespace FileInOut.Input
             if (counts.Count == 0) return Array.Empty<string[]>();
             file.Position = 0;
             using StreamReader stream = new StreamReader(file, Encoding.UTF8, true, 65536);
-            InpLineReader rows = new InpLineReader(stream);
+            using InpLineReader rows = new InpLineReader(stream, file.Name, null);
             string[][] dataSets = readModel ? new string[counts.Count][] : Array.Empty<string[]>();
             for (int i = 0; i < counts.Count; i++)
             {
@@ -696,49 +691,6 @@ namespace FileInOut.Input
             if (keyword == "*NODE") AddNodes(header, rows, nodes, nodeSets);
             else AddElements(header, rows, elements, elementSets);
             return true;
-        }
-        private static string[] ReadIncludes(string[] lines, int firstLine, string workDirectoryName)
-        {
-            int includeRowNumber = -1;
-            string[] includeLines = null;
-            //
-            for (int i = firstLine; i < lines.Length; i++)
-            {
-                if (lines[i].Length > 1 && lines[i][0] == '*' && lines[i][1] != '*')            // keyword line
-                {
-                    if (lines[i].ToUpper().StartsWith("*INCLUDE"))
-                    {
-                        string[] record1 = lines[i].Split(_splitterEqual, StringSplitOptions.RemoveEmptyEntries);
-                        if (record1.Length == 2)
-                        {
-                            string fileName = record1[1].Trim();
-                            if (!File.Exists(fileName)) fileName = Path.Combine(workDirectoryName, fileName);
-                            if (File.Exists(fileName))
-                            {
-                                includeRowNumber = i;
-                                includeLines = Tools.ReadAllLines(fileName);
-                                break;
-                            }
-                            else _errors.Add("Line " + i + ": The include file does not exist.");
-                        }
-                        else _errors.Add("Line " + i + ": Unsupported line formatting for the include keyword");
-                    }
-                }
-            }
-            //
-            if (includeRowNumber != -1)
-            {
-                int count = 0;
-                string[] allLines;
-                allLines = new string[lines.Length - 1 + includeLines.Length];
-                for (int i = 0; i < includeRowNumber; i++) allLines[count++] = lines[i];
-                for (int i = 0; i < includeLines.Length; i++) allLines[count++] = includeLines[i];
-                for (int i = includeRowNumber + 1; i < lines.Length; i++) allLines[count++] = lines[i];
-                lines = allLines;
-                //
-                lines = ReadIncludes(lines, includeRowNumber + 1, workDirectoryName);
-            }
-            return lines;
         }
         private static string[][] GetDataSets(string[] lines)
         {
@@ -809,6 +761,88 @@ namespace FileInOut.Input
         }
 
         //
+        private static FeNode ReadNode(ReadOnlySpan<char> line, InpLineReader rows)
+        {
+            // A fifth field distinguishes extra input from a three-coordinate record.
+            Span<Range> fields = stackalloc Range[5];
+            int count = line.SplitAny(fields, FieldSeparators, StringSplitOptions.RemoveEmptyEntries);
+            ReadOnlySpan<Range> values = fields.Slice(0, count);
+            int id = int.Parse(line[values[0]]);
+            double x = double.Parse(line[values[1]]);
+            double y = double.Parse(line[values[2]]);
+            double z = count == 4 ? double.Parse(line[values[3]]) : 0;
+            return new FeNode(id, x, y, z);
+        }
+        private static void ReadRows<T>(InpLineReader rows, RowReader<T> parse, Action<T> add)
+        {
+            const int batchSize = 8192;
+            int workers = Math.Min(4, Environment.ProcessorCount);
+            if (workers > 1 && rows.Remaining >= 2 * batchSize)
+            {
+                // Keep one bounded batch alive while workers parse independent records. Only the caller updates the model.
+                char[] buffer = ArrayPool<char>.Shared.Rent(512 * 1024);
+                ReadOnlyMemory<char>[] lines = ArrayPool<ReadOnlyMemory<char>>.Shared.Rent(batchSize);
+                T[] results = ArrayPool<T>.Shared.Rent(batchSize);
+                try
+                {
+                    while (rows.Remaining >= batchSize)
+                    {
+                        int count = 0;
+                        int offset = 0;
+                        while (count < batchSize)
+                        {
+                            ReadOnlySpan<char> line = rows.ReadRow();
+                            if (line.Length > buffer.Length - offset)
+                            {
+                                lines[count++] = line.ToString().AsMemory();
+                                break;
+                            }
+                            line.CopyTo(buffer.AsSpan(offset));
+                            lines[count++] = buffer.AsMemory(offset, line.Length);
+                            offset += line.Length;
+                        }
+                        try
+                        {
+                            Parallel.For(0, workers, worker =>
+                            {
+                                int end = count * (worker + 1) / workers;
+                                for (int i = count * worker / workers; i < end; i++)
+                                {
+                                    ReadOnlySpan<char> line = lines[i].Span;
+                                    if (!line.StartsWith('*')) results[i] = parse(line, null);
+                                }
+                            });
+                        }
+                        catch (AggregateException)
+                        {
+                            // Replay in file order for continuation lines and to report the original first error.
+                            InpLineReader replay = new InpLineReader(lines, count, rows);
+                            ReadSequentialRows(replay, parse, add);
+                            break;
+                        }
+                        for (int i = 0; i < count; i++)
+                        {
+                            if (!lines[i].Span.StartsWith('*')) add(results[i]);
+                        }
+                    }
+                }
+                finally
+                {
+                    ArrayPool<T>.Shared.Return(results, RuntimeHelpers.IsReferenceOrContainsReferences<T>());
+                    ArrayPool<ReadOnlyMemory<char>>.Shared.Return(lines, true);
+                    ArrayPool<char>.Shared.Return(buffer);
+                }
+            }
+            ReadSequentialRows(rows, parse, add);
+        }
+        private static void ReadSequentialRows<T>(InpLineReader rows, RowReader<T> parse, Action<T> add)
+        {
+            while (rows.Remaining > 0)
+            {
+                ReadOnlySpan<char> line = rows.ReadRow();
+                if (!line.StartsWith('*')) add(parse(line, rows));
+            }
+        }
         private static void AddNodes(string header, InpLineReader rows, Dictionary<int, FeNode> nodes,
                                      Dictionary<string, FeNodeSet> nodeSets)
         {
@@ -826,23 +860,13 @@ namespace FileInOut.Input
                     if (record2[0].Trim().ToUpper() == "NSET") nodeSetName = record2[1].Trim();
                 }
             }
-            // A fifth field distinguishes extra input from a three-coordinate record.
-            Span<Range> fields = stackalloc Range[5];
             if (nodes.Count == 0) nodes.EnsureCapacity(rows.Remaining);
             HashSet<int> ids = nodeSetName == null ? null : new HashSet<int>(rows.Remaining);
-            while (rows.Remaining > 0)
+            ReadRows<FeNode>(rows, ReadNode, node =>
             {
-                ReadOnlySpan<char> line = rows.ReadRow();
-                if (line.StartsWith('*')) continue;
-                int count = line.SplitAny(fields, FieldSeparators, StringSplitOptions.RemoveEmptyEntries);
-                ReadOnlySpan<Range> values = fields.Slice(0, count);
-                int id = int.Parse(line[values[0]]);
-                double x = double.Parse(line[values[1]]);
-                double y = double.Parse(line[values[2]]);
-                double z = count == 4 ? double.Parse(line[values[3]]) : 0;
-                ids?.Add(id);
-                nodes.Add(id, new FeNode(id, x, y, z));
-            }
+                ids?.Add(node.Id);
+                nodes.Add(node.Id, node);
+            });
             //
             if (ids != null && ids.Count > 0)
             {
@@ -865,8 +889,6 @@ namespace FileInOut.Input
         {
             try
             {
-                FeElement element;
-                //
                 string elementType = null;
                 string elementSetName = null;
                 string[] record1;
@@ -887,7 +909,7 @@ namespace FileInOut.Input
                 // Use an exact match whenever possible. For unsupported formulations, use the longest supported
                 // prefix so, for example, C3D20RH resolves to C3D20R rather than C3D20.
                 string originalElementType = elementType;
-                ElementReader elementReader;
+                RowReader<FeElement> elementReader;
                 if (!TryGetElementReader(elementType, out elementType, out elementReader))
                     throw new Exception("The element type '" + originalElementType + "' is not supported.");
                 // Notify once per *ELEMENT block while allowing the compatible element topology to be imported.
@@ -899,14 +921,11 @@ namespace FileInOut.Input
                 //
                 if (elements.Count == 0) elements.EnsureCapacity(rows.Remaining);
                 List<int> elementIds = new List<int>(rows.Remaining);
-                while (rows.Remaining > 0)
+                ReadRows(rows, elementReader, element =>
                 {
-                    ReadOnlySpan<char> line = rows.ReadRow();
-                    if (line.StartsWith('*')) continue;
-                    element = elementReader(line, rows);
                     elementIds.Add(element.Id);
                     elements.Add(element.Id, element);
-                }
+                });
                 // Find element set
                 InpElementSet inpSet = null;
                 foreach (var entry in inpElementTypeSets)
@@ -933,7 +952,7 @@ namespace FileInOut.Input
             }
         }
         private static bool TryGetElementReader(string elementType, out string supportedElementType,
-                                                out ElementReader elementReader)
+                                                out RowReader<FeElement> elementReader)
         {
             supportedElementType = elementType;
             if (_elementReaders.TryGetValue(elementType, out elementReader)) return true;
@@ -3243,6 +3262,7 @@ namespace FileInOut.Input
                     count++;
                 }
                 if (count == numOfNodes) return;
+                if (rows == null) throw new InvalidDataException("Element requires a continuation row.");
                 line = rows.ReadRow();
             }
         }
