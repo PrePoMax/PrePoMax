@@ -227,10 +227,12 @@ namespace CaeMesh
             }
             foreach (var triple in triples.Where(triple => triple.KeepsNodeInside))
             {
-                for (int k = 0; k < 3; k++)
-                    problem.AddAtLeastDifference("Inner node " + triple.FaceId, IntervalRowTierEnum.Preferred,
-                                                 triple.Sides[(k + 1) % 3].Concat(triple.Sides[(k + 2) % 3]).ToArray(),
-                                                 triple.Sides[k], 4, triple.FaceId);
+                for (int k = 0; k < triple.Sides.Length; k++)
+                {
+                    if (triple.GetInnerLineSides(k, out int[] addedEdgeIds, out int[] subtractedEdgeIds))
+                        problem.AddAtLeastDifference("Inner node " + triple.FaceId, IntervalRowTierEnum.Preferred,
+                                                     addedEdgeIds, subtractedEdgeIds, 4, triple.FaceId);
+                }
             }
             if (evenSides != null)
             {

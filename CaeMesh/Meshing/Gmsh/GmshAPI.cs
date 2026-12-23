@@ -1499,7 +1499,8 @@ namespace CaeMesh
                         GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries);
                         Action restore = onlySurfaceIds != null ? GmshBoundaryRows.GetFreeMeshRestore(surfaceId) : null;
                         bool laid = !GmshBoundaryRows.KeepBetterLayout(surfaceId, quads, () =>
-                            GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, out _), true);
+                            GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, out _),
+                            onlySurfaceIds == null);
                         if (laid && restore != null) _rowRestores[surfaceId] = restore;
                         changed |= laid;
                     }

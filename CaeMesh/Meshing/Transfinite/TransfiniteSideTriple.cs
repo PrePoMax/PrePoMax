@@ -41,6 +41,28 @@ namespace CaeMesh
 
         // Methods
         /// <summary>
+        /// The sides whose numbers of elements added up, less those of the others, give twice the number on the inner line from
+        /// the inner node to side k (GetInnerLineCounts). False when the ring of the line is of even length.
+        /// </summary>
+        public bool GetInnerLineSides(int k, out int[] addedEdgeIds, out int[] subtractedEdgeIds)
+        {
+            int n = Sides.Length;
+            List<int> added = new List<int>();
+            List<int> subtracted = new List<int>();
+            int line = k;
+            int length = 0;
+            do
+            {
+                (length % 2 == 0 ? added : subtracted).AddRange(Sides[(line + 1) % n]);
+                line = (line + 2) % n;
+                length++;
+            }
+            while (line != k);
+            addedEdgeIds = added.ToArray();
+            subtractedEdgeIds = subtracted.ToArray();
+            return length % 2 != 0;
+        }
+        /// <summary>
         /// The number of elements on the inner line from the inner node to side k, from the numbers on the sides.
         /// </summary>
         public static int GetInnerLineCount(int[] sideCounts, int k)
