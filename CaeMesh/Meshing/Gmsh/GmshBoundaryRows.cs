@@ -860,8 +860,7 @@ namespace CaeMesh
             double[] flatXyz = new double[0];
             if (searched.Count > 0)
             {
-                Gmsh.Model.GetParametrization(2, surfaceId, searched.SelectMany(point => point).ToArray(),
-                                              out flatUv);
+                flatUv = GmshSurfaceProjector.GetParameters(surfaceId, searched.SelectMany(point => point).ToArray());
                 if (flatUv == null || flatUv.Length != 2 * searched.Count) return false;
                 Gmsh.Model.GetValue(2, surfaceId, flatUv, out flatXyz);
                 if (flatXyz == null || flatXyz.Length != 3 * searched.Count) return false;
@@ -2303,7 +2302,7 @@ namespace CaeMesh
             double[] t = new double[count + 1];
             for (int j = 0; j <= count; j++) t[j] = ends[0] + (ends[1] - ends[0]) * j / count;
             Gmsh.Model.GetValue(1, id, t, out double[] xyz);
-            Gmsh.Model.GetParametrization(2, face.SurfaceId, xyz, out double[] uv);
+            double[] uv = GmshSurfaceProjector.GetParameters(face.SurfaceId, xyz);
             if (uv.Length != 2 * t.Length) return null;
             double[][] points = new double[t.Length][];
             for (int j = 0; j <= count; j++) points[j] = new double[] { uv[2 * j], uv[2 * j + 1] };
@@ -2515,8 +2514,7 @@ namespace CaeMesh
                 for (int d = 0; d < 3; d++) flatXyz[3 * i + d] = xyz[i][d];
             }
             int[][] elements = gmshElements.Select(element => element.Select(tag => tagIndex[tag]).ToArray()).ToArray();
-            double[] flatUv;
-            Gmsh.Model.GetParametrization(2, surfaceId, flatXyz, out flatUv);
+            double[] flatUv = GmshSurfaceProjector.GetParameters(surfaceId, flatXyz);
             if (flatUv == null || flatUv.Length != 2 * nodeTags.Count)
             {
                 reason = "its nodes could not be placed on its surface";
@@ -2935,7 +2933,7 @@ namespace CaeMesh
             {
                 Gmsh.Model.GetClosestPoint(2, surfaceId, points, out closest, out _);
                 if (closest != null && closest.Length == points.Length)
-                    Gmsh.Model.GetParametrization(2, surfaceId, closest, out parameters);
+                    parameters = GmshSurfaceProjector.GetParameters(surfaceId, closest);
             }
             finally
             {

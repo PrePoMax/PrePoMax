@@ -202,7 +202,7 @@ namespace CaeMesh
                                          2, surfaceId);
             Gmsh.Model.Mesh.GetNodes(out IntPtr[] tags, out double[] xyz, 2, surfaceId, true, false);
             if (xyz.Length != 3 * tags.Length || tags.Length == 0) return double.NegativeInfinity;
-            Gmsh.Model.GetParametrization(2, surfaceId, xyz, out double[] uv);
+            double[] uv = GmshSurfaceProjector.GetParameters(surfaceId, xyz);
             if (uv.Length != 2 * tags.Length) return double.NegativeInfinity;
             //
             Dictionary<IntPtr, int> ids = new Dictionary<IntPtr, int>();

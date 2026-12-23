@@ -126,7 +126,8 @@ namespace CaeMesh
         private Dictionary<SweepRevolvedBlock, double[]> _revolvedLevels = new Dictionary<SweepRevolvedBlock, double[]>();
         private const int _maxQuadWildRounds = 4;
         private const double _sideTranslationTolerance = 0.02;
-        private const double _countIntegrationPrecision = 1E-6;
+        private const double _countIntegrationPrecision = 1E-5;
+        private const double _gradingIntegrationPrecision = 1E-6;
         private const double _ringConnectorMinAngleDeg = 70;
         private static readonly Regex _entityProgress =
             new Regex(@"Meshing (curve|surface|volume) \d+", RegexOptions.Compiled);
@@ -403,7 +404,7 @@ namespace CaeMesh
                     Gmsh.Option.SetNumber("Mesh.Optimize", 1);
                     //
                     if (gsi is ShellGmsh)
-                        ShellGmsh(gsi, _gmshData.Preview);
+                        ShellGmsh(gsi);
                     else if (gsi is TetrahedralGmsh)
                         TetrahedralGmsh(gsi, _gmshData.Preview);
                     else if (gsi is TransfiniteMesh)
@@ -517,7 +518,7 @@ namespace CaeMesh
                     Gmsh.Model.Mesh.GetElements(out elementTypes, out elementTags, out nodeTags, 1, dimTag.Item2);
                     return elementTags.Any(tags => tags != null && tags.Length > 0);
                 });
-                if (!meshed) GenerateAtCountPrecision(() => Gmsh.Model.Mesh.Generate(1));
+                if (!meshed) GenerateAtPrecision(_gradingIntegrationPrecision, () => Gmsh.Model.Mesh.Generate(1));
                 HashSet<int> excludedEdgeIds = _gmshData.EdgeIdsBySweepLayer == null ? null :
                     new HashSet<int>(_gmshData.EdgeIdsBySweepLayer.SelectMany(layer => layer));
                 if (_singleElementCurvesGradeNothing)
@@ -931,7 +932,7 @@ namespace CaeMesh
             return null;
         }
         //
-        private void ShellGmsh(GmshSetupItem gmshSetupItem, bool preview)
+        private void ShellGmsh(GmshSetupItem gmshSetupItem)
         {
             if (gmshSetupItem.AlgorithmRecombine != GmshAlgorithmRecombineEnum.None && _gmshData.TriangleFaceIds != null)
             {
@@ -1094,15 +1095,44 @@ namespace CaeMesh
                     if (!children.Contains(id)) cornerPlans[id] = GmshBoundaryRows.PlanCorners(id);
             }
             bool keepExistingMesh = movedEdgeNodes || laidSurfaceIds.Count > 0 || trialGrids.Count > 0;
+            // The faces split into patches get their free mesh only when the patches are measured against it or refused. Till
+            // then a flat one is left empty and a curved one gets the triangles its patches are charted on, which take gmsh a
+            // tenth of the time of the free mesh. A full-quad recombination and the optimization go over all the faces at once
+            HashSet<int> unmeshedPatchSurfaceIds = new HashSet<int>();
+            if (!fullQuad && !quasiStructured &&
+                gmshSetupItem.OptimizeFirstOrderShell == GmshOptimizeFirstOrderShellEnum.None)
+            {
+                unmeshedPatchSurfaceIds.UnionWith(_patchFaces.Select(face => face.FaceId));
+                unmeshedPatchSurfaceIds.ExceptWith(laidSurfaceIds);
+                unmeshedPatchSurfaceIds.ExceptWith(_transfiniteSurfaceIds);
+                unmeshedPatchSurfaceIds.ExceptWith(_threeBlockFaces.Select(face => face.FaceId));
+                unmeshedPatchSurfaceIds.ExceptWith(_submapFaces.Select(face => face.FaceId));
+                unmeshedPatchSurfaceIds.ExceptWith(trialGrids.Select(grid => grid.FaceId));
+            }
+            int[] chartedSurfaceIds = _patchFaces.Where(face => face.IsCharted).Select(face => face.FaceId)
+                                                 .Where(unmeshedPatchSurfaceIds.Contains).ToArray();
             try
             {
                 if (keepExistingMesh) Gmsh.Option.SetNumber("Mesh.MeshOnlyEmpty", 1);
-                if (preview) GenerateMesh(2);
-                else GenerateMesh(2);
+                if (chartedSurfaceIds.Length > 0)
+                {
+                    // The edges first, whose numbers of elements depend on the recombination of their faces. Those of a mesh
+                    // that is kept are there, and meshed again they would take the faces laid on them along
+                    if (!keepExistingMesh) GenerateMesh(1);
+                    Gmsh.Option.SetNumber("Mesh.MeshOnlyEmpty", 1);
+                    if (recombine) SetShellRecombination(unrecombinedSurfaceIds.Concat(chartedSurfaceIds).ToHashSet());
+                    SetSurfaceAlgorithm(chartedSurfaceIds, (int)GmshAlgorithmMesh2DEnum.FrontalDelaunayQuads);
+                }
+                GenerateSurfaceMesh(unmeshedPatchSurfaceIds.Except(chartedSurfaceIds).ToHashSet());
             }
             finally
             {
-                if (keepExistingMesh) Gmsh.Option.SetNumber("Mesh.MeshOnlyEmpty", 0);
+                if (chartedSurfaceIds.Length > 0)
+                {
+                    SetSurfaceAlgorithm(chartedSurfaceIds, 0);
+                    if (recombine) SetShellRecombination(unrecombinedSurfaceIds);
+                }
+                if (keepExistingMesh || chartedSurfaceIds.Length > 0) Gmsh.Option.SetNumber("Mesh.MeshOnlyEmpty", 0);
             }
             // The three-sided faces become three blocks of quads around one inner node, split into triangles where the
             // surfaces are not recombined, each left as gmsh meshed it when its grid folds or is poor, on the counts
@@ -1173,16 +1203,20 @@ namespace CaeMesh
                     structuredSurfaceIds.Add(face.FaceId);
                 else WriteTubeFreeMessage(face.FaceId, reason);
             }
-            // The faces split into patches, each left as gmsh meshed it when its patches fold or are poor. Recombined, the
-            // patches must be nearly as good as the free mesh the face keeps without them, turned into quads only under
-            // the quad-dominant recombination, which is made first to be measured, as for a sweep source
+            // The faces split into patches, each meshed by gmsh when its patches fold or are poor. Recombined, patches that
+            // are not good must be nearly as good as the free mesh the face keeps without them, turned into quads only under
+            // the quad-dominant recombination, which is made to be measured, as for a sweep source
             HashSet<int> checkedOpenings = new HashSet<int>();
             foreach (var face in _patchFaces)
             {
                 if (structuredSurfaceIds.Contains(face.FaceId) || laidSurfaceIds.Contains(face.FaceId)) continue;
                 bool laid;
-                double minScaledJacobian = recombine ? GetPatchMinScaledJacobian(face.FaceId, cleanPatchFaces) :
-                                                       GmshPatchMesher.MinScaledJacobian;
+                Lazy<double> minScaledJacobian = new Lazy<double>(() =>
+                {
+                    if (!recombine) return GmshPatchMesher.MinScaledJacobian;
+                    if (unmeshedPatchSurfaceIds.Remove(face.FaceId)) RemeshShellSurfaceFreely(face.FaceId);
+                    return GetPatchMinScaledJacobian(face.FaceId, cleanPatchFaces);
+                });
                 try
                 {
                     // Grading moves no vertices and changes no counts. A self-mirrored face can
@@ -1206,6 +1240,7 @@ namespace CaeMesh
                 }
                 if (laid)
                 {
+                    unmeshedPatchSurfaceIds.Remove(face.FaceId);
                     structuredSurfaceIds.Add(face.FaceId);
                     if (face.HasSmoothOpenings && !face.IsLaidAsStrip) checkedOpenings.Add(face.FaceId);
                     if (face.IsCharted && !face.IsLaidAsStrip)
@@ -1214,6 +1249,7 @@ namespace CaeMesh
                 }
                 else WritePatchFreeMessage(face.FaceId, reason);
             }
+            foreach (int surfaceId in unmeshedPatchSurfaceIds) RemeshShellSurfaceFreely(surfaceId);
             structuredSurfaceIds.UnionWith(laidSurfaceIds);
             Dictionary<int, string> trialQuadMessages = null;
             // The quad-dominant recombination turns every face meshed free into quads but where they would be worse
@@ -1593,20 +1629,48 @@ namespace CaeMesh
             finally { GmshBoundaryValences.ClearBudget(); }
             return true;
         }
-        private void MeshShellSurfaceFreely(int surfaceId, bool quadDominant)
+        private void GenerateSurfaceMesh(HashSet<int> leftEmptySurfaceIds)
         {
-            Gmsh.Model.GetEntities(out Tuple<int, int>[] surfaces, 2);
-            Tuple<int, int>[] hidden = surfaces.Where(surface => surface.Item2 != surfaceId &&
-                                                                 Gmsh.Model.GetVisibility(2, surface.Item2) == 1)
-                                              .ToArray();
+            if (leftEmptySurfaceIds.Count == 0)
+            {
+                GenerateMesh(2);
+                return;
+            }
+            Tuple<int, int>[] hidden = leftEmptySurfaceIds.Where(surfaceId => Gmsh.Model.GetVisibility(2, surfaceId) == 1)
+                                                          .Select(surfaceId => Tuple.Create(2, surfaceId)).ToArray();
             double onlyVisible = Gmsh.Option.GetNumber("Mesh.MeshOnlyVisible");
-            double onlyEmpty = Gmsh.Option.GetNumber("Mesh.MeshOnlyEmpty");
             try
             {
                 Gmsh.Model.SetVisibility(hidden, 0);
                 Gmsh.Option.SetNumber("Mesh.MeshOnlyVisible", 1);
-                Gmsh.Option.SetNumber("Mesh.MeshOnlyEmpty", 1);
                 GenerateMesh(2);
+            }
+            finally
+            {
+                Gmsh.Option.SetNumber("Mesh.MeshOnlyVisible", onlyVisible);
+                Gmsh.Model.SetVisibility(hidden, 1);
+            }
+        }
+        private static void SetSurfaceAlgorithm(int[] surfaceIds, int algorithm)
+        {
+            foreach (int surfaceId in surfaceIds) Gmsh.Model.Mesh.SetAlgorithm(2, surfaceId, algorithm);
+        }
+        private void RemeshShellSurfaceFreely(int surfaceId)
+        {
+            Gmsh.Model.Mesh.Clear(new[] { Tuple.Create(2, surfaceId) });
+            MeshShellSurfaceFreely(surfaceId, false);
+        }
+        private void MeshShellSurfaceFreely(int surfaceId, bool quadDominant)
+        {
+            Gmsh.Model.GetEntities(out Tuple<int, int>[] surfaces, 2);
+            double onlyEmpty = Gmsh.Option.GetNumber("Mesh.MeshOnlyEmpty");
+            // The patches of the other faces are joined to the nodes of the edges by their tags, which must stay the same
+            double renumber = Gmsh.Option.GetNumber("Mesh.Renumber");
+            try
+            {
+                Gmsh.Option.SetNumber("Mesh.MeshOnlyEmpty", 1);
+                Gmsh.Option.SetNumber("Mesh.Renumber", 0);
+                GenerateSurfaceMesh(surfaces.Select(surface => surface.Item2).Where(id => id != surfaceId).ToHashSet());
                 if (quadDominant)
                 {
                     try { GmshQuadMesher.Mesh(surfaceId, out _, out _); }
@@ -1615,9 +1679,8 @@ namespace CaeMesh
             }
             finally
             {
+                Gmsh.Option.SetNumber("Mesh.Renumber", renumber);
                 Gmsh.Option.SetNumber("Mesh.MeshOnlyEmpty", onlyEmpty);
-                Gmsh.Option.SetNumber("Mesh.MeshOnlyVisible", onlyVisible);
-                Gmsh.Model.SetVisibility(hidden, 1);
             }
         }
         private static void SetShellRecombination(HashSet<int> unrecombinedSurfaceIds)
@@ -3412,6 +3475,7 @@ namespace CaeMesh
             Gmsh.Model.GetEntities(out edgeDimTags, 1);
             double tolerance = 1E-6 * GetModelDiagonal();
             double[][] curveBoxes = edgeDimTags.Select(dimTag => GetBoundingBox(1, dimTag.Item2)).ToArray();
+            double[][][] curvePoints = new double[edgeDimTags.Length][][];
             foreach (var surfaceDimTag in surfaceDimTags)
             {
                 Tuple<int, int>[] boundaryDimTags;
@@ -3419,6 +3483,7 @@ namespace CaeMesh
                 HashSet<int> boundaryCurveIds = new HashSet<int>(boundaryDimTags.Select(dimTag => Math.Abs(dimTag.Item2)));
                 double[] surfaceBox = GetBoundingBox(2, surfaceDimTag.Item2);
                 List<int> internalCurveIds = new List<int>();
+                GmshSurfaceProjector projector = null;
                 for (int i = 0; i < edgeDimTags.Length; i++)
                 {
                     int curveId = edgeDimTags[i].Item2;
@@ -3431,7 +3496,9 @@ namespace CaeMesh
                                 curveBoxes[i][k + 3] <= surfaceBox[k + 3] + tolerance;
                     if (!inBox) continue;
                     //
-                    if (IsCurveInsideSurface(curveId, surfaceDimTag.Item2))
+                    if (curvePoints[i] == null) curvePoints[i] = GetInnerCurvePoints(curveId);
+                    if (projector == null) projector = new GmshSurfaceProjector(surfaceDimTag.Item2);
+                    if (ArePointsInsideSurface(curvePoints[i], surfaceDimTag.Item2, projector))
                     {
                         internalCurveIds.Add(curveId);
                         if (firstOnly) break;
@@ -3461,25 +3528,32 @@ namespace CaeMesh
             return box[3] - box[0] <= tolerance && box[4] - box[1] <= tolerance && box[5] - box[2] <= tolerance;
         }
         /// <summary>
-        /// True when three points of the curve lie on the surface and inside it.
+        /// Three points of a curve between its ends, none when gmsh does not give them.
         /// </summary>
-        private static bool IsCurveInsideSurface(int curveId, int surfaceId)
+        private static double[][] GetInnerCurvePoints(int curveId)
         {
-            double[] coor;
             double[] minimum;
             double[] maximum;
             Gmsh.Model.GetParametrizationBounds(1, curveId, out minimum, out maximum);
-            if (minimum.Length < 1 || maximum.Length < 1) return false;
+            if (minimum.Length < 1 || maximum.Length < 1) return new double[0][];
             //
+            double[][] points = new double[3][];
             for (int i = 1; i <= 3; i++)
             {
                 double t = minimum[0] + (maximum[0] - minimum[0]) * i / 4.0;
-                Gmsh.Model.GetValue(1, curveId, new double[] { t }, out coor);
-                if (coor.Length < 3) return false;
-                if (!IsPointOnSurface(surfaceId, coor) || Gmsh.Model.IsInside(2, surfaceId, coor, false) <= 0)
-                    return false;
+                Gmsh.Model.GetValue(1, curveId, new double[] { t }, out points[i - 1]);
+                if (points[i - 1].Length < 3) return new double[0][];
             }
-            return true;
+            return points;
+        }
+        /// <summary>
+        /// Whether all the points lie on the surface and inside it; false for none.
+        /// </summary>
+        private static bool ArePointsInsideSurface(double[][] points, int surfaceId, GmshSurfaceProjector projector)
+        {
+            if (points.Length == 0) return false;
+            if (!GmshSurfaceProjector.HasExactProjection(surfaceId) && points.Any(projector.IsFarFromSurface)) return false;
+            return points.All(point => IsPointInsideSurface(surfaceId, point));
         }
         /// <summary>
         /// A point strictly inside a surface and lying on it: its centre of mass where that serves, else a
@@ -4105,13 +4179,14 @@ namespace CaeMesh
             }
             // The patch sources likewise, each keeping the free mesh gmsh laid over it when its patches fold or are poor,
             // by the rule of the shell faces (GetPatchMinScaledJacobian): a free source is turned into quads only under the
-            // quad-dominant recombination, so that alternative is made first to be measured
+            // quad-dominant recombination, so that alternative is made to be measured when the patches are not good
             bool cleanPatchSources = _isOCC && _sweepQuadDominant;
             foreach (var face in _patchSources.Values.OrderBy(face => face.FaceId).ToArray())
             {
                 bool laid;
-                double minScaledJacobian = sourceQuads ? GetPatchMinScaledJacobian(face.FaceId, cleanPatchSources) :
-                                                         GmshPatchMesher.MinScaledJacobian;
+                Lazy<double> minScaledJacobian =
+                    new Lazy<double>(() => sourceQuads ? GetPatchMinScaledJacobian(face.FaceId, cleanPatchSources) :
+                                                         GmshPatchMesher.MinScaledJacobian);
                 try
                 {
                     laid = GmshPatchMesher.Mesh(face, sourceQuads, out reason, minScaledJacobian);
@@ -11287,25 +11362,25 @@ namespace CaeMesh
         /// Meshes the curves for the numbers of elements the mesh sizes ask for, a mesh that is cleared again. gmsh
         /// adds up the sizes along a curve to a billionth of an element, and the graded sizes, which change their slope
         /// wherever another size of the curve mesh becomes the nearest, take it thousands of size evaluations a curve
-        /// that way: most of the time of such a pass. A millionth still counts the elements the same. The curve mesh
-        /// the sizes are graded from (SetSizeGrading), which is cleared as well, is made to a millionth too: its nodes
-        /// move by less than that part of an element, and it took twice the time of a counting pass.
+        /// that way: most of the time of such a pass. A hundred-thousandth still counts the elements the same, in a quarter
+        /// of the time of a millionth on curves graded far. The curve mesh the sizes are graded from (SetSizeGrading), which
+        /// is cleared as well, is made to a millionth: made any coarser, it changes the sizes enough to change some counts.
         /// </summary>
         private void GenerateCurveMeshForCounts()
         {
-            GenerateAtCountPrecision(() => GenerateMesh(1));
+            GenerateAtPrecision(_countIntegrationPrecision, () => GenerateMesh(1));
         }
-        private static void GenerateAtCountPrecision(Action generate)
+        private static void GenerateAtPrecision(double precision, Action generate)
         {
-            double precision = Gmsh.Option.GetNumber("Mesh.LcIntegrationPrecision");
-            Gmsh.Option.SetNumber("Mesh.LcIntegrationPrecision", Math.Max(precision, _countIntegrationPrecision));
+            double previousPrecision = Gmsh.Option.GetNumber("Mesh.LcIntegrationPrecision");
+            Gmsh.Option.SetNumber("Mesh.LcIntegrationPrecision", precision);
             try
             {
                 generate();
             }
             finally
             {
-                Gmsh.Option.SetNumber("Mesh.LcIntegrationPrecision", precision);
+                Gmsh.Option.SetNumber("Mesh.LcIntegrationPrecision", previousPrecision);
             }
         }
         // Background methods

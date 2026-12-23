@@ -404,8 +404,7 @@ namespace CaeMesh
         }
         private static double[][] GetParametricCoordinates(int surfaceId, List<double[]> xyz)
         {
-            double[] uv;
-            Gmsh.Model.GetParametrization(2, surfaceId, xyz.SelectMany(point => point).ToArray(), out uv);
+            double[] uv = GmshSurfaceProjector.GetParameters(surfaceId, xyz.SelectMany(point => point).ToArray());
             if (uv.Length != 2 * xyz.Count)
                 throw new CaeException("The nodes on the edges of Surface " + surfaceId + " could not be placed on it.");
             return Enumerable.Range(0, xyz.Count).Select(i => new double[] { uv[2 * i], uv[2 * i + 1] }).ToArray();
@@ -479,8 +478,7 @@ namespace CaeMesh
                 normal[1] += e1[2] * e2[0] - e1[0] * e2[2];
                 normal[2] += e1[0] * e2[1] - e1[1] * e2[0];
             }
-            double[] uv;
-            Gmsh.Model.GetParametrization(2, surfaceId, polygon.Take(3).ToArray(), out uv);
+            double[] uv = GmshSurfaceProjector.GetParameters(surfaceId, polygon.Take(3).ToArray());
             double[] surfaceNormal;
             Gmsh.Model.GetNormal(surfaceId, uv, out surfaceNormal);
             double dot = normal[0] * surfaceNormal[0] + normal[1] * surfaceNormal[1] + normal[2] * surfaceNormal[2];

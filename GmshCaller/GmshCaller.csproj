@@ -12,6 +12,11 @@
   <PropertyGroup>
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
+  <!-- One run meshes one part and ends. Hot methods are compiled again at once, not 100 ms after the last new one, which
+       makes it a quarter faster -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountingDelayMs" Value="0" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\CadKernel\CadKernel.csproj" />
     <ProjectReference Include="..\CaeGlobals\CaeGlobals.csproj" />

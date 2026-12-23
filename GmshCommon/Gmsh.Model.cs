@@ -275,6 +275,23 @@ namespace GmshCommon
                     GmshMarshal.Free(coordNative);
                 }
             }
+            public static void GetDerivative(int dim, int tag, double[] parametricCoord, out double[] derivatives)
+            {
+                int ierr;
+                IntPtr derivativesNative;
+                IntPtr derivativesCount;
+                GmshNativeMethods.gmshModelGetDerivative(dim, tag, parametricCoord, (IntPtr)parametricCoord.Length,
+                                                         out derivativesNative, out derivativesCount, out ierr);
+                try
+                {
+                    GmshMarshal.Check(ierr);
+                    derivatives = GmshMarshal.ToDoubleArray(derivativesNative, derivativesCount);
+                }
+                finally
+                {
+                    GmshMarshal.Free(derivativesNative);
+                }
+            }
             public static void GetNormal(int tag, double[] parametricCoord, out double[] normals)
             {
                 int ierr;

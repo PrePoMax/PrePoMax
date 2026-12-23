@@ -35,6 +35,11 @@ namespace CaeMesh
         private const int IntervalTimeoutSeconds = 5;
         public const int MinNumOfStripRows = 4;
         public const double MinRecombinedScaledJacobian = 0.5;
+        // Patches with no corner below this one replace the free mesh whatever it is: FreeMeshShare of a free mesh of quads
+        // is hardly ever more
+        private const double GoodScaledJacobian = 0.65;
+        // The same for the trial of a layout without further bands, which has another to follow it
+        private const double BandlessScaledJacobian = 0.75;
         public const double FreeMeshShare = 0.9;
         /// <summary>
         /// How many times the angle per element the curvature sizing asks for the normal of a curved face may turn
@@ -61,12 +66,19 @@ namespace CaeMesh
         }
 
         // Methods
-        public static bool Mesh(PatchFace face, bool quads, out string reason,
-                                double minScaledJacobian = MinScaledJacobian)
+        public static bool Mesh(PatchFace face, bool quads, out string reason)
+        {
+            return Mesh(face, quads, out reason, new Lazy<double>(MinScaledJacobian));
+        }
+        /// <summary>
+        /// Meshes the face with its patches. The worst scaled Jacobian they must reach is only asked for when they have a
+        /// corner below GoodScaledJacobian, as the free mesh of the face may have to be made for it.
+        /// </summary>
+        internal static bool Mesh(PatchFace face, bool quads, out string reason, Lazy<double> minScaledJacobian)
         {
             return Mesh(face, quads, out reason, minScaledJacobian, null);
         }
-        internal static bool Mesh(PatchFace face, bool quads, out string reason, double minScaledJacobian,
+        internal static bool Mesh(PatchFace face, bool quads, out string reason, Lazy<double> minScaledJacobian,
                                   Func<int, bool> canMove, bool allowRefinement = false, bool widenGrade = false,
                                   bool skipBands = false, bool preferBalanced = false)
         {
@@ -171,7 +183,7 @@ namespace CaeMesh
             Func<int, int> getEdgeCount = id => edgeTags[id - 1].Count - 1;
             Func<int, int> getCount = edge => edgeTags[edge].Count - 1;
             // The counts and the patches are laid before gmsh's mesh of the face is touched, so a failure of either
-            // leaves the free mesh
+            // leaves the face as it was
             List<(int Before, int Edge, int After)> seams = new List<(int, int, int)>();
             double trimLimit = face.HasWindow ? (widenGrade ? 0.23 : 0.16) : 0.005;
             if (face.RadialSweeps && !face.HasScallops && !widenGrade) trimLimit = 0.06;
@@ -267,7 +279,7 @@ namespace CaeMesh
                     List<double[]> left = edgeXyz[seam.Before], right = edgeXyz[seam.After];
                     double pitch = Math.Sqrt(GetDistance(left[left.Count - 2], left.Last()) * GetDistance(right[0], right[1]));
                     if (pitch > 1.55 * 1.68 * edgeLengths[seam.Edge]) continue;
-                    if (Mesh(face, quads, out _, Math.Max(0.75, minScaledJacobian), canMove, true, false, true))
+                    if (Mesh(face, quads, out _, minScaledJacobian, canMove, true, false, true))
                         return true;
                     break;
                 }
@@ -402,10 +414,13 @@ namespace CaeMesh
                 return false;
             }
             bool adjust = (face.HasWindow || face.HasRoundRim) && allowRefinement && canMove != null && !face.IsLaidAsStrip && quads;
-            if ((!adjust || skipBands) && !(laid.MinScaledJacobian >= minScaledJacobian))
+            double limitScaledJacobian = skipBands ? BandlessScaledJacobian : GoodScaledJacobian;
+            if (!skipBands && !adjust && !(laid.MinScaledJacobian >= limitScaledJacobian))
+                limitScaledJacobian = minScaledJacobian.Value;
+            if ((!adjust || skipBands) && !(laid.MinScaledJacobian >= limitScaledJacobian))
             {
                 reason = "its patches have a quad corner of the scaled Jacobian " +
-                         laid.MinScaledJacobian.ToString("0.###") + ", below " + minScaledJacobian.ToString("0.###");
+                         laid.MinScaledJacobian.ToString("0.###") + ", below " + limitScaledJacobian.ToString("0.###");
                 return false;
             }
             // The quads of a curved face are no coarser across its curvature than the curvature sizing asks
@@ -441,7 +456,7 @@ namespace CaeMesh
             if (seams.Count > 0 || adjust)
             {
                 if (GradeTrim(face, seams, boundaryTags, edgeXyz, edgeNodes, laid, outerUv, moveEdges,
-                              minScaledJacobian, adjust ? canMove : null, skipBands, out reason)) return true;
+                              limitScaledJacobian, adjust ? canMove : null, skipBands, out reason)) return true;
                 // When sliding alone cannot span a short trim, insert a graded band before
                 // giving up the entire patch layout. The failed trial never touched Gmsh.
                 if (adjust && !widenGrade && !preferBalanced && extraBand)
@@ -704,8 +719,8 @@ namespace CaeMesh
             return cross < 0 ? 360 - angleDeg : angleDeg;
         }
         /// <summary>
-        /// The worst scaled Jacobian the recombined patches of a face must reach to replace the free mesh it carries, the
-        /// alternative it keeps when they are refused: MinRecombinedScaledJacobian, and FreeMeshShare of the worst corner
+        /// The worst scaled Jacobian the recombined patches of a face must reach to replace its free mesh, the
+        /// alternative it gets when they are refused: MinRecombinedScaledJacobian, and FreeMeshShare of the worst corner
         /// of that mesh when it is quads only, both measured on the same boundary nodes against the normals of the surface.
         /// </summary>
         public static double GetRecombinedMinScaledJacobian(int surfaceId)
@@ -1924,7 +1939,7 @@ namespace CaeMesh
                             double rate = Gmsh.Option.GetNumber("Mesh.MeshSizeFromCurvature");
                             if (rate > 0 && rotation > MaxCellTurnFactor * 360 / rate) return false;
                             double[] inside = parameters.Skip(first).SelectMany(p => p).ToArray();
-                            if (Gmsh.Model.IsInside(2, surface, inside, true) != parameters.Length - first) return false;
+                            if (!GmshParameterRegion.ContainsAll(surface, inside)) return false;
                         }
                         coords = pointsToCheck;
                         uv = parameters;
@@ -2006,7 +2021,7 @@ namespace CaeMesh
                     double rate = Gmsh.Option.GetNumber("Mesh.MeshSizeFromCurvature");
                     double[] inside = parameters.Skip(first).SelectMany(p => p).ToArray();
                     if (folds == 0 && score >= Math.Max(minJ, 0.65) && (rate <= 0 || turnAfter <= MaxCellTurnFactor * 360 / rate) &&
-                        Gmsh.Model.IsInside(2, surface, inside, true) == trial.Length - first)
+                        GmshParameterRegion.ContainsAll(surface, inside))
                     {
                         bool valid = true;
                         List<double[]> newValues = new List<double[]>();
@@ -2033,7 +2048,7 @@ namespace CaeMesh
                     }
                 }
                 double[] interior = uv.Skip(first).SelectMany(p => p).ToArray();
-                if (Gmsh.Model.IsInside(2, surface, interior, true) != coords.Length - first) return false;
+                if (!GmshParameterRegion.ContainsAll(surface, interior)) return false;
             }
             double quality = PatchChart.GetSurfaceQuality(surface, coords, uv, quads, out int folded, out double turn);
             double[][] inner = coords.Skip(first).ToArray();

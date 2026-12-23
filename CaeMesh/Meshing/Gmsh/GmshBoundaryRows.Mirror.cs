@@ -60,7 +60,7 @@ namespace CaeMesh
             double[][] inner = source.Xyz.Skip(numOfFixed).Select(plane.Mirror).ToArray();
             double[] parameters = new double[0];
             if (inner.Length > 0)
-                Gmsh.Model.GetParametrization(2, targetId, inner.SelectMany(point => point).ToArray(), out parameters);
+                parameters = GmshSurfaceProjector.GetParameters(targetId, inner.SelectMany(point => point).ToArray());
             if (parameters.Length != 2 * inner.Length) return false;
             double[][] xyz = target.Xyz.Take(numOfFixed).Concat(inner).ToArray();
             double[][] uv = target.Uv.Take(numOfFixed)
@@ -113,7 +113,7 @@ namespace CaeMesh
                 double[][] inner = xyz.Skip(numOfFixed).ToArray();
                 double[] parameters = new double[0];
                 if (inner.Length > 0)
-                    Gmsh.Model.GetParametrization(2, surfaceId, inner.SelectMany(point => point).ToArray(), out parameters);
+                    parameters = GmshSurfaceProjector.GetParameters(surfaceId, inner.SelectMany(point => point).ToArray());
                 if (parameters.Length != 2 * inner.Length) continue;
                 double[][] uv = face.Uv.Take(numOfFixed)
                                     .Concat(inner.Select((_, i) => new[] { parameters[2 * i], parameters[2 * i + 1] })).ToArray();

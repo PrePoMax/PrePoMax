@@ -35,7 +35,7 @@ namespace CaeMesh
                 double[] t = new double[5];
                 for (int j = 0; j < t.Length; j++) t[j] = lower[0] + (upper[0] - lower[0]) * j / 4;
                 Gmsh.Model.GetValue(1, id, t, out double[] xyz);
-                Gmsh.Model.GetParametrization(2, surface, xyz, out double[] uv);
+                double[] uv = GmshSurfaceProjector.GetParameters(surface, xyz);
                 if (uv.Length != 10) continue;
                 double[] Point(int j) { return new[] { uv[2 * j], uv[2 * j + 1] }; }
                 double[] a = Point(0), b = Point(4), mid = Point(2);

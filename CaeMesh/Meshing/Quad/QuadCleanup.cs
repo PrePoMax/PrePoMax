@@ -117,6 +117,9 @@ namespace CaeMesh
         private readonly List<int> _visitStamps;
         private readonly List<int> _parents;
         private readonly List<int> _queue;
+        // The elements beside every element, edge by edge, as they were at the revision
+        private int[] _neighbours;
+        private int _neighboursRevision;
         private int _stamp;
         private int _numOfUsedNodes;
         // The operation being tried, which is undone when it is not kept
@@ -945,12 +948,15 @@ namespace CaeMesh
                     // The path from either end, and over more rings also the path the walk finds with the edges taken
                     // the other way round; then the same with every other choice of the splits along a short path
                     bool paired = false;
+                    List<int> backwardsPath = null;
                     for (int pass = 0; pass < (_extendedPairing ? 2 : 1) && !paired; pass++)
                     {
                         for (int option = 0; option < (numOfRings > 1 ? 4 : 2) && !paired; option++)
                         {
-                            List<int> optionPath = option < 2 ? new List<int>(path) : FindPath(first, failedPairs, true);
-                            if (optionPath == null) break;
+                            // A path that is not kept leaves the mesh, and so the path backwards, as they were
+                            if (option == 2 && pass == 0) backwardsPath = FindPath(first, failedPairs, true);
+                            if (option >= 2 && backwardsPath == null) break;
+                            List<int> optionPath = new List<int>(option < 2 ? path : backwardsPath);
                             // The triangle on the boundary stays, the other one moves to it
                             if ((option % 2 == 1) != IsOnBoundary(optionPath[0])) optionPath.Reverse();
                             if (pass == 1 && (optionPath.Count < 3 || optionPath.Count - 2 > MaxNumOfChosenSteps))
@@ -1767,6 +1773,7 @@ namespace CaeMesh
         private List<int> FindPath(int start, HashSet<long> failedPairs, bool backwards)
         {
             bool startOnBoundary = IsOnBoundary(start);
+            SetNeighbours();
             int stamp = NextStamp(_elements.Count);
             while (_parents.Count < _visitStamps.Count) _parents.Add(-1);
             List<int> queue = _queue;
@@ -1776,12 +1783,10 @@ namespace CaeMesh
             for (int head = 0; head < queue.Count; head++)
             {
                 int id = queue[head];
-                int[] nodes = _elements[id];
-                int n = nodes.Length;
+                int n = _elements[id].Length;
                 for (int c = 0; c < n; c++)
                 {
-                    int e = backwards ? n - 1 - c : c;
-                    int neighbour = GetNeighbour(id, nodes[e], nodes[(e + 1) % n]);
+                    int neighbour = _neighbours[4 * id + (backwards ? n - 1 - c : c)];
                     if (neighbour < 0 || _visitStamps[neighbour] == stamp) continue;
                     _visitStamps[neighbour] = stamp;
                     if (_elements[neighbour].Length == 3)
@@ -1805,6 +1810,19 @@ namespace CaeMesh
                 }
             }
             return null;
+        }
+        private void SetNeighbours()
+        {
+            if (_neighbours != null && _neighboursRevision == _revision) return;
+            _neighboursRevision = _revision;
+            if (_neighbours == null || _neighbours.Length < 4 * _elements.Count) _neighbours = new int[8 * _elements.Count];
+            for (int id = 0; id < _elements.Count; id++)
+            {
+                int[] nodes = _elements[id];
+                if (nodes == null) continue;
+                for (int c = 0; c < nodes.Length; c++)
+                    _neighbours[4 * id + c] = GetNeighbour(id, nodes[c], nodes[(c + 1) % nodes.Length]);
+            }
         }
         /// <summary>
         /// Carries the first triangle of the path through its quads to the last one and merges the two into a quad. Bit

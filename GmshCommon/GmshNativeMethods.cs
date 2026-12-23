@@ -110,6 +110,10 @@ namespace GmshCommon
                                                     IntPtr parametricCoord_n, out IntPtr coord, out IntPtr coord_n,
                                                     out int ierr);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern void gmshModelGetDerivative(int dim, int tag, double[] parametricCoord,
+                                                         IntPtr parametricCoord_n, out IntPtr derivatives,
+                                                         out IntPtr derivatives_n, out int ierr);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern void gmshModelGetNormal(int tag, double[] parametricCoord, IntPtr parametricCoord_n,
                                                      out IntPtr normals, out IntPtr normals_n, out int ierr);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

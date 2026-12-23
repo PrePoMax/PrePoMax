@@ -802,8 +802,11 @@ namespace CaeMesh
             }
             // The chart and the projection both distort angles. Relax the joined lattice in the tangent
             // planes with the CAD boundary fixed, then check folds and curvature on the final coordinates.
-            // A transition strip has no shared cuts. Keep its collar aligned with the sweep source.
-            if (smoothInterfaces && numOfInnerNodes > 0)
+            // A transition strip has no shared cuts. Keep its collar aligned with the sweep source. Around openings the
+            // relaxation makes the rows lean at the edges, and improving the corners alone gives as good ones, but it
+            // takes no folded lattice.
+            if (smoothInterfaces && numOfInnerNodes > 0 &&
+                (!smoothOpenings || !(GetSurfaceQuality(surfaceId, xyz, uv, quads, out _, out _) > 0)))
             {
                 double[][] boundary = boundaryXyz.ToArray();
                 if (GmshQuadSurface.SmoothGrid(surfaceId, boundary, boundaryUv, innerXyz, innerUv, quads, null,
@@ -812,13 +815,7 @@ namespace CaeMesh
                     // Maximizing the corner sine alone can pinch a row against a fixed boundary. Retry
                     // from the original projection and accept less stretching only with good angles.
                     double ratio = GetMaxEdgeRatio(boundary, innerXyz, quads);
-                    if (smoothOpenings && ratio > Math.Max(2, 1.1 * GetMaxEdgeRatio(boundary,
-                                                                                     xyz.Skip(numOfBoundaryNodes).ToArray(), quads)))
-                    {
-                        innerXyz = xyz.Skip(numOfBoundaryNodes).ToArray();
-                        innerUv = uv.Skip(numOfBoundaryNodes).ToArray();
-                    }
-                    else if (!smoothOpenings && ratio > StretchedEdgeRatio)
+                    if (!smoothOpenings && ratio > StretchedEdgeRatio)
                     {
                         double[][] trialXyz = xyz.Skip(numOfBoundaryNodes).ToArray();
                         double[][] trialUv = uv.Skip(numOfBoundaryNodes).ToArray();
@@ -901,13 +898,10 @@ namespace CaeMesh
             bool untangle = scalloped && recover && before < 0.1;
             if (!grade && !(before > 0)) return;
             double[][] trial = xyz.Select(point => (double[])point.Clone()).ToArray();
-            double[] pitch = new double[xyz.Length];
             double target = scalloped ? 3.04 : recover ? 3.17 : curves != null ? 2.95 :
                             window ? 3 : grade ? 2.85 : ratio > 5 ? 3.92 : 3.1;
             double aim = recover ? 1.18 : window ? 1.38 : 1.45;
             double jump = recover ? 1.91 : curves == null ? 1.85 : 1.8;
-            const double rate = 0.9;
-            double[] ga = new double[3], gc = new double[3];
             List<int>[] incident = new List<int>[xyz.Length];
             for (int i = 0; i < xyz.Length; i++) incident[i] = new List<int>();
             for (int i = 0; i < cells.Length; i++)
@@ -957,177 +951,18 @@ namespace CaeMesh
                 curves = curves.Select(c => (c.Edge, c.Nodes, (double[])c.Parameters.Clone())).ToList();
             }
             if (curves != null) SetCurveDirections();
-            int iteration = 0;
-            int[] changed = new int[xyz.Length];
-            void Move(int i, double[] gradient, double factor)
+            PatchShapeProjection projection =
+                new PatchShapeProjection(trial, normals, orientation, cells, start, lines, walls,
+                                         curves?.Select(curve => curve.Nodes).ToArray(), axis, radius, boundary, target, aim,
+                                         jump, window, recover, untangle);
+            for (int iteration = 0; iteration < (scalloped ? 756 : recover ? 396 : window ? 264 : 180); iteration++)
             {
-                if (i < start)
-                {
-                    if (axis[i] == null) return;
-                    changed[i] = iteration + 1;
-                    double amount = factor * pitch[i] * Dot(axis[i], gradient);
-                    double progress = Dot(axis[i], trial[i]) - Dot(axis[i], boundary[i]);
-                    amount = Math.Max(-radius[i] - progress, Math.Min(radius[i] - progress, amount));
-                    for (int k = 0; k < 3; k++) trial[i][k] += amount * axis[i][k];
-                    return;
-                }
-                changed[i] = iteration + 1;
-                double off = Dot(normals[i], gradient);
-                for (int k = 0; k < 3; k++)
-                    trial[i][k] += factor * pitch[i] * (gradient[k] - off * normals[i][k]);
-            }
-            void Limit(int a, int b, int c, int d, double u, double v, double max)
-            {
-                if (u < v)
-                {
-                    Limit(c, d, a, b, v, u, max);
-                    return;
-                }
-                if (u <= max * v || !(v > 0)) return;
-                double den = pitch[a] + pitch[b] + max * max * (pitch[c] + pitch[d]);
-                if (!(den > 0)) return;
-                double step = (max == jump ? rate * 0.32 : rate) * (u - max * v) / den;
-                for (int k = 0; k < 3; k++)
-                {
-                    ga[k] = (trial[a][k] - trial[b][k]) / u;
-                    gc[k] = (trial[c][k] - trial[d][k]) / v;
-                }
-                Move(a, ga, -step);
-                Move(b, ga, step);
-                Move(c, gc, max * step);
-                Move(d, gc, -max * step);
-            }
-            for (iteration = 0; iteration < (scalloped ? 756 : recover ? 396 : window ? 264 : 180); iteration++)
-            {
-                if (untangle)
-                {
-                    // Unfold the layout first, then tighten the shape and spacing targets.
-                    double fraction = Math.Min(1, Math.Max(0, (iteration - 160) / 260.0));
-                    target = 3.16 + (1 - fraction) * 9;
-                    jump = 1.91 + (1 - fraction) * 18;
-                }
-                for (int i = start; i < trial.Length; i++) pitch[i] = double.MaxValue;
-                if (curves != null)
-                    for (int i = 0; i < start; i++) pitch[i] = axis[i] == null ? 0 : double.MaxValue;
-                foreach (int[] cell in cells)
-                {
-                    for (int j = 0; j < 4; j++)
-                    {
-                        int a = cell[j], b = cell[(j + 1) % 4];
-                        double dist = GetDistance(trial[a], trial[b]);
-                        pitch[a] = Math.Min(pitch[a], dist * dist);
-                        pitch[b] = Math.Min(pitch[b], dist * dist);
-                    }
-                }
-                if (curves != null)
-                {
-                    for (int i = 0; i < start; i++) pitch[i] *= 0.5;
-                    foreach (var curve in curves)
-                    {
-                        int[] row = curve.Nodes;
-                        for (int j = 1; j + 1 < row.Length; j++)
-                        {
-                            int a = row[j - 1], b = row[j], c = row[j + 1];
-                            Limit(a, b, c, b, GetDistance(trial[a], trial[b]), GetDistance(trial[b], trial[c]), jump);
-                        }
-                    }
-                }
-                if (curves != null && (recover || ratio > 5))
-                {
-                    foreach (int[] cell in cells)
-                    {
-                        for (int j = 0; j < 4; j++)
-                        {
-                            int a = cell[j], b = cell[(j + 1) % 4];
-                            double dist = (recover ? 0.30 : 0.10) * GetDistance(trial[a], trial[b]);
-                            if (a >= start) pitch[a] = Math.Max(pitch[a], dist * dist);
-                            if (b >= start) pitch[b] = Math.Max(pitch[b], dist * dist);
-                        }
-                    }
-                }
-                if (untangle)
-                {
-                    foreach (int[] cell in cells)
-                    {
-                        double reach = 0;
-                        for (int j = 0; j < 4; j++)
-                            reach = Math.Max(reach, GetDistance(trial[cell[j]], trial[cell[(j + 1) % 4]]));
-                        foreach (int a in cell)
-                            if (a >= start || axis[a] != null) pitch[a] = Math.Max(pitch[a], 0.09 * reach * reach);
-                    }
-                }
-                foreach (var wall in walls)
-                {
-                    int i = wall.Wall, node = wall.Inner;
-                    double along = 0;
-                    for (int k = 0; k < 3; k++) along += wall.Tangent[k] * (trial[node][k] - trial[i][k]);
-                    double error = Math.Abs(along) - (window ? 0.06 : 0.16) * GetDistance(trial[i], trial[node]);
-                    if (error <= 0) continue;
-                    double weight = window ? 0.14 * Math.Max(0.08, 1 - iteration / 232.0) :
-                                             0.1 * Math.Max(0, 1 - iteration / 165.0);
-                    if (curves != null)
-                    {
-                        weight = recover ? 0.12 * Math.Max(0, 1 - iteration / 132.0) :
-                                           0.30 * Math.Max(0.25, 1 - iteration / 360.0);
-                        if (axis[i] != null) Move(i, wall.Tangent, 0.45 * weight * Math.Sign(along) * error / pitch[i]);
-                    }
-                    Move(node, wall.Tangent, -weight * Math.Sign(along) * error / pitch[node]);
-                }
-                foreach (var line in lines)
-                {
-                    if (changed[line.A] < iteration && changed[line.B] < iteration && changed[line.C] < iteration) continue;
-                    double u = GetDistance(trial[line.A], trial[line.B]), v = GetDistance(trial[line.C], trial[line.B]);
-                    Limit(line.A, line.B, line.C, line.B, u, v, jump);
-                }
-                foreach (int[] cell in cells)
-                {
-                    if (changed[cell[0]] < iteration && changed[cell[1]] < iteration &&
-                        changed[cell[2]] < iteration && changed[cell[3]] < iteration) continue;
-                    for (int j = 0; j < 4; j++)
-                    {
-                        int a = cell[(j + 1) % 4], b = cell[j], c = cell[(j + 3) % 4], d = cell[(j + 2) % 4];
-                        double u = GetDistance(trial[a], trial[b]), v = GetDistance(trial[c], trial[b]);
-                        if (!(u * v > 0)) return;
-                        Limit(a, b, c, b, u, v, target);
-                        if (j < 2) Limit(a, b, c, d, u, GetDistance(trial[c], trial[d]), target);
-                        // The signed area must exceed aim times the absolute dot product.
-                        // Its gradient also works when a trial vertex crosses the adjacent edge.
-                        double cross = 0, dot = 0;
-                        double[] n = normals[b];
-                        for (int k = 0; k < 3; k++)
-                        {
-                            int l = (k + 1) % 3, m = (k + 2) % 3;
-                            double x = trial[a][k] - trial[b][k];
-                            dot += x * (trial[c][k] - trial[b][k]);
-                            cross += x * ((trial[c][l] - trial[b][l]) * n[m] - (trial[c][m] - trial[b][m]) * n[l]);
-                        }
-                        double aspect = untangle ? 0.13 + 0.10 * Math.Min(1, iteration / 300.0) : 0;
-                        double cosine = untangle ? 0.38 * Math.Min(1, Math.Max(0, (iteration - 160) / 300.0)) : aim;
-                        double error = cosine * Math.Abs(dot) + aspect * (u * u + v * v) - orientation * cross;
-                        if (error <= 0) continue;
-                        double denAngle = 0;
-                        for (int k = 0; k < 3; k++)
-                        {
-                            int l = (k + 1) % 3, m = (k + 2) % 3;
-                            ga[k] = orientation * ((trial[c][l] - trial[b][l]) * n[m] - (trial[c][m] - trial[b][m]) * n[l]) -
-                                    cosine * Math.Sign(dot) * (trial[c][k] - trial[b][k]) - 2 * aspect * (trial[a][k] - trial[b][k]);
-                            gc[k] = orientation * ((trial[a][m] - trial[b][m]) * n[l] - (trial[a][l] - trial[b][l]) * n[m]) -
-                                    cosine * Math.Sign(dot) * (trial[a][k] - trial[b][k]) - 2 * aspect * (trial[c][k] - trial[b][k]);
-                            if (a >= start || axis[a] != null) denAngle += pitch[a] * ga[k] * ga[k];
-                            if (c >= start || axis[c] != null) denAngle += pitch[c] * gc[k] * gc[k];
-                            if (b >= start || axis[b] != null) denAngle += pitch[b] * (ga[k] + gc[k]) * (ga[k] + gc[k]);
-                        }
-                        if (!(denAngle > 0)) continue;
-                        double step = rate * error / denAngle;
-                        Move(a, ga, step);
-                        Move(c, gc, step);
-                        for (int k = 0; k < 3; k++) ga[k] += gc[k];
-                        Move(b, ga, -step);
-                    }
-                }
+                if (!projection.Sweep(iteration, ratio > 5)) return;
                 // Accept only on the actual CAD surface. Reject a projection failure or
                 // inversion without changing the last accepted surface parameters.
                 if (iteration % 12 != 11) continue;
+                target = projection.Target;
+                projection.CopyTo(trial);
                 if (!grade && GetMaxEdgeRatio(boundary, trial.Skip(start).ToArray(), cells) >= 0.995 * ratio) continue;
                 List<int> moved = new List<int>();
                 for (int i = start; i < trial.Length; i++)
@@ -1164,6 +999,7 @@ namespace CaeMesh
                         }
                     }
                 }
+                projection.CopyFrom(trial);
                 double after = QuadSmoothing.GetSpaceMinScaledJacobian(trial, trialNormals, cells, orientation);
                 double[][] rim = curves == null ? boundary : trial.Take(start).ToArray();
                 double result = GetMaxEdgeRatio(rim, trial.Skip(start).ToArray(), cells);
@@ -1474,245 +1310,15 @@ namespace CaeMesh
                         foreach (int a in cell) scale[a] = 0;
                 }
             }
-            // Work in tangent planes, or along the free curve tangent. Scale each displacement
-            // by the shortest incident edge to handle fine bands and ordinary rows together.
-            double[][] x = (double[][])xyz.Clone();
-            double[][] d = xyz.Select(p => new double[3]).ToArray();
-            double[][] g = xyz.Select(p => new double[3]).ToArray();
-            double[][] v = xyz.Select(p => new double[3]).ToArray();
-            for (int i = begin; i < xyz.Length; i++) x[i] = (double[])xyz[i].Clone();
-            double energy = 0;
-            bool derivative = false;
-            // Protect the current worst corner as well as an absolute angle threshold.
-            double weightScale = stage < 3 ? 0.1 : stage < 6 ? 1 : stage < 9 ? 8 : stage < 12 ? 32 : 120;
-            bool repair = stage > 0;
-            // On a recovered face with fixed edges, straightening the rows alone can
-            // concentrate skew into a few corners. Keep the final fit above its initial
-            // minimum and spread the correction across neighbouring rows.
-            bool fixedRim = !polish && !repair && curves == null && !scalloped;
-            double ceiling = 0.639;
-            if (fixedRim)
-                ceiling = Math.Min(ceiling, Math.Max(0.50, Math.Sqrt(Math.Max(0, 1 - initial * initial)) - 0.05));
-            if (curves != null || scalloped)
-            {
-                double skew = Math.Sqrt(Math.Max(0, 1 - initial * initial));
-                ceiling = Math.Min(ceiling, scalloped ? Math.Max(0.43, skew - 0.045) : Math.Max(0.57, skew - 0.012));
-            }
-            if (polish)
-                ceiling = Math.Min(0.594, Math.Max(0.34, Math.Sqrt(Math.Max(0, 1 - initial * initial)) - 0.034));
-            // Accumulate the energy and half its derivative. Use log ratios for scale
-            // invariance, and a tighter bound for consecutive intervals of a regular row.
-            void Ratio(int a, int b, int c, int e, double u, double w, double limit, double weight)
-            {
-                if (!(u > 0 && w > 0) || double.IsInfinity(u) || double.IsInfinity(w))
-                {
-                    energy = double.PositiveInfinity;
-                    return;
-                }
-                if (Math.Max(u, w) <= limit * Math.Min(u, w)) return;
-                double excess = u > w ? Math.Log(u / (limit * w)) : Math.Log(limit * u / w);
-                energy += weight * excess * excess;
-                if (!derivative) return;
-                double p = weight * excess / (u * u), q = weight * excess / (w * w);
-                for (int k = 0; k < 3; k++)
-                {
-                    double left = p * (x[a][k] - x[b][k]), right = q * (x[c][k] - x[e][k]);
-                    g[a][k] += left;
-                    g[b][k] -= left;
-                    g[c][k] -= right;
-                    g[e][k] += right;
-                }
-            }
-            void Angle(int a, int b, int c, bool bend, double targetCosine = 0)
-            {
-                double u = GetDistance(x[a], x[b]), w = GetDistance(x[c], x[b]);
-                // Use signed sine for folded corners. The scaled determinant also penalizes a long,
-                // thin rectangle where both directions are perpendicular but the pitch is mismatched.
-                if (repair && !bend)
-                {
-                    Ratio(a, b, c, b, u, w, 2.96, 42);
-                    double det = 0;
-                    for (int k = 0; k < 3; k++)
-                    {
-                        int l = (k + 1) % 3, m = (k + 2) % 3;
-                        det += (x[a][k] - x[b][k]) * ((x[c][l] - x[b][l]) * normals[b][m] - (x[c][m] - x[b][m]) * normals[b][l]);
-                    }
-                    double denom = u * u + w * w;
-                    if (!(u > 0 && w > 0))
-                    {
-                        energy = double.PositiveInfinity;
-                        return;
-                    }
-                    double sine = sign * det / (u * w);
-                    double quality = sign * det / denom;
-                    double deficit = Math.Max(0, 0.261 - quality);
-                    double skew = Math.Max(0, 0.795 - sine);
-                    double extreme = Math.Max(0, 0.666 - sine);
-                    energy += 400 * deficit * deficit + 200 * skew * skew + 7600 * weightScale * extreme * extreme;
-                    Ratio(a, b, c, b, u, w, 3.406, 1940 * weightScale);
-                    if (!derivative) return;
-                    double gradient = -400 * deficit / denom;
-                    double angle = -(200 * skew + 7600 * weightScale * extreme) / (u * w);
-                    for (int k = 0; k < 3; k++)
-                    {
-                        int l = (k + 1) % 3, m = (k + 2) % 3;
-                        double left = sign * ((x[c][l] - x[b][l]) * normals[b][m] - (x[c][m] - x[b][m]) * normals[b][l]);
-                        double right = sign * ((x[a][m] - x[b][m]) * normals[b][l] - (x[a][l] - x[b][l]) * normals[b][m]);
-                        left = (gradient + angle) * left - (x[a][k] - x[b][k]) * (2 * gradient * quality + angle * sine * w/u);
-                        right = (gradient + angle) * right - (x[c][k] - x[b][k]) * (2 * gradient * quality + angle * sine * u/w);
-                        g[a][k] += left;
-                        g[b][k] -= left + right;
-                        g[c][k] += right;
-                    }
-                    return;
-                }
-                if (polish)
-                    Ratio(a, b, c, b, u, w, bend ? 1.74 : 2.92, bend ? 28 : 92);
-                else Ratio(a, b, c, b, u, w, bend ? (fixedRim ? 1.73 : 1.83) : 3.04, bend ? 6 : 48);
-                double h = 0;
-                for (int k = 0; k < 3; k++) h += (x[a][k] - x[b][k]) * (x[c][k] - x[b][k]);
-                h /= u * w;
-                if (double.IsNaN(h) || double.IsInfinity(h))
-                {
-                    energy = double.PositiveInfinity;
-                    return;
-                }
-                double p;
-                if (bend)
-                {
-                    double bendError = polish ? Math.Max(0, targetCosine + h) : scalloped ? Math.Max(0, 0.919 + h) : 0;
-                    double penalty = polish ? 14 : 1.35;
-                    energy += (scalloped ? 0.045 : 0.055) * (1 + h) + penalty * bendError * bendError;
-                    p = (scalloped ? 0.0225 : 0.0275) + penalty * bendError;
-                }
-                else
-                {
-                    // Recover the common skew as well as the worst cell. A steeper
-                    // penalty protects angles near the minimum acceptable corner sine.
-                    double abs = Math.Abs(h);
-                    double mid = Math.Max(0, abs - 0.40), high = Math.Max(0, abs - (polish ? 0.548 : 0.57));
-                    double peak = Math.Max(0, abs - ceiling);
-                    energy += 0.014 * h * h + 0.10 * mid * mid + (polish ? 17 : 3) * high * high + 72 * peak * peak;
-                    p = 0.014 * h + Math.Sign(h) * (0.10 * mid + (polish ? 17 : 3) * high + 72 * peak);
-                }
-                if (!derivative) return;
-                for (int k = 0; k < 3; k++)
-                {
-                    double m = (x[a][k] - x[b][k]) / u, n = (x[c][k] - x[b][k]) / w;
-                    double left = (n - h * m) * p / u, right = (m - h * n) * p / w;
-                    g[a][k] += left;
-                    g[b][k] -= left + right;
-                    g[c][k] += right;
-                }
-            }
             var rim = GetSmoothWalls(xyz, cells, incident, start);
             double[] allowed = polish ? GetRowTurns(xyz, cells, start, incident, lines) : null;
             if (polish && allowed == null) return;
-            double Evaluate(bool gradient)
-            {
-                derivative = gradient;
-                energy = 0;
-                if (gradient)
-                    foreach (double[] a in g) Array.Clear(a, 0, 3);
-                foreach (int[] q in cells)
-                {
-                    for (int j = 0; j < 4; j++) Angle(q[(j + 1) % 4], q[j], q[(j + 3) % 4], false);
-                    for (int j = 0; j < 2; j++)
-                    {
-                        int a = q[j], b = q[j + 1], c = q[j + 2], e = q[(j + 3) % 4];
-                        Ratio(a, b, c, e, GetDistance(x[a], x[b]), GetDistance(x[c], x[e]),
-                              repair ? 3.406 : polish ? 2.92 : 3.04, repair ? 1940 * weightScale : polish ? 92 : 48);
-                    }
-                }
-                for (int j = 0; j < lines.Count; j++)
-                {
-                    var line = lines[j];
-                    Angle(line.A, line.B, line.C, true, polish ? allowed[j] : 0);
-                }
-                foreach (var wall in rim)
-                {
-                    int i = wall.Inner, b = wall.Wall;
-                    if (curves != null)
-                    {
-                        int a = wall.A, c = wall.B;
-                        Ratio(a, b, b, c, GetDistance(x[a], x[b]), GetDistance(x[b], x[c]), 1.86, 2.5);
-                    }
-                    double[] dir = wall.Tangent;
-                    double u = GetDistance(x[i], x[b]);
-                    double h = (Dot(dir, x[i]) - Dot(dir, x[b])) / u;
-                    if (double.IsNaN(h) || double.IsInfinity(h)) return double.PositiveInfinity;
-                    double excess = Math.Max(0, Math.Abs(h) - (polish ? 0.071 : fixedRim ? 0.09 : 0.16));
-                    double strict = polish ? 19.0 : fixedRim ? 2 : 1.4;
-                    energy += 0.28 * h * h + strict * excess * excess;
-                    double weight = (0.28 * h + strict * Math.Sign(h) * excess) / u;
-                    for (int k = 0; k < 3 && gradient; k++)
-                    {
-                        double value = weight * (dir[k] - h * (x[i][k] - x[b][k]) / u);
-                        g[i][k] += value;
-                        g[b][k] -= value;
-                    }
-                }
-                return energy;
-            }
-            // Nonlinear conjugate gradients with backtracking and restart on a non-descent direction.
-            double previous = 0;
-            for (int iter = 0; iter < (polish ? 64 : 96); iter++)
-            {
-                double old = Evaluate(true);
-                double norm = 0, change = 0;
-                for (int i = begin; i < xyz.Length; i++)
-                {
-                    if (i < start)
-                    {
-                        double[] axis = axes[i];
-                        if (axis == null) continue;
-                        double tangent = Dot(g[i], axis);
-                        for (int k = 0; k < 3; k++) g[i][k] = tangent * axis[k];
-                    }
-                    double off = i < start ? 0 : Dot(g[i], normals[i]);
-                    for (int k = 0; k < 3; k++) g[i][k] = (g[i][k] - off * normals[i][k]) * scale[i];
-                    norm += Dot(g[i], g[i]);
-                    change += Dot(g[i], v[i]);
-                }
-                if (!(norm > 1E-14) || double.IsInfinity(norm)) break;
-                double beta = previous > 0 ? Math.Min(1.5, Math.Max(0, (norm - change) / previous)) : 0;
-                previous = norm;
-                double descent = 0;
-                for (int i = begin; i < xyz.Length; i++) descent += Dot(g[i], d[i]);
-                if (descent * beta >= norm) beta = 0;
-                double limit = 0;
-                for (int i = begin; i < xyz.Length; i++)
-                {
-                    if (i < start && axes[i] == null) continue;
-                    for (int k = 0; k < 3; k++)
-                    {
-                        v[i][k] = g[i][k];
-                        d[i][k] = beta * d[i][k] - g[i][k];
-                    }
-                    limit = Math.Max(limit, Dot(d[i], d[i]));
-                }
-                double step = Math.Min(1, 0.35 / Math.Sqrt(limit)), offset = step;
-                bool accepted = false;
-                for (int check = 0; ; check++)
-                {
-                    for (int i = begin; i < xyz.Length; i++)
-                        for (int k = 0; k < 3; k++) x[i][k] += offset * scale[i] * d[i][k];
-                    if (Evaluate(false) < old)
-                    {
-                        accepted = true;
-                        break;
-                    }
-                    if (check >= 24)
-                    {
-                        for (int i = begin; i < xyz.Length; i++)
-                            for (int k = 0; k < 3; k++) x[i][k] -= step * scale[i] * d[i][k];
-                        break;
-                    }
-                    step *= 0.5;
-                    offset = -step;
-                }
-                if (!accepted) break;
-            }
+            // Work in tangent planes, or along the free curve tangent
+            bool repair = stage > 0;
+            PatchRowRelaxation relaxation = new PatchRowRelaxation(xyz, normals, sign, cells, lines, allowed, rim, axes, scale,
+                                                                   begin, start, initial, stage, curves != null, scalloped,
+                                                                   polish);
+            double[][] x = relaxation.Run(xyz, polish ? 64 : 96);
             if (polish) LimitRowSteps(xyz, x, cells, normals, start, initial, sign, lines, rim);
             List<int> moved = Enumerable.Range(start, xyz.Length - start).Where(i => scale[i] > 0 && x[i] != xyz[i]).ToList();
             if (polish && moved.Count == 0) return;
@@ -1777,7 +1383,7 @@ namespace CaeMesh
                     double rate = GmshCommon.Gmsh.Option.GetNumber("Mesh.MeshSizeFromCurvature");
                     if (folds > 0 || !(quality >= baseline) || rate > 0 && turn > 1.5 * 360 / rate) return false;
                     double[] inside = trialUv.Skip(start).SelectMany(p => p).ToArray();
-                    if (GmshCommon.Gmsh.Model.IsInside(2, surface, inside, true) != x.Length - start) return false;
+                    if (!GmshParameterRegion.ContainsAll(surface, inside)) return false;
                 }
                 if (GetMaxEdgeRatio(x.Take(start).ToArray(), x.Skip(start).ToArray(), cells) > ratioLimit) return false;
                 return true;

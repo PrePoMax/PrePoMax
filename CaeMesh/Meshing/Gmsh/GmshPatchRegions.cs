@@ -1023,7 +1023,7 @@ namespace CaeMesh
             }
             if (incidence.Values.Any(n => n != 2) || xyz.Contains(null)) return false;
             if (!GetBoundaryTransfers(boundaryElements, ids, xyz, boundary, out var transfers)) return false;
-            Gmsh.Model.GetParametrization(2, _parent, xyz.SelectMany(p => p).ToArray(), out double[] parameters);
+            double[] parameters = GmshSurfaceProjector.GetParameters(_parent, xyz.SelectMany(p => p).ToArray());
             if (parameters.Length != 2 * xyz.Count) return false;
             double[][] uv = new double[xyz.Count][];
             for (int k = 0; k < xyz.Count; k++) uv[k] = new double[] { parameters[2 * k], parameters[2 * k + 1] };

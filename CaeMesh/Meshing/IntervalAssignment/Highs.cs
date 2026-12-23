@@ -136,6 +136,8 @@ namespace CaeMesh
         public static extern int Highs_changeColsIntegralityByRange(IntPtr highs, int fromColumnId, int toColumnId,
                                                                     int[] integrality);
         [DllImport(_dllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int Highs_changeColBounds(IntPtr highs, int columnId, double lower, double upper);
+        [DllImport(_dllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern int Highs_changeObjectiveSense(IntPtr highs, int sense);
         [DllImport(_dllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern int Highs_zeroAllClocks(IntPtr highs);
