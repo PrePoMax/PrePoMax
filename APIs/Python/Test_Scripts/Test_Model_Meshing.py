@@ -10,6 +10,7 @@
 #number of elements coarser than the maximum element size is kept, and an element size outside the minimum and the
 #maximum element size, a number of elements making them shorter than the minimum, and sizes that the structured
 #faces of the gmsh tetrahedral mesh cannot all keep on the edges they link are refused.
+#Of more mesher items covering the box the last one in the tree meshes it, also after the tree is reordered.
 #
 #  PrePoMax.com -f cube.stl -u MM_TON_S_C --script Test_Model_Meshing.py -g No -x Yes -w <dir>
 #
@@ -239,6 +240,45 @@ def test_local_mesh_sizes_kept():
     items.remove([MESHING_PARAMETERS_NAME, "PyTest_Gmsh"])
 
 
+def test_last_mesher_item_wins():
+    # Of more mesher items covering a part the last one in the tree meshes it, whether they name the same mesher or
+    # not; the one before it takes over when the last is moved up, deactivated or removed
+    items = pmx.model.mesh.setup_items
+    tree = pmx.model.tree
+    box = import_cad_box()
+    selection = pmx.create.selection_by_ids('geometry', 'parts', 'parts', [box.id])
+    names = ["PyTest_Transfinite", "PyTest_Tetrahedral", "PyTest_Netgen"]
+    hexahedra, tetrahedra = [8, 20], [4, 10]
+
+    def check_mesh(expected, what):
+        report = generate_report(box.name)
+        check(report == "", what + " reported: " + report)
+        data = pmx.model.elements.get_data()
+        node_counts = dict(zip([int(i) for i in data.ids], [int(n) for n in data.node_counts]))
+        meshed = [part for part in pmx.model.parts if part.name == box.name][0]
+        kinds = sorted(set(node_counts[int(i)] for i in meshed.get_element_ids()))
+        print("mesher items:", what, kinds)
+        check(all(kind in expected for kind in kinds), what + " must give elements of " + str(expected) +
+              " nodes: " + str(kinds))
+
+    def move_last(name):
+        others = [other for other in tree.get_layout('geometry', 'mesh_setup_items') if other != name]
+        tree.set_layout('geometry', 'mesh_setup_items', others + [name])
+
+    items.add_netgen_mesh("PyTest_Netgen", selection)
+    items.add_transfinite_mesh("PyTest_Transfinite", selection)
+    check_mesh(hexahedra, "a transfinite item after a Netgen item")
+    items.add_tetrahedral_gmsh("PyTest_Tetrahedral", selection)
+    check_mesh(tetrahedra, "a tetrahedral gmsh item after a transfinite item")
+    move_last("PyTest_Transfinite")
+    check_mesh(hexahedra, "a transfinite item moved after a tetrahedral gmsh item")
+    move_last("PyTest_Netgen")
+    check_mesh(tetrahedra, "a Netgen item moved after a transfinite item")
+    items.deactivate(["PyTest_Netgen"])
+    check_mesh(hexahedra, "a transfinite item before a deactivated Netgen item")
+    items.remove(names)
+
+
 def main():
     check(pmx.model.is_open(), "a model must be open")
     part_name, selection = get_part_selection()
@@ -247,6 +287,7 @@ def main():
     test_meshing(part_name, selection)
     test_gmsh_tetrahedra_without_slivers()
     test_local_mesh_sizes_kept()
+    test_last_mesher_item_wins()
     print("TEST PASSED")
 
 

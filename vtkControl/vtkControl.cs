@@ -3337,14 +3337,26 @@ namespace vtkControl
         #region Clear ##############################################################################################################
         public void Clear()
         {
+            ClearScene(false);
+        }
+        private void ClearScene(bool keepResultParts)
+        {
             if (_sectionViewData.Active) RemoveSectionView();
             _transforms.Clear();
             //
-            _actors.Clear();
-            if (_nativeMirror != null)
+            if (keepResultParts)
             {
-                _nativeMirror.ClearActors();
-                _nativeMirrorNames.Clear();
+                foreach (string name in _actors.Keys.ToArray())
+                    if (!_actors[name].IsAPart) _actors.Remove(name);
+            }
+            else
+            {
+                _actors.Clear();
+                if (_nativeMirror != null)
+                {
+                    _nativeMirror.ClearActors();
+                    _nativeMirrorNames.Clear();
+                }
             }
             _animationActors.Clear();
             _sectionBuffer = null;
@@ -3366,7 +3378,7 @@ namespace vtkControl
             ClearSelection();
             ClearOverlay();
             RemoveSectionView();
-            ClearNative(VtkNativeClear.All);
+            ClearNative(keepResultParts ? VtkNativeClear.ButKeepResultParts : VtkNativeClear.All);
         }
         public void ClearButKeepParts()
         {

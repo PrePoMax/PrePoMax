@@ -39,7 +39,8 @@ typedef enum vtkn_clear
     VTKN_CLEAR_ALL = 0,
     VTKN_CLEAR_BUT_KEEP_PARTS = 1,
     VTKN_CLEAR_SELECTION = 2,
-    VTKN_CLEAR_OVERLAY = 3
+    VTKN_CLEAR_OVERLAY = 3,
+    VTKN_CLEAR_BUT_KEEP_RESULT_PARTS = 4
 } vtkn_clear;
 
 /* Mirrors vtkEdgesVisibility of vtkControl */
@@ -306,6 +307,10 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_set_actor_points(vtkn_view view, const 
 /* Move a mesh part without changing its cells. Element edges share the surface points. */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_part_points(vtkn_view view, const char* name, const double* coordinates3,
                                                          int32_t count, const double* edge_coordinates3, int32_t edge_count);
+/* Moving between result shapes also changes surface normals. */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_set_result_points(vtkn_view view, const char* name, const double* coordinates3,
+                                                           int32_t count, const double* edge_coordinates3, int32_t edge_count,
+                                                      int32_t adjust_camera);
 /* The result values at the points of a base actor (null removes them) and its extreme nodes (null for none) */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_actor_scalars(vtkn_view view, const char* name, const float* values,
                                                             int32_t count, const vtkn_extreme_nodes* extremes);

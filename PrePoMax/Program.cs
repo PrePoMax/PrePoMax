@@ -482,10 +482,10 @@ namespace PrePoMax
                 Application.SetCompatibleTextRenderingDefault(false);
                 // The forms are laid out for what .NET Framework gives: no DPI awareness and the default font of the
                 // system, Microsoft Sans Serif 8.25 pt, where .NET has Segoe UI 9 pt
-                // Trial: PREPOMAX_DPI = SystemAware, PerMonitorV2 or DpiUnaware chooses the mode without a new build
+                // PREPOMAX_DPI = SystemAware, PerMonitorV2 or DpiUnaware chooses another mode without a new build
                 HighDpiMode highDpiMode;
                 if (!Enum.TryParse(Environment.GetEnvironmentVariable("PREPOMAX_DPI"), true, out highDpiMode))
-                    highDpiMode = HighDpiMode.DpiUnaware;
+                    highDpiMode = HighDpiMode.SystemAware;
                 Application.SetHighDpiMode(highDpiMode);
                 Application.SetDefaultFont(System.Drawing.SystemFonts.DefaultFont);
                 Application.AddMessageFilter(new UserControls.NoBeepMessageFilter());

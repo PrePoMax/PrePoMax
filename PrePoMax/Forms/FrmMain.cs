@@ -4620,12 +4620,14 @@ namespace PrePoMax
         }
         private void SetUndeformedModelType(ViewResultsTypeEnum viewResultsType, UndeformedModelTypeEnum undeformedModelType)
         {
+            bool switchMode = _controller.GetUndeformedModelType() == UndeformedModelTypeEnum.None;
             _controller.SetUndeformedModelType(undeformedModelType);
             //
             if (GetCurrentView() == ViewGeometryModelResults.Results)
             {
+                switchMode &= !_frmAnimation.Visible;
                 if (_frmAnimation.Visible) _frmAnimation.Hide();
-                _controller.ViewResultsType = viewResultsType;
+                _controller.SetViewResultsType(viewResultsType, switchMode);
             }
             //
             UpdateResultsTypeIconStates();
@@ -13264,6 +13266,15 @@ namespace PrePoMax
         {
             CommitViewportEdit();
             InvokeIfRequired(_vtk.Clear);
+        }
+        public bool TryKeepResultParts(FeMesh mesh)
+        {
+            CommitViewportEdit();
+            return InvokeIfRequired(() => _vtk.TryKeepResultParts(mesh));
+        }
+        public bool TryUpdateResultParts(FeMesh mesh, bool move, bool contours, Func<BasePart, PartExchangeData> getValues)
+        {
+            return InvokeIfRequired(() => _vtk.TryUpdateResultParts(mesh, move, contours, getValues));
         }
         public void ClearButKeepParts()
         {

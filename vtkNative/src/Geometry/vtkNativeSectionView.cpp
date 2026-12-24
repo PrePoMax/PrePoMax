@@ -386,13 +386,35 @@ namespace vtkn
             return key;
         }
 
-        // Unlike vtkGeometryFilter this filter keeps the quadratic faces as quadratic cells
-        vtkSmartPointer<vtkUnstructuredGrid> GetBoundary(vtkUnstructuredGrid* grid)
+        // Unlike vtkGeometryFilter this filter keeps the quadratic faces as quadratic cells. It pairs the face two
+        // elements share only when they wind it oppositely, so the faces of a folded element come out twice, once
+        // from each element; a face of volume cells is on the boundary only when a single element has it
+        vtkSmartPointer<vtkUnstructuredGrid> GetBoundary(vtkUnstructuredGrid* grid, bool hasVolumeCells)
         {
             vtkNew<vtkUnstructuredGridGeometryFilter> geometryFilter;
             geometryFilter->SetInputData(grid);
             geometryFilter->Update();
-            return vtkUnstructuredGrid::SafeDownCast(geometryFilter->GetOutput());
+            vtkSmartPointer<vtkUnstructuredGrid> faces = vtkUnstructuredGrid::SafeDownCast(geometryFilter->GetOutput());
+            vtkDataArray* nodeIds = GetNodeIds(faces);
+            if (!hasVolumeCells || nodeIds == nullptr) return faces;
+            std::map<FaceNodeKey, std::vector<vtkIdType>> faceIds;
+            vtkNew<vtkIdList> pointIds;
+            for (vtkIdType i = 0; i < faces->GetNumberOfCells(); i++)
+            {
+                faces->GetCellPoints(i, pointIds);
+                faceIds[GetFaceNodeKey(pointIds->GetNumberOfIds(), pointIds->GetPointer(0), nodeIds)].push_back(i);
+            }
+            if (static_cast<vtkIdType>(faceIds.size()) == faces->GetNumberOfCells()) return faces;
+            vtkNew<vtkIdList> cellIds;
+            for (const auto& entry : faceIds)
+                if (entry.second.size() == 1) cellIds->InsertNextId(entry.second[0]);
+            if (cellIds->GetNumberOfIds() == 0) return vtkSmartPointer<vtkUnstructuredGrid>::New();
+            vtkNew<vtkExtractCells> extract;
+            extract->SetInputData(faces);
+            extract->SetCellList(cellIds);
+            extract->Update();
+            vtkSmartPointer<vtkUnstructuredGrid> boundary = vtkUnstructuredGrid::SafeDownCast(extract->GetOutput());
+            return boundary;
         }
 
         std::set<FaceNodeKey> GetFaceNodeKeys(vtkUnstructuredGrid* faces)
@@ -1034,7 +1056,7 @@ namespace vtkn
             AddSectionViewSkinActor(name, actor, std::move(skinActor));
             return;
         }
-        std::set<FaceNodeKey> outerFaces = GetFaceNodeKeys(GetBoundary(grid));
+        std::set<FaceNodeKey> outerFaces = GetFaceNodeKeys(GetBoundary(grid, actor->GetHasVolumeCells()));
         // Whole elements whose centre is on the visible side of the plane
         vtkSmartPointer<vtkUnstructuredGrid> kept = GetCellsOnVisibleSide(grid, SectionPlane);
         std::set<int> keptElementIds;
@@ -1043,7 +1065,7 @@ namespace vtkn
             keptElementIds.insert(static_cast<int>(keptIds->GetTuple1(i)));
         SectionViewKeptElementIds.insert(keptElementIds.begin(), keptElementIds.end());
         // Their boundary: the part surface that remains and the element faces the cut exposed
-        vtkSmartPointer<vtkUnstructuredGrid> boundary = GetBoundary(kept);
+        vtkSmartPointer<vtkUnstructuredGrid> boundary = GetBoundary(kept, actor->GetHasVolumeCells());
         std::vector<int> faceTypes = LabelSectionFaces(boundary, outerFaces);
         vtkSmartPointer<vtkUnstructuredGrid> exposedFaces = ExtractSectionFaces(boundary, faceTypes, 1);
         vtkSmartPointer<vtkUnstructuredGrid> skinFaces = ExtractSectionFaces(boundary, faceTypes, 0);

@@ -15,6 +15,7 @@ namespace vtkControl.Native
         All = 0,
         ButKeepParts = 1,
         Selection = 2,
-        Overlay = 3
+        Overlay = 3,
+        ButKeepResultParts = 4
     }
 }
