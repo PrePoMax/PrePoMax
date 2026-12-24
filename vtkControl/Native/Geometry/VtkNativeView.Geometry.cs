@@ -515,6 +515,13 @@ namespace vtkControl.Native
                                                                                coordinates, coordinates.Length / 3,
                                                                                edgeCoordinates, edgeCoordinates.Length / 3));
         }
+        internal void SetResultPoints(string name, double[] coordinates, double[] edgeCoordinates, bool adjustCamera)
+        {
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_result_points(Handle(), VtkNativeLibrary.ToUtf8(name),
+                                                                                 coordinates, coordinates.Length / 3,
+                                                                                 edgeCoordinates, edgeCoordinates.Length / 3,
+                                                                                 adjustCamera ? 1 : 0));
+        }
         public void SetActorPoints(string name, VtkNativeLayer layer, double[][] coordinates, double[][] normals)
         {
             if (name == null) throw new ArgumentNullException("name");

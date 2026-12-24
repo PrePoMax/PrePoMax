@@ -295,6 +295,61 @@ namespace vtkControl
                 _nativeMirror.SetViewParameters(moved);
             });
         }
+        public bool TryKeepResultParts(CaeMesh.FeMesh mesh)
+        {
+            if (!IsNativeGeometryOn() || _animationActors.Count != 0 || _transforms.Count != 0 ||
+                _sectionViewData.Active || _actorsHiddenUnderHighlight.Count != 0) return false;
+            int count = 0;
+            foreach (var entry in mesh.Parts)
+            {
+                CaeMesh.BasePart part = entry.Value;
+                if (part.Labels.Length == 0) continue;
+                if (!_actors.TryGetValue(entry.Key, out vtkMaxActor actor) || !actor.IsAPart || !_nativeActors.Contains(actor) ||
+                    actor.Data == null || actor.PartElementIds != part.Labels || actor.PartNodeIds != part.NodeLabels ||
+                    actor.ModelEdgesToDraw != null || actor.Copies.Count != 0 || actor.VtkMaxActorVisible != part.Visible ||
+                    actor.Data.SmoothShaded != part.SmoothShaded || Array.Exists(actor.ExplodedOffset, x => x != 0)) return false;
+                count++;
+            }
+            // An undeformed overlay or an extra part needs the ordinary rebuild.
+            foreach (vtkMaxActor actor in _actors.Values)
+                if (actor.IsAPart) count--;
+            if (count != 0) return false;
+            int errors = _nativeMirrorErrors.Count;
+            ClearScene(true);
+            return errors == _nativeMirrorErrors.Count;
+        }
+        public bool TryUpdateResultParts(CaeMesh.FeMesh mesh, bool move, bool contours,
+                                          Func<CaeMesh.BasePart, PartExchangeData> getValues)
+        {
+            bool updated = false;
+            RunNative("UpdateResultParts", () =>
+            {
+                int remaining = _actors.Count;
+                foreach (vtkMaxActor actor in _actors.Values)
+                {
+                    PartExchangeData geometry = actor.Data.Geometry;
+                    if (move)
+                    {
+                        double[] points = UpdateMeshPoints(mesh, geometry.Nodes);
+                        double[] edges = UpdateMeshPoints(mesh, actor.Data.ModelEdges?.Nodes);
+                        _nativeMirror.SetResultPoints(actor.Name, points, edges, --remaining == 0);
+                        _nativeVolumeGrids?.Remove(actor.Name);
+                    }
+                    if (getValues != null)
+                    {
+                        PartExchangeData data = getValues(mesh.Parts[actor.Name]);
+                        if (data != null && !geometry.Nodes.Ids.AsSpan().SequenceEqual(data.Nodes.Ids)) return;
+                        actor.SetResultData(data);
+                        _nativeMirror.SetActorScalars(actor.Name, actor.Values, GetNativeExtremes(actor.MinNode, actor.MaxNode));
+                    }
+                    actor.ColorContours = contours;
+                    actor.Data.ColorContours = contours;
+                }
+                _nativeMirror.SetActorsColorContours(_actors.Keys.ToArray(), contours);
+                updated = true;
+            });
+            return updated;
+        }
         public bool TryUpdateExplodedMesh(CaeMesh.FeMesh mesh)
         {
             if (!IsNativeGeometryOn()) return false;

@@ -538,13 +538,20 @@ namespace vtkn
     // Port of Clear, ClearButKeepParts, ClearSelection and ClearOverlay
     void View::Clear(vtkn_clear what)
     {
-        Require(what >= VTKN_CLEAR_ALL && what <= VTKN_CLEAR_OVERLAY, "The clear mode is not one of vtkn_clear.");
+        Require(what >= VTKN_CLEAR_ALL && what <= VTKN_CLEAR_BUT_KEEP_RESULT_PARTS, "The clear mode is not one of vtkn_clear.");
         if (what == VTKN_CLEAR_ALL)
         {
             RemoveSectionView();
             ClearTransforms();
             for (PartActor* actor : GetBaseActors()) actor->RemoveFrom(Renderer);
             Parts.clear();
+            BaseActors.clear();
+            RemoveCaptions(VTKN_LAYER_BASE, nullptr);
+        }
+        else if (what == VTKN_CLEAR_BUT_KEEP_RESULT_PARTS)
+        {
+            // A plot belongs to its part but must be replaced when the result mode changes.
+            for (const auto& entry : BaseActors) entry.second->RemoveFrom(Renderer);
             BaseActors.clear();
             RemoveCaptions(VTKN_LAYER_BASE, nullptr);
         }
@@ -587,6 +594,7 @@ namespace vtkn
             RemoveCaptions(VTKN_LAYER_OVERLAY, nullptr);
             CoorSysSymbols->Clear();
         }
+        if (what == VTKN_CLEAR_BUT_KEEP_RESULT_PARTS) AdjustCameraDistanceAndClipping();
     }
 
     void View::RemoveOverlayActors(const std::set<std::string>& names)

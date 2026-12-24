@@ -466,6 +466,15 @@ namespace vtkControl
             _maxNode = new vtkMaxExtreemeNode(extremeNodes.Ids[1], extremeNodes.Coor[1], extremeNodes.Values[1]);
         }
         // The values drawn at the points and their extremes, as a new scalar field gives them
+        internal void SetResultData(PartExchangeData data)
+        {
+            PartExchangeData geometry = _data.Geometry;
+            geometry.Nodes.Values = data?.Nodes.Values;
+            geometry.Nodes.ResultField = data?.Nodes.ResultField;
+            geometry.ExtremeNodes = data?.ExtremeNodes;
+            _geometryResultField = GetCompatibleResultField(geometry.Nodes.ResultField, _pointCount);
+            SetValues(geometry.Nodes.Values, geometry.ExtremeNodes);
+        }
         public void SetValues(float[] values, NodesExchangeData extremeNodes)
         {
             _refreshScaledValues = false;

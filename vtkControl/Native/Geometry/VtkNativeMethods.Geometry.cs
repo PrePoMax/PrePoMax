@@ -87,6 +87,10 @@ namespace vtkControl.Native
         public static extern VtkNativeStatus vtkn_view_set_part_points(IntPtr view, byte[] name, double[] coordinates3,
                                                                        int count, double[] edgeCoordinates3, int edgeCount);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_set_result_points(IntPtr view, byte[] name, double[] coordinates3,
+                                                                         int count, double[] edgeCoordinates3, int edgeCount,
+                                                                         int adjustCamera);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_set_actor_scalars(IntPtr view, byte[] name, float[] values, int count,
                                                                          IntPtr extremes);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

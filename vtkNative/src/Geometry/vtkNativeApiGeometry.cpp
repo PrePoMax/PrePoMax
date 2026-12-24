@@ -354,6 +354,22 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_set_result_points(vtkn_view view, const char* name, const double* coordinates3,
+                                                      int32_t count, const double* edge_coordinates3, int32_t edge_count,
+                                                      int32_t adjust_camera)
+    {
+        return GuardVtk([&]() {
+            View* target = View::FromHandleOfGeometry(view);
+            std::string partName = ToName(name, "name");
+            PartActor* part = target->FindActor(partName, VTKN_LAYER_BASE);
+            Require(part != nullptr && part->IsAPart(), "Expected a result part.");
+            part->SetPartPoints(coordinates3, count, edge_coordinates3, edge_count, true);
+            target->SetVolumeGrid(partName, nullptr);
+            if (adjust_camera) target->AdjustCameraDistanceAndClipping();
+            return VTKN_OK;
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_view_set_actor_scalars(vtkn_view view, const char* name, const float* values,
                                                       int32_t count, const vtkn_extreme_nodes* extremes)
     {

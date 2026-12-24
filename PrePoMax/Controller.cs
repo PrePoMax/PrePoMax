@@ -474,29 +474,32 @@ namespace PrePoMax
         public ViewResultsTypeEnum ViewResultsType
         {
             get { return _viewResultsType; }
-            set
+            set { SetViewResultsType(value, false); }
+        }
+        internal void SetViewResultsType(ViewResultsTypeEnum value, bool switchMode)
+        {
+            ViewResultsTypeEnum previousViewResultsType = _viewResultsType;
+            _viewResultsType = GetInternalViewResultsType(value);
+            bool resultRepresentationAvailable = _viewResultsType == ViewResultsTypeEnum.ColorContours ||
+                                                 _viewResultsType == ViewResultsTypeEnum.VectorPlot ||
+                                                 _viewResultsType == ViewResultsTypeEnum.TensorPlot;
+            // This is used by the model tree to show/hide the result representation context menu lines.
+            ResultPart.ResultRepresentationAvailable = resultRepresentationAvailable;
+            //
+            if (_allResults.CurrentResult != null && _allResults.CurrentResult.Mesh != null)
             {
-                ViewResultsTypeEnum previousViewResultsType = _viewResultsType;
-                _viewResultsType = GetInternalViewResultsType(value);
-                bool resultRepresentationAvailable = _viewResultsType == ViewResultsTypeEnum.ColorContours ||
-                                                     _viewResultsType == ViewResultsTypeEnum.VectorPlot ||
-                                                     _viewResultsType == ViewResultsTypeEnum.TensorPlot;
-                // This is used by the model tree to show/hide the result representation context menu lines.
-                ResultPart.ResultRepresentationAvailable = resultRepresentationAvailable;
-                //
-                if (_allResults.CurrentResult != null && _allResults.CurrentResult.Mesh != null)
+                if (previousViewResultsType != _viewResultsType)
                 {
-                    if (previousViewResultsType != _viewResultsType)
+                    foreach (var entry in _allResults.CurrentResult.Mesh.Parts)
                     {
-                        foreach (var entry in _allResults.CurrentResult.Mesh.Parts)
-                        {
-                            if (entry.Value is ResultPart resultPart)
-                                resultPart.ResultRepresentation = resultRepresentationAvailable;
-                        }
+                        if (entry.Value is ResultPart resultPart)
+                            resultPart.ResultRepresentation = resultRepresentationAvailable;
                     }
-                    //
-                    DrawResults(false);
                 }
+                //
+                if (switchMode && previousViewResultsType != _viewResultsType)
+                    DrawResults(false, previousViewResultsType);
+                else DrawResults(false);
             }
         }
         public FieldData CurrentFieldData
@@ -37216,6 +37219,10 @@ namespace PrePoMax
         #region Results  ###########################################################################################################
         public void DrawResults(bool resetCamera)
         {
+            DrawResults(resetCamera, null);
+        }
+        private void DrawResults(bool resetCamera, ViewResultsTypeEnum? previousMode)
+        {
             bool rendering = _form.RenderingOn;
             UnitSystemInForce unitSystemInForce = null;
             try
@@ -37226,7 +37233,10 @@ namespace PrePoMax
                 else
                 {
                     if (rendering) _form.RenderingOn = false;
-                    _form.Clear3D();    // Removes section cut
+                    FeMesh mesh = CurrentResult?.Mesh;
+                    bool keepParts = previousMode.HasValue && mesh != null && CanKeepResultParts(mesh) &&
+                                     _form.TryKeepResultParts(mesh);
+                    if (!keepParts) _form.Clear3D();
                     ClearAnimationLocatorData();
                     //
                     if (_allResults.CurrentResult == null || _allResults.CurrentResult.Mesh == null) return;
@@ -37242,10 +37252,30 @@ namespace PrePoMax
                     float scale = GetScale();
                     SetStatusBlock(scale);
                     //
-                    _allResults.CurrentResult.SetMeshDeformation(scale, _currentFieldData.StepId,
-                                                                 _currentFieldData.StepIncrementId);
-                    DrawAllResultParts(_currentFieldData, _settings.Post.UndeformedModelType,
-                                       _settings.Color.GetUndeformedModelColor(_settings.Post.UndeformedModelType));
+                    Dictionary<int, FeNode> previousNodes = mesh.Nodes;
+                    CurrentResult.SetMeshDeformation(scale, _currentFieldData.StepId, _currentFieldData.StepIncrementId);
+                    if (keepParts)
+                    {
+                        bool undeformed = _viewResultsType == ViewResultsTypeEnum.Undeformed;
+                        bool contours = _viewResultsType == ViewResultsTypeEnum.ColorContours;
+                        bool move = previousNodes != mesh.Nodes;
+                        Func<BasePart, PartExchangeData> getValues = null;
+                        if (undeformed) getValues = part => null;
+                        else if (move || previousMode == ViewResultsTypeEnum.Undeformed)
+                            getValues = part => CurrentResult.GetVisualizationValues(part, _currentFieldData);
+                        keepParts = _form.TryUpdateResultParts(mesh, move, contours, getValues);
+                        if (keepParts) _form.InitializeResultWidgetPositions();
+                        else
+                        {
+                            _form.Clear3D();
+                            SetPostLegendAndStatusBlockSettings();
+                            AnnotateWithColorLegend();
+                            SetStatusBlock(scale);
+                        }
+                    }
+                    if (!keepParts)
+                        DrawAllResultParts(_currentFieldData, _settings.Post.UndeformedModelType,
+                                           _settings.Color.GetUndeformedModelColor(_settings.Post.UndeformedModelType));
                     if (_viewResultsType == ViewResultsTypeEnum.VectorPlot) DrawVectorPlot(_currentFieldData);
                     else if (_viewResultsType == ViewResultsTypeEnum.TensorPlot) DrawTensorPlot(_currentFieldData);
                     // Transformation
@@ -37278,6 +37308,17 @@ namespace PrePoMax
                 if (unitSystemInForce != null) unitSystemInForce.Dispose();
                 if (rendering) _form.RenderingOn = true;
             }
+        }
+        private bool CanKeepResultParts(FeMesh mesh)
+        {
+            if (_settings.Post.UndeformedModelType != UndeformedModelTypeEnum.None || GetSectionViewPlane() != null ||
+                GetTransformations()?.Count > 0) return false;
+            foreach (var entry in mesh.Parts)
+            {
+                if (!(entry.Value is ResultPart) || GetEdgeConnectivityEdgeCellIds(mesh, entry.Value)?.Count > 0)
+                    return false;
+            }
+            return true;
         }
         private void DrawAllResultParts(FieldData fieldData, UndeformedModelTypeEnum undeformedModelType,
                                         Color undeformedModelColor)
@@ -37364,6 +37405,32 @@ namespace PrePoMax
             //
             return data;
         }
+        private static void GetPlotNodes(FeMesh mesh, ResultPart part, BoundingBox bounds, out int[] ids, out double[][] coordinates)
+        {
+            // Adjacent faces may repeat a node. Keep the first occurrence in display order, without copying cells.
+            ids = mesh.GetVisualizationNodeIds(part);
+            HashSet<int> seen = new HashSet<int>(ids.Length);
+            int count = 0;
+            foreach (int id in ids)
+                if (seen.Add(id)) ids[count++] = id;
+            if (count != ids.Length) Array.Resize(ref ids, count);
+            //
+            coordinates = new double[count][];
+            double[] offset = part.Offset;
+            double[] original = new double[3];
+            for (int i = 0; i < count; i++)
+            {
+                double[] point = mesh.Nodes[ids[i]].Coor;
+                coordinates[i] = point;
+                // Keep the glyph size independent of the exploded-view spacing.
+                if (offset == null) bounds.IncludeCoorFast(point);
+                else
+                {
+                    for (int j = 0; j < 3; j++) original[j] = point[j] - offset[j];
+                    bounds.IncludeCoorFast(original);
+                }
+            }
+        }
         private void DrawVectorPlot(FieldData fieldData)
         {
             Field field = _allResults.CurrentResult.GetField(fieldData);
@@ -37389,20 +37456,7 @@ namespace PrePoMax
             {
                 if (!(entry.Value is ResultPart part) || part.Labels.Length == 0) continue;
                 //
-                mesh.GetVisualizationNodesAndCells(part, out int[] visualizationNodeIds,
-                                                   out double[][] visualizationNodeCoor, out _, out _, out _);
-                HashSet<int> addedNodeIds = new HashSet<int>();
-                List<int> nodeIds = new List<int>();
-                List<double[]> nodeCoor = new List<double[]>();
-                for (int i = 0; i < visualizationNodeIds.Length; i++)
-                {
-                    if (addedNodeIds.Add(visualizationNodeIds[i]))
-                    {
-                        nodeIds.Add(visualizationNodeIds[i]);
-                        nodeCoor.Add(visualizationNodeCoor[i]);
-                    }
-                }
-                int[] vectorNodeIds = nodeIds.ToArray();
+                GetPlotNodes(mesh, part, boundingBox, out int[] vectorNodeIds, out double[][] vectorNodeCoor);
                 if (!_allResults.CurrentResult.GetVectorValues(fieldData, vectorNodeIds,
                                                                out double[][] vectors, out float[] magnitudes)) return;
                 float[] colorValues = _allResults.CurrentResult.GetValues(fieldData, vectorNodeIds);
@@ -37413,21 +37467,14 @@ namespace PrePoMax
                     if (!float.IsNaN(magnitudes[i]) && !float.IsInfinity(magnitudes[i]) &&
                         magnitudes[i] > maxMagnitude) maxMagnitude = magnitudes[i];
                 }
-                double[][] allNodeCoor = nodeCoor.ToArray();
-                int[] sampleIndices = GetVectorPlotSampleIndices(vectorNodeIds, allNodeCoor,
-                                                                  GetExtremeValueIndices(colorValues));
-                vectorNodeIds = GetIndexedIds(vectorNodeIds, sampleIndices);
-                double[][] vectorNodeCoor = GetIndexedCoordinates(allNodeCoor, sampleIndices);
-                vectors = GetIndexedCoordinates(vectors, sampleIndices);
-                colorValues = GetIndexedValues(colorValues, sampleIndices);
-                // Keep the glyph size independent of the exploded-view spacing.
-                double[] offset = part.Offset;
-                if (offset != null && (offset[0] != 0 || offset[1] != 0 || offset[2] != 0))
+                if (_settings.Post.VectorPlotDensity < 100)
                 {
-                    foreach (double[] coor in nodeCoor)
-                        boundingBox.IncludeCoorFast(new double[] { coor[0] - offset[0], coor[1] - offset[1], coor[2] - offset[2] });
+                    int[] indices = GetVectorPlotSampleIndices(vectorNodeIds, vectorNodeCoor, GetExtremeValueIndices(colorValues));
+                    vectorNodeIds = GetIndexedIds(vectorNodeIds, indices);
+                    vectorNodeCoor = GetIndexedCoordinates(vectorNodeCoor, indices);
+                    vectors = GetIndexedCoordinates(vectors, indices);
+                    colorValues = GetIndexedValues(colorValues, indices);
                 }
-                else boundingBox.IncludeCoors(allNodeCoor);
                 //
                 vtkMaxActorData data = new vtkMaxActorData();
                 data.Name = part.Name + Globals.NameSeparator + "Vector plot";
@@ -37490,20 +37537,7 @@ namespace PrePoMax
             {
                 if (!(entry.Value is ResultPart part) || part.Labels.Length == 0) continue;
                 //
-                mesh.GetVisualizationNodesAndCells(part, out int[] visualizationNodeIds,
-                                                   out double[][] visualizationNodeCoor, out _, out _, out _);
-                HashSet<int> addedNodeIds = new HashSet<int>();
-                List<int> nodeIds = new List<int>();
-                List<double[]> nodeCoor = new List<double[]>();
-                for (int i = 0; i < visualizationNodeIds.Length; i++)
-                {
-                    if (addedNodeIds.Add(visualizationNodeIds[i]))
-                    {
-                        nodeIds.Add(visualizationNodeIds[i]);
-                        nodeCoor.Add(visualizationNodeCoor[i]);
-                    }
-                }
-                int[] tensorNodeIds = nodeIds.ToArray();
+                GetPlotNodes(mesh, part, boundingBox, out int[] tensorNodeIds, out double[][] tensorNodeCoor);
                 if (!_allResults.CurrentResult.GetTensorPlotValues(fieldData, tensorNodeIds,
                                                                    out double[][] directions,
                                                                    out float[] values)) return;
@@ -37514,23 +37548,14 @@ namespace PrePoMax
                         !float.IsNaN(values[i]) && !float.IsInfinity(values[i]) &&
                         Math.Abs(values[i]) > maxAbsValue) maxAbsValue = Math.Abs(values[i]);
                 }
-                double[][] allNodeCoor = nodeCoor.ToArray();
-                int[] sampleIndices = GetVectorPlotSampleIndices(tensorNodeIds, allNodeCoor,
-                                                                  GetExtremeValueIndices(values));
-                tensorNodeIds = GetIndexedIds(tensorNodeIds, sampleIndices);
-                double[][] tensorNodeCoor = GetIndexedCoordinates(allNodeCoor, sampleIndices);
-                directions = GetIndexedCoordinates(directions, sampleIndices);
-                values = GetIndexedValues(values, sampleIndices);
-                // Keep the glyph size independent of the exploded-view spacing.
-                double[] offset = part.Offset;
-                if (offset != null && (offset[0] != 0 || offset[1] != 0 || offset[2] != 0))
+                if (_settings.Post.VectorPlotDensity < 100)
                 {
-                    foreach (double[] coor in nodeCoor)
-                        boundingBox.IncludeCoorFast(new double[] { coor[0] - offset[0],
-                                                                  coor[1] - offset[1],
-                                                                  coor[2] - offset[2] });
+                    int[] indices = GetVectorPlotSampleIndices(tensorNodeIds, tensorNodeCoor, GetExtremeValueIndices(values));
+                    tensorNodeIds = GetIndexedIds(tensorNodeIds, indices);
+                    tensorNodeCoor = GetIndexedCoordinates(tensorNodeCoor, indices);
+                    directions = GetIndexedCoordinates(directions, indices);
+                    values = GetIndexedValues(values, indices);
                 }
-                else boundingBox.IncludeCoors(allNodeCoor);
                 //
                 vtkMaxActorData data = new vtkMaxActorData();
                 data.Name = part.Name + Globals.NameSeparator + "Tensor plot";

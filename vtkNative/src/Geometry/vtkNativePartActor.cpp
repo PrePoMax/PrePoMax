@@ -1249,7 +1249,8 @@ namespace vtkn
         if (CellLocator != nullptr) CellLocator->Modified();
     }
 
-    void PartActor::SetPartPoints(const double* coordinates, int count, const double* edgeCoordinates, int edgeCount)
+    void PartActor::SetPartPoints(const double* coordinates, int count, const double* edgeCoordinates, int edgeCount,
+                                  bool deform)
     {
         Require(ModelEdgesForHighlight == nullptr && !IsAnimated(), "Expected a part with ordinary model edges.");
         vtkPolyData* edges = GetModelEdgesForHighlight();
@@ -1260,6 +1261,14 @@ namespace vtkn
         VolumeGrid = nullptr;
         SourceVolume = nullptr;
         SetPoints(coordinates, count, nullptr);
+        if (deform)
+        {
+            vtkPolyData* surface = GetPolyData();
+            surface->GetPointData()->SetNormals(nullptr);
+            auto normals = ComputePointNormals(surface, &AnimationOriented);
+            if (normals) normals->SetName(PointNormalsName);
+            surface->GetPointData()->SetNormals(normals);
+        }
         if (edgeCount > 0)
         {
             vtkPoints* points = edges->GetPoints();
@@ -1451,7 +1460,9 @@ namespace vtkn
         vtkSmartPointer<vtkPolyData> polyActor;
         vtkSmartPointer<vtkPolyData> polyEdges;
         BuildPolyData(geometry, true, polyActor, polyEdges, &SourceCells);
-        vtkSmartPointer<vtkDataArray> pointNormals = ComputePointNormals(polyActor);
+        // Moving the points leaves triangle winding unchanged.
+        AnimationOriented = polyActor->GetNumberOfPolys() > 0 && AreTrianglesOrientedConsistently(polyActor);
+        vtkSmartPointer<vtkDataArray> pointNormals = ComputePointNormals(polyActor, &AnimationOriented);
         if (pointNormals != nullptr) pointNormals->SetName(PointNormalsName);
         polyActor->GetPointData()->SetNormals(pointNormals);
         // The mappers are given their data as it is, so they do not ask their pipeline for it whenever the bounds of
