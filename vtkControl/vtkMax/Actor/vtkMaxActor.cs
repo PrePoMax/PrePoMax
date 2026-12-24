@@ -95,7 +95,7 @@ namespace vtkControl
         public vtkMaxExtreemeNode MaxNode { get { return _maxNode; } set { _maxNode = value; } }
         // What the actor was built from and whether it is the points of its geometry
         public vtkMaxActorData Data { get { return _data; } }
-        internal string PendingOverlaySource { get; set; }
+        internal Func<vtkMaxActorData> PendingOverlay { get; set; }
         public bool Nodal { get { return _nodal; } }
         public int PointCount { get { return _pointCount; } set { _pointCount = value; } }
         // A transformed copy is known in the native view by a name of its own

@@ -42,14 +42,21 @@ namespace vtkn
     // included, gets numOfItems - 1 copies, each transformed from the one before. A copy is named after the actor
     // it starts from, the transformation and its place in the row (<name>:t<transformation>-<item>), which vtkControl
     // names its own copies by, so that it can send them their directional result values
-    void View::ApplyTransforms()
+    void View::ApplyTransforms(std::vector<std::string>* overlays)
     {
         for (size_t transformIndex = 0; transformIndex < Transforms.size(); transformIndex++)
         {
             const auto& entry = Transforms[transformIndex];
             std::vector<std::pair<std::string, PartActor*>> actors;
-            for (const auto& part : Parts) actors.push_back({ part.first, part.second.get() });
-            for (const auto& actor : BaseActors) actors.push_back({ actor.first, actor.second.get() });
+            if (overlays)
+            {
+                for (const auto& name : *overlays) actors.push_back({ name, Parts.at(name).get() });
+            }
+            else
+            {
+                for (const auto& part : Parts) actors.push_back({ part.first, part.second.get() });
+                for (const auto& actor : BaseActors) actors.push_back({ actor.first, actor.second.get() });
+            }
             for (const auto& actor : actors)
             {
                 std::string baseName = actor.first;
@@ -59,7 +66,8 @@ namespace vtkn
                     std::unique_ptr<PartActor> copy(new PartActor(*baseActor, entry.first));
                     std::string name = actor.first + ":t" + std::to_string(transformIndex) + "-" + std::to_string(i + 1);
                     PartActor* added = copy.get();
-                    AddActor(name, std::move(copy));
+                    AddActor(name, std::move(copy), nullptr, overlays != nullptr);
+                    if (overlays) overlays->push_back(name);
                     TransformedCopies[baseName].push_back(name);
                     auto source = TransformedCopySources.find(actor.first);
                     TransformedCopySources[name] = source != TransformedCopySources.end() ? source->second : actor.first;
@@ -89,6 +97,30 @@ namespace vtkn
         {
             PartActor* root = FindActor(entry.first, VTKN_LAYER_BASE);
             if (root && root->IsAnimated()) refresh(refresh, entry.first, *root);
+        }
+    }
+
+    // Remove only this overlay tree. The result copies and their section grids remain in the renderer.
+    void View::RemoveUndeformed(const std::string& name)
+    {
+        if (TransformedCopies.empty())
+        {
+            RemoveActor(name);
+            return;
+        }
+        std::vector<std::string> pending{ name };
+        while (!pending.empty())
+        {
+            std::string next = std::move(pending.back());
+            pending.pop_back();
+            auto children = TransformedCopies.find(next);
+            if (children != TransformedCopies.end())
+            {
+                pending.insert(pending.end(), children->second.begin(), children->second.end());
+                TransformedCopies.erase(children);
+            }
+            TransformedCopySources.erase(next);
+            RemoveActor(next);
         }
     }
 

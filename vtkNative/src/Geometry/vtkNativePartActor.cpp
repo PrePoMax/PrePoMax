@@ -82,6 +82,17 @@ namespace vtkn
             return dx * dx + dy * dy + dz * dz;
         }
 
+        // Both diagonal choices preserve the boundary winding. Equal lengths use the second split.
+        constexpr int QuadTriangles[2][6][3] = {
+            { {7,0,4}, {7,4,6}, {7,6,3}, {5,4,1}, {5,6,4}, {5,2,6} },
+            { {4,7,0}, {4,5,7}, {4,1,5}, {6,5,2}, {6,7,5}, {6,3,7} }
+        };
+
+        int ShorterDiagonal(const double* coordinates, const int32_t* n)
+        {
+            return DistanceSquared(coordinates, n[4], n[6]) < DistanceSquared(coordinates, n[5], n[7]) ? 0 : 1;
+        }
+
         void InsertTriangle(vtkCellArray* polys, std::vector<int>* polyCellIds, int cellId, int a, int b, int c)
         {
             vtkIdType ids[3] = { a, b, c };
@@ -145,6 +156,41 @@ namespace vtkn
             return std::adjacent_find(edges.begin(), edges.end()) == edges.end();
         }
 
+        template<class T, class Triangle>
+        void AccumulateNormal(const T* xyz, const Triangle& triangle, float* sums)
+        {
+            // Match vtkPolygon on float points: subtract the first vertex before widening to double.
+            const T* origin = xyz + 3LL * triangle[0];
+            const T* b = xyz + 3LL * triangle[1];
+            const T* c = xyz + 3LL * triangle[2];
+            double u[3], v[3], normal[3];
+            for (int j = 0; j < 3; j++)
+            {
+                u[j] = b[j] - origin[j];
+                v[j] = c[j] - origin[j];
+            }
+            vtkMath::Cross(u, v, normal);
+            vtkMath::Normalize(normal);
+            for (int k = 0; k < 3; k++)
+            {
+                float* sum = sums + 3LL * triangle[k];
+                for (int j = 0; j < 3; j++) sum[j] += static_cast<float>(normal[j]);
+            }
+        }
+
+        void NormalizeNormals(vtkFloatArray* normals)
+        {
+            float* sums = normals->GetPointer(0);
+            for (vtkIdType i = 0; i < normals->GetNumberOfTuples(); i++)
+            {
+                float* sum = sums + 3 * i;
+                float length = vtkMath::Norm(sum);
+                if (length == 0) continue;
+                float scale = 1.0f / length;
+                for (int j = 0; j < 3; j++) sum[j] *= scale;
+            }
+        }
+
         // The point normals of smooth shading: those of vtkPolyDataNormals without splitting, which would change the
         // topology. The filter first turns the triangles that run against their neighbors, through a pipeline of
         // three filters that took most of the time of adding a small surface, and a model has thousands of them.
@@ -152,10 +198,34 @@ namespace vtkn
         // normals with give the same normals without the pipeline
         vtkSmartPointer<vtkDataArray> ComputePointNormals(vtkPolyData* polyData, const bool* oriented = nullptr)
         {
+            if (!polyData->GetNumberOfPolys() && !polyData->GetNumberOfStrips())
+                return polyData->GetPointData()->GetNormals();
             if (polyData->GetNumberOfPolys() > 0 && polyData->GetNumberOfStrips() == 0 &&
                 polyData->GetPointData()->GetNormals() == nullptr && polyData->GetCellData()->GetNormals() == nullptr &&
                 (oriented ? *oriented : AreTrianglesOrientedConsistently(polyData)))
             {
+                // Accumulate in cell order as for animation, without allocating cell normals or point links.
+                auto* points = vtkDoubleArray::SafeDownCast(polyData->GetPoints()->GetData());
+                if (points && polyData->GetNumberOfCells() == polyData->GetNumberOfPolys())
+                {
+                    auto normals = vtkSmartPointer<vtkFloatArray>::New();
+                    normals->SetNumberOfComponents(3);
+                    normals->SetNumberOfTuples(polyData->GetNumberOfPoints());
+                    float* sums = normals->GetPointer(0);
+                    std::fill_n(sums, normals->GetNumberOfValues(), 0.0f);
+                    vtkCellArray* polys = polyData->GetPolys();
+                    vtkNew<vtkIdList> storage;
+                    const double* xyz = points->GetPointer(0);
+                    for (vtkIdType i = 0; i < polys->GetNumberOfCells(); i++)
+                    {
+                        vtkIdType size;
+                        const vtkIdType* ids;
+                        polys->GetCellAtId(i, size, ids, storage);
+                        AccumulateNormal(xyz, ids, sums);
+                    }
+                    NormalizeNormals(normals);
+                    return normals;
+                }
                 // The cells and the links the functions build stay with a copy
                 vtkNew<vtkPolyData> copy;
                 copy->ShallowCopy(polyData);
@@ -298,27 +368,8 @@ namespace vtkn
                 }
                 else
                 {
-                    // The quadrilateral is split along its shorter middle line
-                    double d1 = DistanceSquared(mesh.coordinates, n[4], n[6]);
-                    double d2 = DistanceSquared(mesh.coordinates, n[5], n[7]);
-                    if (d1 < d2)
-                    {
-                        InsertTriangle(polys, triangleIds, cellId, n[7], n[0], n[4]);
-                        InsertTriangle(polys, triangleIds, cellId, n[7], n[4], n[6]);
-                        InsertTriangle(polys, triangleIds, cellId, n[7], n[6], n[3]);
-                        InsertTriangle(polys, triangleIds, cellId, n[5], n[4], n[1]);
-                        InsertTriangle(polys, triangleIds, cellId, n[5], n[6], n[4]);
-                        InsertTriangle(polys, triangleIds, cellId, n[5], n[2], n[6]);
-                    }
-                    else
-                    {
-                        InsertTriangle(polys, triangleIds, cellId, n[4], n[7], n[0]);
-                        InsertTriangle(polys, triangleIds, cellId, n[4], n[5], n[7]);
-                        InsertTriangle(polys, triangleIds, cellId, n[4], n[1], n[5]);
-                        InsertTriangle(polys, triangleIds, cellId, n[6], n[5], n[2]);
-                        InsertTriangle(polys, triangleIds, cellId, n[6], n[7], n[5]);
-                        InsertTriangle(polys, triangleIds, cellId, n[6], n[3], n[7]);
-                    }
+                    for (const auto& t : QuadTriangles[ShorterDiagonal(mesh.coordinates, n)])
+                        InsertTriangle(polys, triangleIds, cellId, n[t[0]], n[t[1]], n[t[2]]);
                 }
             }
             if (isSurface && sourceCells) polySources.resize(static_cast<size_t>(polys->GetNumberOfCells()), i);
@@ -1093,32 +1144,9 @@ namespace vtkn
             const float* xyz = static_cast<const float*>(frame.Points->GetData()->GetVoidPointer(0));
             for (const auto& triangle : AnimationTriangles)
             {
-                // Match vtkPolygon on float points: subtract the first vertex before widening to double.
-                const float* origin = xyz + 3LL * triangle[0];
-                const float* b = xyz + 3LL * triangle[1];
-                const float* c = xyz + 3LL * triangle[2];
-                double u[3], v[3], normal[3];
-                for (int j = 0; j < 3; j++)
-                {
-                    u[j] = b[j] - origin[j];
-                    v[j] = c[j] - origin[j];
-                }
-                vtkMath::Cross(u, v, normal);
-                vtkMath::Normalize(normal);
-                for (int id : triangle)
-                {
-                    float* sum = sums + 3LL * id;
-                    for (int j = 0; j < 3; j++) sum[j] += static_cast<float>(normal[j]);
-                }
+                AccumulateNormal(xyz, triangle, sums);
             }
-            for (vtkIdType i = 0; i < normals->GetNumberOfTuples(); i++)
-            {
-                float* sum = sums + 3 * i;
-                float length = vtkMath::Norm(sum);
-                if (length == 0) continue;
-                float scale = 1.0f / length;
-                for (int j = 0; j < 3; j++) sum[j] *= scale;
-            }
+            NormalizeNormals(normals);
             normals->Modified();
             frame.PointNormals = normals;
         }
@@ -1456,7 +1484,8 @@ namespace vtkn
     }
 
     // The overlay shares only cell connectivity. Points, normals, mapper and display properties belong to this actor.
-    PartActor::PartActor(const vtkn_part_style& style, PartActor& source, const double* coordinates, int pointCount)
+    PartActor::PartActor(const vtkn_part_style& style, PartActor& source, const double* coordinates, int pointCount,
+                         const int32_t* quads, int quadCount)
         : Style(style)
     {
         bool wire = style.representation == VTKN_REPRESENTATION_WIRE;
@@ -1472,7 +1501,40 @@ namespace vtkn
         surface->SetPoints(points);
         surface->SetVerts(topology->GetVerts());
         surface->SetLines(topology->GetLines());
-        surface->SetPolys(topology->GetPolys());
+        vtkCellArray* original = topology->GetPolys();
+        surface->SetPolys(original);
+        if (quadCount)
+        {
+            vtkNew<vtkIdList> storage;
+            vtkSmartPointer<vtkCellArray> changed;
+            for (int i = 0; i < quadCount; i++, quads += 9)
+            {
+                vtkIdType first = quads[0];
+                const int32_t* n = quads + 1;
+                Require(first >= 0 && first <= original->GetNumberOfCells() - 6, "Invalid quadratic face offset.");
+                for (int j = 0; j < 8; j++)
+                    Require(n[j] >= 0 && n[j] < pointCount, "Invalid quadratic face node.");
+                // The source's points can move in place. Read its actual split from the first triangle.
+                int diagonal = ShorterDiagonal(coordinates, n);
+                vtkIdType size;
+                const vtkIdType* ids;
+                original->GetCellAtId(first, size, ids, storage);
+                Require(size == 3, "Expected a triangulated quadratic face.");
+                const auto& head = QuadTriangles[diagonal][0];
+                if (ids[0] == n[head[0]] && ids[1] == n[head[1]] && ids[2] == n[head[2]]) continue;
+                if (!changed)
+                {
+                    changed = vtkSmartPointer<vtkCellArray>::New();
+                    changed->DeepCopy(original);
+                    surface->SetPolys(changed);
+                }
+                for (const auto& t : QuadTriangles[diagonal])
+                {
+                    vtkIdType triangle[] = { n[t[0]], n[t[1]], n[t[2]] };
+                    changed->ReplaceCellAtId(first++, 3, triangle);
+                }
+            }
+        }
         AnimationOriented = !wire && source.AnimationOriented;
         CreateSurface(surface);
         ApplyStyleSizes();

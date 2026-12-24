@@ -124,7 +124,7 @@ namespace vtkn
         void AddActor(const std::string& name, const std::string& parentName, const vtkn_part_style& style,
                       const vtkn_mesh& geometry, const vtkn_mesh* modelEdges, const vtkn_mesh* modelEdgesToDraw);
         void AddActor(const std::string& name, std::unique_ptr<PartActor> actor,
-                      const bool* partsDrawElementEdges = nullptr);
+                      const bool* partsDrawElementEdges = nullptr, bool overlayCopy = false);
         PartActor* FindActor(const std::string& name, vtkn_layer layer);
         void SetActorVisible(const std::string& name, vtkn_layer layer, bool visible);
         void SetActorColor(const std::string& name, vtkn_layer layer, const double* rgba);
@@ -145,7 +145,8 @@ namespace vtkn
         void AddSymmetry(int symmetryPlane, const double point[3]);
         void AddLinearPattern(const double displacement[3], int numOfItems);
         void AddCircularPattern(const double axisPoint[3], const double axisNormal[3], double angle, int numOfItems);
-        void ApplyTransforms();
+        void ApplyTransforms(std::vector<std::string>* overlays = nullptr);
+        void RemoveUndeformed(const std::string& name);
         void RefreshAnimatedCopies();
         void RemoveTransformedActors();
         void ClearTransforms();

@@ -1,8 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-  <path d="M.5 4.5 4.5 .5H9.5L5.5 4.5Z" fill="#fff"/>
-  <path d="M.5 4.5H5.5V15.5H.5Z" fill="#9a9a9a"/>
-  <path d="M5.5 4.5 9.5 .5V11.5L5.5 15.5Z" fill="#fff"/>
-  <path d="M8.5 1.5 9.5 2.5M7 3 9.5 5.5M5.5 4.5 9.5 8.5M5.5 7.5 9.5 11.5M5.5 10.5 8 13M5.5 13.5 6.5 14.5" fill="none" stroke="#1e90ff"/>
-  <path d="M9.5 .5H15.5V11.5L11.5 15.5H5.5M11.5 15.5V4.5H5.5M11.5 4.5 15.5 .5" fill="none" stroke="#b4b4b4" stroke-linejoin="round"/>
-  <path d="M.5 4.5 4.5 .5H9.5V11.5L5.5 15.5H.5ZM.5 4.5H5.5V15.5M5.5 4.5 9.5 .5" fill="none" stroke="#4c4c4c" stroke-linejoin="round"/>
+  <path d="M1.5 2.5H5.5V13.5H1.5ZM9.5 2.5H13.5V13.5H9.5Z" fill="#fff"/>
+  <path d="M1.5 5.5 4.5 2.5M1.5 8.5 5.5 4.5M1.5 11.5 5.5 7.5M2.5 13.5 5.5 10.5M9.5 5.5 12.5 2.5M9.5 8.5 13.5 4.5M9.5 11.5 13.5 7.5M10.5 13.5 13.5 10.5" fill="none" stroke="#4c4c4c" stroke-linejoin="round"/>
+  <path d="M1.5 2.5H5.5V13.5H1.5ZM9.5 2.5H13.5V13.5H9.5ZM5.5 2.5H9.5M5.5 13.5H9.5" fill="none" stroke="#4c4c4c" stroke-linejoin="round"/>
+  <path d="M7.5 0V3M7.5 4.5V5.5M7.5 7V10M7.5 11.5V12.5M7.5 14V16" fill="none" stroke="#1e5aa8" stroke-linejoin="round"/>
 </svg>
