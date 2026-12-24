@@ -111,6 +111,14 @@ namespace vtkControl.Native
                                                                              double[] sectionColorRgba, int hatchIndex,
                                                                              int hasVolumeCells);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_set_animation_volume(IntPtr view, byte[] name, IntPtr mesh,
+                                                                            float[] coordinates, int pointCount, float[] values,
+                                                                            double[] color, int hatchIndex, int hasVolumeCells,
+                                                                            ref ulong revision);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_copy_section_view_data(IntPtr view, byte[] name, byte[] source,
+                                                                              double[] color, int hatchIndex, int hasVolumeCells);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_create_section_view(IntPtr view, ref VtkNativeSectionView sectionView);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_remove_section_view(IntPtr view);

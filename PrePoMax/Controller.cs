@@ -38309,12 +38309,32 @@ namespace PrePoMax
             Dictionary<ResultPart, vtkMaxActorData> partData = new Dictionary<ResultPart, vtkMaxActorData>();
             Dictionary<ResultPart, vtkMaxActorData> plotPartData = new Dictionary<ResultPart, vtkMaxActorData>();
             double animatedPlotMaxValue = 0;
+            bool compactMesh = _viewResultsType != ViewResultsTypeEnum.VectorPlot &&
+                               _viewResultsType != ViewResultsTypeEnum.TensorPlot;
+            bool filled = false;
             for (int i = 0; i < angles.Length; i++)
             {
+                if (i == 1 && compactMesh && angles.Length > 3)
+                {
+                    filled = true;
+                    foreach (var item in partData)
+                    {
+                        if (item.Value.FrameSource.ResultFieldProvider == null ||
+                            !CurrentResult.TryFillHarmonicFrames(item.Key, _currentFieldData, item.Value.Geometry, angles, scale))
+                        {
+                            filled = false;
+                            break;
+                        }
+                    }
+                }
+                if (filled && i < angles.Length - 1) continue;
                 CurrentResult.SetComplexResultTypeAndAngle(ComplexResultTypeEnum.RealAtAngle, angles[i], _currentFieldData);
                 //
-                _allResults.CurrentResult.SetMeshDeformation(scale, _currentFieldData.StepId,
-                                                             _currentFieldData.StepIncrementId);
+                // Keep the first geometry and the final displayed mesh. Intermediate compact frames need
+                // only the two extreme point coordinates. Plot actors still sample the whole deformed mesh.
+                bool deformMesh = !compactMesh || i == 0 || i == angles.Length - 1;
+                if (deformMesh)
+                    CurrentResult.SetMeshDeformation(scale, _currentFieldData.StepId, _currentFieldData.StepIncrementId);
                 //
                 foreach (var entry in _allResults.CurrentResult.Mesh.Parts)
                 {
@@ -38347,6 +38367,10 @@ namespace PrePoMax
                                                                                                  _currentFieldData, scale, angles);
                                 if (frameData.EdgeFrameSource == null) frameData.FrameSource = null;
                             }
+                            // A node shared by exploded parts uses the first part's offset.
+                            if (frameData.FrameSource == null || CurrentResult.Mesh.Parts.Count > 1 &&
+                                resultPart.Offset != null && Array.Exists(resultPart.Offset, value => value != 0))
+                                compactMesh = false;
                             partData.Add(resultPart, frameData);
                             //
                             if (plotFrameNodes != null)
@@ -38363,7 +38387,8 @@ namespace PrePoMax
                         else
                         {
                             CurrentResult.SetHarmonicFrame(resultPart, _currentFieldData, frameData.Geometry,
-                                                           frameData.ModelEdges, i, frameData.FrameSource != null);
+                                                           frameData.ModelEdges, i, frameData.FrameSource != null, deformMesh,
+                                                           frameData.FrameSource?.ResultFieldProvider != null);
                             if (plotPartData.TryGetValue(resultPart, out vtkMaxActorData existingPlotData))
                             {
                                 if (!plotFrameAvailable && plotFrameNodes == null)
@@ -38739,6 +38764,39 @@ namespace PrePoMax
             data.PartNodeIds = part.NodeLabels;
             data.PartElementIds = part.Labels;
         }
+        private PartExchangeData GetAnimationVolumeTopology(FeMesh mesh, BasePart part, string partName, out int[] nodeIds)
+        {
+            PartExchangeData data = new PartExchangeData();
+            if (!_animationLocatorCells.TryGetValue(part, out CellsExchangeData cells) ||
+                !_animationLocatorNodeIds.TryGetValue(partName, out nodeIds))
+            {
+                mesh.GetSetNodesAndCells(part, out nodeIds, out _, out data.Cells.Ids, out data.Cells.CellNodeIds,
+                                         out data.Cells.Types);
+                _animationLocatorNodeIds[partName] = nodeIds;
+                _animationLocatorCells[part] = data.Cells;
+            }
+            else data.Cells = cells;
+            return data;
+        }
+        public PartExchangeData GetScaledSectionData(string partName, int frame, int next, float weight, NodesExchangeData buffer)
+        {
+            if (_animationLocatorRatios == null || _currentView != ViewGeometryModelResults.Results ||
+                frame < 0 || frame >= _animationLocatorRatios.Length || _allResults.CurrentResult == null) return null;
+            if (weight <= 0)
+            {
+                next = frame;
+                weight = 0;
+            }
+            if (next < 0 || next >= _animationLocatorRatios.Length) return null;
+            FeMesh mesh = DisplayedMesh;
+            if (mesh == null || !mesh.Parts.TryGetValue(partName, out BasePart part)) return null;
+            PartExchangeData data = GetAnimationVolumeTopology(mesh, part, partName, out int[] nodeIds);
+            _allResults.CurrentResult.FillScaledSectionNodes(part, nodeIds, _animationLocatorFieldData[frame],
+                                                             _animationLocatorScale, _animationLocatorRatios[frame],
+                                                             _animationLocatorRatios[next], weight, buffer);
+            data.Nodes = buffer;
+            return data;
+        }
         public PartExchangeData GetVolumeGridData(string partName, int frameNumber)
         {
             FeMesh mesh = DisplayedMesh;
@@ -38758,16 +38816,7 @@ namespace PrePoMax
                     frameNumber < _animationLocatorFieldData.Length)
                 {
                     // An animation frame - the nodes are computed without deforming the mesh
-                    data = new PartExchangeData();
-                    if (!_animationLocatorCells.TryGetValue(part, out CellsExchangeData cells) ||
-                        !_animationLocatorNodeIds.TryGetValue(partName, out int[] nodeIds))
-                    {
-                        mesh.GetSetNodesAndCells(part, out nodeIds, out _, out data.Cells.Ids, out data.Cells.CellNodeIds,
-                                                 out data.Cells.Types);
-                        _animationLocatorNodeIds[partName] = nodeIds;
-                        _animationLocatorCells[part] = data.Cells;
-                    }
-                    else data.Cells = cells;
+                    data = GetAnimationVolumeTopology(mesh, part, partName, out int[] nodeIds);
                     data.Nodes = GetAnimationFrameNodes(part, nodeIds, frameNumber);
                     data.Nodes.Ids = nodeIds;
                 }

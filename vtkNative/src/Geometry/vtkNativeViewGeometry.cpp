@@ -421,9 +421,23 @@ namespace vtkn
     void View::HighlightActor(const std::string& name)
     {
         PartActor* part = FindActor(name, VTKN_LAYER_BASE);
-        if (part == nullptr || part->GetModelEdges() == nullptr) return;
+        if (part == nullptr) return;
         vtkNew<vtkPolyData> modelEdges;
-        modelEdges->DeepCopy(part->GetModelEdgesForHighlight());
+        if (part->GetModelEdges()) modelEdges->DeepCopy(part->GetModelEdgesForHighlight());
+        else
+        {
+            // Hidden section outlines are generated only on selection.
+            if (!SectionViewActive || SectionView.element_wise) return;
+            for (const auto& entry : SectionViewActorNames)
+            {
+                if (entry.second != name) continue;
+                PartActor* source = FindActor(entry.first, VTKN_LAYER_BASE);
+                if (source && source->GetVolumeGrid())
+                    modelEdges->ShallowCopy(GetSectionOutline(source->GetVolumeGrid(), part->GetPolyData()));
+                break;
+            }
+            if (!modelEdges->GetPoints()) return;
+        }
         vtkn_part_style style = DefaultStyle();
         style.layer = VTKN_LAYER_SELECTION;
         style.color[3] = 1;
@@ -726,14 +740,13 @@ namespace vtkn
         AddActor(name, std::move(actor));
     }
 
-    // The actor part of vtkControl.SetAnimationFrame; vtkControl removes and applies the section view and the
-    // transformations around it, and those calls reach this view too
+    // A section refresh batches the frame and its new cut into one camera adjustment.
     void View::SetAnimationFrame(int frameNumber)
     {
         for (PartActor* actor : GetBaseActors())
             if (actor->IsAnimated()) actor->SetAnimationFrame(frameNumber);
         if (!TransformedCopies.empty()) RefreshAnimatedCopies();
-        AdjustCameraDistanceAndClipping();
+        AdjustCameraAfterAdd();
     }
 
     void View::SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight)
@@ -741,7 +754,7 @@ namespace vtkn
         for (PartActor* actor : GetBaseActors())
             if (actor->IsAnimated()) actor->SetAnimationFrame(frameNumber, nextFrameNumber, weight);
         if (!TransformedCopies.empty()) RefreshAnimatedCopies();
-        AdjustCameraDistanceAndClipping();
+        AdjustCameraAfterAdd();
     }
 
     // Port of UpdateScalarFormatting without its widgets: the extreme nodes of the visible actors with color

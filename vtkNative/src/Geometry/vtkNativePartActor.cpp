@@ -466,6 +466,7 @@ namespace vtkn
         vtkSmartPointer<vtkActor>* actors[2] = { &ElementEdges, &ModelEdges };
         for (int i = 0; i < 2; i++)
         {
+            if (!edges[i]) continue;
             vtkNew<vtkPolyDataMapper> edgesMapper;
             edgesMapper->SetInputData(edges[i]);
             *actors[i] = vtkSmartPointer<vtkActor>::New();
@@ -549,7 +550,23 @@ namespace vtkn
                     float* result = static_cast<float*>(points->GetVoidPointer(0));
                     double x = matrix->GetElement(0, 3), y = matrix->GetElement(1, 3), z = matrix->GetElement(2, 3);
                     vtkIdType length = 3 * input->GetNumberOfPoints();
-                    for (vtkIdType i = 0; i < length; i += 3)
+                    vtkIdType i = 0;
+                    // Four packed points span three SIMD registers. Keep double addition for offsets
+                    // that cannot be represented exactly in the point precision.
+                    float dx = static_cast<float>(x), dy = static_cast<float>(y), dz = static_cast<float>(z);
+                    if (dx == x && dy == y && dz == z)
+                    {
+                        const __m128 a = _mm_setr_ps(dx, dy, dz, dx);
+                        const __m128 b = _mm_setr_ps(dy, dz, dx, dy);
+                        const __m128 c = _mm_setr_ps(dz, dx, dy, dz);
+                        for (; i + 12 <= length; i += 12)
+                        {
+                            _mm_storeu_ps(result + i, _mm_add_ps(_mm_loadu_ps(xyz + i), a));
+                            _mm_storeu_ps(result + i + 4, _mm_add_ps(_mm_loadu_ps(xyz + i + 4), b));
+                            _mm_storeu_ps(result + i + 8, _mm_add_ps(_mm_loadu_ps(xyz + i + 8), c));
+                        }
+                    }
+                    for (; i < length; i += 3)
                     {
                         result[i] = static_cast<float>(xyz[i] + x);
                         result[i + 1] = static_cast<float>(xyz[i + 1] + y);
@@ -580,14 +597,13 @@ namespace vtkn
         HasExtremeNodes = source.HasExtremeNodes;
         if (source.PointScalars)
         {
-            if (!PointScalars) PointScalars = vtkSmartPointer<vtkFloatArray>::New();
-            PointScalars->DeepCopy(source.PointScalars);
-            PointScalars->SetName("scalars");
+            // Directional overrides replace the copy's array in SetPointScalars, leaving the source intact.
+            PointScalars = source.PointScalars;
             GetPolyData()->GetPointData()->SetScalars(PointScalars);
         }
     }
 
-    PartActor::PartActor(const PartActor& source, vtkTransform* transform)
+    PartActor::PartActor(PartActor& source, vtkTransform* transform)
         : Style(source.Style), ParentName(source.ParentName), SourceCells(source.SourceCells),
           ColorTable(source.ColorTable), Extremes(source.Extremes), HasExtremeNodes(source.HasExtremeNodes),
           HatchIndex(source.HatchIndex), HasVolumeCells(source.HasVolumeCells)
@@ -604,14 +620,13 @@ namespace vtkn
         vtkPolyData* polyData = vtkPolyData::SafeDownCast(Geometry->GetMapper()->GetInput());
         if (source.PointScalars != nullptr && polyData != nullptr)
             PointScalars = vtkFloatArray::SafeDownCast(polyData->GetPointData()->GetArray("scalars"));
-        if (source.VolumeGrid != nullptr)
+        if (source.GetVolumeGrid() != nullptr)
         {
             vtkNew<vtkTransformFilter> gridTransform;
             gridTransform->SetInputData(source.VolumeGrid);
             gridTransform->SetTransform(transform);
             gridTransform->Update();
-            VolumeGrid = vtkSmartPointer<vtkUnstructuredGrid>::New();
-            VolumeGrid->DeepCopy(gridTransform->GetOutput());
+            VolumeGrid = vtkUnstructuredGrid::SafeDownCast(gridTransform->GetOutput());
         }
         UpdateColor();
     }
@@ -1243,6 +1258,7 @@ namespace vtkn
         // The source key describes the original coordinates and must no longer match a later redraw.
         Source = { { 0, 0 } };
         VolumeGrid = nullptr;
+        SourceVolume = nullptr;
         SetPoints(coordinates, count, nullptr);
         if (edgeCount > 0)
         {
@@ -1320,19 +1336,25 @@ namespace vtkn
     void PartActor::SetSectionViewData(vtkUnstructuredGrid* volumeGrid, const double* sectionColor, int hatchIndex,
                                        bool hasVolumeCells)
     {
-        VolumeGrid = volumeGrid;
-        if (CopyTransform != nullptr && volumeGrid != nullptr)
-        {
-            vtkNew<vtkTransformFilter> gridTransform;
-            gridTransform->SetInputData(volumeGrid);
-            gridTransform->SetTransform(CopyTransform);
-            gridTransform->Update();
-            VolumeGrid = vtkSmartPointer<vtkUnstructuredGrid>::New();
-            VolumeGrid->DeepCopy(gridTransform->GetOutput());
-        }
+        // Defer transforming a full copy until a cut actually needs world coordinates.
+        SourceVolume = CopyTransform ? volumeGrid : nullptr;
+        VolumeGrid = CopyTransform ? nullptr : volumeGrid;
         std::copy(sectionColor, sectionColor + 4, SectionColor);
         HatchIndex = hatchIndex;
         HasVolumeCells = hasVolumeCells;
+    }
+
+    vtkUnstructuredGrid* PartActor::GetVolumeGrid()
+    {
+        if (!VolumeGrid && SourceVolume)
+        {
+            vtkNew<vtkTransformFilter> gridTransform;
+            gridTransform->SetInputData(SourceVolume);
+            gridTransform->SetTransform(CopyTransform);
+            gridTransform->Update();
+            VolumeGrid = vtkUnstructuredGrid::SafeDownCast(gridTransform->GetOutput());
+        }
+        return VolumeGrid;
     }
 
     // AddSectionViewHatch: black lines in the plane, formatted with the model edges by UpdateColor

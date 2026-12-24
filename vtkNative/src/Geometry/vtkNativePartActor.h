@@ -45,7 +45,7 @@ namespace vtkn
         PartActor(const vtkn_part_style& style, vtkAlgorithmOutput* output);
         // A transformed copy, as vtkMaxActor(actor) followed by TransformMaxActor: its own transformed data, the
         // properties of the source, not picked
-        PartActor(const PartActor& source, vtkTransform* transform);
+        PartActor(PartActor& source, vtkTransform* transform);
         // A section actor: its faces, element edges and outline, and the result extremes of the part it cuts
         PartActor(const vtkn_part_style& style, vtkPolyData* faces, vtkPolyData* elementEdges,
                   vtkPolyData* modelEdges, const PartActor& part);
@@ -109,7 +109,9 @@ namespace vtkn
         void RemoveAllClippingPlanes();
         void SetSectionViewData(vtkUnstructuredGrid* volumeGrid, const double* sectionColor, int hatchIndex,
                                 bool hasVolumeCells);
-        vtkUnstructuredGrid* GetVolumeGrid() { return VolumeGrid; }
+        vtkUnstructuredGrid* GetVolumeGrid();
+        vtkUnstructuredGrid* GetSourceVolume() { return SourceVolume ? SourceVolume : VolumeGrid; }
+        vtkTransform* GetVolumeTransform() { return SourceVolume ? CopyTransform.GetPointer() : nullptr; }
         const double* GetSectionColor() const { return SectionColor; }
         int GetHatchIndex() const { return HatchIndex; }
         bool GetHasVolumeCells() const { return HasVolumeCells; }
@@ -191,6 +193,7 @@ namespace vtkn
         vtkn_extreme_nodes Extremes = {};
         bool HasExtremeNodes = false;
         vtkSmartPointer<vtkUnstructuredGrid> VolumeGrid;
+        vtkSmartPointer<vtkUnstructuredGrid> SourceVolume;
         // The point size and line width before the selection formatting, which is applied again with new colors
         float UnformattedPointSize = -1;
         float UnformattedLineWidth = -1;

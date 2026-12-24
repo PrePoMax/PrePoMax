@@ -435,18 +435,26 @@ namespace vtkControl
             RunNative("SectionView", () =>
             {
                 Dictionary<string, int> hatchIndices = new Dictionary<string, int>();
-                var shared = new Dictionary<string, (VtkNativeMeshData Mesh, float[] Values, float[] CellValues)>();
+                Dictionary<string, string> shared = new Dictionary<string, string>();
                 foreach (vtkMaxActor actor in _actors.Values.ToArray())
                 {
                     if (!actor.SectionViewPossible || !actor.VolumeGridAvailable || !_nativeActors.Contains(actor)) continue;
                     string source = actor.VolumeGridSourceName ?? actor.Name;
-                    if (!shared.TryGetValue(source, out var grid))
+                    bool copy = shared.TryGetValue(source, out string original);
+                    PartExchangeData data = null;
+                    if (!copy)
                     {
-                        PartExchangeData data = GetVolumeGridData(source);
-                        if (data?.Cells?.CellNodeIds == null) continue;
-                        grid = (VtkNativeMeshData.FromPartExchangeData(data), data.Nodes.Values, data.Cells.Values);
-                        if (actor.Copies.Count > 0 || actor.VolumeGridSourceName != null) shared.Add(source, grid);
+                        // The native upload consumes the buffer before the next part overwrites it.
+                        if (_animationActors.ContainsKey(source) && Controller_GetScaledSectionData != null)
+                        {
+                            if (_sectionBuffer == null) _sectionBuffer = new NodesExchangeData();
+                            data = Controller_GetScaledSectionData(source, _currentAnimationFrameNumber,
+                                                                   _currentAnimationNextFrameNumber, _currentAnimationFrameWeight,
+                                                                   _sectionBuffer);
+                        }
+                        if (data == null) data = GetVolumeGridData(source);
                     }
+                    if (!copy && data?.Cells?.CellNodeIds == null) continue;
                     //
                     Color color = actor.Color;
                     if (_sectionViewData.LightenColors) color = color.Lighten();
@@ -458,8 +466,18 @@ namespace vtkControl
                         hatchIndex = hatchIndices.Count;
                         hatchIndices.Add(hatchGroup, hatchIndex);
                     }
-                    _nativeMirror.SetSectionViewData(actor.NativeName, grid.Mesh, grid.Values, grid.CellValues, color, hatchIndex,
-                                                     actor.HasVolumeCells);
+                    if (copy)
+                        _nativeMirror.CopySectionViewData(actor.NativeName, original, color, hatchIndex, actor.HasVolumeCells);
+                    else
+                    {
+                        if (_animationActors.ContainsKey(source))
+                            _nativeMirror.SetAnimationVolume(actor.NativeName, data, color, hatchIndex, actor.HasVolumeCells);
+                        else
+                            _nativeMirror.SetSectionViewData(actor.NativeName, VtkNativeMeshData.FromPartExchangeData(data),
+                                                             data.Nodes.Values, data.Cells.Values, color, hatchIndex,
+                                                             actor.HasVolumeCells);
+                        if (actor.Copies.Count > 0 || actor.VolumeGridSourceName != null) shared.Add(source, actor.NativeName);
+                    }
                 }
                 VtkNativeSectionView sectionView = new VtkNativeSectionView();
                 sectionView.PointX = point[0];

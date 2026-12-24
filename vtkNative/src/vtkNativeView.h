@@ -378,9 +378,11 @@ namespace vtkn
         HighlightColors Highlight;
         // Section view (Geometry/vtkNativeSectionView.cpp)
         void ClearSectionViewActors();
-        void AddSectionViewActors(const std::string& name, PartActor* actor);
+        using SectionCuts = std::map<vtkUnstructuredGrid*, vtkSmartPointer<vtkPolyData>>;
+        void AddSectionViewActors(const std::string& name, PartActor* actor, SectionCuts& cuts);
+        vtkSmartPointer<vtkPolyData> GetSectionOutline(vtkUnstructuredGrid* grid, vtkPolyData* polyData);
         vtkn_part_style GetSectionViewStyle(PartActor* actor);
-        std::unique_ptr<PartActor> GetSectionViewActorFromSolid(PartActor* actor);
+        std::unique_ptr<PartActor> GetSectionViewActorFromSolid(PartActor* actor, SectionCuts& cuts);
         std::unique_ptr<PartActor> GetSectionViewActorFromClosedSurface(PartActor* actor);
         void AddSectionViewActorsElementWise(const std::string& name, PartActor* actor);
         void AddSectionViewSkinActorsToSurfaceActors();

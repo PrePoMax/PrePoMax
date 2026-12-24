@@ -13,6 +13,7 @@
 #include <vtkPoints.h>
 #include <vtkColorTransferFunction.h>
 
+#include <vtkDoubleArray.h>
 #include <vtkFloatArray.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
@@ -441,7 +442,7 @@ extern "C"
             vtkSmartPointer<vtkUnstructuredGrid> grid;
             if (volume_grid != nullptr)
             {
-                grid = SectionGrid(actor->GetVolumeGrid(), *volume_grid);
+                grid = SectionGrid(actor->GetSourceVolume(), *volume_grid);
                 if (values != nullptr)
                 {
                     Require(value_count == volume_grid->point_count, "There must be one value per volume grid point.");
@@ -462,6 +463,73 @@ extern "C"
                 }
             }
             actor->SetSectionViewData(grid, section_color_rgba, hatch_index, has_volume_cells != 0);
+            return VTKN_OK;
+        });
+    }
+
+    vtkn_status VTKN_CALL vtkn_view_set_animation_volume(vtkn_view view, const char* name, const vtkn_mesh* mesh,
+                                                         const float* coordinates, int32_t point_count, const float* values,
+                                                         const double* color, int32_t hatch_index, int32_t has_volume_cells,
+                                                         uint64_t* revision)
+    {
+        return GuardVtk([&]() {
+            PartActor* actor = View::FromHandleOfGeometry(view)->FindActor(ToName(name, "name"), VTKN_LAYER_BASE);
+            Require(actor && color && revision && point_count > 0, "Invalid animation volume.");
+            vtkUnstructuredGrid* previous = actor->GetSourceVolume();
+            vtkSmartPointer<vtkUnstructuredGrid> grid;
+            if (mesh)
+            {
+                Require(mesh->point_count == point_count, "Unexpected animation point count.");
+                grid = SectionGrid(previous, *mesh);
+            }
+            else
+            {
+                // A new points object has a new VTK timestamp, even if the actor name and counts were reused.
+                if (!previous || previous->GetNumberOfPoints() != point_count ||
+                    previous->GetPoints()->GetMTime() != *revision)
+                {
+                    *revision = 0;
+                    return VTKN_OK;
+                }
+                Require(coordinates != nullptr, "Missing animation coordinates.");
+                grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+                grid->CopyStructure(previous);
+                if (auto* nodes = previous->GetPointData()->GetArray(SectionViewNodeIdsName))
+                    grid->GetPointData()->AddArray(nodes);
+                if (auto* elements = previous->GetCellData()->GetArray(SectionViewElementIdsName))
+                    grid->GetCellData()->AddArray(elements);
+                vtkNew<vtkDoubleArray> xyz;
+                xyz->SetNumberOfComponents(3);
+                xyz->SetNumberOfTuples(point_count);
+                std::copy_n(coordinates, xyz->GetNumberOfValues(), xyz->GetPointer(0));
+                vtkNew<vtkPoints> points;
+                points->SetData(xyz);
+                grid->SetPoints(points);
+            }
+            if (values)
+            {
+                vtkNew<vtkFloatArray> scalars;
+                scalars->SetName("scalars");
+                scalars->SetNumberOfValues(point_count);
+                std::copy_n(values, point_count, scalars->GetPointer(0));
+                grid->GetPointData()->SetScalars(scalars);
+            }
+            actor->SetSectionViewData(grid, color, hatch_index, has_volume_cells != 0);
+            *revision = grid->GetPoints()->GetMTime();
+            return VTKN_OK;
+        });
+    }
+
+    vtkn_status VTKN_CALL vtkn_view_copy_section_view_data(vtkn_view view, const char* name, const char* source,
+                                                           const double* section_color_rgba, int32_t hatch_index,
+                                                           int32_t has_volume_cells)
+    {
+        return GuardVtk([&]() {
+            View* target = View::FromHandleOfGeometry(view);
+            PartActor* actor = target->FindActor(ToName(name, "name"), VTKN_LAYER_BASE);
+            PartActor* original = target->FindActor(ToName(source, "source"), VTKN_LAYER_BASE);
+            Require(actor && original && original->GetSourceVolume() && section_color_rgba, "Missing section source.");
+            actor->SetSectionViewData(original->GetSourceVolume(), section_color_rgba, hatch_index, has_volume_cells != 0);
             return VTKN_OK;
         });
     }
