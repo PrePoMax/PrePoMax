@@ -35,6 +35,11 @@ namespace vtkControl
         protected float[] _values;
         private float[] _scaledValues;
         private bool _refreshScaledValues;
+        private int[] _nativeFrames;
+        private int _nextNativeSlot;
+        private float[] _frameCoordinates;
+        private float[] _edgeCoordinates;
+        private float[] _frameValues;
         protected PartExchangeData _modelEdgesToDraw;
         protected string _drawnModelEdgesKey;
         // The whole part mesh comes from the provider - section view, box selection, anchors
@@ -683,6 +688,38 @@ namespace vtkControl
 
 
         // Animation
+        internal bool InitializeNativeFrames(VtkNativeView view)
+        {
+            if (_data.FrameSource == null || _data.Geometry.NodesAnimation.Length == 0 ||
+                (_data.ModelEdges?.NodesAnimation != null && _data.EdgeFrameSource == null)) return false;
+            _nativeFrames = new int[] { -1, -1, -1, -1 };
+            _nextNativeSlot = 0;
+            CacheNativeFrame(view, 0, -1);
+            return true;
+        }
+        internal void PrepareNativeFrames(VtkNativeView view, int first, int second, float weight)
+        {
+            if (_nativeFrames == null) return;
+            CacheNativeFrame(view, first, second);
+            if (second != first && weight > 0) CacheNativeFrame(view, second, first);
+        }
+        private void CacheNativeFrame(VtkNativeView view, int frame, int keep)
+        {
+            if (Array.IndexOf(_nativeFrames, frame) >= 0) return;
+            // Scrubbing can request any pair. Never evict the other endpoint of the interpolation.
+            int slot = _nextNativeSlot;
+            if (keep >= 0 && _nativeFrames[slot] == keep) slot = (slot + 1) % _nativeFrames.Length;
+            _frameCoordinates = _data.FrameSource.GetCoordinates(frame, _frameCoordinates);
+            if (_data.EdgeFrameSource != null)
+                _edgeCoordinates = _data.EdgeFrameSource.GetCoordinates(frame, _edgeCoordinates);
+            float[] values = _animationData == null ? _data.Geometry.NodesAnimation[frame].Values : _animationData[frame].Values;
+            _frameValues = _data.FrameSource.GetValues(frame, values, _frameValues);
+            NodesExchangeData nodes = _data.Geometry.ExtremeNodesAnimation?[frame];
+            VtkNativeExtremeNodes? extremes = nodes?.Ids == null ? null : VtkNativeExtremeNodes.FromNodesExchangeData(nodes);
+            view.CacheAnimationFrame(Name, _frameCoordinates, _frameValues, extremes, _edgeCoordinates, slot, frame);
+            _nativeFrames[slot] = frame;
+            _nextNativeSlot = (slot + 1) % _nativeFrames.Length;
+        }
         public double InitializeAnimation(vtkMaxActorData data)
         {
             _animationFrameNumber = -1;
@@ -720,6 +757,17 @@ namespace vtkControl
             if (data.ModelEdges != null && data.ModelEdges.NodesAnimation != null)
                 data.ModelEdges.NodesAnimation[frameNumber] = null;
         }
+        internal void PrepareAnimationTransformation()
+        {
+            if (_animationFrameNumber < 0 || _data?.FrameSource?.ResultFieldProvider == null) return;
+            LoadAnimationFields(_animationFrameNumber, _animationNextFrameNumber);
+            SetAnimationFrame(_animationFrameNumber, _animationNextFrameNumber, _animationFrameWeight);
+        }
+        private void LoadAnimationFields(int first, int second)
+        {
+            _animationData[first].LoadField(_data.FrameSource, first);
+            if (second != first) _animationData[second].LoadField(_data.FrameSource, second);
+        }
         public void SetAnimationFrame(int frameNumber)
         {
             if (_animationData == null || frameNumber < 0 || frameNumber >= _animationData.Length)
@@ -728,6 +776,7 @@ namespace vtkControl
             _animationFrameNumber = frameNumber;
             _animationNextFrameNumber = frameNumber;
             _animationFrameWeight = 0;
+            if (_copies.Count > 0) LoadAnimationFields(frameNumber, frameNumber);
             ApplyAnimationFrameData(_animationData[frameNumber]);
         }
         public void SetAnimationFrame(int frameNumber, int nextFrameNumber, float weight)
@@ -746,6 +795,7 @@ namespace vtkControl
                 nextFrameNumber < 0 || nextFrameNumber >= _animationData.Length)
                 throw new Exception("The animation frame cannot be set.");
             //
+            if (_copies.Count > 0) LoadAnimationFields(frameNumber, nextFrameNumber);
             _blendedAnimationData = vtkMaxActorAnimationData.Blend(_animationData[frameNumber],
                                                                    _animationData[nextFrameNumber], weight,
                                                                    _blendedAnimationData);
@@ -753,6 +803,19 @@ namespace vtkControl
             _animationNextFrameNumber = nextFrameNumber;
             _animationFrameWeight = weight;
             ApplyAnimationFrameData(_blendedAnimationData);
+        }
+        internal void RefreshAnimationCopy(vtkMaxActor source)
+        {
+            _animationFrameNumber = source._animationFrameNumber;
+            _animationNextFrameNumber = source._animationNextFrameNumber;
+            _animationFrameWeight = source._animationFrameWeight;
+            _blendedAnimationData = source._blendedAnimationData;
+            _geometryResultField = source._geometryResultField;
+            _minNode = source._minNode == null ? null : new vtkMaxExtreemeNode(source._minNode);
+            _maxNode = source._maxNode == null ? null : new vtkMaxExtreemeNode(source._maxNode);
+            _refreshScaledValues = source._refreshScaledValues;
+            _values = source._values;
+            if (_geometryResultField != null) SetTransformedValues();
         }
         private void ApplyAnimationFrameData(vtkMaxActorAnimationData animationData)
         {

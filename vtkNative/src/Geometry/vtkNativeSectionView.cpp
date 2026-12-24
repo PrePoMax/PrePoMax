@@ -453,7 +453,7 @@ namespace vtkn
         }
 
         // GetSectionOutline: the edges of the exposed faces that belong to a single exposed face
-        vtkSmartPointer<vtkUnstructuredGrid> GetSectionOutline(vtkUnstructuredGrid* boundary,
+        vtkSmartPointer<vtkUnstructuredGrid> GetElementSectionOutline(vtkUnstructuredGrid* boundary,
                                                                const std::vector<int>& faceTypes)
         {
             std::map<int64_t, std::vector<vtkIdType>> outlineEdges;
@@ -729,12 +729,13 @@ namespace vtkn
         std::vector<std::pair<std::string, PartActor*>> actors;
         for (const auto& entry : Parts) actors.push_back({ entry.first, entry.second.get() });
         for (const auto& entry : BaseActors) actors.push_back({ entry.first, entry.second.get() });
+        SectionCuts cuts;
         SectionViewKeptElementIds.clear();
         for (const auto& entry : actors)
-            if (entry.second->GetStyle().section_view_possible) AddSectionViewActors(entry.first, entry.second);
+            if (entry.second->GetStyle().section_view_possible) AddSectionViewActors(entry.first, entry.second, cuts);
         if (SectionView.element_wise) AddSectionViewSkinActorsToSurfaceActors();
         ApplyEdgesVisibilityAndBackfaceCulling();
-        AdjustCameraDistanceAndClipping();
+        AdjustCameraAfterAdd();
     }
 
     void View::RemoveSectionView()
@@ -770,9 +771,9 @@ namespace vtkn
     }
 
     // Port of AddSectionViewActors and GetSectionViewActor
-    void View::AddSectionViewActors(const std::string& name, PartActor* actor)
+    void View::AddSectionViewActors(const std::string& name, PartActor* actor, SectionCuts& cuts)
     {
-        vtkUnstructuredGrid* volumeGrid = actor->GetVolumeGrid();
+        vtkUnstructuredGrid* volumeGrid = actor->GetSourceVolume();
         if (volumeGrid == nullptr) return;
         int representation = actor->GetStyle().representation;
         std::unique_ptr<PartActor> sectionViewActor;
@@ -785,7 +786,7 @@ namespace vtkn
                 AddSectionViewActorsElementWise(name, actor);
                 return;
             }
-            else sectionViewActor = GetSectionViewActorFromSolid(actor);
+            else sectionViewActor = GetSectionViewActorFromSolid(actor, cuts);
         }
         else if (representation == VTKN_REPRESENTATION_SOLID_AS_SHELL)
             sectionViewActor = GetSectionViewActorFromClosedSurface(actor);
@@ -816,88 +817,140 @@ namespace vtkn
 
     // Port of GetSectionViewActorFromSolid: the cut of the volume grid, the element edges cut from the faces of the
     // cells on the plane (the plane moved a little when it lies on the faces), and the outline as model edges
-    std::unique_ptr<PartActor> View::GetSectionViewActorFromSolid(PartActor* actor)
+    std::unique_ptr<PartActor> View::GetSectionViewActorFromSolid(PartActor* actor, SectionCuts& cuts)
     {
-        vtkNew<vtkUnstructuredGrid> grid;
-        grid->DeepCopy(actor->GetVolumeGrid());
-        vtkNew<vtkCutter> cutter;
-        cutter->SetCutFunction(SectionPlane);
-        cutter->SetInputData(grid);
-        cutter->GenerateCutScalarsOff();
-        vtkNew<vtkGeometryFilter> geometryFilter;
-        geometryFilter->SetInputConnection(cutter->GetOutputPort());
-        geometryFilter->Update();
-        vtkSmartPointer<vtkPolyData> polyData = Copy(geometryFilter->GetOutput(), true);
-        // The faces of the cells on the plane, each once, cut by the plane
-        vtkNew<vtkExtractGeometry> extract;
-        extract->SetImplicitFunction(SectionPlane);
-        extract->ExtractBoundaryCellsOn();
-        extract->ExtractOnlyBoundaryCellsOn();
-        extract->SetInputData(grid);
-        extract->Update();
-        vtkUnstructuredGrid* extracted = vtkUnstructuredGrid::SafeDownCast(extract->GetOutput());
-        vtkNew<vtkUnstructuredGrid> cellGrid;
-        cellGrid->SetPoints(extracted->GetPoints());
-        std::set<std::vector<vtkIdType>> faces;
-        vtkNew<vtkGenericCell> cell;
-        for (vtkIdType i = 0; i < extracted->GetNumberOfCells(); i++)
-        {
-            extracted->GetCell(i, cell);
-            for (int j = 0; j < cell->GetNumberOfFaces(); j++)
-            {
-                vtkCell* cellFace = cell->GetFace(j);
-                vtkIdList* facePointIds = cellFace->GetPointIds();
-                std::vector<vtkIdType> key(facePointIds->GetPointer(0),
-                                           facePointIds->GetPointer(0) + facePointIds->GetNumberOfIds());
-                std::sort(key.begin(), key.end());
-                if (faces.insert(key).second) cellGrid->InsertNextCell(cellFace->GetCellType(), facePointIds);
-            }
-        }
-        vtkNew<vtkPlane> cutPlane;
-        double origin[3];
         double normal[3];
-        SectionPlane->GetOrigin(origin);
         SectionPlane->GetNormal(normal);
-        cutPlane->SetOrigin(origin);
-        cutPlane->SetNormal(normal);
-        vtkNew<vtkCutter> edgeCutter;
-        edgeCutter->SetCutFunction(cutPlane);
-        edgeCutter->SetInputData(cellGrid);
-        edgeCutter->GenerateCutScalarsOff();
-        edgeCutter->Update();
-        // A plane parallel to the faces may find no section: it is moved forward and backward and the found edges
-        // are moved back onto the plane
-        double bounds[6];
-        double size[3] = { 0, 0, 0 };
-        if (ComputeVisiblePropBounds(bounds))
-            for (int i = 0; i < 3; i++) size[i] = bounds[2 * i + 1] - bounds[2 * i];
-        double v[3] = { size[0] * 0.01 * normal[0], size[1] * 0.01 * normal[1], size[2] * 0.01 * normal[2] };
-        if (cellGrid->GetNumberOfCells() > 0 && edgeCutter->GetOutput()->GetNumberOfCells() == 0)
+        // Translation parallel to the plane preserves the local cut. Other transforms and edge cuts
+        // still run in world coordinates, including the tolerance used to remove outline seams.
+        vtkTransform* transform = actor->GetVolumeTransform();
+        bool share = EdgesVisibility == VTKN_EDGES_NONE && actor->GetStyle().color_contours;
+        if (share && transform)
         {
-            int count = 0;
-            int step = 0;
-            while (count++ <= 4)
+            vtkMatrix4x4* matrix = transform->GetMatrix();
+            double distance = 0;
+            for (int i = 0; i < 3; i++)
             {
-                if (edgeCutter->GetOutput()->GetNumberOfCells() == 0)
+                distance += normal[i] * matrix->GetElement(i, 3);
+                for (int j = 0; j < 3; j++)
+                    if (matrix->GetElement(i, j) != (i == j ? 1.0 : 0.0)) share = false;
+            }
+            if (distance != 0) share = false;
+        }
+        vtkUnstructuredGrid* grid = share ? actor->GetSourceVolume() : actor->GetVolumeGrid();
+        vtkSmartPointer<vtkPolyData> polyData;
+        auto found = cuts.find(grid);
+        if (share && found != cuts.end()) polyData = found->second;
+        else
+        {
+            vtkNew<vtkCutter> cutter;
+            cutter->SetCutFunction(SectionPlane);
+            cutter->SetInputData(grid);
+            cutter->GenerateCutScalarsOff();
+            vtkNew<vtkGeometryFilter> geometryFilter;
+            geometryFilter->SetInputConnection(cutter->GetOutputPort());
+            geometryFilter->Update();
+            polyData = Copy(geometryFilter->GetOutput(), true);
+            if (share) cuts.emplace(grid, polyData);
+        }
+        if (share && transform && polyData->GetPoints())
+        {
+            // A translation leaves normals, values and connectivity unchanged.
+            vtkNew<vtkPoints> points;
+            points->SetDataType(polyData->GetPoints()->GetDataType());
+            transform->TransformPoints(polyData->GetPoints(), points);
+            vtkNew<vtkPolyData> translated;
+            translated->ShallowCopy(polyData);
+            translated->SetPoints(points);
+            polyData = translated;
+        }
+        vtkSmartPointer<vtkPolyData> edges;
+        if (EdgesVisibility == VTKN_EDGES_ELEMENT_EDGES)
+        {
+            // The faces of the cells on the plane, each once, cut by the plane
+            vtkNew<vtkExtractGeometry> extract;
+            extract->SetImplicitFunction(SectionPlane);
+            extract->ExtractBoundaryCellsOn();
+            extract->ExtractOnlyBoundaryCellsOn();
+            extract->SetInputData(grid);
+            extract->Update();
+            vtkUnstructuredGrid* extracted = vtkUnstructuredGrid::SafeDownCast(extract->GetOutput());
+            vtkNew<vtkUnstructuredGrid> cellGrid;
+            cellGrid->SetPoints(extracted->GetPoints());
+            std::set<std::vector<vtkIdType>> faces;
+            vtkNew<vtkGenericCell> cell;
+            for (vtkIdType i = 0; i < extracted->GetNumberOfCells(); i++)
+            {
+                extracted->GetCell(i, cell);
+                for (int j = 0; j < cell->GetNumberOfFaces(); j++)
                 {
-                    step = static_cast<int>(std::pow(-1, count) * (count + 1) / 2);
-                    cutPlane->SetOrigin(origin[0] + step * v[0], origin[1] + step * v[1], origin[2] + step * v[2]);
-                    edgeCutter->Update();
-                }
-                else
-                {
-                    vtkPoints* points = edgeCutter->GetOutput()->GetPoints();
-                    for (vtkIdType i = 0; i < points->GetNumberOfPoints(); i++)
-                    {
-                        double coor[3];
-                        points->GetPoint(i, coor);
-                        points->SetPoint(i, coor[0] - step * v[0], coor[1] - step * v[1], coor[2] - step * v[2]);
-                    }
-                    break;
+                    vtkCell* cellFace = cell->GetFace(j);
+                    vtkIdList* facePointIds = cellFace->GetPointIds();
+                    std::vector<vtkIdType> key(facePointIds->GetPointer(0),
+                                               facePointIds->GetPointer(0) + facePointIds->GetNumberOfIds());
+                    std::sort(key.begin(), key.end());
+                    if (faces.insert(key).second) cellGrid->InsertNextCell(cellFace->GetCellType(), facePointIds);
                 }
             }
+            vtkNew<vtkPlane> cutPlane;
+            double origin[3];
+            SectionPlane->GetOrigin(origin);
+            cutPlane->SetOrigin(origin);
+            cutPlane->SetNormal(normal);
+            vtkNew<vtkCutter> edgeCutter;
+            edgeCutter->SetCutFunction(cutPlane);
+            edgeCutter->SetInputData(cellGrid);
+            edgeCutter->GenerateCutScalarsOff();
+            edgeCutter->Update();
+            // A plane parallel to the faces may find no section: it is moved forward and backward and the found edges
+            // are moved back onto the plane
+            double bounds[6];
+            double size[3] = { 0, 0, 0 };
+            if (ComputeVisiblePropBounds(bounds))
+                for (int i = 0; i < 3; i++) size[i] = bounds[2 * i + 1] - bounds[2 * i];
+            double v[3] = { size[0] * 0.01 * normal[0], size[1] * 0.01 * normal[1], size[2] * 0.01 * normal[2] };
+            if (cellGrid->GetNumberOfCells() > 0 && edgeCutter->GetOutput()->GetNumberOfCells() == 0)
+            {
+                int count = 0;
+                int step = 0;
+                while (count++ <= 4)
+                {
+                    if (edgeCutter->GetOutput()->GetNumberOfCells() == 0)
+                    {
+                        step = static_cast<int>(std::pow(-1, count) * (count + 1) / 2);
+                        cutPlane->SetOrigin(origin[0] + step * v[0], origin[1] + step * v[1], origin[2] + step * v[2]);
+                        edgeCutter->Update();
+                    }
+                    else
+                    {
+                        vtkPoints* points = edgeCutter->GetOutput()->GetPoints();
+                        for (vtkIdType i = 0; i < points->GetNumberOfPoints(); i++)
+                        {
+                            double coor[3];
+                            points->GetPoint(i, coor);
+                            points->SetPoint(i, coor[0] - step * v[0], coor[1] - step * v[1], coor[2] - step * v[2]);
+                        }
+                        break;
+                    }
+                }
+            }
+            edges = Copy(edgeCutter->GetOutput(), false);
         }
-        vtkSmartPointer<vtkPolyData> edges = Copy(edgeCutter->GetOutput(), false);
+        // A plain section needs its outline even without edges to fill the crack at the clip plane.
+        if (EdgesVisibility == VTKN_EDGES_ELEMENT_EDGES ||
+            (EdgesVisibility == VTKN_EDGES_NONE && actor->GetStyle().color_contours))
+            return std::make_unique<PartActor>(GetSectionViewStyle(actor), polyData, edges, nullptr, *actor);
+        vtkSmartPointer<vtkPolyData> modelEdges = GetSectionOutline(grid, polyData);
+        std::unique_ptr<PartActor> sectionViewActor(new PartActor(GetSectionViewStyle(actor), polyData, edges,
+                                                                   modelEdges, *actor));
+        sectionViewActor->SetOutlineFillsSectionCrack(true);
+        return sectionViewActor;
+    }
+
+    vtkSmartPointer<vtkPolyData> View::GetSectionOutline(vtkUnstructuredGrid* grid, vtkPolyData* polyData)
+    {
+        double normal[3];
+        SectionPlane->GetNormal(normal);
         // A quadratic hexahedron is cut through face centers each element computes itself, so the cut polygons of
         // two neighbors may miss each other's points by a rounding error and leave their seam in the outline
         double gridBounds[6];
@@ -929,10 +982,7 @@ namespace vtkn
         for (vtkIdType i = 0; i < modelEdges->GetNumberOfPoints(); i++)
             outlineNormals->SetTuple3(i, -normal[0], -normal[1], -normal[2]);
         modelEdges->GetPointData()->SetNormals(outlineNormals);
-        std::unique_ptr<PartActor> sectionViewActor(new PartActor(GetSectionViewStyle(actor), polyData, edges,
-                                                                   modelEdges, *actor));
-        sectionViewActor->SetOutlineFillsSectionCrack(true);
-        return sectionViewActor;
+        return modelEdges;
     }
 
     // Port of GetSectionViewActorFromClosedSurface: the cap of a closed surface, its cut outline as edges
@@ -1000,7 +1050,7 @@ namespace vtkn
         //
         vtkSmartPointer<vtkPolyData> faces = GetSurface(exposedFaces);
         vtkSmartPointer<vtkPolyData> faceEdges = GetFaceElementEdges(exposedFaces);
-        vtkSmartPointer<vtkPolyData> outline = GetSurface(GetSectionOutline(boundary, faceTypes));
+        vtkSmartPointer<vtkPolyData> outline = GetSurface(GetElementSectionOutline(boundary, faceTypes));
         outline->GetPointData()->RemoveArray("scalars");
         std::unique_ptr<PartActor> sectionViewActor(new PartActor(GetSectionViewStyle(actor), faces, faceEdges, outline,
                                                                    *actor));

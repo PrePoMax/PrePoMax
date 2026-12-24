@@ -24,6 +24,7 @@ namespace vtkControl
         private vtkMaxExtreemeNode _maxNode;
         private ResultFieldExchangeData _resultField;
         private ResultFieldExchangeData _blendedResultField;
+        private bool _fieldLoaded;
 
 
         // Properties
@@ -49,6 +50,13 @@ namespace vtkControl
         }
         private vtkMaxActorAnimationData()
         {
+        }
+        //
+        internal void LoadField(AnimationFrameSource source, int frame)
+        {
+            if (_fieldLoaded || source?.ResultFieldProvider == null) return;
+            _resultField = source.ResultFieldProvider(frame);
+            _fieldLoaded = true;
         }
 
 

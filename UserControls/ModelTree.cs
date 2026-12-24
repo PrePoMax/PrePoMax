@@ -420,11 +420,13 @@ namespace UserControls
         private void ScaleSearchBoxes()
         {
             float factor = DeviceDpi / 96F;
-            if (factor == 1 && _iconImages == null) return;
+            bool scaled = factor != 1 || _iconImages != null;
+            SearchTextBox[] searchBoxes = new SearchTextBox[] { stbGeometrySearch, stbModel, stbResults };
             //
             ScaleIcons(factor);
+            foreach (SearchTextBox searchBox in searchBoxes) searchBox.ScaleIcon(factor);
+            if (!scaled) return;
             //
-            SearchTextBox[] searchBoxes = new SearchTextBox[] { stbGeometrySearch, stbModel, stbResults };
             Control[] trees = new Control[] { cltvGeometry, cltvModel, cltvResults };
             for (int i = 0; i < searchBoxes.Length; i++)
             {
@@ -451,6 +453,10 @@ namespace UserControls
             Image[] images = new Image[_iconImages.Length];
             for (int i = 0; i < images.Length; i++)
             {
+                string name = System.IO.Path.GetFileNameWithoutExtension(_iconKeys[i]);
+                images[i] = SvgIcons.GetImage(name, new Size(size, size));
+                if (images[i] != null) continue;
+                //
                 if (size == _iconImages[i].Width)
                 {
                     images[i] = new Bitmap(_iconImages[i]);
@@ -503,6 +509,8 @@ namespace UserControls
             _startFontSize = cltvModel.Font.SizeInPoints;
             ScaleSearchBoxes();
             AssembleTreeContextMenu();
+            SvgIcons.Attach(cmsTree);
+            SvgIcons.Attach(cmsTreeSecondary);
             //
             cltvGeometry.IsNodeRenameable = CanRename;
             cltvModel.IsNodeRenameable = CanRename;
@@ -3900,6 +3908,11 @@ namespace UserControls
                 CodersLabTreeView tree = GetActiveTree();
                 TreeNode baseNode = tree.Nodes[0];
                 TreeNode[] tmp = baseNode.Nodes.Find(part.Name, true, true);
+                if (tmp.Length == 0 && ClearTreeFilter(tree))
+                {
+                    baseNode = tree.Nodes[0];
+                    tmp = baseNode.Nodes.Find(part.Name, true, true);
+                }
                 //
                 if (tmp.Length > 1)
                 {
@@ -3940,15 +3953,8 @@ namespace UserControls
             {
                 _disableSelectionsChanged = true;
                 //
-                TreeNode searchNode = cltvModel.Nodes[0];
-                if (stepName != null)
-                {
-                    searchNode = searchNode.Nodes.Find(stepName, true).FirstOrDefault(node => node.Tag is Step);
-                    if (searchNode == null) return -1;
-                }
-                TreeNode itemNode = searchNode.Nodes.Find(item.Name, true)
-                                              .FirstOrDefault(node => node.Tag != null &&
-                                                                      node.Tag.GetType() == item.GetType());
+                TreeNode itemNode = FindModelItemNode(item, stepName);
+                if (itemNode == null && ClearTreeFilter(cltvModel)) itemNode = FindModelItemNode(item, stepName);
                 if (itemNode == null) return -1;
                 //
                 for (TreeNode parent = itemNode.Parent; parent != null; parent = parent.Parent) parent.Expand();
@@ -3959,6 +3965,28 @@ namespace UserControls
             }
             catch { return -1; }
             finally { _disableSelectionsChanged = false; }
+        }
+        private TreeNode FindModelItemNode(NamedClass item, string stepName)
+        {
+            TreeNode searchNode = cltvModel.Nodes[0];
+            if (stepName != null)
+            {
+                searchNode = searchNode.Nodes.Find(stepName, true).FirstOrDefault(node => node.Tag is Step);
+                if (searchNode == null) return null;
+            }
+            return searchNode.Nodes.Find(item.Name, true)
+                                   .FirstOrDefault(node => node.Tag != null && node.Tag.GetType() == item.GetType());
+        }
+        private bool ClearTreeFilter(CodersLabTreeView tree)
+        {
+            SearchTextBox searchTextBox;
+            if (tree == cltvGeometry) searchTextBox = stbGeometrySearch;
+            else if (tree == cltvModel) searchTextBox = stbModel;
+            else searchTextBox = stbResults;
+            //
+            if (searchTextBox.Text.Length == 0) return false;
+            searchTextBox.Text = "";
+            return true;
         }
         private static void SelectTreeNodeByMouse(CodersLabTreeView tree, TreeNode node, MouseEventArgs e,
                                                   Keys modifierKeys)

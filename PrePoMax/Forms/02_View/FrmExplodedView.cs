@@ -64,12 +64,19 @@ namespace PrePoMax.Forms
             //
             propertyGrid.SetLabelColumnWidth(1.75);
             //
+            groupBox1.Layout += groupBox1_Layout;
+            groupBox1.PerformLayout();
+            //
             _defaultParam = new ExplodedViewParameters();
             _defaultParam.ScaleFactor = 0;
         }
 
 
         // Event handlers                                                                                                           
+        private void groupBox1_Layout(object sender, LayoutEventArgs e)
+        {
+            hsbPosition.Bounds = System.Drawing.Rectangle.Inflate(panel1.Bounds, -1, -1);
+        }
         private void FrmExplodedView_FormClosing(object sender, FormClosingEventArgs e)
         {
             if (e.CloseReason == CloseReason.UserClosing)

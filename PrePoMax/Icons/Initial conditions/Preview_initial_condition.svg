@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <path d="M1.5 3.5 3.5 1.5 9.5 1.5 9.5 7.5 15.5 7.5 15.5 13.5 13.5 15.5 1.5 15.5Z" fill="#fff"/>
+  <rect x="1.5" y="3.5" width="6" height="12" fill="#b40426"/>
+  <rect x="3" y="3.5" width="4.5" height="12" fill="#de614d"/>
+  <rect x="4" y="3.5" width="3.5" height="12" fill="#f49a7b"/>
+  <rect x="5" y="3.5" width="2.5" height="12" fill="#f5c4ad"/>
+  <rect x="6" y="3.5" width="1.5" height="12" fill="#dddddd"/>
+  <rect x="7.5" y="9.5" width="6" height="6" fill="#dddddd"/>
+  <rect x="8" y="9.5" width="5.5" height="6" fill="#b8d0f9"/>
+  <rect x="9" y="9.5" width="4.5" height="6" fill="#8db0fe"/>
+  <rect x="10" y="9.5" width="3.5" height="6" fill="#6282ea"/>
+  <rect x="11" y="9.5" width="2.5" height="6" fill="#3b4cc0"/>
+  <path d="M1.5 3.5 3.5 1.5 9.5 1.5 7.5 3.5Z" fill="#b40426"/>
+  <path d="M3 3.5 5 1.5 9.5 1.5 7.5 3.5Z" fill="#de614d"/>
+  <path d="M4 3.5 6 1.5 9.5 1.5 7.5 3.5Z" fill="#f49a7b"/>
+  <path d="M5 3.5 7 1.5 9.5 1.5 7.5 3.5Z" fill="#f5c4ad"/>
+  <path d="M6 3.5 8 1.5 9.5 1.5 7.5 3.5Z" fill="#dddddd"/>
+  <path d="M7.5 9.5 9.5 7.5 15.5 7.5 13.5 9.5Z" fill="#dddddd"/>
+  <path d="M8 9.5 10 7.5 15.5 7.5 13.5 9.5Z" fill="#b8d0f9"/>
+  <path d="M9 9.5 11 7.5 15.5 7.5 13.5 9.5Z" fill="#8db0fe"/>
+  <path d="M10 9.5 12 7.5 15.5 7.5 13.5 9.5Z" fill="#6282ea"/>
+  <path d="M11 9.5 13 7.5 15.5 7.5 13.5 9.5Z" fill="#3b4cc0"/>
+  <path d="M7.5 3.5 9.5 1.5 9.5 7.5 7.5 9.5Z" fill="#c8c8ff"/>
+  <path d="M13.5 9.5 15.5 7.5 15.5 13.5 13.5 15.5Z" fill="#3b4cc0"/>
+  <path d="M1.5 3.5 3.5 1.5 9.5 1.5 9.5 7.5 15.5 7.5 15.5 13.5 13.5 15.5 1.5 15.5ZM1.5 3.5H7.5V9.5H13.5V15.5M7.5 3.5l2-2M7.5 9.5l2-2M13.5 9.5l2-2" fill="none" stroke="#4c4c4c" stroke-linejoin="round"/>
+</svg>

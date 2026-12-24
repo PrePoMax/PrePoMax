@@ -443,8 +443,23 @@ namespace vtkn
     {
         Require(edgesVisibility >= VTKN_EDGES_WIREFRAME && edgesVisibility <= VTKN_EDGES_NONE,
                 "The edges visibility is not one of vtkn_edges_visibility.");
+        bool rebuild = SectionViewActive && !SectionView.element_wise && EdgesVisibility != edgesVisibility;
         EdgesVisibility = edgesVisibility;
         for (const auto& entry : Parts) entry.second->ApplyEdgesVisibility(EdgesVisibility);
+        if (rebuild)
+        {
+            CreateSectionView(SectionView);
+            // The rebuilt faces need the same scalar mapping before the next render.
+            for (const auto& entry : SectionViewActorNames)
+            {
+                PartActor* section = FindActor(entry.second, VTKN_LAYER_BASE);
+                if (!section || !section->HasExtremes()) continue;
+                section->ApplyScalarVisibility();
+                if (HasScalarRange && ResultLookup && section->GetColorContours() && section->HasPointScalars())
+                    section->SetResultLookupTable(ResultLookup, ScalarRange);
+            }
+            return;
+        }
         ApplyEdgesVisibilityAndBackfaceCulling();
     }
 

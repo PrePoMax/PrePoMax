@@ -2992,7 +2992,7 @@ namespace PrePoMax
             // 
             // tsmiHideModelParts
             // 
-            this.tsmiHideModelParts.Image = ((System.Drawing.Image)(resources.GetObject("tsmiHideModelParts.Image")));
+            this.tsmiHideModelParts.Image = global::PrePoMax.Properties.Resources.Hide;
             this.tsmiHideModelParts.Name = "tsmiHideModelParts";
             this.tsmiHideModelParts.Size = new System.Drawing.Size(163, 22);
             this.tsmiHideModelParts.Text = "Hide";
@@ -3000,7 +3000,7 @@ namespace PrePoMax
             // 
             // tsmiShowModelParts
             // 
-            this.tsmiShowModelParts.Image = ((System.Drawing.Image)(resources.GetObject("tsmiShowModelParts.Image")));
+            this.tsmiShowModelParts.Image = global::PrePoMax.Properties.Resources.Show;
             this.tsmiShowModelParts.Name = "tsmiShowModelParts";
             this.tsmiShowModelParts.Size = new System.Drawing.Size(163, 22);
             this.tsmiShowModelParts.Text = "Show";
@@ -3008,7 +3008,7 @@ namespace PrePoMax
             // 
             // tsmiShowOnlyModelParts
             // 
-            this.tsmiShowOnlyModelParts.Image = ((System.Drawing.Image)(resources.GetObject("tsmiShowOnlyModelParts.Image")));
+            this.tsmiShowOnlyModelParts.Image = global::PrePoMax.Properties.Resources.Show;
             this.tsmiShowOnlyModelParts.Name = "tsmiShowOnlyModelParts";
             this.tsmiShowOnlyModelParts.Size = new System.Drawing.Size(163, 22);
             this.tsmiShowOnlyModelParts.Text = "Show Only";

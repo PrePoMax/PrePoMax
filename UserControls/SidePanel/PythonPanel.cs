@@ -56,6 +56,7 @@ namespace UserControls
             petbPythonEditor.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             pctbPythonConsole.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             splitContainer1.Panel1.Resize += splitContainer1_Panel1_Resize;
+            splitContainer1.Panel1.Layout += splitContainer1_Panel1_Layout;
             splitContainer1.Panel2.Resize += splitContainer1_Panel2_Resize;
             //
             pctbPythonConsole.ExecuteCommand += PythonConsole_ExecuteCommand;
@@ -89,6 +90,15 @@ namespace UserControls
             labTitle.Width = Math.Max(0, btnClose.Left - labTitle.Left);
             petbPythonEditor.Size = new Size(Math.Max(0, panel.Width - 2 * margin),
                                              Math.Max(0, panel.Height - petbPythonEditor.Top));
+        }
+        private void splitContainer1_Panel1_Layout(object sender, LayoutEventArgs e)
+        {
+            Button[] buttons = new Button[] { btnNew, btnOpen, btnSave, btnSaveAs, btnUndo, btnRedo, btnRun,
+                                              btnRunSelection, btnRecordAndRun, btnHelp };
+            for (int i = 1; i < buttons.Length; i++)
+            {
+                if (buttons[i].Left != buttons[i - 1].Right) buttons[i].Left = buttons[i - 1].Right;
+            }
         }
         private void splitContainer1_Panel2_Resize(object sender, EventArgs e)
         {

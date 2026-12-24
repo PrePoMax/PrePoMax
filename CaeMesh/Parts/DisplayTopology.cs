@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace CaeMesh
 {
@@ -19,6 +20,8 @@ namespace CaeMesh
         private readonly int[] _nodeIds;
         private readonly int[] _faceSizes;
         private readonly int _cellCount;
+        private readonly int _cellWidth;
+        private readonly ushort[] _smallConnectivity;
         private readonly int[] _connectivity;
 
 
@@ -31,6 +34,7 @@ namespace CaeMesh
             int[][] faceNodes = new int[faces.Length][];
             int nodeCount = 0;
             int length = 0;
+            int width = -1;
             for (int i = 0; i < faces.Length; i++)
             {
                 int[] face = faces[i];
@@ -40,7 +44,9 @@ namespace CaeMesh
                 foreach (int cellId in face)
                 {
                     int[] cell = cells[cellId];
-                    length = checked(length + cell.Length + 1);
+                    if (width < 0) width = cell.Length;
+                    else if (width != cell.Length) width = 0;
+                    length = checked(length + cell.Length);
                     foreach (int id in cell) uniqueIds.Add(id);
                 }
                 int[] ids = new int[uniqueIds.Count];
@@ -51,7 +57,24 @@ namespace CaeMesh
             }
             //
             _nodeIds = faces.Length == 1 ? faceNodes[0] : new int[nodeCount];
-            _connectivity = new int[length];
+            // Uniform cells need no length prefix. Only display indices, never mesh labels, are narrowed.
+            _cellWidth = Math.Max(0, width);
+            if (_cellWidth == 0) length = checked(length + _cellCount);
+            if (nodeCount <= ushort.MaxValue + 1)
+            {
+                _smallConnectivity = new ushort[length];
+                Fill(visualization, faceNodes, _smallConnectivity);
+            }
+            else
+            {
+                _connectivity = new int[length];
+                Fill(visualization, faceNodes, _connectivity);
+            }
+        }
+        private void Fill<T>(VisualizationData visualization, int[][] faceNodes, T[] connectivity) where T : IBinaryInteger<T>
+        {
+            int[][] faces = visualization.CellIdsByFace;
+            int[][] cells = visualization.Cells;
             int nodeIndex = 0;
             int offset = 0;
             for (int i = 0; i < faces.Length; i++)
@@ -63,8 +86,8 @@ namespace CaeMesh
                 foreach (int cellId in faces[i])
                 {
                     int[] cell = cells[cellId];
-                    _connectivity[offset++] = cell.Length;
-                    foreach (int id in cell) _connectivity[offset++] = displayIds[id];
+                    if (_cellWidth == 0) connectivity[offset++] = T.CreateChecked(cell.Length);
+                    foreach (int id in cell) connectivity[offset++] = T.CreateChecked(displayIds[id]);
                 }
             }
         }
@@ -72,6 +95,11 @@ namespace CaeMesh
 
         // Methods                                                                                                                  
         public bool Matches(VisualizationData visualization)
+        {
+            if (_smallConnectivity != null) return Matches(visualization, _smallConnectivity);
+            return Matches(visualization, _connectivity);
+        }
+        private bool Matches<T>(VisualizationData visualization, T[] connectivity) where T : IBinaryInteger<T>
         {
             // The source arrays can be edited in place. Check the exact ordered labels, including face boundaries.
             int[][] faces = visualization.CellIdsByFace;
@@ -83,10 +111,11 @@ namespace CaeMesh
                 foreach (int cellId in faces[i])
                 {
                     int[] cell = visualization.Cells[cellId];
-                    if (cell.Length != _connectivity[offset++]) return false;
+                    int length = _cellWidth == 0 ? int.CreateChecked(connectivity[offset++]) : _cellWidth;
+                    if (cell.Length != length) return false;
                     foreach (int id in cell)
                     {
-                        if (id != _nodeIds[_connectivity[offset++]]) return false;
+                        if (id != _nodeIds[int.CreateChecked(connectivity[offset++])]) return false;
                     }
                 }
             }
@@ -101,21 +130,28 @@ namespace CaeMesh
             cellIds = new int[_cellCount];
             cells = new int[_cellCount][];
             cellTypes = new int[_cellCount];
+            if (_smallConnectivity != null) CopyCells(visualization, _smallConnectivity, cellIds, cells, cellTypes);
+            else CopyCells(visualization, _connectivity, cellIds, cells, cellTypes);
+        }
+        private void CopyCells<T>(VisualizationData visualization, T[] connectivity, int[] cellIds, int[][] cells,
+                                  int[] cellTypes) where T : IBinaryInteger<T>
+        {
             int index = 0;
             int offset = 0;
             foreach (int[] face in visualization.CellIdsByFace)
             {
                 foreach (int cellId in face)
                 {
-                    int length = _connectivity[offset++];
+                    int length = _cellWidth == 0 ? int.CreateChecked(connectivity[offset++]) : _cellWidth;
                     if (length == 3) cellTypes[index] = (int)vtkCellType.VTK_TRIANGLE;
                     else if (length == 4) cellTypes[index] = (int)vtkCellType.VTK_QUAD;
                     else if (length == 6) cellTypes[index] = (int)vtkCellType.VTK_QUADRATIC_TRIANGLE;
                     else if (length == 8) cellTypes[index] = (int)vtkCellType.VTK_QUADRATIC_QUAD;
                     else throw new NotSupportedException();
                     cellIds[index] = visualization.CellIds[cellId];
-                    cells[index++] = _connectivity.AsSpan(offset, length).ToArray();
-                    offset += length;
+                    int[] row = new int[length];
+                    for (int j = 0; j < length; j++) row[j] = int.CreateChecked(connectivity[offset++]);
+                    cells[index++] = row;
                 }
             }
         }

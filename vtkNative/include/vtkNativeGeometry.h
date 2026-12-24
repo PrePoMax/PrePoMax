@@ -336,6 +336,16 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_set_section_view_data(vtkn_view view, c
                                                                 int32_t cell_value_count,
                                                                 const double* section_color_rgba,
                                                                 int32_t hatch_index, int32_t has_volume_cells);
+/* The first call supplies the mesh. Later calls update the same immutable topology with float coordinates.
+   A zero revision on return requests a full upload (actor or grid replaced). */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_set_animation_volume(vtkn_view view, const char* name, const vtkn_mesh* mesh,
+                                                              const float* coordinates, int32_t point_count,
+                                                              const float* values, const double* color, int32_t hatch_index,
+                                                              int32_t has_volume_cells, uint64_t* revision);
+/* Use the same untransformed volume snapshot for another actor in the same pattern. */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_copy_section_view_data(vtkn_view view, const char* name, const char* source,
+                                                                 const double* section_color_rgba, int32_t hatch_index,
+                                                                 int32_t has_volume_cells);
 /* CreateSectionView, or UpdateSectionView when one is active */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_create_section_view(vtkn_view view, const vtkn_section_view* section_view);
 VTKN_API vtkn_status VTKN_CALL vtkn_view_remove_section_view(vtkn_view view);
@@ -363,6 +373,13 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_add_animation_frame(vtkn_view view, con
                                                               const vtkn_extreme_nodes* extremes,
                                                               const float* model_edge_coordinates3,
                                                               int32_t model_edge_point_count);
+/* Cache one frame supplied on demand. A slot can be reused after its frame leaves the active pair. */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_cache_animation_frame(vtkn_view view, const char* name,
+                                                              const float* coordinates3, int32_t point_count,
+                                                              const float* values, int32_t value_count,
+                                                              const vtkn_extreme_nodes* extremes,
+                                                              const float* model_edge_coordinates3,
+                                                              int32_t model_edge_point_count, int32_t slot, int32_t number);
 /* The frame every animated actor shows */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_animation_frame(vtkn_view view, int32_t frame_number);
 /* The frame between two frames of every animated actor, its points, normals and values blended linearly with the

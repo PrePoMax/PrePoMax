@@ -117,7 +117,9 @@ namespace UserControls
             g.FillRectangle(SystemBrushes.Control, background);
             //g.DrawRectangle(SystemPens.ActiveBorder, background);
             //
-            if (IsCollapsed) g.DrawImage(Properties.Resources.Expand, _buttonRectangle);
+            Image image = SvgIcons.GetImage(IsCollapsed ? "Expand" : "Collapse", _buttonRectangle.Size);
+            if (image != null) g.DrawImage(image, _buttonRectangle);
+            else if (IsCollapsed) g.DrawImage(Properties.Resources.Expand, _buttonRectangle);
             else g.DrawImage(Properties.Resources.Collapse, _buttonRectangle);
         }
         protected override void OnMouseUp(MouseEventArgs e)

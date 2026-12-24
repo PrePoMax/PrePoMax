@@ -56,7 +56,7 @@ namespace UserControls
                     {
                         if (image == images.Item2) image = images.Item1;
                     }
-                    else if (factor == 1) continue;
+                    else if (factor == 1 && !SvgIcons.HasDrawing(image)) continue;
                     //
                     SetButtonImage(button, image, factor);
                 }
@@ -65,16 +65,18 @@ namespace UserControls
         public static void SetButtonImage(ButtonBase button, Image image)
         {
             float factor = button.DeviceDpi / 96F;
-            if (factor == 1 && !_buttonImages.TryGetValue(button, out _)) button.Image = image;
+            bool unchanged = factor == 1 && !_buttonImages.TryGetValue(button, out _) && !SvgIcons.HasDrawing(image);
+            if (unchanged) button.Image = image;
             else SetButtonImage(button, image, factor);
         }
         private static void SetButtonImage(ButtonBase button, Image image, float factor)
         {
             Image scaledImage = image;
-            if (factor != 1 && image != null)
+            int width = image == null ? 0 : (int)Math.Round(image.Width * factor);
+            int height = image == null ? 0 : (int)Math.Round(image.Height * factor);
+            if (SvgIcons.HasDrawing(image)) scaledImage = SvgIcons.GetImage(image, new Size(width, height));
+            else if (factor != 1 && image != null)
             {
-                int width = (int)Math.Round(image.Width * factor);
-                int height = (int)Math.Round(image.Height * factor);
                 Bitmap bitmap = new Bitmap(width, height);
                 using (Graphics graphics = Graphics.FromImage(bitmap))
                 {

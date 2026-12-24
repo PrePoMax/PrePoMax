@@ -21,6 +21,7 @@
 #include <vtkCamera.h>
 #include <vtkCoordinate.h>
 #include <vtkLight.h>
+#include <vtkLookupTable.h>
 #include <vtkPlane.h>
 #include <vtkProperty.h>
 #include <vtkTransform.h>
@@ -144,6 +145,7 @@ namespace vtkn
         void AddLinearPattern(const double displacement[3], int numOfItems);
         void AddCircularPattern(const double axisPoint[3], const double axisNormal[3], double angle, int numOfItems);
         void ApplyTransforms();
+        void RefreshAnimatedCopies();
         void RemoveTransformedActors();
         void ClearTransforms();
         void ShowTransformedActors(bool show);
@@ -376,9 +378,11 @@ namespace vtkn
         HighlightColors Highlight;
         // Section view (Geometry/vtkNativeSectionView.cpp)
         void ClearSectionViewActors();
-        void AddSectionViewActors(const std::string& name, PartActor* actor);
+        using SectionCuts = std::map<vtkUnstructuredGrid*, vtkSmartPointer<vtkPolyData>>;
+        void AddSectionViewActors(const std::string& name, PartActor* actor, SectionCuts& cuts);
+        vtkSmartPointer<vtkPolyData> GetSectionOutline(vtkUnstructuredGrid* grid, vtkPolyData* polyData);
         vtkn_part_style GetSectionViewStyle(PartActor* actor);
-        std::unique_ptr<PartActor> GetSectionViewActorFromSolid(PartActor* actor);
+        std::unique_ptr<PartActor> GetSectionViewActorFromSolid(PartActor* actor, SectionCuts& cuts);
         std::unique_ptr<PartActor> GetSectionViewActorFromClosedSurface(PartActor* actor);
         void AddSectionViewActorsElementWise(const std::string& name, PartActor* actor);
         void AddSectionViewSkinActorsToSurfaceActors();
@@ -409,6 +413,9 @@ namespace vtkn
         std::map<std::string, std::vector<std::string>> TransformedCopies;
         // The part a transformed copy was made from, by the copy name
         std::map<std::string, std::string> TransformedCopySources;
+        vtkSmartPointer<vtkLookupTable> ResultLookup;
+        vtkn_color_spectrum ResultSpectrum = {};
+        double ResultLimits[2] = {};
         bool HasScalarRange = false;
         double ScalarRange[2] = { 0, 1 };
         bool SectionViewActive = false;

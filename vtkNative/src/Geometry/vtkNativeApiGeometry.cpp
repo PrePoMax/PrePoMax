@@ -7,8 +7,13 @@
 #include "vtkNativeColorSpectrum.h"
 
 #include <vtkCellData.h>
+#include <vtkCellArray.h>
+#include <vtkIdTypeArray.h>
+#include <vtkIdList.h>
+#include <vtkPoints.h>
 #include <vtkColorTransferFunction.h>
 
+#include <vtkDoubleArray.h>
 #include <vtkFloatArray.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
@@ -24,6 +29,49 @@ using namespace vtkn;
 
 namespace
 {
+    // A changed mesh can have the same counts. Compare both connectivity and the element-wise selection ids.
+    bool MatchesIds(vtkDataArray* data, const int32_t* ids, int count)
+    {
+        if (!ids) return !data;
+        auto* array = vtkIdTypeArray::SafeDownCast(data);
+        return array && array->GetNumberOfValues() == count &&
+               (!count || std::equal(ids, ids + count, array->GetPointer(0)));
+    }
+
+    vtkSmartPointer<vtkUnstructuredGrid> SectionGrid(vtkUnstructuredGrid* previous, const vtkn_mesh& mesh)
+    {
+        if (!previous || previous->GetNumberOfPoints() != mesh.point_count ||
+            previous->GetNumberOfCells() != mesh.cell_count) return BuildUnstructuredGrid(mesh);
+        CheckMesh(mesh, "volume grid");
+        auto* nodes = previous->GetPointData()->GetArray(SectionViewNodeIdsName);
+        auto* elements = previous->GetCellData()->GetArray(SectionViewElementIdsName);
+        if (!MatchesIds(nodes, mesh.point_ids, mesh.point_count) || !MatchesIds(elements, mesh.cell_ids, mesh.cell_count))
+            return BuildUnstructuredGrid(mesh);
+        vtkNew<vtkIdList> storage;
+        const int32_t* cell = mesh.cells;
+        for (int i = 0; i < mesh.cell_count; i++)
+        {
+            vtkIdType size;
+            const vtkIdType* ids;
+            previous->GetCells()->GetCellAtId(i, size, ids, storage);
+            if (size != cell[0] || previous->GetCellType(i) != mesh.cell_types[i] ||
+                !std::equal(cell + 1, cell + 1 + size, ids)) return BuildUnstructuredGrid(mesh);
+            cell += size + 1;
+        }
+        // Share immutable cells only. The previous section can still reference its coordinates and scalars.
+        auto grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+        grid->CopyStructure(previous);
+        vtkNew<vtkPoints> points;
+        points->SetDataTypeToDouble();
+        points->SetNumberOfPoints(mesh.point_count);
+        if (mesh.point_count > 0)
+            std::memcpy(points->GetVoidPointer(0), mesh.coordinates, 3 * sizeof(double) * mesh.point_count);
+        grid->SetPoints(points);
+        if (nodes) grid->GetPointData()->AddArray(nodes);
+        if (elements) grid->GetCellData()->AddArray(elements);
+        return grid;
+    }
+
     std::set<std::string> ToNameSet(const char* names, const char* argumentName)
     {
         if (names == nullptr) throw Error(VTKN_ERROR_INVALID_ARGUMENT, std::string("The argument '") + argumentName +
@@ -394,7 +442,7 @@ extern "C"
             vtkSmartPointer<vtkUnstructuredGrid> grid;
             if (volume_grid != nullptr)
             {
-                grid = BuildUnstructuredGrid(*volume_grid);
+                grid = SectionGrid(actor->GetSourceVolume(), *volume_grid);
                 if (values != nullptr)
                 {
                     Require(value_count == volume_grid->point_count, "There must be one value per volume grid point.");
@@ -415,6 +463,73 @@ extern "C"
                 }
             }
             actor->SetSectionViewData(grid, section_color_rgba, hatch_index, has_volume_cells != 0);
+            return VTKN_OK;
+        });
+    }
+
+    vtkn_status VTKN_CALL vtkn_view_set_animation_volume(vtkn_view view, const char* name, const vtkn_mesh* mesh,
+                                                         const float* coordinates, int32_t point_count, const float* values,
+                                                         const double* color, int32_t hatch_index, int32_t has_volume_cells,
+                                                         uint64_t* revision)
+    {
+        return GuardVtk([&]() {
+            PartActor* actor = View::FromHandleOfGeometry(view)->FindActor(ToName(name, "name"), VTKN_LAYER_BASE);
+            Require(actor && color && revision && point_count > 0, "Invalid animation volume.");
+            vtkUnstructuredGrid* previous = actor->GetSourceVolume();
+            vtkSmartPointer<vtkUnstructuredGrid> grid;
+            if (mesh)
+            {
+                Require(mesh->point_count == point_count, "Unexpected animation point count.");
+                grid = SectionGrid(previous, *mesh);
+            }
+            else
+            {
+                // A new points object has a new VTK timestamp, even if the actor name and counts were reused.
+                if (!previous || previous->GetNumberOfPoints() != point_count ||
+                    previous->GetPoints()->GetMTime() != *revision)
+                {
+                    *revision = 0;
+                    return VTKN_OK;
+                }
+                Require(coordinates != nullptr, "Missing animation coordinates.");
+                grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+                grid->CopyStructure(previous);
+                if (auto* nodes = previous->GetPointData()->GetArray(SectionViewNodeIdsName))
+                    grid->GetPointData()->AddArray(nodes);
+                if (auto* elements = previous->GetCellData()->GetArray(SectionViewElementIdsName))
+                    grid->GetCellData()->AddArray(elements);
+                vtkNew<vtkDoubleArray> xyz;
+                xyz->SetNumberOfComponents(3);
+                xyz->SetNumberOfTuples(point_count);
+                std::copy_n(coordinates, xyz->GetNumberOfValues(), xyz->GetPointer(0));
+                vtkNew<vtkPoints> points;
+                points->SetData(xyz);
+                grid->SetPoints(points);
+            }
+            if (values)
+            {
+                vtkNew<vtkFloatArray> scalars;
+                scalars->SetName("scalars");
+                scalars->SetNumberOfValues(point_count);
+                std::copy_n(values, point_count, scalars->GetPointer(0));
+                grid->GetPointData()->SetScalars(scalars);
+            }
+            actor->SetSectionViewData(grid, color, hatch_index, has_volume_cells != 0);
+            *revision = grid->GetPoints()->GetMTime();
+            return VTKN_OK;
+        });
+    }
+
+    vtkn_status VTKN_CALL vtkn_view_copy_section_view_data(vtkn_view view, const char* name, const char* source,
+                                                           const double* section_color_rgba, int32_t hatch_index,
+                                                           int32_t has_volume_cells)
+    {
+        return GuardVtk([&]() {
+            View* target = View::FromHandleOfGeometry(view);
+            PartActor* actor = target->FindActor(ToName(name, "name"), VTKN_LAYER_BASE);
+            PartActor* original = target->FindActor(ToName(source, "source"), VTKN_LAYER_BASE);
+            Require(actor && original && original->GetSourceVolume() && section_color_rgba, "Missing section source.");
+            actor->SetSectionViewData(original->GetSourceVolume(), section_color_rgba, hatch_index, has_volume_cells != 0);
             return VTKN_OK;
         });
     }
@@ -516,6 +631,23 @@ extern "C"
             if (actor == nullptr) throw Error(VTKN_ERROR_INVALID_ARGUMENT, "There is no actor named " + actorName + ".");
             actor->AddAnimationFrame(coordinates3, point_count, values, value_count, extremes,
                                      model_edge_coordinates3, model_edge_point_count);
+            return VTKN_OK;
+        });
+    }
+
+    vtkn_status VTKN_CALL vtkn_view_cache_animation_frame(vtkn_view view, const char* name, const float* coordinates3,
+                                                        int32_t point_count, const float* values, int32_t value_count,
+                                                        const vtkn_extreme_nodes* extremes,
+                                                        const float* model_edge_coordinates3,
+                                                        int32_t model_edge_point_count, int32_t slot, int32_t number)
+    {
+        return GuardVtk([&]() {
+            std::string actorName = ToName(name, "name");
+            PartActor* actor = View::FromHandleOfGeometry(view)->FindActor(actorName, VTKN_LAYER_BASE);
+            if (actor == nullptr) throw Error(VTKN_ERROR_INVALID_ARGUMENT, "There is no actor named " + actorName + ".");
+            if (slot < 0 || slot >= 4 || number < 0) throw Error(VTKN_ERROR_INVALID_ARGUMENT, "Invalid frame slot or number.");
+            actor->AddAnimationFrame(coordinates3, point_count, values, value_count, extremes,
+                                     model_edge_coordinates3, model_edge_point_count, slot, number);
             return VTKN_OK;
         });
     }

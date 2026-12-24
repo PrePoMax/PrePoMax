@@ -46,10 +46,17 @@ namespace PrePoMax.Forms
             _pause = false;
             //
             propertyGrid.SetLabelColumnWidth(1.75);
+            //
+            groupBox1.Layout += groupBox1_Layout;
+            groupBox1.PerformLayout();
         }
 
 
         // Event handlers                                                                                                           
+        private void groupBox1_Layout(object sender, LayoutEventArgs e)
+        {
+            hsbPosition.Bounds = System.Drawing.Rectangle.Inflate(panel1.Bounds, -1, -1);
+        }
         private void FrmSectionView_FormClosing(object sender, FormClosingEventArgs e)
         {
             if (e.CloseReason == CloseReason.UserClosing)

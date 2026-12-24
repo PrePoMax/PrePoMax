@@ -70,6 +70,28 @@ namespace vtkn
         }
     }
 
+    void View::RefreshAnimatedCopies()
+    {
+        // A pattern can start on another pattern. Refresh parents before their children.
+        auto refresh = [&](auto& visit, const std::string& name, PartActor& source) -> void
+        {
+            auto copies = TransformedCopies.find(name);
+            if (copies == TransformedCopies.end()) return;
+            for (const auto& child : copies->second)
+            {
+                PartActor* copy = FindActor(child, VTKN_LAYER_BASE);
+                if (!copy) continue;
+                copy->RefreshAnimatedCopy(source);
+                visit(visit, child, *copy);
+            }
+        };
+        for (const auto& entry : TransformedCopies)
+        {
+            PartActor* root = FindActor(entry.first, VTKN_LAYER_BASE);
+            if (root && root->IsAnimated()) refresh(refresh, entry.first, *root);
+        }
+    }
+
     void View::RemoveTransformedActors()
     {
         for (const auto& entry : TransformedCopies)

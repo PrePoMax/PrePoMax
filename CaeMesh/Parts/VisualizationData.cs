@@ -878,18 +878,19 @@ namespace CaeMesh
         public HashSet<int> GetNodeIdsForAllEdges()
         {
             HashSet<int> edgeNodeIds = new HashSet<int>();
-            //
-            if (_edgeCellIdsByEdge != null)
+            AddNodeIdsForAllEdges(edgeNodeIds);
+            return edgeNodeIds;
+        }
+        internal void AddNodeIdsForAllEdges(HashSet<int> edgeNodeIds)
+        {
+            if (_edgeCellIdsByEdge == null) return;
+            foreach (int[] edge in _edgeCellIdsByEdge)
             {
-                for (int i = 0; i < _edgeCellIdsByEdge.Length; i++)
+                foreach (int cellId in edge)
                 {
-                    for (int j = 0; j < _edgeCellIdsByEdge[i].Length; j++)
-                    {
-                        edgeNodeIds.UnionWith(_edgeCells[_edgeCellIdsByEdge[i][j]]);
-                    }
+                    foreach (int nodeId in _edgeCells[cellId]) edgeNodeIds.Add(nodeId);
                 }
             }
-            return edgeNodeIds;
         }
         public int[] GetOrderedNodeIdsForEdgeId(int edgeId)
         {

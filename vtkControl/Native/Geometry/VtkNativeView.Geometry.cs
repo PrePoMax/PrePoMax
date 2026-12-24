@@ -9,13 +9,20 @@
 
 using System;
 using System.Drawing;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using CaeGlobals;
 
 namespace vtkControl.Native
 {
     // The geometry area of a native view (vtkNativeGeometry.h)
     public sealed partial class VtkNativeView
     {
+        // The controller creates a fresh immutable cells snapshot for each animated part and node ordering.
+        private readonly ConditionalWeakTable<CellsExchangeData, StrongBox<ulong>> _volumeRevisions =
+            new ConditionalWeakTable<CellsExchangeData, StrongBox<ulong>>();
+
+
         // Methods
         public void AddActor(string name, string parentName, VtkNativePartStyle style, VtkNativeMeshData geometry,
                              VtkNativeMeshData modelEdges, VtkNativeMeshData modelEdgesToDraw)
@@ -218,6 +225,46 @@ namespace vtkControl.Native
             return hasRange == 0 ? null : range;
         }
         //
+        internal void SetAnimationVolume(string name, PartExchangeData data, Color sectionColor, int hatchIndex,
+                                         bool hasVolumeCells)
+        {
+            float[] coordinates = data.Nodes.FlatCoor;
+            float[] values = data.Nodes.Values;
+            if (coordinates == null || coordinates.Length == 0 || coordinates.Length % 3 != 0 ||
+                data.Nodes.Coor != null || data.Cells.Values != null || values != null && values.Length != coordinates.Length / 3)
+            {
+                SetSectionViewData(name, VtkNativeMeshData.FromPartExchangeData(data), values, data.Cells.Values,
+                                   sectionColor, hatchIndex, hasVolumeCells);
+                return;
+            }
+            StrongBox<ulong> revision = _volumeRevisions.GetOrCreateValue(data.Cells);
+            double[] color = new double[] { sectionColor.R / 255d, sectionColor.G / 255d, sectionColor.B / 255d,
+                                            sectionColor.A / 255d };
+            byte[] actor = VtkNativeLibrary.ToUtf8(name);
+            void Upload(IntPtr mesh)
+            {
+                VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_animation_volume(Handle(), actor, mesh, coordinates,
+                                                                                        coordinates.Length / 3, values, color,
+                                                                                        hatchIndex, hasVolumeCells ? 1 : 0,
+                                                                                        ref revision.Value));
+            }
+            if (revision.Value != 0) Upload(IntPtr.Zero);
+            if (revision.Value != 0) return;
+            using (VtkNativePinnedMesh pinned = VtkNativeMeshData.FromPartExchangeData(data).Pin())
+            {
+                IntPtr pointer = ToUnmanaged(pinned.Mesh);
+                try { Upload(pointer); }
+                finally { Marshal.FreeHGlobal(pointer); }
+            }
+        }
+        public void CopySectionViewData(string name, string source, Color sectionColor, int hatchIndex, bool hasVolumeCells)
+        {
+            double[] color = new double[] { sectionColor.R / 255d, sectionColor.G / 255d, sectionColor.B / 255d,
+                                            sectionColor.A / 255d };
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_copy_section_view_data(Handle(), VtkNativeLibrary.ToUtf8(name),
+                                                                                     VtkNativeLibrary.ToUtf8(source), color,
+                                                                                     hatchIndex, hasVolumeCells ? 1 : 0));
+        }
         public void SetSectionViewData(string name, VtkNativeMeshData volumeGrid, float[] values, float[] cellValues,
                                        Color sectionColor, int hatchIndex, bool hasVolumeCells)
         {
@@ -305,6 +352,11 @@ namespace vtkControl.Native
         public void AddAnimationFrame(string name, float[] coordinates, float[] values, VtkNativeExtremeNodes? extremes,
                                       float[] modelEdgeCoordinates)
         {
+            CacheAnimationFrame(name, coordinates, values, extremes, modelEdgeCoordinates, -1, -1);
+        }
+        internal void CacheAnimationFrame(string name, float[] coordinates, float[] values, VtkNativeExtremeNodes? extremes,
+                                          float[] modelEdgeCoordinates, int slot, int number)
+        {
             if (name == null) throw new ArgumentNullException("name");
             IntPtr extremesPointer = IntPtr.Zero;
             try
@@ -314,10 +366,17 @@ namespace vtkControl.Native
                     extremesPointer = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(VtkNativeExtremeNodes)));
                     Marshal.StructureToPtr(extremes.Value, extremesPointer, false);
                 }
-                VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_animation_frame(
-                    Handle(), VtkNativeLibrary.ToUtf8(name), coordinates, coordinates == null ? 0 : coordinates.Length / 3,
-                    values, values == null ? 0 : values.Length, extremesPointer, modelEdgeCoordinates,
-                    modelEdgeCoordinates == null ? 0 : modelEdgeCoordinates.Length / 3));
+                int points = coordinates == null ? 0 : coordinates.Length / 3;
+                int count = values == null ? 0 : values.Length;
+                int edges = modelEdgeCoordinates == null ? 0 : modelEdgeCoordinates.Length / 3;
+                byte[] key = VtkNativeLibrary.ToUtf8(name);
+                if (slot < 0)
+                    VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_animation_frame(
+                        Handle(), key, coordinates, points, values, count, extremesPointer, modelEdgeCoordinates, edges));
+                else
+                    VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_cache_animation_frame(
+                        Handle(), key, coordinates, points, values, count, extremesPointer, modelEdgeCoordinates, edges,
+                        slot, number));
             }
             finally
             {

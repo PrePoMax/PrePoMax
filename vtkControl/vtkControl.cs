@@ -114,6 +114,7 @@ namespace vtkControl
         private int _currentAnimationFrameNumber;
         private int _currentAnimationNextFrameNumber;
         private float _currentAnimationFrameWeight;
+        private NodesExchangeData _sectionBuffer;
         private Color _primaryHighlightColor;
         private Color _secondaryHighlightColor;
         private bool _selectionGlow;
@@ -330,6 +331,7 @@ namespace vtkControl
         public Action<double, bool> Controller_AnimationFrameChanged;
         public Func<string, int, NodesExchangeData> Controller_GetAnimationLocatorNodes;
         public Func<string, int, PartExchangeData> Controller_GetVolumeGridData;
+        public Func<string, int, int, float, NodesExchangeData, PartExchangeData> Controller_GetScaledSectionData;
         public Func<string, int, int[], NodesExchangeData> Controller_GetAnimationNodes;
         public Func<int[], vtkMaxActorData> Controller_GetNodeActorData;
         public Func<int[], int[], vtkMaxActorData> Controller_GetCellActorData;
@@ -1636,6 +1638,7 @@ namespace vtkControl
                     foreach (var entry in _actors) entry.Value.GeometryHiddenBySectionView = false;
                     //
                     _sectionViewData.Reset();
+                    _sectionBuffer = null;
                     RunNative("RemoveSectionView", () => _nativeMirror.RemoveSectionView());
                     //
                     UpdateScalarFormatting();
@@ -2009,10 +2012,13 @@ namespace vtkControl
             foreach (var actor in _actors.Values.ToArray())
             {
                 baseActor = actor;
+                if (_animationActors.ContainsKey(actor.Name)) actor.PrepareAnimationTransformation();
                 //
                 for (int i = 0; i < numOfItems - 1; i++)
                 {
                     transformedActor = new vtkMaxActor(baseActor);
+                    // A transformed actor owns only its new descendants, even with multiple patterns.
+                    transformedActor.Copies.Clear();
                     transformedActor.Name = GetTransformedActorName(transformedActor.Name);
                     NameNativeCopy(transformedActor, actor, i + 1);
                     //
@@ -3189,6 +3195,16 @@ namespace vtkControl
             }
             nextFrameNumber = weight > 0 ? frameNumber + 1 : frameNumber;
         }
+        private void RefreshAnimationCopies(vtkMaxActor actor)
+        {
+            foreach (vtkMaxActor copy in actor.Copies)
+            {
+                copy.RefreshAnimationCopy(actor);
+                if (copy.HasTransformedResultField && _nativeActors.Contains(copy))
+                    RunNative("UpdateAnimationCopy", () => SetNativeCopyResultValues(copy));
+                RefreshAnimationCopies(copy);
+            }
+        }
         public void SetAnimationFrame(double framePosition, bool scalarRangeFromAllFrames)
         {
             GetAnimationFrames(framePosition, out int frameNumber, out int nextFrameNumber, out float weight);
@@ -3210,31 +3226,33 @@ namespace vtkControl
                 _statusBlockWidget.AnimationType = _animationFrameData.AnimationType;
             }
             //
-            bool applySectionView = false;
-            SectionViewData sectionViewData = null;
-            if (_sectionViewData.Active)
-            {
-                sectionViewData = _sectionViewData.DeepCopy();
-                applySectionView = true;
-                RemoveSectionView();
-            }
-            //
-            bool applyTransforms = _transforms.Count > 0;
-            if (applyTransforms) RemoveTransformedActors();
-            //
+            // Keep the transforms and clipping plane. The section cut is refreshed after updating frame data.
             foreach (vtkMaxActor actor in _animationActors.Values)
                 actor.SetAnimationFrame(frameNumber, nextFrameNumber, weight);
-            RunNative("SetAnimationFrame", () => _nativeMirror.SetAnimationFrame(frameNumber, nextFrameNumber, weight));
-            _currentAnimationFrameNumber = frameNumber;
-            _currentAnimationNextFrameNumber = nextFrameNumber;
-            _currentAnimationFrameWeight = weight;
-            //
-            if (applyTransforms) ApplyTransforms();
-            //
-            if (applySectionView) CreateSectionView(sectionViewData.Point, sectionViewData.Normal,
-                                                   sectionViewData.LightenColors, sectionViewData.SectionColor,
-                                                   sectionViewData.ElementWise, sectionViewData.Hatch,
-                                                   sectionViewData.HatchSpacing);
+            bool section = _sectionViewData.Active;
+            if (section) SuspendCameraAdjustment();
+            try
+            {
+                RunNative("SetAnimationFrame", () =>
+                {
+                    foreach (vtkMaxActor actor in _animationActors.Values)
+                        actor.PrepareNativeFrames(_nativeMirror, frameNumber, nextFrameNumber, weight);
+                    _nativeMirror.SetAnimationFrame(frameNumber, nextFrameNumber, weight);
+                });
+                _currentAnimationFrameNumber = frameNumber;
+                _currentAnimationNextFrameNumber = nextFrameNumber;
+                _currentAnimationFrameWeight = weight;
+                //
+                if (_transforms.Count > 0)
+                {
+                    foreach (vtkMaxActor actor in _animationActors.Values) RefreshAnimationCopies(actor);
+                }
+                if (section) CreateNativeSectionView(_sectionViewData.Point, _sectionViewData.Normal);
+            }
+            finally
+            {
+                if (section) ResumeCameraAdjustment();
+            }
             //
             UpdateScalarFormatting();
             //
@@ -3329,6 +3347,7 @@ namespace vtkControl
                 _nativeMirrorNames.Clear();
             }
             _animationActors.Clear();
+            _sectionBuffer = null;
             _animationNodeActors.Clear();
             _currentAnimationFrameNumber = -1;
             _currentAnimationNextFrameNumber = -1;

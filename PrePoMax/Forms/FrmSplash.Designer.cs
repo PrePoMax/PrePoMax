@@ -89,9 +89,9 @@
             // llClose
             // 
             this.llClose.Font = new System.Drawing.Font("Segoe UI", 11.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(238)));
-            this.llClose.Location = new System.Drawing.Point(543, 399);
+            this.llClose.Location = new System.Drawing.Point(518, 399);
             this.llClose.Name = "llClose";
-            this.llClose.Size = new System.Drawing.Size(45, 20);
+            this.llClose.Size = new System.Drawing.Size(70, 20);
             this.llClose.TabIndex = 5;
             this.llClose.TabStop = true;
             this.llClose.Text = "Close";

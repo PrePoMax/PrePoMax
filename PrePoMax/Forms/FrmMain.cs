@@ -291,10 +291,15 @@ namespace PrePoMax
             DeferredLayoutToolStripMenuItem.SuspendDropDownLayouts();
             try
             {
+                UserControls.SvgIcons.Register(Properties.Resources.ResourceManager, typeof(FrmMain).Assembly);
                 InitializeComponent();
                 SetOutputHeightToLines(5);
                 ScaleToolStripControlWidths();
                 SetStartToolStripSizes();
+                ApplySvgIcons();
+                UserControls.SvgIcons.Attach(cmsAnnotation);
+                UserControls.SvgIcons.Attach(cmsResultWidget);
+                UserControls.SvgIcons.Attach(cmsOutputTextbox);
                 UserControls.FormDpiScaler.ScaleButtonImages(this);
             }
             finally
@@ -525,6 +530,7 @@ namespace PrePoMax
                 _vtk.Controller_AnimationFrameChanged = _controller.AnimationFrameChanged;
                 _vtk.Controller_GetAnimationLocatorNodes = _controller.GetAnimationLocatorNodes;
                 _vtk.Controller_GetVolumeGridData = _controller.GetVolumeGridData;
+                _vtk.Controller_GetScaledSectionData = _controller.GetScaledSectionData;
                 _vtk.Controller_GetAnimationNodes = _controller.GetAnimationNodes;
                 _vtk.Controller_GetNodeActorData = _controller.GetNodeActorData;
                 _vtk.Controller_GetCellActorData = _controller.GetCellActorData;
@@ -1580,8 +1586,9 @@ namespace PrePoMax
             tsFile.Location = new Point(0, 0);
             tsViews.Location = new Point(tsFile.Left + tsFile.Width, 0);
             tsSymbols.Location = new Point(tsViews.Left + tsViews.Width, 0);
-            tsResultDeformation.Location = new Point(0, tsFile.Height);
-            tsResults.Location = new Point(tsResultDeformation.Left + tsResultDeformation.Width, tsFile.Height);
+            int secondRowTop = Math.Max(tsFile.Bottom, Math.Max(tsViews.Bottom, tsSymbols.Bottom));
+            tsResultDeformation.Location = new Point(0, secondRowTop);
+            tsResults.Location = new Point(tsResultDeformation.Left + tsResultDeformation.Width, secondRowTop);
         }
         private List<ToolStrip> GetMainToolStrips()
         {
@@ -1650,6 +1657,11 @@ namespace PrePoMax
                 if (entry.Key != tscbResultNames) entry.Key.Width = (int)Math.Round(entry.Value * factor);
             }
             toolStripContainer1.TopToolStripPanel.ResumeLayout(true);
+            ApplySvgIcons();
+        }
+        private void ApplySvgIcons()
+        {
+            foreach (ToolStrip toolStrip in GetMainToolStrips()) UserControls.SvgIcons.Apply(toolStrip);
         }
         private void ScaleAndPlaceToolStripsToDpi()
         {
