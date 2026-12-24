@@ -516,7 +516,7 @@ namespace PrePoMax
                     _viewResultsType = GetInternalViewResultsType(_viewResultsType);
             }
         }
-        private ViewResultsTypeEnum GetInternalViewResultsType(ViewResultsTypeEnum viewResultsType)
+        internal ViewResultsTypeEnum GetInternalViewResultsType(ViewResultsTypeEnum viewResultsType)
         {
             if (viewResultsType == ViewResultsTypeEnum.VectorPlot ||
                 viewResultsType == ViewResultsTypeEnum.TensorPlot)
@@ -37234,8 +37234,9 @@ namespace PrePoMax
                 {
                     if (rendering) _form.RenderingOn = false;
                     FeMesh mesh = CurrentResult?.Mesh;
-                    bool keepParts = previousMode.HasValue && mesh != null && CanKeepResultParts(mesh) &&
-                                     _form.TryKeepResultParts(mesh);
+                    bool keepParts = previousMode.HasValue && mesh != null &&
+                                     _settings.Post.UndeformedModelType == UndeformedModelTypeEnum.None &&
+                                     CanKeepResultParts(mesh) && _form.TryKeepResultParts(mesh);
                     if (!keepParts) _form.Clear3D();
                     ClearAnimationLocatorData();
                     //
@@ -37311,8 +37312,7 @@ namespace PrePoMax
         }
         private bool CanKeepResultParts(FeMesh mesh)
         {
-            if (_settings.Post.UndeformedModelType != UndeformedModelTypeEnum.None || GetSectionViewPlane() != null ||
-                GetTransformations()?.Count > 0) return false;
+            if (GetSectionViewPlane() != null || GetTransformations()?.Count > 0) return false;
             foreach (var entry in mesh.Parts)
             {
                 if (!(entry.Value is ResultPart) || GetEdgeConnectivityEdgeCellIds(mesh, entry.Value)?.Count > 0)
@@ -38706,11 +38706,28 @@ namespace PrePoMax
             //
             _form.UpdateScalarsAndRedraw();
         }
+        internal bool TryChangeUndeformedOverlay(bool hadOverlay)
+        {
+            FeMesh mesh = CurrentResult?.Mesh;
+            if (mesh == null || !CanKeepResultParts(mesh)) return false;
+            UndeformedModelTypeEnum type = _settings.Post.UndeformedModelType;
+            Func<BasePart, vtkMaxActorData, vtkMaxActorData> getOverlay = null;
+            if (type != UndeformedModelTypeEnum.None)
+            {
+                Color color = _settings.Color.GetUndeformedModelColor(type);
+                getOverlay = (part, source) => GetUndeformedActorData(part, type, color, vtkRendererLayer.Base, source);
+            }
+            return _form.TryChangeUndeformedOverlay(mesh, hadOverlay, getOverlay);
+        }
         public void DrawUndeformedPartCopy(BasePart part, UndeformedModelTypeEnum undeformedModelType,
                                            Color color, vtkRendererLayer layer)
         {
-            vtkMaxActorData data;
-            data = new vtkMaxActorData();
+            _form.Add3DCells(GetUndeformedActorData(part, undeformedModelType, color, layer));
+        }
+        private vtkMaxActorData GetUndeformedActorData(BasePart part, UndeformedModelTypeEnum undeformedModelType,
+                                                        Color color, vtkRendererLayer layer, vtkMaxActorData source = null)
+        {
+            vtkMaxActorData data = new vtkMaxActorData();
             data.Name = part.Name + "_undeformed";
             data.Color = color;
             data.Layer = layer;
@@ -38724,21 +38741,45 @@ namespace PrePoMax
                 data.UseEdgeVisibility = false;
                 //
                 if (data.Color.A == 255) data.Color = Color.FromArgb(254, data.Color);
-                _allResults.CurrentResult.GetUndeformedModelEdges(part, out data.Geometry.Nodes.Coor,
-                                                                  out data.Geometry.Cells.CellNodeIds,
-                                                                  out data.Geometry.Cells.Types);
             }
-            else if(undeformedModelType == UndeformedModelTypeEnum.SolidBody)
-            {
+            else if (undeformedModelType == UndeformedModelTypeEnum.SolidBody)
                 data.ActorRepresentation = vtkMaxActorRepresentation.Solid;
-                _allResults.CurrentResult.GetUndeformedNodesAndCells(part, out data.Geometry.Nodes.Coor,
-                                                                     out data.Geometry.Cells.CellNodeIds,
-                                                                     out data.Geometry.Cells.Types);
+            //
+            bool wire = undeformedModelType == UndeformedModelTypeEnum.WireframeBody;
+            PartExchangeData topology = wire ? source?.ModelEdges : source?.Geometry;
+            if (topology?.Nodes.Ids != null && topology.Cells.CellNodeIds != null)
+            {
+                // Both shapes have the same connectivity. Only the overlay coordinates are independent.
+                data.Geometry.Cells.CellNodeIds = topology.Cells.CellNodeIds;
+                data.Geometry.Cells.Types = topology.Cells.Types;
+                int[] ids = topology.Nodes.Ids;
+                double[][] points = new double[ids.Length][];
+                Dictionary<int, FeNode> nodes = CurrentResult.UndeformedNodes;
+                double[] offset = part.Offset;
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    points[i] = nodes[ids[i]].Coor;
+                    if (offset != null)
+                    {
+                        for (int j = 0; j < 3; j++) points[i][j] += offset[j];
+                    }
+                }
+                data.Geometry.Nodes.Coor = points;
+            }
+            else if (wire)
+            {
+                CurrentResult.GetUndeformedModelEdges(part, out data.Geometry.Nodes.Coor, out data.Geometry.Cells.CellNodeIds,
+                                                      out data.Geometry.Cells.Types);
+            }
+            else
+            {
+                CurrentResult.GetUndeformedNodesAndCells(part, out data.Geometry.Nodes.Coor, out data.Geometry.Cells.CellNodeIds,
+                                                         out data.Geometry.Cells.Types);
             }
             //
             ApplyLighting(data);
-            _form.Add3DCells(data);
-        }        
+            return data;
+        }
         private void ApplyTransformation()
         {
             List<Transformation> transformations = _transformations.GetCurrentTransformations();

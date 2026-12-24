@@ -295,7 +295,7 @@ namespace vtkControl
                 _nativeMirror.SetViewParameters(moved);
             });
         }
-        public bool TryKeepResultParts(CaeMesh.FeMesh mesh)
+        private bool HasMatchingResultParts(CaeMesh.FeMesh mesh, bool hasOverlay)
         {
             if (!IsNativeGeometryOn() || _animationActors.Count != 0 || _transforms.Count != 0 ||
                 _sectionViewData.Active || _actorsHiddenUnderHighlight.Count != 0) return false;
@@ -309,11 +309,66 @@ namespace vtkControl
                     actor.ModelEdgesToDraw != null || actor.Copies.Count != 0 || actor.VtkMaxActorVisible != part.Visible ||
                     actor.Data.SmoothShaded != part.SmoothShaded || Array.Exists(actor.ExplodedOffset, x => x != 0)) return false;
                 count++;
+                if (hasOverlay)
+                {
+                    if (!_actors.TryGetValue(entry.Key + "_undeformed", out vtkMaxActor overlay) ||
+                        !overlay.IsAPart || !_nativeActors.Contains(overlay) || overlay.Copies.Count != 0) return false;
+                    count++;
+                }
             }
-            // An undeformed overlay or an extra part needs the ordinary rebuild.
             foreach (vtkMaxActor actor in _actors.Values)
                 if (actor.IsAPart) count--;
-            if (count != 0) return false;
+            return count == 0;
+        }
+        public bool TryChangeUndeformedOverlay(CaeMesh.FeMesh mesh, bool hadOverlay,
+                                               Func<CaeMesh.BasePart, vtkMaxActorData, vtkMaxActorData> getOverlay)
+        {
+            if (!HasMatchingResultParts(mesh, hadOverlay)) return false;
+            foreach (var entry in mesh.Parts)
+            {
+                if (entry.Value.Labels.Length == 0 || mesh.Parts.ContainsKey(entry.Key + "_undeformed")) return false;
+            }
+            int errors = _nativeMirrorErrors.Count;
+            SuspendCameraAdjustment();
+            try
+            {
+                if (hadOverlay)
+                {
+                    foreach (var entry in mesh.Parts)
+                    {
+                        string name = entry.Key + "_undeformed";
+                        RunNative("RemoveUndeformedOverlay", () => _nativeMirror.RemoveActor(name));
+                        _nativeActors.Remove(_actors[name]);
+                        _nativeMirrorNames.Remove(name);
+                        _actors.Remove(name);
+                    }
+                }
+                if (getOverlay != null && mesh.Parts.Count > 0)
+                {
+                    vtkMaxActorData[] overlays = new vtkMaxActorData[mesh.Parts.Count];
+                    int index = 0;
+                    foreach (var entry in mesh.Parts) overlays[index++] = getOverlay(entry.Value, _actors[entry.Key].Data);
+                    AddCells(overlays);
+                    foreach (var entry in mesh.Parts)
+                    {
+                        if (entry.Value.Visible) continue;
+                        vtkMaxActor actor = _actors[entry.Key + "_undeformed"];
+                        actor.VtkMaxActorVisible = false;
+                        SetNativeActorVisible(actor, false);
+                    }
+                }
+            }
+            finally
+            {
+                ResumeCameraAdjustment();
+            }
+            if (_nativeMirrorErrors.Count != errors) return false;
+            RenderScene();
+            return true;
+        }
+        public bool TryKeepResultParts(CaeMesh.FeMesh mesh)
+        {
+            if (!HasMatchingResultParts(mesh, false)) return false;
             int errors = _nativeMirrorErrors.Count;
             ClearScene(true);
             return errors == _nativeMirrorErrors.Count;
