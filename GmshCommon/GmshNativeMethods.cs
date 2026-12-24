@@ -63,6 +63,8 @@ namespace GmshCommon
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern void gmshModelAdd(byte[] name, out int ierr);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern void gmshModelRemove(out int ierr);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern void gmshModelGetCurrent(out IntPtr name, out int ierr);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         public static extern void gmshModelSetCurrent(byte[] name, out int ierr);

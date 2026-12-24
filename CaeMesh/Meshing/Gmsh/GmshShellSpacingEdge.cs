@@ -72,6 +72,10 @@ namespace CaeMesh
         {
             return _fractions[node];
         }
+        public IntPtr GetNodeTag(int node)
+        {
+            return _nodes.GetShellNodeTag(node);
+        }
         /// <summary>
         /// The fraction of the length the edge was meshed with at the node.
         /// </summary>

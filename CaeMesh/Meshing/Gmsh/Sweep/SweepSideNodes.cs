@@ -65,11 +65,11 @@ namespace CaeMesh.Sweep
         {
             return Create(edgeIds, false);
         }
-        internal static SweepSideNodes CreateForShellEdge(int edgeId)
+        internal static SweepSideNodes CreateForShellEdge(int edgeId, bool allowClosed = false)
         {
-            return Create(new int[] { edgeId }, true);
+            return Create(new int[] { edgeId }, true, allowClosed);
         }
-        private static SweepSideNodes Create(int[] edgeIds, bool batchSamples)
+        private static SweepSideNodes Create(int[] edgeIds, bool batchSamples, bool allowClosed = false)
         {
             int[] vertexIds;
             Dictionary<int, int[]> edgeIdVertexIds = new Dictionary<int, int[]>();
@@ -77,7 +77,7 @@ namespace CaeMesh.Sweep
             foreach (var edgeId in edgeIds)
             {
                 Gmsh.Model.GetAdjacencies(1, edgeId, out _, out vertexIds);
-                if (vertexIds.Length != 2 || vertexIds[0] == vertexIds[1]) return null;
+                if (vertexIds.Length != 2 || (vertexIds[0] == vertexIds[1] && !allowClosed)) return null;
                 edgeIdVertexIds[edgeId] = vertexIds;
                 foreach (var vertexId in vertexIds)
                 {
@@ -86,6 +86,7 @@ namespace CaeMesh.Sweep
                 }
             }
             int[] endVertexIds = vertexIdEdgeIds.Where(entry => entry.Value.Count == 1).Select(entry => entry.Key).ToArray();
+            if (allowClosed && edgeIds.Length == 1 && endVertexIds.Length == 0) endVertexIds = edgeIdVertexIds[edgeIds[0]];
             if (endVertexIds.Length != 2 || vertexIdEdgeIds.Values.Any(ids => ids.Count > 2)) return null;
             //
             SweepSideNodes side = new SweepSideNodes();
@@ -261,6 +262,12 @@ namespace CaeMesh.Sweep
             if (point.Length != 3) throw new InvalidOperationException("A curve point must have three coordinates.");
             Gmsh.Model.Mesh.SetNode(_nodeTags[nodeIndex], point, parameters);
             _nodeFractions[nodeIndex] = fraction;
+        }
+        internal IntPtr GetShellNodeTag(int nodeIndex)
+        {
+            if (_nodeEdgeIndices[nodeIndex] >= 0) return _nodeTags[nodeIndex];
+            Gmsh.Model.Mesh.GetNodes(out IntPtr[] tags, out _, 0, nodeIndex == 0 ? _startVertexId : _endVertexId, false, false);
+            return tags.Length > 0 ? tags[0] : IntPtr.Zero;
         }
         internal double[] GetShellPoint(int nodeIndex)
         {

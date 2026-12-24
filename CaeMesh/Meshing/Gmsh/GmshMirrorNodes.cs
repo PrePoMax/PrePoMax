@@ -157,8 +157,11 @@ namespace CaeMesh
         /// </summary>
         public static List<int> Place(GmshMirrorPlane plane)
         {
+            return Place(plane, out _);
+        }
+        public static List<int> Place(GmshMirrorPlane plane, out Dictionary<long, long> nodeImage)
+        {
             List<int> mirroredSurfaceIds = new List<int>();
-            Dictionary<long, long> nodeImage;
             Dictionary<long, double[]> nodeCoor;
             Dictionary<int, long[]> pieceIdTags;
             HashSet<int> mirroredEdgeIds;
@@ -420,9 +423,9 @@ namespace CaeMesh
         /// parameter, and the edges all of whose pieces have images of as many nodes. An edge that is split has the
         /// node nearest each split as the end of its pieces there. False when a vertex has no node.
         /// </summary>
-        private static bool GetEdgeNodeImages(GmshMirrorPlane plane, out Dictionary<long, long> nodeImage,
-                                              out Dictionary<long, double[]> nodeCoor,
-                                              out Dictionary<int, long[]> pieceIdTags, out HashSet<int> mirroredEdgeIds)
+        internal static bool GetEdgeNodeImages(GmshMirrorPlane plane, out Dictionary<long, long> nodeImage,
+                                               out Dictionary<long, double[]> nodeCoor,
+                                               out Dictionary<int, long[]> pieceIdTags, out HashSet<int> mirroredEdgeIds)
         {
             nodeImage = new Dictionary<long, long>();
             nodeCoor = new Dictionary<long, double[]>();

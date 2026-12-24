@@ -22,6 +22,12 @@ namespace GmshCommon
                 GmshNativeMethods.gmshModelAdd(GmshMarshal.ToNative(name), out ierr);
                 GmshMarshal.Check(ierr);
             }
+            public static void Remove()
+            {
+                int ierr;
+                GmshNativeMethods.gmshModelRemove(out ierr);
+                GmshMarshal.Check(ierr);
+            }
             public static string GetCurrent()
             {
                 int ierr;

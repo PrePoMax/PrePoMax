@@ -115,6 +115,17 @@ namespace CaeMesh
             }
         }
         /// <summary>
+        /// Whether edges of the loop turn to both sides, as the fillets on the two sides of a rounded bend do.
+        /// </summary>
+        public bool TurnsBothWays
+        {
+            get
+            {
+                return _edgeTurns != null && Array.Exists(_edgeTurns, turn => turn > 0) &&
+                       Array.Exists(_edgeTurns, turn => turn < 0);
+            }
+        }
+        /// <summary>
         /// Whether the loop is a round hole, whose logical loop SubmapHolePlacement starts.
         /// </summary>
         public bool IsRound { get { return _isRound; } }

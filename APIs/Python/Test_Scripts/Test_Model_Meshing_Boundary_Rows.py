@@ -68,6 +68,8 @@ VALENCES = {("plate", "All"): (0, 1), ("sphere zone", "All"): (0, 1),
 REFUSED = []
 RECORD = os.environ.get("PMX_ROWS_RECORD") is not None
 MIN_RING_SHARE = 0.85
+# The hole of the plate has half of its nodes in a row where neither rows nor the final smoothing square its elements
+MIN_HOLE_SHARE = 0.65
 
 
 def check(condition, message):
@@ -362,7 +364,12 @@ def main():
           (hole_none, hole_all, hole_holes, outer_none, outer_all, outer_holes))
     check(share_all >= MIN_RING_SHARE, "the rows of the plate cover " + str(share_all) + " of its edges")
     check(share_all > share_none + 0.1, "the plate with rows covers hardly more of its edges than without")
-    check(hole_all > hole_none and hole_holes > hole_none, "the hole of the plate has no more row with rows")
+    check(hole_all > hole_none, "the hole of the plate has no more row with All")
+    # The final smoothing squares the sides at the hole of the mesh without rows as well, but not those of a row asked
+    # for, so the row of 'Holes' is told by the quad it adds for every node of the hole
+    hole_nodes = sum(1 for p in face.xyz.values() if on_plate_hole(p))
+    check(hole_holes > MIN_HOLE_SHARE and len(face.elements) >= none_elements + hole_nodes > none_elements,
+          "the hole of the plate has no row with Holes")
     check(outer_all > outer_none + 0.1, "the outer loop of the plate has no more row with All")
     check(len(face.elements) < all_elements - 40, "the plate with Holes has rows along its outer loop too")
     # Irregular: every side of this free mesh breaks the boundary rule, so its rows are those of All, which lower
@@ -375,7 +382,7 @@ def main():
     # ends, are left out and the hole gets its row
     face, _ = run_case(parts, "plate", "All", "BlossomFullQuad", False, on_plate_edge_inside)
     check(face.triangles() == 0, "the full-quad plate has triangles")
-    check(face.ring_share(on_plate_hole) > hole_none, "the hole of the full-quad plate has no row")
+    check(face.ring_share(on_plate_hole) > MIN_HOLE_SHARE, "the hole of the full-quad plate has no row")
     # The curved faces and the thin one, meshed free, without rows and with them
     # A face whose worst corner the rows would lower too far keeps its free mesh and says so
     for shape, on_curve, corners in [("sphere zone", None, 0), ("wall", on_wall_arc, 4), ("ring segment", None, 4)]:

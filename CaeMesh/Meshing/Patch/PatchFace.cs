@@ -64,6 +64,7 @@ namespace CaeMesh
         [PmxKey(25)] private double[] _vertexAnglesDeg;
         [PmxKey(26)] private bool _compared;
         [NonSerialized] private bool _laidAsStrip;
+        [NonSerialized] private bool _plainStrip;
         [NonSerialized] private int[][] _balancedRim;
         [NonSerialized] private bool _hasWindow;
         [NonSerialized] private bool _hasRoundRim;
@@ -109,6 +110,10 @@ namespace CaeMesh
         /// Whether the face is laid as its transition strip instead of its patches.
         /// </summary>
         public bool IsLaidAsStrip { get { return _laidAsStrip; } set { _laidAsStrip = value; } }
+        /// <summary>
+        /// Whether the strip is too thin for transitions and is laid as a plain grid, its opposite sides divided equally.
+        /// </summary>
+        public bool IsPlainStrip { get { return _plainStrip; } set { _plainStrip = value; } }
         // Recomputed from the CAD loops when the patch count layout is built.
         internal int[][] BalancedRim { get { return _balancedRim; } set { _balancedRim = value; } }
         internal bool HasWindow { get { return _hasWindow; } set { _hasWindow = value; } }
