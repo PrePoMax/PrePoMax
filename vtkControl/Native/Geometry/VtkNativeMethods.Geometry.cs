@@ -136,6 +136,11 @@ namespace vtkControl.Native
                                                                            IntPtr extremes, float[] modelEdgeCoordinates3,
                                                                            int modelEdgePointCount);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_cache_animation_frame(IntPtr view, byte[] name, float[] coordinates3,
+                                                                           int pointCount, float[] values, int valueCount,
+                                                                           IntPtr extremes, float[] modelEdgeCoordinates3,
+                                                                           int modelEdgePointCount, int slot, int number);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_set_animation_frame(IntPtr view, int frameNumber);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_set_blended_animation_frame(IntPtr view, int frameNumber,

@@ -117,8 +117,9 @@ namespace vtkn
         // Animation (G5): the frames of InitializeAnimation and the frame shown
         void AddAnimationFrame(const float* coordinates, int pointCount, const float* values, int valueCount,
                                const vtkn_extreme_nodes* extremes, const float* modelEdgeCoordinates,
-                               int modelEdgePointCount);
+                               int modelEdgePointCount, int slot = -1, int number = -1);
         bool IsAnimated() const { return !AnimationFrames.empty(); }
+        void RefreshAnimatedCopy(PartActor& source);
         void SetAnimationFrame(int frameNumber);
         // A frame between two frames, weighted toward the next one
         void SetAnimationFrame(int frameNumber, int nextFrameNumber, double weight);
@@ -202,6 +203,7 @@ namespace vtkn
         vtkSmartPointer<vtkPolyData> SymbolInput;
         struct AnimationFrame
         {
+            int Number = -1;
             vtkSmartPointer<vtkPoints> Points;
             vtkSmartPointer<vtkDataArray> PointNormals;
             vtkSmartPointer<vtkPoints> ModelEdgesPoints;
@@ -209,9 +211,19 @@ namespace vtkn
             bool HasExtremes = false;
             vtkn_extreme_nodes Extremes = {};
         };
+        // Connectivity stays fixed when only the points of an animation change.
+        vtkSmartPointer<vtkCellArray> AnimationPolys;
+        vtkMTimeType AnimationPolysTime = 0;
+        bool AnimationOriented = false;
+        std::vector<std::array<int, 3>> AnimationTriangles;
+        bool AnimationSmooth = false;
         std::vector<AnimationFrame> AnimationFrames;
         AnimationFrame BlendedAnimationFrame;
         void ApplyAnimationFrame(const AnimationFrame& frame);
+        void PrepareNormals(AnimationFrame& frame, vtkPolyData* polyData);
+        void EnsureNormals(AnimationFrame& frame, int keep);
+        AnimationFrame& FindFrame(int number);
+        std::array<int, 4> NormalCache = { -1, -1, -1, -1 };
         bool GeometryHiddenBySectionView = false;
         bool ElementEdgesDrawnByParts = false;
         bool NodesVisible = false;

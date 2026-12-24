@@ -144,6 +144,7 @@ namespace vtkn
         void AddLinearPattern(const double displacement[3], int numOfItems);
         void AddCircularPattern(const double axisPoint[3], const double axisNormal[3], double angle, int numOfItems);
         void ApplyTransforms();
+        void RefreshAnimatedCopies();
         void RemoveTransformedActors();
         void ClearTransforms();
         void ShowTransformedActors(bool show);

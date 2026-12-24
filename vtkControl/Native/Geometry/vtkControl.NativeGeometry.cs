@@ -509,6 +509,7 @@ namespace vtkControl
             if (!_nativeActors.Contains(actor)) return;
             RunNative("AddAnimationFrames " + actor.Name, () =>
             {
+                if (actor.InitializeNativeFrames(_nativeMirror)) return;
                 NodesExchangeData buffer = new NodesExchangeData();
                 float[] edgeCoordinates = null;
                 for (int i = 0; i < data.Geometry.NodesAnimation.Length; i++)

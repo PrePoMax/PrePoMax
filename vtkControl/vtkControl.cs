@@ -2013,6 +2013,8 @@ namespace vtkControl
                 for (int i = 0; i < numOfItems - 1; i++)
                 {
                     transformedActor = new vtkMaxActor(baseActor);
+                    // A transformed actor owns only its new descendants, even with multiple patterns.
+                    transformedActor.Copies.Clear();
                     transformedActor.Name = GetTransformedActorName(transformedActor.Name);
                     NameNativeCopy(transformedActor, actor, i + 1);
                     //
@@ -3189,6 +3191,16 @@ namespace vtkControl
             }
             nextFrameNumber = weight > 0 ? frameNumber + 1 : frameNumber;
         }
+        private void RefreshAnimationCopies(vtkMaxActor actor)
+        {
+            foreach (vtkMaxActor copy in actor.Copies)
+            {
+                copy.RefreshAnimationCopy(actor);
+                if (copy.HasTransformedResultField && _nativeActors.Contains(copy))
+                    RunNative("UpdateAnimationCopy", () => SetNativeCopyResultValues(copy));
+                RefreshAnimationCopies(copy);
+            }
+        }
         public void SetAnimationFrame(double framePosition, bool scalarRangeFromAllFrames)
         {
             GetAnimationFrames(framePosition, out int frameNumber, out int nextFrameNumber, out float weight);
@@ -3210,31 +3222,24 @@ namespace vtkControl
                 _statusBlockWidget.AnimationType = _animationFrameData.AnimationType;
             }
             //
-            bool applySectionView = false;
-            SectionViewData sectionViewData = null;
-            if (_sectionViewData.Active)
-            {
-                sectionViewData = _sectionViewData.DeepCopy();
-                applySectionView = true;
-                RemoveSectionView();
-            }
-            //
-            bool applyTransforms = _transforms.Count > 0;
-            if (applyTransforms) RemoveTransformedActors();
-            //
+            // Keep the transforms and clipping plane. The section cut is refreshed after updating frame data.
             foreach (vtkMaxActor actor in _animationActors.Values)
                 actor.SetAnimationFrame(frameNumber, nextFrameNumber, weight);
-            RunNative("SetAnimationFrame", () => _nativeMirror.SetAnimationFrame(frameNumber, nextFrameNumber, weight));
+            RunNative("SetAnimationFrame", () =>
+            {
+                foreach (vtkMaxActor actor in _animationActors.Values)
+                    actor.PrepareNativeFrames(_nativeMirror, frameNumber, nextFrameNumber, weight);
+                _nativeMirror.SetAnimationFrame(frameNumber, nextFrameNumber, weight);
+            });
             _currentAnimationFrameNumber = frameNumber;
             _currentAnimationNextFrameNumber = nextFrameNumber;
             _currentAnimationFrameWeight = weight;
             //
-            if (applyTransforms) ApplyTransforms();
-            //
-            if (applySectionView) CreateSectionView(sectionViewData.Point, sectionViewData.Normal,
-                                                   sectionViewData.LightenColors, sectionViewData.SectionColor,
-                                                   sectionViewData.ElementWise, sectionViewData.Hatch,
-                                                   sectionViewData.HatchSpacing);
+            if (_transforms.Count > 0)
+            {
+                foreach (vtkMaxActor actor in _animationActors.Values) RefreshAnimationCopies(actor);
+            }
+            if (_sectionViewData.Active) CreateNativeSectionView(_sectionViewData.Point, _sectionViewData.Normal);
             //
             UpdateScalarFormatting();
             //

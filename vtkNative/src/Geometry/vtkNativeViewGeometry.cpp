@@ -732,6 +732,7 @@ namespace vtkn
     {
         for (PartActor* actor : GetBaseActors())
             if (actor->IsAnimated()) actor->SetAnimationFrame(frameNumber);
+        if (!TransformedCopies.empty()) RefreshAnimatedCopies();
         AdjustCameraDistanceAndClipping();
     }
 
@@ -739,6 +740,7 @@ namespace vtkn
     {
         for (PartActor* actor : GetBaseActors())
             if (actor->IsAnimated()) actor->SetAnimationFrame(frameNumber, nextFrameNumber, weight);
+        if (!TransformedCopies.empty()) RefreshAnimatedCopies();
         AdjustCameraDistanceAndClipping();
     }
 

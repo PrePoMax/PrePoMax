@@ -520,6 +520,23 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_cache_animation_frame(vtkn_view view, const char* name, const float* coordinates3,
+                                                        int32_t point_count, const float* values, int32_t value_count,
+                                                        const vtkn_extreme_nodes* extremes,
+                                                        const float* model_edge_coordinates3,
+                                                        int32_t model_edge_point_count, int32_t slot, int32_t number)
+    {
+        return GuardVtk([&]() {
+            std::string actorName = ToName(name, "name");
+            PartActor* actor = View::FromHandleOfGeometry(view)->FindActor(actorName, VTKN_LAYER_BASE);
+            if (actor == nullptr) throw Error(VTKN_ERROR_INVALID_ARGUMENT, "There is no actor named " + actorName + ".");
+            if (slot < 0 || slot >= 4 || number < 0) throw Error(VTKN_ERROR_INVALID_ARGUMENT, "Invalid frame slot or number.");
+            actor->AddAnimationFrame(coordinates3, point_count, values, value_count, extremes,
+                                     model_edge_coordinates3, model_edge_point_count, slot, number);
+            return VTKN_OK;
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_view_set_animation_frame(vtkn_view view, int32_t frame_number)
     {
         return GuardVtk([&]() {

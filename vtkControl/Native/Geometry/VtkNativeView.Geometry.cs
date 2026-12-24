@@ -305,6 +305,11 @@ namespace vtkControl.Native
         public void AddAnimationFrame(string name, float[] coordinates, float[] values, VtkNativeExtremeNodes? extremes,
                                       float[] modelEdgeCoordinates)
         {
+            CacheAnimationFrame(name, coordinates, values, extremes, modelEdgeCoordinates, -1, -1);
+        }
+        internal void CacheAnimationFrame(string name, float[] coordinates, float[] values, VtkNativeExtremeNodes? extremes,
+                                          float[] modelEdgeCoordinates, int slot, int number)
+        {
             if (name == null) throw new ArgumentNullException("name");
             IntPtr extremesPointer = IntPtr.Zero;
             try
@@ -314,10 +319,17 @@ namespace vtkControl.Native
                     extremesPointer = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(VtkNativeExtremeNodes)));
                     Marshal.StructureToPtr(extremes.Value, extremesPointer, false);
                 }
-                VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_animation_frame(
-                    Handle(), VtkNativeLibrary.ToUtf8(name), coordinates, coordinates == null ? 0 : coordinates.Length / 3,
-                    values, values == null ? 0 : values.Length, extremesPointer, modelEdgeCoordinates,
-                    modelEdgeCoordinates == null ? 0 : modelEdgeCoordinates.Length / 3));
+                int points = coordinates == null ? 0 : coordinates.Length / 3;
+                int count = values == null ? 0 : values.Length;
+                int edges = modelEdgeCoordinates == null ? 0 : modelEdgeCoordinates.Length / 3;
+                byte[] key = VtkNativeLibrary.ToUtf8(name);
+                if (slot < 0)
+                    VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_animation_frame(
+                        Handle(), key, coordinates, points, values, count, extremesPointer, modelEdgeCoordinates, edges));
+                else
+                    VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_cache_animation_frame(
+                        Handle(), key, coordinates, points, values, count, extremesPointer, modelEdgeCoordinates, edges,
+                        slot, number));
             }
             finally
             {
