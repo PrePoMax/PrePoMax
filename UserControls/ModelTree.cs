@@ -420,11 +420,13 @@ namespace UserControls
         private void ScaleSearchBoxes()
         {
             float factor = DeviceDpi / 96F;
-            if (factor == 1 && _iconImages == null) return;
+            bool scaled = factor != 1 || _iconImages != null;
+            SearchTextBox[] searchBoxes = new SearchTextBox[] { stbGeometrySearch, stbModel, stbResults };
             //
             ScaleIcons(factor);
+            foreach (SearchTextBox searchBox in searchBoxes) searchBox.ScaleIcon(factor);
+            if (!scaled) return;
             //
-            SearchTextBox[] searchBoxes = new SearchTextBox[] { stbGeometrySearch, stbModel, stbResults };
             Control[] trees = new Control[] { cltvGeometry, cltvModel, cltvResults };
             for (int i = 0; i < searchBoxes.Length; i++)
             {
@@ -451,6 +453,10 @@ namespace UserControls
             Image[] images = new Image[_iconImages.Length];
             for (int i = 0; i < images.Length; i++)
             {
+                string name = System.IO.Path.GetFileNameWithoutExtension(_iconKeys[i]);
+                images[i] = SvgIcons.GetImage(name, new Size(size, size));
+                if (images[i] != null) continue;
+                //
                 if (size == _iconImages[i].Width)
                 {
                     images[i] = new Bitmap(_iconImages[i]);
@@ -503,6 +509,8 @@ namespace UserControls
             _startFontSize = cltvModel.Font.SizeInPoints;
             ScaleSearchBoxes();
             AssembleTreeContextMenu();
+            SvgIcons.Attach(cmsTree);
+            SvgIcons.Attach(cmsTreeSecondary);
             //
             cltvGeometry.IsNodeRenameable = CanRename;
             cltvModel.IsNodeRenameable = CanRename;

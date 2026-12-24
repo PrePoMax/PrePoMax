@@ -199,27 +199,32 @@ namespace PrePoMax.Forms
                 {
                     pbAnalysisStatus.Style = ProgressBarStyle.Marquee;
                     labAnalysisStatus.Text = "      " + _job.JobStatus.ToString();
-                    labAnalysisStatus.Image = Properties.Resources.Running;
+                    labAnalysisStatus.Image = GetStatusImage(Properties.Resources.Running);
                 }
                 else if (_job.JobStatus == JobStatus.OK)
                 {
                     pbAnalysisStatus.Style = ProgressBarStyle.Blocks;
                     labAnalysisStatus.Text = "      " + "Finished";
-                    labAnalysisStatus.Image = Properties.Resources.OK;
+                    labAnalysisStatus.Image = GetStatusImage(Properties.Resources.OK);
                 }
                 else if (_job.JobStatus == JobStatus.FailedWithResults)
                 {
                     pbAnalysisStatus.Style = ProgressBarStyle.Blocks;
                     labAnalysisStatus.Text = "      " + "Failed with results";
-                    labAnalysisStatus.Image = Properties.Resources.Warning;
+                    labAnalysisStatus.Image = GetStatusImage(Properties.Resources.Warning);
                 }
                 else
                 {
                     pbAnalysisStatus.Style = ProgressBarStyle.Blocks;
                     labAnalysisStatus.Text = "      " + _job.JobStatus.ToString();
-                    labAnalysisStatus.Image = Properties.Resources.NoResult;
+                    labAnalysisStatus.Image = GetStatusImage(Properties.Resources.NoResult);
                 }
             }
+        }
+        private Image GetStatusImage(Image image)
+        {
+            Size size = new Size(LogicalToDeviceUnits(image.Width), LogicalToDeviceUnits(image.Height));
+            return UserControls.SvgIcons.GetImage(image, size);
         }
     }
 }

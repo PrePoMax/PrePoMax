@@ -303,6 +303,7 @@ namespace UserControls
 
             menu.Opening += ContextMenu_Opening;
 
+            SvgIcons.Attach(menu);
             return menu;
         }
         public new bool Focus()

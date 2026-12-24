@@ -291,12 +291,15 @@ namespace PrePoMax
             DeferredLayoutToolStripMenuItem.SuspendDropDownLayouts();
             try
             {
+                UserControls.SvgIcons.Register(Properties.Resources.ResourceManager, typeof(FrmMain).Assembly);
                 InitializeComponent();
                 SetOutputHeightToLines(5);
                 ScaleToolStripControlWidths();
                 SetStartToolStripSizes();
-                UserControls.SvgIcons.Register(Properties.Resources.ResourceManager, typeof(FrmMain).Assembly);
                 ApplySvgIcons();
+                UserControls.SvgIcons.Attach(cmsAnnotation);
+                UserControls.SvgIcons.Attach(cmsResultWidget);
+                UserControls.SvgIcons.Attach(cmsOutputTextbox);
                 UserControls.FormDpiScaler.ScaleButtonImages(this);
             }
             finally

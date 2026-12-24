@@ -23,6 +23,7 @@ namespace UserControls
     {
         // Variables                                                                                                                
         private Color textBoxBackColor;
+        private Image _iconImage;
 
 
         // Properties                                                                                                               
@@ -74,6 +75,12 @@ namespace UserControls
             tbSearchBox.Left = height - 1;
             tbSearchBox.Top = (pBackground.Height - tbSearchBox.Height) / 2;
             tbSearchBox.Width = pBackground.Width - (height - 2) - tbSearchBox.Left;
+        }
+        public void ScaleIcon(float factor)
+        {
+            if (_iconImage == null) _iconImage = lIcon.Image;
+            int size = (int)Math.Round(_iconImage.Width * factor);
+            lIcon.Image = SvgIcons.GetImage(_iconImage, new Size(size, size));
         }
         public void SetFontSize(float sizeInPoints)
         {
