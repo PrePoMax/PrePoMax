@@ -7121,8 +7121,8 @@ namespace PrePoMax
             CheckCadResultImport(geometry, false, operation + ": the solid left of the compound part " +
                                                   compoundPart.Name + " could not be imported as one part");
             Dictionary<MeshSetupItem, string[]> coveredSubPartNames;
-            Dictionary<MeshSetupItem, int[]> meshSetupItems = GetMeshSetupItemsCoveringCompound(compoundPart,
-                                                                  out coveredSubPartNames);
+            Dictionary<MeshSetupItem, int[]> meshSetupItems = GetMeshSetupItemsCoveringPart(compoundPart,
+                                                              out coveredSubPartNames);
             //
             string[] importedPartNames;
             _model.HoldPartIds(new int[] { subPartId }.Concat(heldPartIds ?? Enumerable.Empty<int>()));
@@ -10479,14 +10479,14 @@ namespace PrePoMax
                                                  "its pieces");
             // The pieces are imported from a brep file, so nothing of the part is needed once it is
             // written; the command history is what rebuilds the compound on a regenerate, so the
-            // compound does not have to remember where it came from. The part is gone for good and its
-            // ids go to the cells, so what was defined on it is let go as for a deleted part: a pick kept
-            // for a replacement would land on whichever cell took its id
+            // compound does not have to remember where it came from. The faces of the part are gone for good
+            // and their ids go to the cells, so what was defined on them is let go as for a deleted part: a pick
+            // kept for a replacement would land on whichever cell took its id
             Color partColor = part.Color;
             string[] subPartOrder = (part as CompoundGeometryPart)?.SplitSubPartOrder?.ToArray();
             Dictionary<MeshSetupItem, string[]> coveredSubPartNames;
-            Dictionary<MeshSetupItem, int[]> compoundMeshSetupItems = GetMeshSetupItemsCoveringCompound(part,
-                                                                          out coveredSubPartNames);
+            Dictionary<MeshSetupItem, int[]> coveringMeshSetupItems = GetMeshSetupItemsCoveringPart(part,
+                                                                      out coveredSubPartNames);
             // The parts the split cut and a compound that is cut again are still there to the user, so they keep
             // their part ids: the mesh parts meshed from them keep the ids that the selections made on them hold
             string keptCompoundPartName = part is CompoundGeometryPart ? partName : null;
@@ -10542,9 +10542,9 @@ namespace PrePoMax
             compoundPart.SplitSubPartOrder = subPartOrder;
             RenameSplitCells(compoundPart);
             HideSplitCellsOfHiddenSolids(compoundPart);
-            // A compound that is split again is still the same body, so what was defined on the whole of a sub
-            // part is defined on the whole of what it became
-            foreach (var entry in compoundMeshSetupItems)
+            // The split leaves the same body, so what was defined on the whole of a part or a sub part is defined
+            // on the whole of what it became
+            foreach (var entry in coveringMeshSetupItems)
             {
                 MeshSetupItem meshSetupItem = entry.Key;
                 int[] cellPartIds = coveredSubPartNames[meshSetupItem]
@@ -10560,24 +10560,24 @@ namespace PrePoMax
             return compoundPartName;
         }
         /// <summary>
-        /// The mesh setup items that mesh the whole of one or more sub parts of a compound part, each with the
-        /// ids it holds of the parts that are not the cells of the compound, and the sub parts it covers. Only
-        /// an item defined on parts can follow a compound into the cells of a split, which includes a sweep
-        /// that finds its source surfaces automatically; one defined on surfaces or edges names faces the
-        /// split has redrawn.
+        /// The mesh setup items that mesh the whole of a part, or of one or more sub parts of a compound part, each
+        /// with the ids it holds of the parts that are not the part or the cells of the compound, and the sub parts
+        /// it covers; a plain part covers itself. Only an item defined on parts can follow a part into the cells of
+        /// a split, which includes a sweep that finds its source surfaces automatically; one defined on surfaces or
+        /// edges names faces the split has redrawn.
         /// </summary>
-        private Dictionary<MeshSetupItem, int[]> GetMeshSetupItemsCoveringCompound(GeometryPart part,
+        private Dictionary<MeshSetupItem, int[]> GetMeshSetupItemsCoveringPart(GeometryPart part,
             out Dictionary<MeshSetupItem, string[]> coveredSubPartNames)
         {
             Dictionary<MeshSetupItem, int[]> meshSetupItems = new Dictionary<MeshSetupItem, int[]>();
             coveredSubPartNames = new Dictionary<MeshSetupItem, string[]>();
-            if (!(part is CompoundGeometryPart compoundPart)) return meshSetupItems;
+            CompoundGeometryPart compoundPart = part as CompoundGeometryPart;
             //
-            GeometryPart[] cells = GetSubParts(compoundPart.Name);
+            GeometryPart[] cells = compoundPart != null ? GetSubParts(compoundPart.Name) : new GeometryPart[] { part };
             Dictionary<string, HashSet<int>> subPartCellIds = new Dictionary<string, HashSet<int>>();
             for (int i = 0; i < cells.Length; i++)
             {
-                string subPartName = compoundPart.CellSubPartNames?[i] ?? cells[i].Name;
+                string subPartName = compoundPart?.CellSubPartNames?[i] ?? cells[i].Name;
                 HashSet<int> cellIds;
                 if (!subPartCellIds.TryGetValue(subPartName, out cellIds))
                 {
@@ -10601,9 +10601,9 @@ namespace PrePoMax
                 if (!meshSetupItem.CreationIds.All(id => FeMesh.IsPartGeometryId(id))) continue;
                 //
                 HashSet<int> partIds = new HashSet<int>(FeMesh.GetPartIdsFromGeometryIds(meshSetupItem.CreationIds));
-                bool wholeCompound = partIds.Contains(compoundPart.PartId);
+                bool wholePart = partIds.Contains(part.PartId);
                 string[] subPartNames = subPartCellIds
-                    .Where(subPart => wholeCompound || subPart.Value.IsSubsetOf(partIds))
+                    .Where(subPart => wholePart || subPart.Value.IsSubsetOf(partIds))
                     .Select(subPart => subPart.Key).ToArray();
                 if (subPartNames.Length == 0) continue;
                 //

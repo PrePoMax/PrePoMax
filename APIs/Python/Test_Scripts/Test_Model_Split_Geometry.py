@@ -7,6 +7,9 @@
 #compound part of the pieces, whose sub-part can then be renamed. Both report the number of faces
 #every part gained.
 #
+#A mesh setup item defined on a part that is cut in two follows it onto its cells and stays valid; one
+#that also holds another part keeps that part, and one defined on a surface of the part is let go.
+#
 #A tool whose arguments contradict each other, or a split the tool cannot apply, is refused before
 #anything is recorded, so the geometry must be left exactly as it was.
 #
@@ -232,6 +235,34 @@ def test_split_solid_by_extended_cylinder(halves, picked):
     check(len(cells) == 2, "the core and the rest must be two cells (" + label + "): " + str(created))
 
 
+def test_mesh_setup_items_follow_part():
+    parts = pmx.model.geometry.parts
+    items = pmx.model.mesh.setup_items
+    part = import_box()
+    other = import_box()
+    both = pmx.create.selection_by_ids('geometry', 'parts', 'parts', [part.id, other.id])
+    items.add_meshing_parameters("Split_parameters", both)
+    items.add_tetrahedral_gmsh("Split_tetrahedral", part_region(part))
+    items.add_local_mesh_size("Split_surface", pmx.create.selection_by_ids(
+        'geometry', 'geometry', 'surfaces', {part.id: [top_face_id(part, corners(part)[2])]}), element_size=5)
+    part_name = part.name
+    region = part_region(part)
+    for normal in [[1, 0, 0], [0, 1, 0]]:
+        before = list(parts.get_names())
+        parts.split_solid(region, pmx.create.split_tool_plane_by_point_and_normal(normal=normal))
+        compounds = [item for item in parts if item.part_type == "Compound" and item.name not in before]
+        if len(compounds) > 0:
+            region = part_region(compounds[0])
+        cell_ids = sorted(item.id for item in parts
+                          if item.part_type != "Compound" and item.name.startswith(part_name + "_cell-"))
+        check(len(cell_ids) == (2 if normal[0] == 1 else 4), "each cut must halve the cells: " + str(cell_ids))
+        for name, ids in [("Split_parameters", sorted(cell_ids + [other.id])), ("Split_tetrahedral", cell_ids)]:
+            check(items[name].valid and sorted(items[name].get_geometry_ids()) == ids,
+                  "%s must follow the part onto its cells %s: valid %s, ids %s" %
+                  (name, ids, items[name].valid, sorted(items[name].get_geometry_ids())))
+        check(not items["Split_surface"].valid, "an item on a surface of the split part must be let go")
+
+
 def import_box():
     before = list(pmx.model.geometry.parts.get_names())
     pmx.import_file(os.path.join(MODELS, "blind_holes.brep"))
@@ -247,6 +278,7 @@ def main():
     test_split_solid_by_extended_cylinder(False, "all")
     test_split_solid_by_extended_cylinder(True, "one")
     test_split_solid_by_extended_cylinder(True, "all")
+    test_mesh_setup_items_follow_part()
     print("TEST PASSED")
 
 
