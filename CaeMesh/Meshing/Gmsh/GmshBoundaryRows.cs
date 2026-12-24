@@ -1961,10 +1961,12 @@ namespace CaeMesh
             if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace face, out _)) return null;
             return () => Write(face, face.Elements, face.Xyz, face.Uv, true);
         }
-        internal static bool ImprovesFreeFace(int surfaceId, double minimum, double[][] uv, int[][] elements, bool shared)
+        internal static bool ImprovesFreeFace(int surfaceId, double minimum, double[][] uv, int[][] elements, bool shared,
+                                              bool raised = false)
         {
             if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace face, out _)) return false;
-            double orientation = QuadSmoothing.GetElementScaledJacobian(face.Uv, face.Elements[0], 0, 1) > 0 ? 1 : -1;
+            double orientation = GetOrientation(face);
+            if (raised) RaiseInPlane(face.Uv, face.Elements, face.NumOfFixedNodes, orientation);
             // Compare corner angles in the same units. The free mesh may include triangles,
             // whose scaled Jacobian has a separate factor for the ideal sixty-degree angle.
             int originalPoor = 0;
@@ -1998,6 +2000,10 @@ namespace CaeMesh
             // Require a reduction in both their number and fraction, with a five percent cap.
             return shared && poor * 20 <= elements.Length && poor < originalPoor &&
                    (long)poor * face.Elements.Length < (long)originalPoor * elements.Length;
+        }
+        private static double GetOrientation(RowFace face)
+        {
+            return QuadSmoothing.GetElementScaledJacobian(face.Uv, face.Elements[0], 0, 1) > 0 ? 1 : -1;
         }
         internal static void FinishPatches(int surfaceId, (IntPtr Start, IntPtr End, int NumOfIntervals)[] interfaces,
                                             Func<int, bool> canRedistribute, bool fitCuts = false, HashSet<int> chamfers = null,

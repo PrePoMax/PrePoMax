@@ -14,8 +14,8 @@ using System.Linq;
 namespace CaeMesh
 {
     /// <summary>
-    /// One opposite-side pair, one submapped face or the source and target sides of one sweep wall in the spacing
-    /// graph. A wall follows the faces it joins and starts no chain.
+    /// One opposite-side pair, one submapped face, the source and target sides of one sweep wall or the thin walls of
+    /// one free face in the spacing graph. A sweep wall follows the faces it joins and starts no chain.
     /// </summary>
     internal class GmshShellSpacingPatch
     {
@@ -31,6 +31,8 @@ namespace CaeMesh
         private GmshShellSpacingSide _first;
         private GmshShellSpacingSide _second;
         private double _length;
+        private bool _leftWalls;
+        private bool _isOnWalls;
         private List<(GmshShellSpacingNode First, GmshShellSpacingNode Second)> _pairs;
         private List<(GmshShellSpacingNode First, GmshShellSpacingNode Second)> _outerPairs;
         private List<(GmshShellSpacingNode Node, double Target)> _targets;
@@ -47,6 +49,10 @@ namespace CaeMesh
         /// paired edge by edge.
         /// </summary>
         public bool IsWallEdgePair { get { return _isWallEdgePair; } }
+        /// <summary>
+        /// Whether the nodes of a submapped face are paired on the outline of its walls (SubmapWallOutline).
+        /// </summary>
+        public bool IsOnWalls { get { return _isOnWalls; } }
         public List<(GmshShellSpacingNode First, GmshShellSpacingNode Second)> Pairs { get { return _pairs; } }
         /// <summary>
         /// The nodes with a coordinate to aim at where their pairs leave them free, null without any.
@@ -79,6 +85,15 @@ namespace CaeMesh
             _wallSideVertexIds = sideVertexIds;
             _edgeIds = sideEdgeIds[0].Concat(sideEdgeIds[1]).ToArray();
         }
+        /// <summary>
+        /// The thin walls of a face that is meshed free, with their pairs.
+        /// </summary>
+        public GmshShellSpacingPatch(GmshThinWallFace face)
+        {
+            _wallId = face.SurfaceId;
+            _edgeIds = face.EdgeIds;
+            _pairs = face.Pairs;
+        }
 
 
         // Methods                                                                                                      
@@ -86,7 +101,8 @@ namespace CaeMesh
         {
             if (_submap != null)
             {
-                _pairs = _outerPairs = GmshShellSubmapSpacing.GetPairs(_submap, edges, false, out _);
+                _isOnWalls = !_leftWalls;
+                _pairs = _outerPairs = GmshShellSubmapSpacing.GetPairs(_submap, edges, false, ref _isOnWalls, out _);
                 return _pairs != null && _pairs.Count > 0;
             }
             if (_face != null)
@@ -132,11 +148,25 @@ namespace CaeMesh
         {
             if (_submap == null || !(_submap.Loops.Any(loop => loop.IsRound) ||
                                      _submap.Loops.Skip(1).Any(GmshSubmapMesher.IsSmoothLoop))) return false;
-            var pairs = GmshShellSubmapSpacing.GetPairs(_submap, edges, true, out var targets);
+            bool onWalls = _isOnWalls;
+            var pairs = GmshShellSubmapSpacing.GetPairs(_submap, edges, true, ref onWalls, out var targets);
             if (pairs == null || pairs.Count == 0) return false;
             _pairs = pairs;
             _targets = targets;
             return true;
+        }
+        /// <summary>
+        /// Pairs the nodes of a submapped face on its closed outline from now on, instead of on that of its walls. False
+        /// for a face that has no such pairs.
+        /// </summary>
+        public bool LeaveWalls(Dictionary<int, GmshShellSpacingEdge> edges)
+        {
+            _leftWalls = true;
+            bool onWalls = false;
+            _pairs = _outerPairs = GmshShellSubmapSpacing.GetPairs(_submap, edges, false, ref onWalls, out _);
+            _targets = null;
+            _isOnWalls = false;
+            return _pairs != null && _pairs.Count > 0;
         }
         /// <summary>
         /// Leaves the nodes of a submapped face without the targets of its round holes again.
@@ -147,6 +177,10 @@ namespace CaeMesh
             _pairs = _outerPairs;
             _targets = null;
         }
+        /// <summary>
+        /// Whether the patch pairs two sides, whose nodes lie across from each other where the pairs have no mismatch.
+        /// </summary>
+        public bool HasSides { get { return _first != null && _second != null; } }
         public bool HasMismatch(double tolerance)
         {
             return _pairs.Any(pair => Math.Abs(pair.First.Coordinate - pair.Second.Coordinate) >

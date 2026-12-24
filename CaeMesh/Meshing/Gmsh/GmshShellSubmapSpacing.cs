@@ -21,6 +21,9 @@ namespace CaeMesh
     /// laid on (those of the circle on the outer side of its ring, or its own without a ring) and a clearance of
     /// RoundHoleClearance of the distance between two of them. The lattice is then centred on the hole, and the
     /// lines beside the hole, which the evening places, pass it clear.
+    /// On a plane face with a rounded bend whose walls do not lie on the ideal outline (SubmapWallOutline) the nodes of
+    /// opposite walls are paired square across the profile, a node inside a fillet at an end of the lattice with none,
+    /// and the lines of a round hole are aimed at it only where no vertex holds one of them elsewhere (MaxHeldShift).
     /// The lines that end on a hole without corners that its grid is laid a ring thickness outside of
     /// (GmshSubmapMesher.GetRingLoops) aim at the nodes of that ring rather than at those of the hole.
     /// </summary>
@@ -30,11 +33,12 @@ namespace CaeMesh
         private static readonly int[] _directionI = { 1, 0, -1, 0 };
         private static readonly int[] _directionJ = { 0, 1, 0, -1 };
         private const double RoundHoleClearance = 0.5;
+        private const double MaxHeldShift = 0.25;
 
 
         // Methods                                                                                                     
         public static List<(GmshShellSpacingNode First, GmshShellSpacingNode Second)>
-            GetPairs(SubmapFace face, Dictionary<int, GmshShellSpacingEdge> edges, bool withRoundHoles,
+            GetPairs(SubmapFace face, Dictionary<int, GmshShellSpacingEdge> edges, bool withRoundHoles, ref bool onWalls,
                      out List<(GmshShellSpacingNode Node, double Target)> targets)
         {
             targets = new List<(GmshShellSpacingNode Node, double Target)>();
@@ -57,17 +61,31 @@ namespace CaeMesh
                 counts[l] = loop.GetLogicalEdgeCounts(edgeCounts);
             }
             double[] lengths = face.EdgeIds.Select(id => edges[id].Length).ToArray();
-            double[][] outer = SubmapFaceDetector.GetIdealOutline(directions[0], face.GetLogicalEdgeLengths(lengths));
-            if (outer == null) return null;
-            //
             var loopNodes = new (GmshShellSpacingEdge Edge, int Index, int Step)[loops.Length][];
             double[][][] outlines = new double[loops.Length][][];
-            outlines[0] = outer;
             for (int l = 0; l < loops.Length; l++)
             {
                 if (loops[l].IsRound) continue;
                 loopNodes[l] = ReadLoop(loops[l], edges, counts[l].Sum());
                 if (loopNodes[l] == null || counts[l].Any(count => count <= 0)) return null;
+            }
+            double[][] places = SubmapFaceDetector.GetIdealOutline(directions[0], face.GetLogicalEdgeLengths(lengths));
+            if (places == null) return null;
+            outlines[0] = places;
+            HashSet<GmshShellSpacingEdge> freeFillets = new HashSet<GmshShellSpacingEdge>();
+            double[][] walls = null;
+            double[][] wallPlaces = null;
+            onWalls = onWalls && face.TurnsBothWays && GmshQuadSurface.IsPlane(face.FaceId) &&
+                      SubmapWallOutline.TryGet(face, GetPolylines(face, edges, loopNodes[0]), out walls, out wallPlaces) &&
+                      !SubmapWallOutline.IsSame(walls, outlines[0]);
+            if (onWalls)
+            {
+                outlines[0] = walls;
+                places = wallPlaces;
+                for (int k = 0; k < face.EdgeIds.Length; k++)
+                {
+                    if (face.GetEdgeTurn(k) > 0) freeFillets.Add(edges[face.EdgeIds[k]]);
+                }
             }
             int[][] offsets = null;
             double[][][] ringUv = new double[loops.Length][][];
@@ -116,7 +134,7 @@ namespace CaeMesh
                 }
                 double[][][] shiftUv = new double[loops.Length][][];
                 if (withRoundHoles) GetRingShifts(face.FaceId, loops, loopNodes, shiftUv);
-                if (!MapHoleOutlines(uv, counts, outlines, ringUv, ringPoints, shiftUv, shifts)) return null;
+                if (!MapHoleOutlines(uv, counts, places, outlines, ringUv, ringPoints, shiftUv, shifts)) return null;
             }
             //
             var nodes = new List<(int I, int J, GmshShellSpacingNode X, GmshShellSpacingNode Y)>();
@@ -176,6 +194,9 @@ namespace CaeMesh
                 cornerJ[l] = null;
             }
             //
+            // On the outline of its walls a node inside a fillet at an end of the lattice has no place to face
+            Func<GmshShellSpacingNode, bool> isFree = node => freeFillets.Contains(node.Edge) && node.Index > 0 &&
+                                                              node.Index < node.Edge.NumOfNodes - 1;
             var pairs = new List<(GmshShellSpacingNode First, GmshShellSpacingNode Second)>();
             foreach (var row in nodes.GroupBy(node => node.J))
             {
@@ -183,7 +204,7 @@ namespace CaeMesh
                 for (int n = 1; n < ordered.Length; n++)
                 {
                     double middle = 0.5 * (ordered[n - 1].I + ordered[n].I);
-                    if (IsInterior(cornerI, cornerJ, middle, row.Key))
+                    if (IsInterior(cornerI, cornerJ, middle, row.Key) && !isFree(ordered[n - 1].Y) && !isFree(ordered[n].Y))
                         pairs.Add((ordered[n - 1].Y, ordered[n].Y));
                 }
             }
@@ -193,7 +214,7 @@ namespace CaeMesh
                 for (int n = 1; n < ordered.Length; n++)
                 {
                     double middle = 0.5 * (ordered[n - 1].J + ordered[n].J);
-                    if (IsInterior(cornerJ, cornerI, middle, column.Key))
+                    if (IsInterior(cornerJ, cornerI, middle, column.Key) && !isFree(ordered[n - 1].X) && !isFree(ordered[n].X))
                         pairs.Add((ordered[n - 1].X, ordered[n].X));
                 }
             }
@@ -218,12 +239,16 @@ namespace CaeMesh
                 int maxI = round.Max(node => node.I);
                 int minJ = round.Min(node => node.J);
                 int maxJ = round.Max(node => node.J);
+                var lines = new List<(GmshShellSpacingNode Node, double Target)>();
                 for (int i = minI; i <= maxI; i++)
-                    AddTargets(targets, nodes.Where(node => node.I == i).Select(node => (node.J, node.X)), minJ, maxJ,
+                    AddTargets(lines, nodes.Where(node => node.I == i).Select(node => (node.J, node.X)), minJ, maxJ,
                                x + half * (2.0 * (i - minI + 1) / (maxI - minI + 2) - 1));
+                if (!onWalls || !IsHeldElsewhere(lines, 2 * half / (maxI - minI + 2))) targets.AddRange(lines);
+                lines.Clear();
                 for (int j = minJ; j <= maxJ; j++)
-                    AddTargets(targets, nodes.Where(node => node.J == j).Select(node => (node.I, node.Y)), minI, maxI,
+                    AddTargets(lines, nodes.Where(node => node.J == j).Select(node => (node.I, node.Y)), minI, maxI,
                                y + half * (2.0 * (j - minJ + 1) / (maxJ - minJ + 2) - 1));
+                if (!onWalls || !IsHeldElsewhere(lines, 2 * half / (maxJ - minJ + 2))) targets.AddRange(lines);
             }
             return pairs;
         }
@@ -240,6 +265,15 @@ namespace CaeMesh
             int last = Array.FindIndex(ordered, node => node.Along >= to);
             if (first < 0 || last < 0) return;
             for (int n = first; n <= last; n++) targets.Add((ordered[n].Node, target));
+        }
+        /// <summary>
+        /// Whether a vertex holds one of the lines aimed at a round hole further from its place than MaxHeldShift of the
+        /// step between two lines: the lines beside it would then crowd on one side of it.
+        /// </summary>
+        private static bool IsHeldElsewhere(List<(GmshShellSpacingNode Node, double Target)> lines, double step)
+        {
+            return lines.Any(line => (line.Node.Index == 0 || line.Node.Index == line.Node.Edge.NumOfNodes - 1) &&
+                                     Math.Abs(line.Node.Coordinate - line.Target) > MaxHeldShift * step);
         }
         private static (GmshShellSpacingEdge Edge, int Index, int Step)[]
             ReadLoop(SubmapFace loop, Dictionary<int, GmshShellSpacingEdge> edges, int count)
@@ -258,6 +292,20 @@ namespace CaeMesh
                     nodes[node++] = (edge, reversed ? last - k : k, reversed ? -1 : 1);
             }
             return nodes;
+        }
+        private static List<double[]>[] GetPolylines(SubmapFace face, Dictionary<int, GmshShellSpacingEdge> edges,
+                                                     (GmshShellSpacingEdge Edge, int Index, int Step)[] nodes)
+        {
+            List<double[]>[] polylines = new List<double[]>[face.EdgeIds.Length];
+            for (int k = 0, start = 0; k < polylines.Length; k++)
+            {
+                int count = edges[face.EdgeIds[k]].NumOfNodes - 1;
+                polylines[k] = nodes.Skip(start).Take(count).Select(node => node.Edge.GetPoint(node.Index)).ToList();
+                var last = nodes[start + count - 1];
+                polylines[k].Add(last.Edge.GetPoint(last.Index + last.Step));
+                start += count;
+            }
+            return polylines;
         }
         private static double[][][] GetSides((GmshShellSpacingEdge Edge, int Index, int Step)[] nodes, int[] counts)
         {
@@ -312,10 +360,10 @@ namespace CaeMesh
                     shiftUv[l][n] = new double[] { offsetUv[0][n][0] - uv[l][n][0], offsetUv[0][n][1] - uv[l][n][1] };
             }
         }
-        private static bool MapHoleOutlines(double[][][] uv, int[][] counts, double[][][] outlines, double[][][] ringUv,
-                                            double[][][] ringPoints, double[][][] shiftUv, double[][][] shifts)
+        private static bool MapHoleOutlines(double[][][] uv, int[][] counts, double[][] outer, double[][][] outlines,
+                                            double[][][] ringUv, double[][][] ringPoints, double[][][] shiftUv,
+                                            double[][][] shifts)
         {
-            double[][] outer = outlines[0];
             int count = outer.Length;
             double u0 = 0;
             double v0 = 0;

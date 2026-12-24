@@ -20,7 +20,14 @@ namespace CaeMesh
         // Variables                                                                                                    
         private const double MinLayoutCorner = 0.5;
         private const double LayoutCornerShare = 0.9;
+        private const double PartialCornerShare = 0.85;
         internal const double MaxLayoutRatio = 5;
+        private const double MaxLongElementRatio = 8;
+        private const double LongElementShare = 0.02;
+        private const double MaxMeanCornerLoss = 0.01;
+        // A layout that leaves hardly any irregular node on the edges is worth a lower mean corner
+        private const double MaxCleanedMeanCornerLoss = 0.025;
+        private const double CleanedEdgeShare = 0.1;
         private const int MaxNumOfGridViolations = 20;
         // Two rows turn a node of an arc in a wrong number of elements into this many irregular ones inside
         private const int IrregularNodesPerBrokenNode = 3;
@@ -28,21 +35,66 @@ namespace CaeMesh
 
         // Methods                                                                                                      
         /// <summary>
-        /// Whether the elements are a better mesh of the face than the one it has: fewer irregular nodes inside, no more
-        /// of them in the first row, no more boundary nodes in another number of elements than their angle asks for, no
-        /// more triangles and a worst corner that is not much lower.
+        /// Whether the elements, their weak ones raised, are a better mesh of the plane face than the one it has, raised as
+        /// well: fewer irregular nodes inside, no more of them in the first row, no more boundary nodes in another number of
+        /// elements than their angle asks for, no more triangles, no more elements with a corner below MinLayoutCorner, a
+        /// worst corner that is not much lower and a mean one that is hardly lower. The nodes the elements take off the edges
+        /// and the first row may stay inside, and the mean corner may be lower where hardly any is left on the edges.
         /// </summary>
         internal static bool IsBetterLayout(int surfaceId, double[][] uv, int[][] elements)
         {
+            return TryGetLayout(surfaceId, out var before) && IsBetterLayout(surfaceId, before, uv, elements);
+        }
+        /// <summary>
+        /// Whether the mesh of the plane face is better than the one it had (IsBetterLayout).
+        /// </summary>
+        internal static bool HasBetterLayout(int surfaceId, (double[][] Uv, int[][] Elements) before)
+        {
+            return TryGetLayout(surfaceId, out var layout) && IsBetterLayout(surfaceId, before, layout.Uv, layout.Elements);
+        }
+        /// <summary>
+        /// The mesh of the plane face in its plane, its weak elements raised.
+        /// </summary>
+        internal static bool TryGetLayout(int surfaceId, out (double[][] Uv, int[][] Elements) layout)
+        {
+            layout = default;
             if (!TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace face, out _)) return false;
+            RaiseInPlane(face.Uv, face.Elements, face.NumOfFixedNodes, GetOrientation(face));
+            layout = (face.Uv, face.Elements);
+            return true;
+        }
+        /// <summary>
+        /// The number of the irregular nodes a mesh of the face has on its edges and in its first row.
+        /// </summary>
+        internal static int GetIrregularEdgeCount((double[][] Uv, int[][] Elements) layout)
+        {
+            GetLayoutCounts(layout.Uv, layout.Elements, out int broken, out int firstRow, out _, out _);
+            return broken + firstRow;
+        }
+        private static bool IsBetterLayout(int surfaceId, (double[][] Uv, int[][] Elements) face, double[][] uv, int[][] elements)
+        {
             GetLayoutCounts(face.Uv, face.Elements, out int brokenBefore, out int firstRowBefore, out int irregularBefore,
                             out double cornerBefore);
-            double ratioBefore = Math.Max(MaxLayoutRatio, face.Elements.Max(element => GmshPatchRegions.EdgeRatio(face.Uv, element)));
+            double[] ratiosBefore = face.Elements.Select(element => GmshPatchRegions.EdgeRatio(face.Uv, element)).ToArray();
             GetLayoutCounts(uv, elements, out int broken, out int firstRow, out int irregular, out double corner);
-            if (elements.Any(element => GmshPatchRegions.EdgeRatio(uv, element) > ratioBefore)) return false;
-            return irregular < irregularBefore && firstRow <= firstRowBefore && broken <= brokenBefore &&
+            // A few elements where a narrow neck opens may be longer than those of the free mesh
+            double[] ratios = elements.Select(element => GmshPatchRegions.EdgeRatio(uv, element)).ToArray();
+            if (ratios.Max() > Math.Max(MaxLongElementRatio, 1.05 * ratiosBefore.Max()) ||
+                ratios.Count(ratio => ratio > MaxLayoutRatio) > Math.Max(LongElementShare * elements.Length,
+                                                                         ratiosBefore.Count(ratio => ratio > MaxLayoutRatio)))
+                return false;
+            double[] cornersBefore = GetElementCorners(face.Uv, face.Elements);
+            double[] corners = GetElementCorners(uv, elements);
+            double maxLoss = broken < brokenBefore && broken <= CleanedEdgeShare * brokenBefore ? MaxCleanedMeanCornerLoss
+                                                                                                : MaxMeanCornerLoss;
+            if (corners.Count(value => value < MinLayoutCorner) > cornersBefore.Count(value => value < MinLayoutCorner) ||
+                corners.Average() < cornersBefore.Average() - maxLoss) return false;
+            // The irregular nodes a layout takes off the edges of the face may stay inside it
+            int numOfMoved = brokenBefore - broken + firstRowBefore - firstRow;
+            return broken <= brokenBefore && firstRow <= firstRowBefore &&
+                   irregular < irregularBefore + numOfMoved &&
                    elements.Count(element => element.Length == 3) <= face.Elements.Count(element => element.Length == 3) &&
-                   corner >= GetLayoutFloor(cornerBefore);
+                   corner >= GetPartialLayoutFloor(cornerBefore);
         }
         /// <summary>
         /// Whether some nodes at the edges of a structured face break the rule, and so few that rows may set them right:
@@ -89,9 +141,29 @@ namespace CaeMesh
                    face.Elements.Count(element => element.Length == 3) <= before.Elements.Count(element => element.Length == 3) &&
                    corner >= GetLayoutFloor(cornerBefore);
         }
-        private static double GetLayoutFloor(double corner)
+        /// <summary>
+        /// The lowest worst corner a partial layout of the face may have beside its mesh, the given one or the one it has.
+        /// </summary>
+        internal static double GetLayoutFloor(int surfaceId, (double[][] Uv, int[][] Elements)? finished)
         {
-            return Math.Min(corner, Math.Max(MinLayoutCorner, LayoutCornerShare * corner)) - 1E-8;
+            if (finished == null)
+            {
+                if (!TryGetLayout(surfaceId, out var layout)) return 1;
+                finished = layout;
+            }
+            GetLayoutCounts(finished.Value.Uv, finished.Value.Elements, out _, out _, out _, out double corner);
+            return GetPartialLayoutFloor(corner);
+        }
+        /// <summary>
+        /// The lowest worst corner a partial layout may have where the mesh without it has the given one.
+        /// </summary>
+        internal static double GetPartialLayoutFloor(double corner)
+        {
+            return GetLayoutFloor(corner, PartialCornerShare);
+        }
+        private static double GetLayoutFloor(double corner, double share = LayoutCornerShare)
+        {
+            return Math.Min(corner, Math.Max(MinLayoutCorner, share * corner)) - 1E-8;
         }
         /// <summary>
         /// Turns edges of the elements of a mesh of the plane face, counterclockwise in uv, so that the irregular nodes
@@ -165,6 +237,20 @@ namespace CaeMesh
                 }
             }
             rim = new HashSet<int>(uses.Where(use => use.Value == 1).SelectMany(use => new[] { use.Key.Item1, use.Key.Item2 }));
+        }
+        /// <summary>
+        /// The worst corner of every element, the scaled Jacobian of its quads.
+        /// </summary>
+        private static double[] GetElementCorners(double[][] uv, int[][] elements)
+        {
+            double orientation = elements.Sum(element => GetSignedArea(uv, element)) < 0 ? -1 : 1;
+            return elements.Select(element => Enumerable.Range(0, element.Length).Min(k =>
+            {
+                int n = element.Length;
+                double[] u = PatchPiece.GetDirection(uv[element[k]], uv[element[(k + 1) % n]]);
+                double[] v = PatchPiece.GetDirection(uv[element[k]], uv[element[(k + n - 1) % n]]);
+                return orientation * (u[0] * v[1] - u[1] * v[0]);
+            })).ToArray();
         }
         private static double GetSignedArea(double[][] uv, int[] element)
         {

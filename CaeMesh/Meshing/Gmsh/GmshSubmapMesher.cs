@@ -556,9 +556,10 @@ namespace CaeMesh
                     minScaledJacobian = quality;
                 }
             }
-            // A perforated plate cannot use the lens mapping of a rounded end. Try an inset patch on its
-            // convex arcs even when the nearly flat corner just clears the acceptance threshold.
-            double cornerLimit = face.HasHoles ? RaisedCornerQuality : SubmapFaceDetector.MinScaledJacobian;
+            // A perforated plate or a profile with a rounded bend cannot use the lens mapping of a rounded end. Try an
+            // inset patch on its convex arcs even when the nearly flat corner just clears the acceptance threshold.
+            double cornerLimit = face.HasHoles || face.TurnsBothWays ? RaisedCornerQuality :
+                                                                       SubmapFaceDetector.MinScaledJacobian;
             // The logical midpoint of a chamfer is exactly flat. Permit the same block repair
             // there. SmoothRefinedRegion rejects the replacement if any folded quad remains.
             bool refined = !curved && minScaledJacobian < cornerLimit &&

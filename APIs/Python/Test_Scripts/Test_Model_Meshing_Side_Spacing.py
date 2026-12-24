@@ -342,7 +342,8 @@ for recombine in ("Simple", "QuadDominant"):
 pins = ((0, 30, 4), (0, 170, 4), (40, 170, 4), (40, 30, 4))
 grid, rows, lean, worst, output = case("wide QuadDominant", 1350, recombine="QuadDominant", edge_pins=pins)
 check(any("is meshed free" in line and "lean its grid" in line for line in output), "the wide free mesh was not kept")
-check(grid.node_counts == {4} and len(grid.elements) == 59 and abs(worst - 0.518765) < EPS,
+# 0.518765 before the weak elements of the finished mesh were raised
+check(grid.node_counts == {4} and len(grid.elements) == 59 and abs(worst - 0.581461) < EPS,
       "the wide plate did not retain the expected free quads")
 check(worst > math.cos(math.radians(lean)) and lean > 60, "the wide plate has a worse corner than its grid")
 
@@ -602,7 +603,7 @@ def check_free_face_guard():
           "the face beside the chain changed its quads or quality")
     check(grid.fingerprint(free) == "d046c9e9c7e7e97f548a3fe35072ab945b05c6e1959aaf6b1cfdf1fc573fb664",
           "the face beside the chain changed from its baseline mesh")
-    check(len(submap) == 455 and abs(grid.worst_corner(submap) - 0.645252) < EPS,
+    check(len(submap) == 455 and abs(grid.worst_corner(submap) - 0.645259) < EPS,
           "the chain beside the face changed its grid")
 
 

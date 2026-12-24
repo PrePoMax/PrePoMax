@@ -142,6 +142,24 @@ namespace CaeMesh
         public static bool SmoothOnTangents(int surfaceId, double[][] xyz, double[][] uv, int[][] elements,
                                             int[] freeNodes, int maxNumOfSweeps, double target)
         {
+            return MoveOnTangents(surfaceId, xyz, uv, elements, freeNodes, (points, normals, cells, free, orientation) =>
+                QuadSmoothing.SmoothRegionInSpace(points, normals, cells, free, orientation, maxNumOfSweeps, target,
+                                                  new GmshTangentSurface()));
+        }
+        /// <summary>
+        /// Raises the weak elements of a region of the face as SmoothOnTangents smooths one, by QuadCornerRaiser, with the
+        /// places of the mirror images of the free nodes among them for each plane.
+        /// </summary>
+        public static bool RaiseOnTangents(int surfaceId, double[][] xyz, double[][] uv, int[][] elements,
+                                           int[] freeNodes, bool keepSides, double longestSide, GmshMirrorPlane[] planes,
+                                           int[][] images)
+        {
+            return MoveOnTangents(surfaceId, xyz, uv, elements, freeNodes, (points, normals, cells, free, orientation) =>
+                QuadCornerRaiser.Raise(points, normals, cells, free, orientation, keepSides, longestSide, planes, images));
+        }
+        private static bool MoveOnTangents(int surfaceId, double[][] xyz, double[][] uv, int[][] elements, int[] freeNodes,
+                                           Action<double[][], double[][], int[][], int[], double> move)
+        {
             if (freeNodes.Length == 0 || elements.Length == 0) return false;
             // The nodes of the elements alone, numbered anew
             int[] nodes = elements.SelectMany(element => element).Distinct().ToArray();
@@ -157,8 +175,7 @@ namespace CaeMesh
             double[][] normals = GetUnitNormals(surfaceId, localXyz, localUv, localElements, null, out orientation);
             double before = QuadSmoothing.GetSpaceMinScaledJacobian(localXyz, normals, localElements, orientation);
             double[][] originalXyz = localXyz.Select(point => (double[])point.Clone()).ToArray();
-            QuadSmoothing.SmoothRegionInSpace(localXyz, normals, localElements, localFree, orientation, maxNumOfSweeps,
-                                              target, new GmshTangentSurface());
+            move(localXyz, normals, localElements, localFree, orientation);
             List<int> moved = localFree.Where(k => !localXyz[k].SequenceEqual(originalXyz[k])).ToList();
             if (moved.Count == 0) return false;
             List<int> unplaced = PlaceByParameters(surfaceId, localXyz, localUv, normals, moved, originalXyz);

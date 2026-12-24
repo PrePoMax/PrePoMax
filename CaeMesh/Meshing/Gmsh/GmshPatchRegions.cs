@@ -23,6 +23,7 @@ namespace CaeMesh
     {
         // Variables                                                                                                                
         private const int NumOfCurveParts = 48;
+        private const double MaxPinchedRatio = 10;
         private int _parent;
         private int[] _boundary;
         private List<int> _surfaces = new List<int>();
@@ -48,6 +49,8 @@ namespace CaeMesh
         public HashSet<int> IslandSurfaces { get; private set; } = new HashSet<int>();
         public bool HasPerforatedCut { get; private set; }
         public bool IsPartial { get; private set; }
+        /// <summary>The finished mesh of the face to judge the joined one by, where it is judged by the caller.</summary>
+        public (double[][] Uv, int[][] Elements)? Finished { get; set; }
         public bool HasProjectedPads { get { return _padBores.Count > 0; } }
         public bool HasProjectedCuts { get { return _cutPoints.Count > 0; } }
         public IEnumerable<int> Surfaces { get { return _surfaces; } }
@@ -55,7 +58,7 @@ namespace CaeMesh
 
         // Static methods                                                                                                           
         public static GmshPatchRegions Create(int parent, IEnumerable<SubmapFace> regions, List<SubmapFace> submapped,
-                                              Func<int, bool> canSplit)
+                                              Func<int, bool> canSplit, GmshMirrorSplits mirrorSplits = null)
         {
             SubmapFace[] children = regions.ToArray();
             Dictionary<int, double[]> stations = new Dictionary<int, double[]>();
@@ -63,6 +66,7 @@ namespace CaeMesh
                 stations[station.Key] = station.Value;
             Gmsh.Model.GetBoundary(new[] { Tuple.Create(2, parent) }, out Tuple<int, int>[] boundary, false, false, false);
             int[] edges = boundary.Select(tag => tag.Item2).OrderBy(id => id).ToArray();
+            if (mirrorSplits != null) SnapToMirrorSplits(children, stations, mirrorSplits);
             if (!GetSplits(parent, children, canSplit, stations, out var splits)) return null;
             IEnumerable<int> expected = edges.Concat(splits.Select(split => split.Edge)).OrderBy(id => id);
             if (!expected.SequenceEqual(children.SelectMany(r => r.AllEdgeIds).Where(id => id != PatchNeckPartition.Cut)
@@ -215,7 +219,8 @@ namespace CaeMesh
                                               hole.EdgeTurns, null, hole.IsRound, hole.HasUnequalRoundEdges);
                 }
                 SubmapFace child = new SubmapFace(surface, vertices, outer, region.EdgeDirections,
-                                                  region.VertexAnglesDeg, region.EdgeTurns, holes);
+                                                  region.VertexAnglesDeg, region.EdgeTurns, holes)
+                { WithoutArcStrips = region.WithoutArcStrips };
                 group._children.Add(child);
                 if (region.EdgeDirections == null) continue;
                 if (inner.Length == 1 && inner[0].IsRound && outer.Length == 4 && outer.Count(group._windowCuts.Contains) == 2)
@@ -333,7 +338,9 @@ namespace CaeMesh
                 var rim = entry.Value.Where(use => use.Edge != PatchNeckPartition.Cut).ToArray();
                 double[] station = null;
                 bool given = stations.TryGetValue(entry.Key, out station);
-                if (cuts.Length != 2 || cuts[0].Other < 0 && !given || cuts[0].Other != cuts[1].Other || rim.Length != 2 ||
+                // Several cuts may end at a given station, each of them a side of two regions
+                if (cuts.Length == 0 || cuts.GroupBy(use => use.Other).Any(cut => cut.Count() != 2) ||
+                    !given && (cuts.Length != 2 || cuts[0].Other < 0) || rim.Length != 2 ||
                     rim[0].Edge != rim[1].Edge || rim[0].Other == rim[1].Other) return false;
                 int edge = rim[0].Edge;
                 if (!canSplit(edge)) return false;
@@ -913,7 +920,9 @@ namespace CaeMesh
         }
         // Angle smoothing can leave one edge pinched at a junction. Only move interior
         // nodes of stretched quads, checking every incident cell before accepting a move.
-        private void RelaxJunctions(double[][] uv, int[][] cells, int fixedCount, double floor, double limit)
+        // Only a node pinched onto another one may lower the worst corner, to pinchedFloor.
+        private void RelaxJunctions(double[][] uv, int[][] cells, int fixedCount, double floor, double limit,
+                                    double pinchedFloor = 1)
         {
             int[][] affected = cells.Where(cell => EdgeRatio(uv, cell) > limit).ToArray();
             var incident = new Dictionary<int, List<int[]>>();
@@ -923,6 +932,10 @@ namespace CaeMesh
             foreach (int[] cell in cells)
                 foreach (int n in cell)
                     if (incident.TryGetValue(n, out var star)) star.Add(cell);
+            // A node smoothed nearly onto another one is freed neither by steps of the side between them nor without a lower
+            // corner
+            HashSet<int> pinched = new HashSet<int>(incident.Where(pair => IsPartial &&
+                pair.Value.Max(cell => EdgeRatio(uv, cell)) > MaxPinchedRatio).Select(pair => pair.Key));
             for (int pass = 0; pass < 12; pass++)
             {
                 bool changed = false;
@@ -934,22 +947,27 @@ namespace CaeMesh
                     if (worst <= 0.8 * limit) continue;
                     double[] p = uv[n];
                     double step = double.MaxValue;
+                    double longest = 0;
                     foreach (int[] cell in star)
                     {
                         int next = cell[(Array.IndexOf(cell, n) + 1) % cell.Length];
                         step = Math.Min(step, 0.25 * PatchPiece.GetDistance(p, uv[next]));
+                        longest = Math.Max(longest, 0.25 * PatchPiece.GetDistance(p, uv[next]));
                     }
+                    bool isPinched = pinched.Contains(n);
+                    if (isPinched) step = longest;
+                    double least = isPinched ? Math.Min(floor, pinchedFloor) : floor;
                     int[][] local = star.ToArray();
                     double[] best = p;
                     // Near an acute corner only a small fraction of an edge may be available.
-                    int directions = _sharedEdges.Count > 0 ? 80 : 16;
+                    int directions = _sharedEdges.Count > 0 || isPinched ? 80 : 16;
                     for (int k = 0; k < directions; k++)
                     {
                         if (k > 0 && k % 16 == 0) step *= 0.4;
                         double angle = (k % 16) * Math.PI / 8;
                         uv[n] = new[] { p[0] + step * Math.Cos(angle), p[1] + step * Math.Sin(angle) };
                         double score = star.Max(cell => EdgeRatio(uv, cell));
-                        if (score < worst && QuadSmoothing.GetMinScaledJacobian(uv, local, 1) >= floor - 1E-10)
+                        if (score < worst && QuadSmoothing.GetMinScaledJacobian(uv, local, 1) >= least - 1E-10)
                         {
                             changed = true;
                             worst = score;
@@ -1042,6 +1060,7 @@ namespace CaeMesh
             // Sweep may compact node indices. Check the original children while their indices are valid.
             double mappedMinimum = QuadSmoothing.GetMinScaledJacobian(uv, mappedCells.ToArray(), 1);
             int[][] joined = cells.ToArray();
+            if (IsPartial) JoinTriangles(ref uv, ref joined, boundary.Count);
             // The fillet sweep follows opposite edges of quads. A free child can retain triangles in
             // quad-dominant mode. Smooth the mixed mesh directly and keep the same acceptance floor.
             if (joined.All(cell => cell.Length == 4) && !Sweep(ref uv, ref joined, boundary.Count)) return false;
@@ -1065,14 +1084,18 @@ namespace CaeMesh
             {
                 GmshBoundaryRows.PushIrregularNodesInward(_parent, uv, joined, boundary.Count);
                 RelaxJunctions(uv, joined, boundary.Count, Math.Min(0.60, QuadSmoothing.GetMinScaledJacobian(uv, joined, 1)),
-                               GmshBoundaryRows.MaxLayoutRatio);
-                if (!GmshBoundaryRows.IsBetterLayout(_parent, uv, joined)) return false;
+                               GmshBoundaryRows.MaxLayoutRatio, GmshBoundaryRows.GetLayoutFloor(_parent, Finished));
+                GmshBoundaryRows.RaiseInPlane(uv, joined, boundary.Count, 1);
+                if (Finished == null && !GmshBoundaryRows.IsBetterLayout(_parent, uv, joined)) return false;
             }
             else if (!(quality >= 0.60))
             {
+                GmshBoundaryRows.RaiseInPlane(uv, joined, boundary.Count, 1);
+                quality = QuadSmoothing.GetMinScaledJacobian(uv, joined, 1);
                 if (_cutPoints.Count == 0 || !(quality >= 0.30) || joined.Any(cell => cell.Length != 4) ||
                     !(mappedMinimum >= 0.60) ||
-                    !GmshBoundaryRows.ImprovesFreeFace(_parent, quality, uv, joined, _sharedEdges.Count > 0)) return false;
+                    !GmshBoundaryRows.ImprovesFreeFace(_parent, quality, uv, joined, _sharedEdges.Count > 0, true))
+                    return false;
             }
             double[][] inner = uv.Skip(boundary.Count).ToArray();
             Gmsh.Model.GetValue(2, _parent, inner.SelectMany(point => point).ToArray(), out double[] coordinates);
@@ -1161,18 +1184,18 @@ namespace CaeMesh
                 {
                     // Match the temporary chain to the original nodes before measuring the joined
                     // elements. A neighbouring face already uses those tags and coordinates.
-                    Gmsh.Model.Mesh.GetNodes(out IntPtr[] original, out double[] coords, 1, entry.Key, true, false);
-                    if (original.Length != nodes.Length) return false;
-                    Gmsh.Model.GetParametrization(1, entry.Key, coords, out double[] source);
-                    if (source.Length != nodes.Length || source.Any(t => double.IsNaN(t) || double.IsInfinity(t))) return false;
+                    Gmsh.Model.Mesh.GetNodes(out IntPtr[] original, out double[] coords, 1, entry.Key, false, false);
+                    if (original.Length != nodes.Length - 2) return false;
+                    double[] source = new double[0];
+                    if (original.Length > 0) Gmsh.Model.GetParametrization(1, entry.Key, coords, out source);
+                    if (source.Length != original.Length || source.Any(t => double.IsNaN(t) || double.IsInfinity(t)))
+                        return false;
                     int[] order = Enumerable.Range(0, original.Length).ToArray();
                     Array.Sort(source, order);
-                    if (original[order[0]] != boundary[nodes[0]] || original[order.Last()] != boundary[nodes.Last()])
-                        return false;
                     for (int k = 1; k < nodes.Length - 1; k++)
                     {
-                        if (source[k] <= source[k - 1] || source[k] >= source[k + 1]) return false;
-                        int j = order[k];
+                        if (k > 1 && source[k - 1] <= source[k - 2]) return false;
+                        int j = order[k - 1];
                         boundary[nodes[k]] = original[j];
                         xyz[nodes[k]] = new[] { coords[3 * j], coords[3 * j + 1], coords[3 * j + 2] };
                     }

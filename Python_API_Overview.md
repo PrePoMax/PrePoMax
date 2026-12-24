@@ -1107,7 +1107,11 @@ from `transfinite_min_angle_deg` to 180 degrees minus it, a corner from 180 degr
 it, and a side between, the ends outnumbering the corners by four and at least one corner, such as L, T,
 U, plus and staircase shaped faces. A face this rule leaves out is classified again by the turns of its vertices and of
 its edges, so that a fillet, which turns a corner in its middle, and a chamfer, whose two vertices each turn by half a
-corner, are taken as well: a filleted or chamfered L or U, a rectangle with rounded corners, a five-sided house. A
+corner, are taken as well: a filleted or chamfered L or U, a rectangle with rounded corners, a five-sided house.
+A profile with a rounded bend, such as an L with a fillet on both sides of its bend, could also be laid as a straight
+strip, whose shorter wall then carries as many elements as the longer one: its grid turns at both fillets instead when
+the corners of its elements are better in the mean by 0.02 that way and the fillet inside the bend is at most 1.5 times as
+long as the profile is thick there; a strip bent about one centre, and a thin one, stays a strip. A
 fillet carries an even number of elements, as its two halves are two sides of the grid; a half circle, the end of a
 slot or of a slot-shaped plate, turns twice and carries a multiple of four, its quarters, half and quarter being three
 sides. A face may have holes with corners - a rectangular tube or box section, a plate with rectangular,
@@ -1183,15 +1187,46 @@ keep, is laid as one transition strip instead: two opposite sides held at counts
 other two its rows (four at least), and one transition of three elements to one per two elements of difference,
 spread evenly. When one held side has corners inside it, as a crown of several edges, two collar rows run along it
 and turn at each corner with one corner quad, so the corner keeps one element and each row loses one element on
-either side of it; the transitions then run forward or in reverse from the second collar line. A sweep source is
+either side of it; the transitions then run forward or in reverse from the second collar line. A shell face too thin
+for the rows of such a strip, as the chamfer of a hexagonal nut, is laid as one plain grid between its four corners: its opposite
+sides carry equal numbers of elements, divided over the edges of a side by their lengths, so that the nodes of the two
+sides face each other. A sweep source is
 judged by the same candidates in the same order - a face submapped with turns found by search, then one split into
 patches, plane or curved, or laid as its transition strip - and by the same acceptance, so that a source and the same
 face meshed as a shell on the same edge counts get the same mesh. Its cuts and the parts of its edges are counted in
 the interval assignment of the sweep, where the curved sources and the searched ones join once the others are settled,
 every wall and level kept: their edges keep three quarters of their counts, an edge two of them share keeps its count,
 and a strip keeps the counts of its two held sides. A recombined source that no other block meshes is then brought to
-the boundary rule as a shell face is under the default `Irregular` rows. A
-face of
+the boundary rule as a shell face is under the default `Irregular` rows.
+The plain grid of a thin strip and what the paragraphs on refused cuts and on thin walls below tell are for shell parts
+only; a sweep source takes no part in them.
+
+A plane face that keeps gmsh's own mesh may be cut into regions too, some laid as lattices and the others meshed freely
+beside them. The layout is kept when it has fewer irregular nodes than the free mesh of the face after its weak elements
+were raised, no more of them beside the edges, no more triangles and folds, no more quads with a corner below 0.5, a mean
+corner lower by 0.01 at most, or by 0.025 where hardly an irregular node is left on the edges, and no more long elements
+but a few where a narrow neck opens. A lattice whose
+numbers of elements do not suit it is given up alone and its region meshed freely, before the whole layout is; the
+layout must then leave the numbers of elements of all edges beyond the face as they were.
+
+The plane sources of a sweep are cut in the same way, for a sweep whose sources are recombined with `QuadDominant` and
+whose submapping is on. The sweep is first meshed as it is. Where ten nodes or more on the edges of a source and in its
+first row are irregular, it is meshed once more with the numbers of elements the cuts ask for ("Submapping: meshing with the
+cuts of the sweep sources to compare."), which takes about as long again. The second mesh is kept when a cut source is
+better by the rule above and the finished solids are no worse: no more hexahedra and wedges with a corner below 0.3 or
+0.5, hardly more below 0.7, and about the same worst and mean corner. Otherwise the first mesh stays as it was
+("Submapping: the mesh without the cuts is kept.").
+
+The numbers of elements the edges got for patches or regions that are then refused may leave a poor free mesh. When the
+faces of a shell part whose cuts were refused hold half of its elements or more, the part is meshed once more without
+these cuts and the better of the two meshes is kept ("Submapping: meshing without the refused cuts to compare.").
+
+A plane face that is a profile of thin walls, in the mean at most half as thick as the elements along its edges are long,
+keeps the numbers of elements of the lengths of its edges when it is meshed free, where a recombined face otherwise gets
+an even number on every edge: a square end of a wall keeps one element, and only one edge changes its number by one where
+the sum would be odd.
+
+A face of
 `shell_gmsh` closed along exactly one seam
 between exactly two closed rims - a full cylinder, a cone frustum, a pipe bend, a surface of revolution or extrusion of
 a closed profile, also cut obliquely or with its rims split into several edges - is meshed as a tube, a ring that does
@@ -1297,7 +1332,14 @@ an element of the ring, wherever the matching leaves them free. The lattice is t
 face whose nodes matched already; the lines beside the hole are evened out with the rest of their edge.
 The mapper places the holes from the meshed boundary, breaking near-ties in offset distance by lattice i then j.
 The outer logical outline uses edge lengths scaled to close the outline. An affine fit maps the hole corners into
-that frame. Aligned planar shell submaps without a round loop or lens fallback place interior nodes at crossings
+that frame. On a plane face with a rounded bend, every side of whose grid runs for at least half of its length along one
+straight wall, square to the others, the outline is that of the walls themselves where the two differ, as with a fillet or
+a slanted piece at the end of a profile. The nodes of opposite walls then face each other square across the profile, between
+its holes as well, as if the face were cut there into patches. The nodes inside a fillet at an outer corner hold none
+across from them, and the lattice lines of a round hole are not moved to it when a vertex holds one of them more than a
+quarter of their distance away. The closed outline is used again when the nodes on the walls would leave a grid with a
+worse corner, by more than 0.02, or with a ratio of its largest element to its smallest more than 1.5 times what it was.
+Aligned planar shell submaps without a round loop or lens fallback place interior nodes at crossings
 of perpendicular lattice lines; a line that a hole or a reentrant corner cuts may lie differently in each piece.
 Any other planar submap without a lens fallback places its inner nodes where its lattice lines cross, each the
 straight line between the two boundary nodes it ends on, when no quad corner of that grid has a scaled Jacobian
@@ -1415,6 +1457,27 @@ meshed with quads only, and a face with an edge inside it that is closed along a
 meshed them.
 A face gmsh meshed with quads only has its valences evened out and its nodes smoothed in the same way, which is kept
 only when it leaves no more irregular inner nodes, no fold and no worse corner.
+Before the faces are meshed, the nodes on the two sides of a thin wall of a plane free face - between a hole and the edge
+of a plate, along the web of a profile, wherever one element spans it - are moved along their edges to face each other,
+since no smoothing of the inner nodes helps an element that has none. The numbers of elements stay. The face is meshed on
+trial with its nodes as they are, on the nearest pairs and on the pairs the trial mesh joined across the walls, and keeps
+its nodes unless another trial is clearly better. Only a wall that leans by more than 0.35 of its thickness starts this,
+and an edge beside a structured face keeps its nodes.
+When all faces are laid, the inner nodes around every weak element are moved once more on their surface to raise it: an
+element with a corner of a scaled Jacobian below 0.7, that value lowered in proportion on a free face where its longest
+side is more than three times its shortest one. On a structured face only the corners count, and no element is stretched
+beyond that ratio or its own. No side grows longer than the longest one of the face was. No corner is lowered below
+0.7 or below the worst one around its node, and the nodes on the edges stay, as do those of the rows a `boundary_layer`
+of `All` or `Holes` lays.
+On a part with mirror planes both steps move a node and its mirror image alike.
+A plane structured face - 4-sided, submapped, lens, ring or patches - whose finished grid is sheared throughout, its worst
+corners below 0.8 in the mean, as on a ring open at one side, is meshed free as well, and the free mesh is kept where it
+is much the better one: what its elements lack to a good one, squared and summed, is below 0.6 of that of the grid, and
+its worst corner is no lower or at least 0.6. The output says so ("... is meshed free - its grid is sheared, the worst
+corners of its quads having a mean scaled Jacobian of 0.58, and the free mesh is better"). A face set as transfinite
+and one of three, five or six sides keep their grid. The free and structured sources of a `QuadDominant` sweep are
+treated the same way in all three respects, the walls of the sweep carrying the moved nodes to the targets. The
+`QuasiStructuredQuad` algorithm takes no part in the thin walls and the sheared grids.
 Second order elements and the full-quad recombinations work as before; gmsh refuses a full-quad recombination of a
 surface closed along a seam, so such a face fails the meshing under `SimpleFullQuad` and `BlossomFullQuad` unless it is
 a tube, which gmsh leaves unrecombined and the grid replaces, or a cap, both on even counts; gmsh also refuses it on

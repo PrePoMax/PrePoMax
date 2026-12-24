@@ -5596,6 +5596,9 @@ namespace CaeMesh
                         GetSubmapFacesByTurnSearchForGmsh(partNames, gmshData, sourceSurfaceIds)).ToArray();
                     // and a source of none of them may be split into patches
                     gmshData.PatchFaces = GetPatchFacesForGmsh(partNames, gmshData, sourceSurfaceIds);
+                    // or so that patches cover the most of it
+                    if (sweepMesh.AlgorithmRecombine == GmshAlgorithmRecombineEnum.QuadDominant)
+                        AddPartialPatchRegionsForGmsh(partNames, gmshData, sweepMesh.TransfiniteAngleDeg, sourceSurfaceIds);
                 }
             }
         }
@@ -5711,7 +5714,8 @@ namespace CaeMesh
         /// Adds the regions of the plane faces of the shells that none of the detectors found a mapping for and that cuts
         /// split so that patches cover the most of them (PatchNeckPartition.SplitPartly).
         /// </summary>
-        private void AddPartialPatchRegionsForGmsh(string[] partNames, GmshData gmshData, double tolerance)
+        private void AddPartialPatchRegionsForGmsh(string[] partNames, GmshData gmshData, double tolerance,
+                                                   HashSet<int> faceTopologyIds = null)
         {
             HashSet<int> foundFaceIds = GetFoundFaceIds(gmshData);
             List<SubmapFace> regions = new List<SubmapFace>();
@@ -5719,13 +5723,19 @@ namespace CaeMesh
             {
                 BasePart part = _parts[partName];
                 VisualizationData vis = part.Visualization;
-                if (part.PartType != PartType.Shell || vis == null || vis.FaceTypes == null) continue;
+                if ((faceTopologyIds == null && part.PartType != PartType.Shell) || vis == null || vis.FaceTypes == null) continue;
                 for (int i = 0; i < vis.FaceCount && i < vis.FaceTypes.Length; i++)
                 {
                     int id = GmshTopologyId(i, part.PartId);
-                    if (foundFaceIds.Contains(id) || vis.FaceTypes[i] != GeomFaceType.Plane) continue;
-                    SubmapFace[] pieces = PatchNeckPartition.SplitPartly(this, vis, i, id, tolerance,
-                                                                         edge => GmshTopologyId(edge, part.PartId));
+                    if (foundFaceIds.Contains(id) || vis.FaceTypes[i] != GeomFaceType.Plane ||
+                        faceTopologyIds != null && !faceTopologyIds.Contains(id)) continue;
+                    Func<int, int> getEdgeId = edge => GmshTopologyId(edge, part.PartId);
+                    SubmapFace[] pieces = null;
+                    // The faces of a shell were tried with the complete splits before their patches
+                    if (faceTopologyIds != null)
+                        pieces = PatchNeckPartition.Split(this, vis, i, id, tolerance, getEdgeId) ??
+                                 PatchNeckPartition.Split(this, vis, i, id, tolerance, getEdgeId, true);
+                    if (pieces == null) pieces = PatchNeckPartition.SplitPartly(this, vis, i, id, tolerance, getEdgeId);
                     if (pieces != null) regions.AddRange(pieces);
                 }
             }

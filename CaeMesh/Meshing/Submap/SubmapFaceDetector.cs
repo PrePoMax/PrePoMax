@@ -36,6 +36,12 @@ namespace CaeMesh
     /// alternatives, which are judged by their grids. An edge assigned a turn turns in its middle, one assigned two
     /// turns at a quarter and three quarters of its length (SubmapFace). A face classified this way needs no corner and
     /// no six edges: a rounded rectangle, a five-sided house and a slot-shaped plate are submapped.
+    /// The fewest steps take a profile with a rounded bend, an L with a fillet on both sides of its bend, for a straight
+    /// strip, whose shorter wall then carries as many elements as the longer one. Every edge turning to the multiple of 90°
+    /// nearest its own turn (GetNearestEdgeTurns) turns the lattice at both fillets instead, and that face is taken when
+    /// the corners of its grid are better in the mean by MinTurnedQualityGain: a strip bent about one centre stays one, and
+    /// so does one whose fillet inside the bend is longer than MaxTurnedBendLength of its thickness, which on the few
+    /// elements across it leaves the corner no room.
     /// A face that is a height field over the plane of its boundary loop is judged by the grid SubmapMapping lays over
     /// it in that plane, with counts in proportion to the lengths of its edges, and is left free when that grid folds
     /// or is poor; the meshers judge the grid of the counts they give it again. The corner of the one quad at every
@@ -105,6 +111,12 @@ namespace CaeMesh
         // Grids of qualities within this of each other are taken as equally good, and the first is kept: the same
         // shape elsewhere differs in the last digits
         private const double QualityTieTolerance = 1E-6;
+        // How much better the corners of the grid that turns at every rounded corner must be in the mean than those of the
+        // grid that turns the least
+        private const double MinTurnedQualityGain = 0.02;
+        // The longest fillet inside a bend the grid turns at, in thicknesses of the profile there; a strip bent about one
+        // centre with an inner radius of its own thickness has pi / 2
+        private const double MaxTurnedBendLength = 1.5;
         private const int MaxNumOfAlternatives = 6;
         private const int MaxDeficit = 4;
         private const int NumOfOutlineDivisions = 64;
@@ -578,7 +590,18 @@ namespace CaeMesh
             double[] edgeTurnsDeg = GetEdgeTurnsDeg(mesh, vis, faceId, loopVertexIds, loopEdgeIds);
             if (edgeTurnsDeg == null) return null;
             List<int[]> alternatives = GetChangedAssignments(anglesDeg, edgeTurnsDeg, vertexTurns, deficit);
-            if (alternatives == null) return null;
+            SubmapFace turned = null;
+            double turnedMeanQuality = 0;
+            int[] nearestEdgeTurns = GetNearestEdgeTurns(mesh, vis, loopVertexIds, loopEdgeIds, edgeTurnsDeg, vertexTurns);
+            if (nearestEdgeTurns != null && (alternatives == null || !alternatives.Any(changed =>
+                Enumerable.Range(0, n).All(k => changed[2 * k] == vertexTurns[k] && changed[2 * k + 1] == nearestEdgeTurns[k]))))
+            {
+                double turnedQuality;
+                turned = GetBestStartFace(mesh, vis, faceId, loopVertexIds, loopEdgeIds, anglesDeg, vertexTurns,
+                                          nearestEdgeTurns, anyLoopStart, out turnedQuality);
+                if (turnedQuality >= MinScaledJacobian) GetGridQuality(mesh, vis, turned, out _, out turnedMeanQuality);
+            }
+            if (alternatives == null) return turnedMeanQuality >= MinSearchedMeanQuality ? turned : null;
             //
             SubmapFace best = null;
             double bestQuality = double.NegativeInfinity;
@@ -608,8 +631,49 @@ namespace CaeMesh
                     bestQuality = quality;
                 }
             }
-            if (best != null && bestQuality >= MinScaledJacobian) return best;
-            return firstNotJudged;
+            if (best != null && bestQuality >= MinScaledJacobian)
+            {
+                double meanQuality;
+                GetGridQuality(mesh, vis, best, out _, out meanQuality);
+                return turnedMeanQuality > meanQuality + MinTurnedQualityGain ? turned : best;
+            }
+            return firstNotJudged ?? (turnedMeanQuality >= MinSearchedMeanQuality ? turned : null);
+        }
+        /// <summary>
+        /// The turns of the edges of an outer loop each to the multiple of 90° nearest its own turn, for vertices that turn
+        /// as their angles tell; null when no edge turns so, the turns do not add up to 4 or a bend is too long for its
+        /// thickness (MaxTurnedBendLength). The fewest steps (GetChangedAssignments) take a profile with a rounded bend
+        /// for a straight strip, whose shorter side has to carry as many elements as the longer one; here the bend turns
+        /// at the fillets of both its sides.
+        /// </summary>
+        private static int[] GetNearestEdgeTurns(FeMesh mesh, VisualizationData vis, int[] loopVertexIds,
+                                                 int[] loopEdgeIds, double[] edgeTurnsDeg, int[] vertexTurns)
+        {
+            int[] edgeTurns = Array.ConvertAll(edgeTurnsDeg, turnDeg => (int)Math.Round(turnDeg / 90));
+            if (edgeTurns.All(turn => turn == 0) || edgeTurns.Any(turn => Math.Abs(turn) > 2) ||
+                edgeTurns.Sum() + vertexTurns.Sum() != 4) return null;
+            int n = edgeTurns.Length;
+            List<double[]>[] polylines = new List<double[]>[n];
+            for (int k = 0; k < n; k++)
+            {
+                polylines[k] = TransfiniteFaceDetector.GetEdgePoints(mesh, vis, loopEdgeIds[k], loopVertexIds[k]);
+                if (polylines[k] == null) return null;
+            }
+            for (int k = 0; k < n; k++)
+            {
+                if (edgeTurns[k] >= 0) continue;
+                double[][] middle = TransfiniteFaceDetector.Resample(polylines[k], 2, out double length);
+                if (middle == null) return null;
+                double thickness = double.PositiveInfinity;
+                for (int j = k + 2; j < k + n - 1; j++)
+                {
+                    List<double[]> other = polylines[j % n];
+                    for (int i = 1; i < other.Count; i++)
+                        thickness = Math.Min(thickness, Geometry.PointToSegmentDistance(middle[1], other[i - 1], other[i]));
+                }
+                if (length > MaxTurnedBendLength * thickness) return null;
+            }
+            return edgeTurns;
         }
         /// <summary>
         /// The assignments of the vertices and the edges of a loop, feature 2k vertex k and feature 2k + 1 edge k, that
@@ -824,8 +888,9 @@ namespace CaeMesh
             // A hole round in its own plane but not in the plane of the outer loop that leaves the face no grid is
             // classified by its turns as any other hole: its square, laid between the middles of its edges, is smaller
             // than the one around its length
-            SubmapFace GetBestFace()
+            SubmapFace GetBestFace(out double bestMeanQuality)
             {
+                bestMeanQuality = 0;
                 SubmapFace best = null;
                 double bestQuality = double.NegativeInfinity;
                 int[] choice = new int[numOfLoops];
@@ -866,11 +931,13 @@ namespace CaeMesh
                     {
                         SubmapFace face = new SubmapFace(faceId, loopsVertexIds[outer], loopsEdgeIds[outer], outerAssignment[0],
                                                          anglesDeg[outer], outerAssignment[1], holes);
-                        double quality = GetGridQuality(mesh, vis, face, polylines, frame);
+                        double meanQuality;
+                        double quality = GetGridQuality(mesh, vis, face, polylines, frame, out meanQuality);
                         if (quality > bestQuality)
                         {
                             best = face;
                             bestQuality = quality;
+                            bestMeanQuality = meanQuality;
                         }
                     }
                     // The next combination of the alternatives of the loops
@@ -885,7 +952,22 @@ namespace CaeMesh
                 }
                 return best != null && bestQuality >= MinScaledJacobian ? best : null;
             }
-            SubmapFace roundFace = GetBestFace();
+            double roundMeanQuality;
+            SubmapFace roundFace = GetBestFace(out roundMeanQuality);
+            int[][] turnedAssignment = GetTurnedAssignment(mesh, vis, loopsVertexIds[outer], loopsEdgeIds[outer],
+                                                           anglesDeg[outer], edgeTurnsDeg[outer], transfiniteAngleDeg);
+            if (turnedAssignment != null &&
+                !assignments[0].Any(assignment => assignment[1] != null && assignment[0].SequenceEqual(turnedAssignment[0]) &&
+                                                  assignment[1].SequenceEqual(turnedAssignment[1])))
+            {
+                List<int[][]> outerAssignments = assignments[0];
+                assignments[0] = new List<int[][]> { turnedAssignment };
+                double turnedMeanQuality;
+                SubmapFace turnedFace = GetBestFace(out turnedMeanQuality);
+                assignments[0] = outerAssignments;
+                if (turnedFace != null && turnedMeanQuality > (roundFace != null ? roundMeanQuality + MinTurnedQualityGain :
+                                                                                  MinSearchedMeanQuality)) return turnedFace;
+            }
             if (roundFace != null) return roundFace;
             bool classified = false;
             for (int o = 1; o < numOfLoops; o++)
@@ -897,7 +979,19 @@ namespace CaeMesh
                 if (assignments[o].Count == 0) return null;
                 classified = true;
             }
-            return classified ? GetBestFace() : null;
+            return classified ? GetBestFace(out _) : null;
+        }
+        /// <summary>
+        /// The classification of the outer loop whose edges each turn to the nearest multiple of 90°
+        /// (GetNearestEdgeTurns), as GetLoopAssignments gives its own; null for none.
+        /// </summary>
+        private static int[][] GetTurnedAssignment(FeMesh mesh, VisualizationData vis, int[] loopVertexIds,
+                                                   int[] loopEdgeIds, double[] anglesDeg, double[] edgeTurnsDeg,
+                                                   double transfiniteAngleDeg)
+        {
+            int[] vertexTurns = Array.ConvertAll(anglesDeg, angleDeg => GetTurn(angleDeg, transfiniteAngleDeg) ?? 0);
+            int[] edgeTurns = GetNearestEdgeTurns(mesh, vis, loopVertexIds, loopEdgeIds, edgeTurnsDeg, vertexTurns);
+            return edgeTurns == null ? null : new int[][] { GetDirections(vertexTurns, edgeTurns), edgeTurns };
         }
         /// <summary>
         /// The classifications of one loop of a face whose turns must add up to the target, +4 for the outer loop and
@@ -1534,8 +1628,9 @@ namespace CaeMesh
         /// (GetRoundLoopNodes). -1 when the grid folds or cannot be made.
         /// </summary>
         private static double GetGridQuality(FeMesh mesh, VisualizationData vis, SubmapFace face,
-                                             List<double[]>[][] loopPolylines, double[][] frame)
+                                             List<double[]>[][] loopPolylines, double[][] frame, out double meanQuality)
         {
+            meanQuality = 0;
             SubmapFace[] loops = face.Loops;
             int numOfLoops = loops.Length;
             List<double[]>[][] logicalPolylines = new List<double[]>[numOfLoops][];
@@ -1650,7 +1745,6 @@ namespace CaeMesh
                     if (perforated && divisions < limit / 2) continue;
                     return -1;
                 }
-                if (convexMiddleEdges.Count == 0) return grid.MinScaledJacobian;
                 // The grid again in the plane, without the corners at the middles of the convex turn edges
                 int numOfBoundaryNodes = grid.NumberOfBoundaryNodes;
                 double[][] gridPoints = new double[numOfBoundaryNodes + grid.NumberOfInnerNodes][];
@@ -1671,12 +1765,12 @@ namespace CaeMesh
                 {
                     for (int c = 0; c < 4; c++)
                     {
-                        if (leftOutNodeIds.Contains(quad[c])) continue;
-                        minScaledJacobian = Math.Min(minScaledJacobian,
-                                                     QuadSmoothing.GetScaledJacobian(gridPoints, quad, c, orientation));
+                        double quality = QuadSmoothing.GetScaledJacobian(gridPoints, quad, c, orientation);
+                        meanQuality += quality / (4 * grid.Quads.Length);
+                        if (!leftOutNodeIds.Contains(quad[c])) minScaledJacobian = Math.Min(minScaledJacobian, quality);
                     }
                 }
-                return minScaledJacobian;
+                return convexMiddleEdges.Count == 0 ? grid.MinScaledJacobian : minScaledJacobian;
             }
             return -1;
         }
