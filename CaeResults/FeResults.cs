@@ -7213,21 +7213,28 @@ namespace CaeResults
             }
             //
             double[] offset = part.Offset ?? new double[3];
-            double[][] coordinates = new double[nodes.Ids.Length][];
-            int[] indices = new int[nodes.Ids.Length];
-            for (int i = 0; i < indices.Length; i++)
+            // Pack in display order once. Surface and edge frames then read sequential xyz triples.
+            double[] coordinates = new double[3 * nodes.Ids.Length];
+            float[] amplitudes = new float[coordinates.Length];
+            float[] offsets = new float[coordinates.Length];
+            for (int i = 0; i < nodes.Ids.Length; i++)
             {
                 int id = nodes.Ids[i];
                 FeNode node = _undeformedNodes[id];
-                coordinates[i] = new double[] { node.X + offset[0], node.Y + offset[1], node.Z + offset[2] };
-                if (!TryGetResultNodeId(id, out indices[i])) indices[i] = -1;
+                coordinates[3 * i] = node.X + offset[0];
+                coordinates[3 * i + 1] = node.Y + offset[1];
+                coordinates[3 * i + 2] = node.Z + offset[2];
+                if (!TryGetResultNodeId(id, out int index)) continue;
+                for (int j = 0; j < 3; j++)
+                {
+                    amplitudes[3 * i + j] = magnitudes[j][index];
+                    offsets[3 * i + j] = phases[j][index];
+                }
             }
-            AnimationFrameSource source = new AnimationFrameSource();
-            source.Initialize(coordinates, indices, angles.Length, null);
-            source.SetHarmonicDeformation(magnitudes, phases, angles, scale);
+            AnimationFrameSource source = AnimationFrameSource.CreateHarmonic(coordinates, amplitudes, offsets, angles, scale);
             // Shared nodes in exploded views can have another part's offset. Keep their original snapshots.
             float[] first = source.GetCoordinates(0, null);
-            for (int i = 0; i < coordinates.Length; i++)
+            for (int i = 0; i < nodes.Ids.Length; i++)
                 for (int j = 0; j < 3; j++)
                     if (first[3 * i + j] != (float)nodes.Coor[i][j]) return null;
             return source;
