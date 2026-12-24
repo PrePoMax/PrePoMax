@@ -2,5 +2,11 @@
   <path d="M0 4H12V16H0Z" fill="#fff"/>
   <path d="M0 4 4 0H16L12 4Z" fill="#a8a8a8"/>
   <path d="M12 4 16 0V12L12 16Z" fill="#787878"/>
-  <path d="M0 3h2v2h-2ZM11 3h2v2h-2ZM11 14h2v2h-2ZM0 14h2v2h-2ZM4 0h2v2h-2ZM14 0h2v2h-2ZM14 11h2v2h-2Z" fill="#4c4c4c"/>
+  <circle cx="1.5" cy="4.5" r="1.5" fill="#1e5aa8"/>
+  <circle cx="11.5" cy="4.5" r="1.5" fill="#1e5aa8"/>
+  <circle cx="11.5" cy="14.5" r="1.5" fill="#1e5aa8"/>
+  <circle cx="1.5" cy="14.5" r="1.5" fill="#1e5aa8"/>
+  <circle cx="5" cy="1.5" r="1.5" fill="#1e5aa8"/>
+  <circle cx="14.5" cy="1.5" r="1.5" fill="#1e5aa8"/>
+  <circle cx="14.5" cy="11.5" r="1.5" fill="#1e5aa8"/>
 </svg>
