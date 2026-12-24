@@ -1515,6 +1515,7 @@ namespace vtkControl
             string[] tmp;
             string[] splitter = new string[] { "_animation-frame-", "_undeformed" };
             HashSet<string> actorNamesHash = new HashSet<string>(actorNames);
+            bool addOverlays = false;
             foreach (var entry in _actors)
             {
                 // Check for animated actors
@@ -1524,6 +1525,7 @@ namespace vtkControl
                     if (actorNamesHash.Contains(tmp[0]))
                     {
                         entry.Value.VtkMaxActorVisible = visible;
+                        if (visible && entry.Value.PendingOverlaySource != null) addOverlays = true;
                         // Animated actors
                         _animationFrameData.ActorVisible[tmp[0]] = visible;
                     }
@@ -1543,7 +1545,16 @@ namespace vtkControl
                 if (_overlayActors.TryGetValue(name, out actor)) actor.VtkMaxActorVisible = true;
             }
             //
-            RunNative("HideShowActors", () => _nativeMirror.HideShowActors(actorNames, visible));
+            if (addOverlays) SuspendCameraAdjustment();
+            try
+            {
+                if (addOverlays) AddPendingOverlays(actorNamesHash);
+                RunNative("HideShowActors", () => _nativeMirror.HideShowActors(actorNames, visible));
+            }
+            finally
+            {
+                if (addOverlays) ResumeCameraAdjustment();
+            }
             if (updateColorContours) UpdateScalarFormatting();
             //
             RenderScene();
@@ -1939,6 +1950,7 @@ namespace vtkControl
         }
         public void ApplyTransforms()
         {
+            AddPendingOverlays(null);
             _nativeTransformIndex = 0;
             foreach (var transform in _transforms)
             {

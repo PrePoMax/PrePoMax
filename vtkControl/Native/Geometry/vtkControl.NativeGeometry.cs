@@ -8,6 +8,7 @@
 // Contributors:
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -295,10 +296,12 @@ namespace vtkControl
                 _nativeMirror.SetViewParameters(moved);
             });
         }
-        private bool HasMatchingResultParts(CaeMesh.FeMesh mesh, bool hasOverlay)
+        private bool HasMatchingResultParts(CaeMesh.FeMesh mesh, bool hasOverlay, bool overlayOnly = false)
         {
-            if (!IsNativeGeometryOn() || _animationActors.Count != 0 || _transforms.Count != 0 ||
-                _sectionViewData.Active || _actorsHiddenUnderHighlight.Count != 0) return false;
+            if (!IsNativeGeometryOn() || _animationActors.Count != 0 || _actorsHiddenUnderHighlight.Count != 0) return false;
+            // A combined section and pattern needs a new cut through the transformed volume grids.
+            if (_sectionViewData.Active && _transforms.Count != 0) return false;
+            if (!overlayOnly && (_sectionViewData.Active || _transforms.Count != 0)) return false;
             int count = 0;
             foreach (var entry in mesh.Parts)
             {
@@ -306,65 +309,116 @@ namespace vtkControl
                 if (part.Labels.Length == 0) continue;
                 if (!_actors.TryGetValue(entry.Key, out vtkMaxActor actor) || !actor.IsAPart || !_nativeActors.Contains(actor) ||
                     actor.Data == null || actor.PartElementIds != part.Labels || actor.PartNodeIds != part.NodeLabels ||
-                    actor.ModelEdgesToDraw != null || actor.Copies.Count != 0 || actor.VtkMaxActorVisible != part.Visible ||
+                    actor.ModelEdgesToDraw != null || actor.VtkMaxActorVisible != part.Visible ||
                     actor.Data.SmoothShaded != part.SmoothShaded || Array.Exists(actor.ExplodedOffset, x => x != 0)) return false;
                 count++;
                 if (hasOverlay)
                 {
-                    if (!_actors.TryGetValue(entry.Key + "_undeformed", out vtkMaxActor overlay) ||
-                        !overlay.IsAPart || !_nativeActors.Contains(overlay) || overlay.Copies.Count != 0) return false;
+                    if (!_actors.TryGetValue(entry.Key + "_undeformed", out vtkMaxActor overlay) || !overlay.IsAPart) return false;
+                    if (!_nativeActors.Contains(overlay) && (part.Visible || overlay.PendingOverlaySource == null)) return false;
                     count++;
                 }
             }
             foreach (vtkMaxActor actor in _actors.Values)
-                if (actor.IsAPart) count--;
+            {
+                if (!actor.IsAPart) continue;
+                if (actor.Copies.Count != 0 && _transforms.Count == 0) return false;
+                count += actor.Copies.Count - 1;
+            }
             return count == 0;
         }
         public bool TryChangeUndeformedOverlay(CaeMesh.FeMesh mesh, bool hadOverlay,
                                                Func<CaeMesh.BasePart, vtkMaxActorData, vtkMaxActorData> getOverlay)
         {
-            if (!HasMatchingResultParts(mesh, hadOverlay)) return false;
+            if (!HasMatchingResultParts(mesh, hadOverlay, true)) return false;
             foreach (var entry in mesh.Parts)
             {
                 if (entry.Value.Labels.Length == 0 || mesh.Parts.ContainsKey(entry.Key + "_undeformed")) return false;
             }
             int errors = _nativeMirrorErrors.Count;
+            bool transformed = _transforms.Count > 0;
+            bool redraw = false;
             SuspendCameraAdjustment();
             try
             {
-                if (hadOverlay)
+                if (transformed) RemoveTransformedActors();
+                foreach (var entry in mesh.Parts)
                 {
-                    foreach (var entry in mesh.Parts)
+                    string name = entry.Key + "_undeformed";
+                    if (hadOverlay)
                     {
-                        string name = entry.Key + "_undeformed";
-                        RunNative("RemoveUndeformedOverlay", () => _nativeMirror.RemoveActor(name));
-                        _nativeActors.Remove(_actors[name]);
-                        _nativeMirrorNames.Remove(name);
+                        if (_nativeActors.Remove(_actors[name]))
+                        {
+                            RunNative("RemoveUndeformedOverlay", () => _nativeMirror.RemoveActor(name));
+                            _nativeMirrorNames.Remove(name);
+                            redraw = true;
+                        }
                         _actors.Remove(name);
                     }
-                }
-                if (getOverlay != null && mesh.Parts.Count > 0)
-                {
-                    vtkMaxActorData[] overlays = new vtkMaxActorData[mesh.Parts.Count];
-                    int index = 0;
-                    foreach (var entry in mesh.Parts) overlays[index++] = getOverlay(entry.Value, _actors[entry.Key].Data);
-                    AddCells(overlays);
-                    foreach (var entry in mesh.Parts)
+                    if (getOverlay == null) continue;
+                    vtkMaxActorData data = getOverlay(entry.Value, _actors[entry.Key].Data);
+                    vtkMaxActor actor = new vtkMaxActor(data);
+                    actor.VtkMaxActorVisible = entry.Value.Visible;
+                    AddActorGeometry(actor, vtkRendererLayer.Base);
+                    // A hidden overlay needs no VTK storage until it is shown or used by a pattern.
+                    if (!entry.Value.Visible && !transformed)
                     {
-                        if (entry.Value.Visible) continue;
-                        vtkMaxActor actor = _actors[entry.Key + "_undeformed"];
-                        actor.VtkMaxActorVisible = false;
-                        SetNativeActorVisible(actor, false);
+                        actor.PendingOverlaySource = entry.Key;
+                        continue;
                     }
+                    AddNativeUndeformed(actor, entry.Key);
+                    redraw = true;
                 }
+                if (transformed) ApplyTransforms();
             }
             finally
             {
                 ResumeCameraAdjustment();
             }
             if (_nativeMirrorErrors.Count != errors) return false;
-            RenderScene();
+            if (redraw && !transformed) RenderScene();
             return true;
+        }
+        private void AddPendingOverlays(HashSet<string> shown)
+        {
+            foreach (vtkMaxActor actor in _actors.Values)
+            {
+                string source = actor.PendingOverlaySource;
+                if (source == null || (shown != null && !shown.Contains(source))) continue;
+                AddNativeUndeformed(actor, source);
+                if (_nativeActors.Contains(actor)) actor.PendingOverlaySource = null;
+            }
+        }
+        private void AddNativeUndeformed(vtkMaxActor actor, string sourceName)
+        {
+            vtkMaxActorData data = actor.Data;
+            if (data.UndeformedIds == null)
+            {
+                AddNativeActor(actor);
+                return;
+            }
+            RunNative("AddUndeformedOverlay", () =>
+            {
+                int count = data.UndeformedIds.Length;
+                double[] points = ArrayPool<double>.Shared.Rent(checked(count * 3));
+                try
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        CaeMesh.FeNode node = data.GetUndeformedNode(i);
+                        points[3 * i] = node.X;
+                        points[3 * i + 1] = node.Y;
+                        points[3 * i + 2] = node.Z;
+                    }
+                    // VTK owns a copy of the points once the call returns.
+                    _nativeMirror.AddUndeformed(actor.Name, sourceName, actor.GetNativeStyle(), points, count);
+                    FinishNativeActorAdd(actor);
+                }
+                finally
+                {
+                    ArrayPool<double>.Shared.Return(points);
+                }
+            });
         }
         public bool TryKeepResultParts(CaeMesh.FeMesh mesh)
         {

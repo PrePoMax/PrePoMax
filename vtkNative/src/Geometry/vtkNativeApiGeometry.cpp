@@ -116,6 +116,21 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_add_undeformed(vtkn_view view, const char* name, const char* source_name,
+                                                   const vtkn_part_style* style, const double* coordinates, int32_t count)
+    {
+        return GuardVtk([&]() {
+            Require(style && style->is_a_part && style->layer == VTKN_LAYER_BASE && !style->can_have_element_edges &&
+                    !style->pickable && coordinates && count > 0, "Invalid undeformed overlay.");
+            View* target = View::FromHandleOfActors(view);
+            PartActor* source = target->FindActor(ToName(source_name, "source_name"), VTKN_LAYER_BASE);
+            Require(source && source->IsAPart(), "Expected an existing result part.");
+            auto overlay = std::make_unique<PartActor>(*style, *source, coordinates, count);
+            target->AddActor(ToName(name, "name"), std::move(overlay));
+            return VTKN_OK;
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_build_part(const vtkn_part_style* style, const vtkn_mesh* geometry,
                                           const vtkn_mesh* model_edges, const vtkn_mesh* model_edges_to_draw,
                                           vtkn_built_part* part)
@@ -365,7 +380,7 @@ extern "C"
             Require(part != nullptr && part->IsAPart(), "Expected a result part.");
             part->SetPartPoints(coordinates3, count, edge_coordinates3, edge_count, true);
             target->SetVolumeGrid(partName, nullptr);
-            if (adjust_camera) target->AdjustCameraDistanceAndClipping();
+            if (adjust_camera) target->AdjustCameraAfterAdd();
             return VTKN_OK;
         });
     }

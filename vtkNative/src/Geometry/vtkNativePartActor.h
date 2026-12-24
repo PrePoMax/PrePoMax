@@ -40,6 +40,7 @@ namespace vtkn
     public:
         PartActor(const vtkn_part_style& style, const vtkn_mesh& geometry, const vtkn_mesh* modelEdges,
                   const vtkn_mesh* modelEdgesToDraw);
+        PartActor(const vtkn_part_style& style, PartActor& source, const double* coordinates, int pointCount);
         // An actor drawing a poly data or the output of a pipeline, as vtkMaxActor(data, mapper)
         PartActor(const vtkn_part_style& style, vtkPolyData* polyData);
         PartActor(const vtkn_part_style& style, vtkAlgorithmOutput* output);
@@ -167,6 +168,7 @@ namespace vtkn
         }
 
     private:
+        void CreateSurface(vtkPolyData* polyActor);
         void CreateFromMesh(const vtkn_mesh& geometry, const vtkn_mesh* modelEdges, const vtkn_mesh* modelEdgesToDraw);
         void CreateNodal(const vtkn_mesh& geometry);
         void CreateFromMapper(vtkMapper* mapper);

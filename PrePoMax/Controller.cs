@@ -37224,6 +37224,7 @@ namespace PrePoMax
         private void DrawResults(bool resetCamera, ViewResultsTypeEnum? previousMode)
         {
             bool rendering = _form.RenderingOn;
+            bool cameraSuspended = false;
             UnitSystemInForce unitSystemInForce = null;
             try
             {
@@ -37236,7 +37237,13 @@ namespace PrePoMax
                     FeMesh mesh = CurrentResult?.Mesh;
                     bool keepParts = previousMode.HasValue && mesh != null &&
                                      _settings.Post.UndeformedModelType == UndeformedModelTypeEnum.None &&
-                                     CanKeepResultParts(mesh) && _form.TryKeepResultParts(mesh);
+                                     CanKeepResultParts(mesh);
+                    if (keepParts)
+                    {
+                        _form.SuspendCameraAdjustment();
+                        cameraSuspended = true;
+                        keepParts = _form.TryKeepResultParts(mesh);
+                    }
                     if (!keepParts) _form.Clear3D();
                     ClearAnimationLocatorData();
                     //
@@ -37274,6 +37281,11 @@ namespace PrePoMax
                             SetStatusBlock(scale);
                         }
                     }
+                    if (cameraSuspended)
+                    {
+                        cameraSuspended = false;
+                        _form.ResumeCameraAdjustment();
+                    }
                     if (!keepParts)
                         DrawAllResultParts(_currentFieldData, _settings.Post.UndeformedModelType,
                                            _settings.Color.GetUndeformedModelColor(_settings.Post.UndeformedModelType));
@@ -37306,13 +37318,14 @@ namespace PrePoMax
             }
             finally
             {
+                if (cameraSuspended) _form.ResumeCameraAdjustment();
                 if (unitSystemInForce != null) unitSystemInForce.Dispose();
                 if (rendering) _form.RenderingOn = true;
             }
         }
-        private bool CanKeepResultParts(FeMesh mesh)
+        private bool CanKeepResultParts(FeMesh mesh, bool overlayOnly = false)
         {
-            if (GetSectionViewPlane() != null || GetTransformations()?.Count > 0) return false;
+            if (!overlayOnly && (GetSectionViewPlane() != null || GetTransformations()?.Count > 0)) return false;
             foreach (var entry in mesh.Parts)
             {
                 if (!(entry.Value is ResultPart) || GetEdgeConnectivityEdgeCellIds(mesh, entry.Value)?.Count > 0)
@@ -38709,7 +38722,7 @@ namespace PrePoMax
         internal bool TryChangeUndeformedOverlay(bool hadOverlay)
         {
             FeMesh mesh = CurrentResult?.Mesh;
-            if (mesh == null || !CanKeepResultParts(mesh)) return false;
+            if (mesh == null || !CanKeepResultParts(mesh, true)) return false;
             UndeformedModelTypeEnum type = _settings.Post.UndeformedModelType;
             Func<BasePart, vtkMaxActorData, vtkMaxActorData> getOverlay = null;
             if (type != UndeformedModelTypeEnum.None)
@@ -38752,19 +38765,26 @@ namespace PrePoMax
                 // Both shapes have the same connectivity. Only the overlay coordinates are independent.
                 data.Geometry.Cells.CellNodeIds = topology.Cells.CellNodeIds;
                 data.Geometry.Cells.Types = topology.Cells.Types;
+                // A quadratic quad chooses its diagonal from the coordinates. Triangulate it again after deformation.
                 int[] ids = topology.Nodes.Ids;
-                double[][] points = new double[ids.Length][];
-                Dictionary<int, FeNode> nodes = CurrentResult.UndeformedNodes;
-                double[] offset = part.Offset;
-                for (int i = 0; i < ids.Length; i++)
+                if (ids.Length > 0 && topology.Cells.Types != null &&
+                    !topology.Cells.Types.Contains((int)vtkCellType.VTK_QUADRATIC_QUAD))
+                    data.SetUndeformedNodes(CurrentResult.UndeformedNodes, ids, part.Offset);
+                else
                 {
-                    points[i] = nodes[ids[i]].Coor;
-                    if (offset != null)
+                    double[][] points = new double[ids.Length][];
+                    Dictionary<int, FeNode> nodes = CurrentResult.UndeformedNodes;
+                    double[] offset = part.Offset;
+                    for (int i = 0; i < ids.Length; i++)
                     {
-                        for (int j = 0; j < 3; j++) points[i][j] += offset[j];
+                        points[i] = nodes[ids[i]].Coor;
+                        if (offset != null)
+                        {
+                            for (int j = 0; j < 3; j++) points[i][j] += offset[j];
+                        }
                     }
+                    data.Geometry.Nodes.Coor = points;
                 }
-                data.Geometry.Nodes.Coor = points;
             }
             else if (wire)
             {
