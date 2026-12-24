@@ -72,6 +72,7 @@ namespace UserControls
 				alphaPanel.Controls.Add(_tbAlpha);
 				_lblAlpha = new Label();
 				_lblAlpha.Text = "0";
+				_lblAlpha.Height = _control.LogicalToDeviceUnits(23);
 				_lblAlpha.Dock = DockStyle.Bottom;
 				_lblAlpha.TextAlign = ContentAlignment.MiddleCenter;
 				alphaPanel.Controls.Add(_lblAlpha);
