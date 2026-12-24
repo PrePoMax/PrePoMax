@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <path d="M.5 3.5 2.5 1.5 8.5 1.5 8.5 7.5 14.5 7.5 14.5 13.5 12.5 15.5 .5 15.5Z" fill="#ececec"/>
+  <path d="M6.5 3.5 8.5 1.5 8.5 7.5 6.5 9.5ZM12.5 9.5 14.5 7.5 14.5 13.5 12.5 15.5Z" fill="#787878"/>
+  <path d="M.5 3.5 6.5 3.5 6.5 9.5 12.5 9.5 12.5 15.5 .5 15.5Z" fill="#9a9a9a"/>
+  <path d="M.5 3.5 2.5 1.5 8.5 1.5 6.5 3.5Z" fill="#f8caca"/>
+  <path d="M6.5 3.5 8.5 1.5 8.5 7.5 6.5 9.5Z" fill="#d86a6a"/>
+  <path d="M.5 3.5H6.5V9.5H.5Z" fill="#f29a9a"/>
+  <path d="M.5 3.5 2.5 1.5 8.5 1.5 8.5 7.5 14.5 7.5 14.5 13.5 12.5 15.5 .5 15.5ZM.5 3.5H6.5V9.5H12.5V15.5M6.5 3.5l2-2M6.5 9.5l2-2M12.5 9.5l2-2M6.5 9.5V15.5M.5 9.5H6.5" fill="none" stroke="#4c4c4c" stroke-linejoin="round"/>
+  <path d="M.5 3.5 2.5 1.5H8.5V7.5L6.5 9.5H.5ZM.5 3.5H6.5V9.5M6.5 3.5 8.5 1.5" fill="none" stroke="#e41a1a" stroke-linejoin="round"/>
+</svg>
