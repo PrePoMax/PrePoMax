@@ -269,16 +269,17 @@ namespace vtkn
     // Port of AddActor, AddActorGeometry and AddActorEdges: the actor goes to the renderer of its layer, the
     // selection layer formats it with the highlight colors, the edges mode formats it, and the camera distance and
     // clipping range follow the new bounds
-    void View::AddActor(const std::string& name, std::unique_ptr<PartActor> actor, const bool* partsDrawElementEdges)
+    void View::AddActor(const std::string& name, std::unique_ptr<PartActor> actor, const bool* partsDrawElementEdges,
+                        bool overlayCopy)
     {
         Require(!name.empty(), "The actor name must not be empty.");
         PartActor* added = actor.get();
         vtkn_layer layer = actor->GetLayer();
         // An undeformed copy cannot change whether the parts draw element edges.
         constexpr size_t suffixLength = sizeof("_undeformed") - 1;
-        bool overlay = layer == VTKN_LAYER_BASE && added->IsAPart() && !added->GetStyle().can_have_element_edges &&
+        bool overlay = overlayCopy || (layer == VTKN_LAYER_BASE && added->IsAPart() && !added->GetStyle().can_have_element_edges &&
                        name.size() >= suffixLength && name.compare(name.size() - suffixLength, suffixLength, "_undeformed") == 0 &&
-                       Parts.find(name) == Parts.end();
+                       Parts.find(name) == Parts.end());
         if (layer == VTKN_LAYER_BASE)
         {
             RemoveActor(name);

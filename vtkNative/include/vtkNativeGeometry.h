@@ -221,6 +221,11 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_add_actor(vtkn_view view, const char* n
 /* Non-pickable undeformed overlay with the same point ordering and connectivity as its source. */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_add_undeformed(vtkn_view view, const char* name, const char* source_name,
                                                         const vtkn_part_style* style, const double* coordinates, int32_t count);
+/* Batch of source names in UTF-8 list order. Null styles remove overlays. Each pair in sizes gives the number
+   of points and quadratic quads for one part. Each quad stores its first triangle index and eight local node ids. */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_update_undeformed(vtkn_view view, const char* sources, int32_t count,
+        const vtkn_part_style* styles, const int32_t* sizes, const double* points, int32_t point_count,
+        const int32_t* quads, int32_t quad_count, int32_t transform);
 /* vtkn_view_add_actor of a part (style.is_a_part) in two steps, for many parts: vtkn_build_part builds the actor of a
    part apart from any view, so that the parts can be built on several threads at once, and vtkn_view_add_built_part
    adds it to the view as vtkn_view_add_actor does and owns it from then on, also when it fails.

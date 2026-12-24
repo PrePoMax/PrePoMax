@@ -38765,10 +38765,8 @@ namespace PrePoMax
                 // Both shapes have the same connectivity. Only the overlay coordinates are independent.
                 data.Geometry.Cells.CellNodeIds = topology.Cells.CellNodeIds;
                 data.Geometry.Cells.Types = topology.Cells.Types;
-                // A quadratic quad chooses its diagonal from the coordinates. Triangulate it again after deformation.
                 int[] ids = topology.Nodes.Ids;
-                if (ids.Length > 0 && topology.Cells.Types != null &&
-                    !topology.Cells.Types.Contains((int)vtkCellType.VTK_QUADRATIC_QUAD))
+                if (ids.Length > 0 && topology.Cells.Types != null)
                     data.SetUndeformedNodes(CurrentResult.UndeformedNodes, ids, part.Offset);
                 else
                 {

@@ -96,12 +96,15 @@ namespace vtkControl.Native
             }
         }
         // The part is destroyed when the call fails before the view takes it over
-        internal void AddUndeformed(string name, string sourceName, VtkNativePartStyle style, double[] coordinates, int count)
+        internal void UpdateUndeformed(string[] sources, VtkNativePartStyle[] styles = null, int[] sizes = null,
+                                        double[] points = null, int pointCount = 0, int[] quads = null, int quadCount = 0,
+                                        bool transform = false)
         {
-            if (count < 1 || count > coordinates.Length / 3) throw new ArgumentOutOfRangeException(nameof(count));
-            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_undeformed(Handle(), VtkNativeLibrary.ToUtf8(name),
-                                                                              VtkNativeLibrary.ToUtf8(sourceName), ref style,
-                                                                              coordinates, count));
+            if (styles != null && (styles.Length < sources.Length || sizes.Length / 2 < sources.Length ||
+                                   pointCount > points.Length / 3 || quadCount > quads.Length / 9))
+                throw new ArgumentException("Invalid undeformed overlay buffers.");
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_update_undeformed(Handle(), VtkNativeLibrary.ToUtf8List(sources),
+                sources.Length, styles, sizes, points, pointCount, quads, quadCount, transform ? 1 : 0));
         }
         public void AddBuiltPart(string name, string parentName, IntPtr part)
         {
@@ -522,11 +525,13 @@ namespace vtkControl.Native
                                                                                coordinates, coordinates.Length / 3,
                                                                                edgeCoordinates, edgeCoordinates.Length / 3));
         }
-        internal void SetResultPoints(string name, double[] coordinates, double[] edgeCoordinates, bool adjustCamera)
+        internal void SetResultPoints(string name, double[] coordinates, int count, double[] edgeCoordinates, int edgeCount,
+                                      bool adjustCamera)
         {
+            if (count < 0 || count > coordinates.Length / 3 || edgeCount < 0 || edgeCount > edgeCoordinates.Length / 3)
+                throw new ArgumentException("Invalid result point buffer sizes.");
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_result_points(Handle(), VtkNativeLibrary.ToUtf8(name),
-                                                                                 coordinates, coordinates.Length / 3,
-                                                                                 edgeCoordinates, edgeCoordinates.Length / 3,
+                                                                                 coordinates, count, edgeCoordinates, edgeCount,
                                                                                  adjustCamera ? 1 : 0));
         }
         public void SetActorPoints(string name, VtkNativeLayer layer, double[][] coordinates, double[][] normals)

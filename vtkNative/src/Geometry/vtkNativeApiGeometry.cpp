@@ -116,6 +116,46 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_update_undeformed(vtkn_view view, const char* sources, int32_t count,
+        const vtkn_part_style* styles, const int32_t* sizes, const double* points, int32_t point_count,
+        const int32_t* quads, int32_t quad_count, int32_t transform)
+    {
+        return GuardVtk([&]() {
+            Require(sources && count > 0 && point_count >= 0 && quad_count >= 0, "Invalid overlay batch.");
+            View* target = View::FromHandleOfActors(view);
+            std::vector<std::string> overlays;
+            for (int i = 0; i < count; i++, sources += std::strlen(sources) + 1)
+            {
+                Require(*sources, "Missing overlay source name.");
+                std::string name = std::string(sources) + "_undeformed";
+                if (!styles)
+                {
+                    target->RemoveUndeformed(name);
+                    continue;
+                }
+                const auto& style = styles[i];
+                Require(sizes && points && style.is_a_part && style.layer == VTKN_LAYER_BASE &&
+                        !style.can_have_element_edges && !style.pickable, "Invalid overlay style or data.");
+                int nodes = *sizes++;
+                int faces = *sizes++;
+                Require(nodes > 0 && nodes <= point_count && faces >= 0 && faces <= quad_count &&
+                        (!faces || quads), "Invalid overlay sizes.");
+                PartActor* source = target->FindActor(sources, VTKN_LAYER_BASE);
+                Require(source && source->IsAPart(), "Expected an existing result part.");
+                auto overlay = std::make_unique<PartActor>(style, *source, points, nodes, quads, faces);
+                target->AddActor(name, std::move(overlay));
+                if (transform) overlays.push_back(name);
+                points += 3LL * nodes;
+                if (faces) quads += 9LL * faces;
+                point_count -= nodes;
+                quad_count -= faces;
+            }
+            Require(!point_count && !quad_count, "Unexpected extra overlay data.");
+            if (!overlays.empty()) target->ApplyTransforms(&overlays);
+            return VTKN_OK;
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_view_add_undeformed(vtkn_view view, const char* name, const char* source_name,
                                                    const vtkn_part_style* style, const double* coordinates, int32_t count)
     {

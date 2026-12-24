@@ -1525,7 +1525,6 @@ namespace vtkControl
                     if (actorNamesHash.Contains(tmp[0]))
                     {
                         entry.Value.VtkMaxActorVisible = visible;
-                        if (visible && entry.Value.PendingOverlaySource != null) addOverlays = true;
                         // Animated actors
                         _animationFrameData.ActorVisible[tmp[0]] = visible;
                     }
@@ -1535,7 +1534,10 @@ namespace vtkControl
                 {
                     if (actorNamesHash.Contains(entry.Key) ||
                         (entry.Value.ParentName != null && actorNamesHash.Contains(entry.Value.ParentName)))
+                    {
                         HideShowActor(entry.Value, visible);
+                        if (visible && entry.Value.PendingOverlay != null) addOverlays = true;
+                    }
                 }
             }
             // Overlay actors
@@ -2017,11 +2019,11 @@ namespace vtkControl
             RenderScene();
         }
         //
-        private void TransformAllMaxActors(double[] transform, int numOfItems)
+        private void TransformAllMaxActors(double[] transform, int numOfItems, List<vtkMaxActor> overlays = null)
         {
             vtkMaxActor baseActor;
             vtkMaxActor transformedActor;
-            foreach (var actor in _actors.Values.ToArray())
+            foreach (var actor in overlays != null ? overlays.ToArray() : _actors.Values.ToArray())
             {
                 baseActor = actor;
                 if (_animationActors.ContainsKey(actor.Name)) actor.PrepareAnimationTransformation();
@@ -2039,6 +2041,11 @@ namespace vtkControl
                     TransformMaxActor(transformedActor, transform);
                     //
                     AddActorGeometry(transformedActor, vtkRendererLayer.Base);
+                    if (overlays != null)
+                    {
+                        overlays.Add(transformedActor);
+                        _nativeActors.Add(transformedActor);
+                    }
                     //
                     baseActor = transformedActor;
                 }

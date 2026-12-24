@@ -29,8 +29,8 @@ namespace vtkControl.Native
                                                                  ref VtkNativePartStyle style, ref VtkNativeMesh geometry,
                                                                  IntPtr modelEdges, IntPtr modelEdgesToDraw);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern VtkNativeStatus vtkn_view_add_undeformed(IntPtr view, byte[] name, byte[] sourceName,
-                                                                      ref VtkNativePartStyle style, double[] coordinates, int count);
+        public static extern VtkNativeStatus vtkn_view_update_undeformed(IntPtr view, byte[] sources, int count,
+            VtkNativePartStyle[] styles, int[] sizes, double[] points, int pointCount, int[] quads, int quadCount, int transform);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_build_part(ref VtkNativePartStyle style, ref VtkNativeMesh geometry,
                                                              IntPtr modelEdges, IntPtr modelEdgesToDraw, out IntPtr part);
