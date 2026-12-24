@@ -1388,7 +1388,7 @@ namespace PrePoMax
                     }
                 }
                 if (!meshedByNetgen) continue;
-                if (GetUserMesherSetupItems(part.Name).Length > 0) continue;
+                if (GetUserMesherSetupItem(part.Name) != null) continue;
                 //
                 partNames.Add(part.Name);
             }
@@ -14437,7 +14437,7 @@ namespace PrePoMax
             }
             // The Netgen settings are those of the Netgen item, and only an older model meshes a part without
             // one by the settings its meshing parameters carry
-            NetgenMesh netgenMesh = GetUserMesherSetupItems(partName, meshSetupItems).FirstOrDefault() as NetgenMesh;
+            NetgenMesh netgenMesh = GetUserMesherSetupItem(partName, meshSetupItems) as NetgenMesh;
             if (netgenMesh == null && !_defaultMeshTypesDisabled) netgenMesh = new NetgenMesh("Default");
             if (netgenMesh != null) netgenMesh.CopyNetgenValuesTo(meshingParameters);
             // Allow a quad dominated mesh only for shells
@@ -16039,21 +16039,23 @@ namespace PrePoMax
         private MeshSetupItem[] GetActiveValidMesherSetupItems(string partName,
                                                                CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
         {
-            MeshSetupItem[] mesherSetupItems = GetUserMesherSetupItems(partName, meshSetupItems);
-            if (mesherSetupItems.Length > 0) return mesherSetupItems;
+            MeshSetupItem mesherSetupItem = GetUserMesherSetupItem(partName, meshSetupItems);
+            if (mesherSetupItem == null) mesherSetupItem = GetDefaultMesherSetupItem(partName);
+            if (mesherSetupItem == null) return new MeshSetupItem[0];
             //
-            MeshSetupItem defaultMesherSetupItem = GetDefaultMesherSetupItem(partName);
-            if (defaultMesherSetupItem == null) return mesherSetupItems;
-            //
-            return new MeshSetupItem[] { defaultMesherSetupItem };
+            return new MeshSetupItem[] { mesherSetupItem };
         }
-        private MeshSetupItem[] GetUserMesherSetupItems(string partName,
-                                                       CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
+        /// <summary>
+        /// The mesher item the user defined for a part, or null. Of more items covering the part the last one in the
+        /// model tree meshes it, as the last meshing parameters give it its sizes.
+        /// </summary>
+        private MeshSetupItem GetUserMesherSetupItem(string partName,
+                                                     CaeGlobals.OrderedDictionary<string, MeshSetupItem> meshSetupItems = null)
         {
             HashSet<int> selectedPartIds;
             string[] meshablePartNames = GetMeshablePartNames(new string[] { partName });
             int[] meshablePartIds = _model.Geometry.GetPartIdsFomPartNames(meshablePartNames);
-            List<MeshSetupItem> meshSetupItemsToCheck = new List<MeshSetupItem>();
+            MeshSetupItem mesherSetupItem = null;
             //
             if (meshSetupItems == null) meshSetupItems = _model.Geometry.MeshSetupItems;
             //
@@ -16066,12 +16068,12 @@ namespace PrePoMax
                         selectedPartIds = new HashSet<int>(FeMesh.GetPartIdsFromGeometryIds(entry.Value.CreationIds));
                         //
                         if (_model.DoesMeshSetupItemCoverPart(entry.Value, selectedPartIds, meshablePartIds))
-                            meshSetupItemsToCheck.Add(entry.Value);
+                            mesherSetupItem = entry.Value;
                     }
                 }
             }
             //
-            return meshSetupItemsToCheck.ToArray();
+            return mesherSetupItem;
         }
         /// <summary>
         /// The default sweep item of a compound the user gave no mesher item, with its blocks found the way the
@@ -16700,14 +16702,6 @@ namespace PrePoMax
             Dictionary<string, MeshTypeEnum[]> effectiveMeshTypes = new Dictionary<string, MeshTypeEnum[]>();
             if (_model == null || _model.Geometry == null || _model.Geometry.Parts == null) return effectiveMeshTypes;
             //
-            List<MeshSetupItem> mesherSetupItems = new List<MeshSetupItem>();
-            foreach (var entry in _model.Geometry.MeshSetupItems)
-            {
-                if (entry.Value.MesherType != MesherTypeEnum.None && entry.Value.Active && entry.Value.Valid &&
-                    entry.Value.CreationIds != null && entry.Value.CreationIds.Length > 0)
-                    mesherSetupItems.Add(entry.Value);
-            }
-            //
             GeometryPart part;
             string meshedPartName;
             int[] meshedPartIds;
@@ -16728,25 +16722,20 @@ namespace PrePoMax
                 partIds[0] = part.PartId;
                 //
                 meshType = MeshTypeEnum.Unknown;
-                partMesherSetupItem = null;
+                partMesherSetupItem = GetUserMesherSetupItem(meshedPartName);
                 sweepMeshesCompound = false;
-                foreach (var mesherSetupItem in mesherSetupItems)
+                if (partMesherSetupItem != null)
                 {
-                    selectedPartIds = new HashSet<int>(FeMesh.GetPartIdsFromGeometryIds(mesherSetupItem.CreationIds));
+                    selectedPartIds = new HashSet<int>(FeMesh.GetPartIdsFromGeometryIds(partMesherSetupItem.CreationIds));
                     // A sweep gives its block cells a structured mesh and tetrahedrally fills the rest of a
-                    // compound unless another item covers them, so it is asked about this part alone
-                    if (!_model.DoesMeshSetupItemCoverPart(mesherSetupItem, selectedPartIds,
-                                                           mesherSetupItem is SweepMesh ? partIds : meshedPartIds))
+                    // compound, so it is asked about this part alone
+                    if (partMesherSetupItem is SweepMesh &&
+                        !_model.DoesMeshSetupItemCoverPart(partMesherSetupItem, selectedPartIds, partIds))
                     {
-                        if (mesherSetupItem is SweepMesh &&
-                            _model.DoesMeshSetupItemCoverPart(mesherSetupItem, selectedPartIds, meshedPartIds))
-                            sweepMeshesCompound = true;
-                        continue;
+                        sweepMeshesCompound = true;
+                        partMesherSetupItem = null;
                     }
-                    //
-                    meshType = GetMeshTypeOfMeshSetupItem(mesherSetupItem, part);
-                    partMesherSetupItem = mesherSetupItem;
-                    break;
+                    else meshType = GetMeshTypeOfMeshSetupItem(partMesherSetupItem, part);
                 }
                 if (meshType == MeshTypeEnum.Unknown)
                 {
@@ -26346,6 +26335,8 @@ namespace PrePoMax
             }
             dictionary.SetItemLayout(itemLayout);
             _form?.RegenerateTree(false);
+            // The last mesher item of a part meshes it, so the order of the items decides the mesh types
+            if (typeof(MeshSetupItem).IsAssignableFrom(itemType)) UpdateMeshTypeColors();
         }
         public void SetLinkedPartGroupLayouts(OrderedDictionaryItemLayout<string> geometryLayout,
                                               OrderedDictionaryItemLayout<string> modelLayout,

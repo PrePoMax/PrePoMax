@@ -994,6 +994,11 @@ and `change_element_order` name their parts and `update_nodal_coordinates_from_f
 Every setup item is created from a selection built in the `geometry` view, because the application
 rejects a setup item without creation data. The target follows the item type, as it does in the dialog.
 
+When more active and valid items of one kind cover a part, the last one in the tree is used: the last meshing
+parameters, the last thicken item, and the last of the items that name a mesher - Netgen, MMG, QuadWild, shell gmsh,
+tetrahedral gmsh, transfinite and sweep. The items before it stay in the model and take over when it is deactivated
+or removed. `pmx.model.tree.set_layout` changes the order.
+
 | Member | Description |
 | --- | --- |
 | `add_meshing_parameters(name, selection, ...)` | Meshing parameters. Every value that is not given keeps the application default. |
