@@ -7,6 +7,10 @@
 #include "vtkNativeColorSpectrum.h"
 
 #include <vtkCellData.h>
+#include <vtkCellArray.h>
+#include <vtkIdTypeArray.h>
+#include <vtkIdList.h>
+#include <vtkPoints.h>
 #include <vtkColorTransferFunction.h>
 
 #include <vtkFloatArray.h>
@@ -24,6 +28,49 @@ using namespace vtkn;
 
 namespace
 {
+    // A changed mesh can have the same counts. Compare both connectivity and the element-wise selection ids.
+    bool MatchesIds(vtkDataArray* data, const int32_t* ids, int count)
+    {
+        if (!ids) return !data;
+        auto* array = vtkIdTypeArray::SafeDownCast(data);
+        return array && array->GetNumberOfValues() == count &&
+               (!count || std::equal(ids, ids + count, array->GetPointer(0)));
+    }
+
+    vtkSmartPointer<vtkUnstructuredGrid> SectionGrid(vtkUnstructuredGrid* previous, const vtkn_mesh& mesh)
+    {
+        if (!previous || previous->GetNumberOfPoints() != mesh.point_count ||
+            previous->GetNumberOfCells() != mesh.cell_count) return BuildUnstructuredGrid(mesh);
+        CheckMesh(mesh, "volume grid");
+        auto* nodes = previous->GetPointData()->GetArray(SectionViewNodeIdsName);
+        auto* elements = previous->GetCellData()->GetArray(SectionViewElementIdsName);
+        if (!MatchesIds(nodes, mesh.point_ids, mesh.point_count) || !MatchesIds(elements, mesh.cell_ids, mesh.cell_count))
+            return BuildUnstructuredGrid(mesh);
+        vtkNew<vtkIdList> storage;
+        const int32_t* cell = mesh.cells;
+        for (int i = 0; i < mesh.cell_count; i++)
+        {
+            vtkIdType size;
+            const vtkIdType* ids;
+            previous->GetCells()->GetCellAtId(i, size, ids, storage);
+            if (size != cell[0] || previous->GetCellType(i) != mesh.cell_types[i] ||
+                !std::equal(cell + 1, cell + 1 + size, ids)) return BuildUnstructuredGrid(mesh);
+            cell += size + 1;
+        }
+        // Share immutable cells only. The previous section can still reference its coordinates and scalars.
+        auto grid = vtkSmartPointer<vtkUnstructuredGrid>::New();
+        grid->CopyStructure(previous);
+        vtkNew<vtkPoints> points;
+        points->SetDataTypeToDouble();
+        points->SetNumberOfPoints(mesh.point_count);
+        if (mesh.point_count > 0)
+            std::memcpy(points->GetVoidPointer(0), mesh.coordinates, 3 * sizeof(double) * mesh.point_count);
+        grid->SetPoints(points);
+        if (nodes) grid->GetPointData()->AddArray(nodes);
+        if (elements) grid->GetCellData()->AddArray(elements);
+        return grid;
+    }
+
     std::set<std::string> ToNameSet(const char* names, const char* argumentName)
     {
         if (names == nullptr) throw Error(VTKN_ERROR_INVALID_ARGUMENT, std::string("The argument '") + argumentName +
@@ -394,7 +441,7 @@ extern "C"
             vtkSmartPointer<vtkUnstructuredGrid> grid;
             if (volume_grid != nullptr)
             {
-                grid = BuildUnstructuredGrid(*volume_grid);
+                grid = SectionGrid(actor->GetVolumeGrid(), *volume_grid);
                 if (values != nullptr)
                 {
                     Require(value_count == volume_grid->point_count, "There must be one value per volume grid point.");

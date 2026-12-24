@@ -757,6 +757,17 @@ namespace vtkControl
             if (data.ModelEdges != null && data.ModelEdges.NodesAnimation != null)
                 data.ModelEdges.NodesAnimation[frameNumber] = null;
         }
+        internal void PrepareAnimationTransformation()
+        {
+            if (_animationFrameNumber < 0 || _data?.FrameSource?.ResultFieldProvider == null) return;
+            LoadAnimationFields(_animationFrameNumber, _animationNextFrameNumber);
+            SetAnimationFrame(_animationFrameNumber, _animationNextFrameNumber, _animationFrameWeight);
+        }
+        private void LoadAnimationFields(int first, int second)
+        {
+            _animationData[first].LoadField(_data.FrameSource, first);
+            if (second != first) _animationData[second].LoadField(_data.FrameSource, second);
+        }
         public void SetAnimationFrame(int frameNumber)
         {
             if (_animationData == null || frameNumber < 0 || frameNumber >= _animationData.Length)
@@ -765,6 +776,7 @@ namespace vtkControl
             _animationFrameNumber = frameNumber;
             _animationNextFrameNumber = frameNumber;
             _animationFrameWeight = 0;
+            if (_copies.Count > 0) LoadAnimationFields(frameNumber, frameNumber);
             ApplyAnimationFrameData(_animationData[frameNumber]);
         }
         public void SetAnimationFrame(int frameNumber, int nextFrameNumber, float weight)
@@ -783,6 +795,7 @@ namespace vtkControl
                 nextFrameNumber < 0 || nextFrameNumber >= _animationData.Length)
                 throw new Exception("The animation frame cannot be set.");
             //
+            if (_copies.Count > 0) LoadAnimationFields(frameNumber, nextFrameNumber);
             _blendedAnimationData = vtkMaxActorAnimationData.Blend(_animationData[frameNumber],
                                                                    _animationData[nextFrameNumber], weight,
                                                                    _blendedAnimationData);

@@ -517,6 +517,12 @@ namespace vtkn
 
     void PartActor::RefreshAnimatedCopy(PartActor& source)
     {
+        // Translation does not rotate normals. Share the immutable source normals for this frame.
+        vtkMatrix4x4* matrix = CopyTransform->GetMatrix();
+        bool translation = true;
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++)
+                if (matrix->GetElement(i, j) != (i == j ? 1.0 : 0.0)) translation = false;
         // Connectivity (including the reversed winding of a mirror) stays with the copy.
         auto update = [&](vtkActor* from, vtkActor* to)
         {
@@ -525,12 +531,42 @@ namespace vtkn
             auto* output = vtkPolyData::SafeDownCast(to->GetMapper()->GetInput());
             if (!input || !output || !input->GetPoints() || !output->GetPoints()) return;
             vtkPoints* points = output->GetPoints();
-            points->Reset();
-            CopyTransform->TransformPoints(input->GetPoints(), points);
-            points->Modified();
+            if (from == source.ElementEdges && input->GetPoints() == source.GetPolyData()->GetPoints())
+                output->SetPoints(GetPolyData()->GetPoints());
+            else
+            {
+                if (from == source.ElementEdges && points == GetPolyData()->GetPoints())
+                {
+                    vtkNew<vtkPoints> separate;
+                    separate->SetDataType(points->GetDataType());
+                    output->SetPoints(separate);
+                    points = separate;
+                }
+                if (translation && input->GetPoints()->GetDataType() == VTK_FLOAT && points->GetDataType() == VTK_FLOAT)
+                {
+                    points->SetNumberOfPoints(input->GetNumberOfPoints());
+                    const float* xyz = static_cast<const float*>(input->GetPoints()->GetVoidPointer(0));
+                    float* result = static_cast<float*>(points->GetVoidPointer(0));
+                    double x = matrix->GetElement(0, 3), y = matrix->GetElement(1, 3), z = matrix->GetElement(2, 3);
+                    vtkIdType length = 3 * input->GetNumberOfPoints();
+                    for (vtkIdType i = 0; i < length; i += 3)
+                    {
+                        result[i] = static_cast<float>(xyz[i] + x);
+                        result[i + 1] = static_cast<float>(xyz[i + 1] + y);
+                        result[i + 2] = static_cast<float>(xyz[i + 2] + z);
+                    }
+                }
+                else
+                {
+                    points->Reset();
+                    CopyTransform->TransformPoints(input->GetPoints(), points);
+                }
+                points->Modified();
+            }
             vtkDataArray* normals = input->GetPointData()->GetNormals();
             vtkDataArray* target = output->GetPointData()->GetNormals();
-            if (normals && target)
+            if (translation && target && normals) output->GetPointData()->SetNormals(normals);
+            else if (normals && target)
             {
                 target->Reset();
                 CopyTransform->TransformNormals(normals, target);
@@ -602,7 +638,9 @@ namespace vtkn
                 Count = data->GetNumberOfPoints();
             }
 
-            void SetEndpoints(vtkPoints* first, vtkPoints* second, double weight)
+            void SetEndpoints(vtkPoints* first, vtkPoints* second, double weight,
+                              vtkDataArray* normals = nullptr, vtkDataArray* nextNormals = nullptr,
+                              vtkFloatArray* values = nullptr, vtkFloatArray* nextValues = nullptr)
             {
                 // A single subframe is cheaper to upload directly. Repeated subframes reuse both endpoint VBOs.
                 bool interpolate = first && second && first == First && second == Second &&
@@ -614,6 +652,13 @@ namespace vtkn
                 if (interpolate == Interpolate) return;
                 Interpolate = interpolate;
                 NextAttribute = nullptr;
+                if (NextNormals) RemoveVertexAttributeMapping("pmxNextNormal");
+                if (NextColor) RemoveVertexAttributeMapping("pmxNextColor");
+                FirstNormals = nullptr;
+                NextNormals = nullptr;
+                FirstValues = nullptr;
+                NextColor = nullptr;
+                ColorTable = nullptr;
                 if (Interpolate)
                 {
                     PreviousShiftMethod = GetVBOShiftScaleMethod();
@@ -622,6 +667,15 @@ namespace vtkn
                     NextAttribute->ShallowCopy(Second->GetData());
                     NextAttribute->SetName("pmxNextPoint");
                     MapDataArrayToVertexAttribute("pmxNextMC", "pmxNextPoint", vtkDataObject::FIELD_ASSOCIATION_POINTS, -1);
+                    if (normals && nextNormals && nextNormals->GetDataType() == VTK_FLOAT)
+                    {
+                        FirstNormals = normals;
+                        NextNormals = vtkSmartPointer<vtkFloatArray>::New();
+                        NextNormals->ShallowCopy(nextNormals);
+                        NextNormals->SetName("pmxNextNormal");
+                        MapDataArrayToVertexAttribute("pmxNextNormal", "pmxNextNormal", vtkDataObject::FIELD_ASSOCIATION_POINTS, -1);
+                    }
+                    PrepareColorInterpolation(values, nextValues);
                 }
                 else
                 {
@@ -637,10 +691,28 @@ namespace vtkn
                 // Only substitute the draw input. Locators, sections, transformations and bounds read the CPU frame.
                 if (Interpolate && CurrentInput && First && Second)
                 {
+                    if (NextColor && (!GetScalarVisibility() || !GetInterpolateScalarsBeforeMapping() ||
+                                      !CurrentInput->GetPointData()->GetScalars() || GetLookupTable() != ColorTable ||
+                                      ColorTable->GetMTime() != ColorTime))
+                    {
+                        SetEndpoints(nullptr, nullptr, 0);
+                        Superclass::BuildBufferObjects(renderer, actor);
+                        return;
+                    }
                     vtkNew<vtkPolyData> draw;
                     draw->ShallowCopy(CurrentInput);
                     draw->SetPoints(First);
                     draw->GetPointData()->AddArray(NextAttribute);
+                    if (NextNormals)
+                    {
+                        draw->GetPointData()->SetNormals(FirstNormals);
+                        draw->GetPointData()->AddArray(NextNormals);
+                    }
+                    if (NextColor)
+                    {
+                        draw->GetPointData()->SetScalars(FirstValues);
+                        draw->GetPointData()->AddArray(NextColor);
+                    }
                     vtkPolyData* original = CurrentInput;
                     CurrentInput = draw;
                     Superclass::BuildBufferObjects(renderer, actor);
@@ -666,9 +738,24 @@ namespace vtkn
                 if (body == std::string::npos) return;
                 std::string code = source.substr(body + 1);
                 vtkShaderProgram::Substitute(code, "vertexMC", "pmxPosition");
-                vertex->SetSource(source.substr(0, main) + "in vec3 pmxNextMC;\nuniform vec2 pmxWeights;\n" +
+                std::string attributes = "in vec3 pmxNextMC;\nuniform vec2 pmxWeights;\n";
+                std::string setup;
+                if (NextNormals && source.find("in vec3 normalMC;") != std::string::npos)
+                {
+                    attributes += "in vec3 pmxNextNormal;\n";
+                    setup = "vec3 pmxN = pmxWeights.x * normalMC + pmxWeights.y * pmxNextNormal;\n"
+                            "if (dot(pmxN, pmxN) > 0.0) pmxN = normalize(pmxN);\n";
+                    vtkShaderProgram::Substitute(code, "normalMC", "pmxN");
+                }
+                if (NextColor && source.find("in vec2 colorTCoord;") != std::string::npos)
+                {
+                    attributes += "in vec2 pmxNextColor;\n";
+                    vtkShaderProgram::Substitute(code, "= colorTCoord;",
+                                                 "= pmxWeights.x * colorTCoord + pmxWeights.y * pmxNextColor;");
+                }
+                vertex->SetSource(source.substr(0, main) + attributes +
                     source.substr(main, body - main + 1) +
-                    "\nvec4 pmxPosition = vec4(pmxWeights.x * vertexMC.xyz + pmxWeights.y * pmxNextMC, 1.0);\n" + code);
+                    "\nvec4 pmxPosition = vec4(pmxWeights.x * vertexMC.xyz + pmxWeights.y * pmxNextMC, 1.0);\n" + setup + code);
             }
 
             void SetMapperShaderParameters(vtkOpenGLHelper& cell, vtkRenderer* renderer, vtkActor* actor) override
@@ -691,6 +778,48 @@ namespace vtkn
             }
 
         private:
+            // With a fixed linear lookup table, VTK's texture coordinates are affine in the scalar.
+            // Use VTK itself for the endpoint mapping, including its half-texel offset.
+            void PrepareColorInterpolation(vtkFloatArray* values, vtkFloatArray* next)
+            {
+                auto* table = vtkLookupTable::SafeDownCast(GetLookupTable());
+                if (!values || !next || !GetScalarVisibility() || !GetInterpolateScalarsBeforeMapping() ||
+                    !table || table->UsingLogScale() || table->GetIndexedLookup() ||
+                    values->GetNumberOfTuples() != First->GetNumberOfPoints() ||
+                    next->GetNumberOfTuples() != First->GetNumberOfPoints()) return;
+                double* range = GetScalarRange();
+                if (range[0] >= range[1]) return;
+                for (auto* array : { values, next })
+                {
+                    const float* p = array->GetPointer(0);
+                    for (vtkIdType i = 0; i < array->GetNumberOfValues(); i++)
+                        if (!(p[i] >= range[0] && p[i] <= range[1])) return;
+                }
+                vtkNew<vtkPolyData> endpoint;
+                endpoint->SetPoints(Second);
+                endpoint->GetPointData()->SetScalars(next);
+                vtkNew<vtkPolyDataMapper> mapper;
+                mapper->SetInputData(endpoint);
+                mapper->SetLookupTable(table);
+                mapper->SetScalarRange(range);
+                mapper->InterpolateScalarsBeforeMappingOn();
+                mapper->MapScalars(endpoint, 1.0);
+                if (!mapper->GetColorCoordinates()) return;
+                NextColor = mapper->GetColorCoordinates();
+                NextColor->SetName("pmxNextColor");
+                FirstValues = values;
+                ColorTable = table;
+                ColorTime = table->GetMTime();
+                MapDataArrayToVertexAttribute("pmxNextColor", "pmxNextColor", vtkDataObject::FIELD_ASSOCIATION_POINTS, -1);
+            }
+
+            vtkSmartPointer<vtkDataArray> FirstNormals;
+            vtkSmartPointer<vtkFloatArray> NextNormals;
+            vtkSmartPointer<vtkFloatArray> FirstValues;
+            vtkSmartPointer<vtkFloatArray> NextColor;
+            vtkSmartPointer<vtkLookupTable> ColorTable;
+            vtkMTimeType ColorTime = 0;
+
             static bool CanDrawUnshifted(vtkPoints* points)
             {
                 // Keep VTK's shifted coordinates for small features far from the origin.
@@ -719,9 +848,15 @@ namespace vtkn
 
         vtkStandardNewMacro(AnimationMapper);
 
-        vtkSmartPointer<vtkPoints> CreateFloatPoints(const float* coordinates, int count)
+        vtkSmartPointer<vtkPoints> CreateFloatPoints(const float* coordinates, int count, vtkPoints* previous)
         {
             if (coordinates == nullptr) return nullptr;
+            if (previous && previous->GetReferenceCount() == 1 && previous->GetNumberOfPoints() == count)
+            {
+                std::memcpy(previous->GetVoidPointer(0), coordinates, sizeof(float) * 3 * static_cast<size_t>(count));
+                previous->Modified();
+                return previous;
+            }
             vtkNew<vtkFloatArray> data;
             data->SetNumberOfComponents(3);
             data->SetNumberOfTuples(count);
@@ -850,14 +985,19 @@ namespace vtkn
         Require(coordinates == nullptr || pointCount == polyData->GetNumberOfPoints(),
                 "There must be one frame point per point of the actor.");
         AnimationFrame frame;
-        frame.Points = CreateFloatPoints(coordinates, pointCount);
-        frame.ModelEdgesPoints = CreateFloatPoints(modelEdgeCoordinates, modelEdgePointCount);
+        // A displayed frame or a shader endpoint can outlive its slot. Only recycle exclusive buffers.
+        AnimationFrame* old = slot >= 0 && slot < static_cast<int>(AnimationFrames.size()) ? &AnimationFrames[slot] : nullptr;
+        frame.Points = CreateFloatPoints(coordinates, pointCount, old ? old->Points.GetPointer() : nullptr);
+        frame.ModelEdgesPoints = CreateFloatPoints(modelEdgeCoordinates, modelEdgePointCount,
+                                                   old ? old->ModelEdgesPoints.GetPointer() : nullptr);
         if (values != nullptr)
         {
-            frame.Values = vtkSmartPointer<vtkFloatArray>::New();
+            if (old && old->Values && old->Values->GetReferenceCount() == 1) frame.Values = old->Values;
+            else frame.Values = vtkSmartPointer<vtkFloatArray>::New();
             frame.Values->SetName("scalars");
             frame.Values->SetNumberOfValues(valueCount);
             std::copy_n(values, valueCount, frame.Values->GetPointer(0));
+            frame.Values->Modified();
         }
         if (extremes != nullptr)
         {
@@ -870,6 +1010,12 @@ namespace vtkn
         if (slot > static_cast<int>(AnimationFrames.size()))
             throw Error(VTKN_ERROR_INVALID_ARGUMENT, "Animation cache slots must be filled in order.");
         frame.Number = number < 0 ? slot : number;
+        if (old && frame.Points && old->PointNormals && old->PointNormals->GetReferenceCount() == 1 &&
+            !AnimationTriangles.empty())
+        {
+            frame.PointNormals = old->PointNormals;
+            PrepareNormals(frame, polyData);
+        }
         if (slot == static_cast<int>(AnimationFrames.size())) AnimationFrames.push_back(std::move(frame));
         else AnimationFrames[slot] = std::move(frame);
         if (first) SetAnimationFrame(AnimationFrames.front().Number);
@@ -922,7 +1068,8 @@ namespace vtkn
         if (!AnimationTriangles.empty() && !polyData->GetCellData()->GetNormals())
         {
             // Add unit cell normals in connectivity order, preserving VTK's equal weighting and zero normals.
-            vtkNew<vtkFloatArray> normals;
+            vtkSmartPointer<vtkFloatArray> normals = vtkFloatArray::SafeDownCast(frame.PointNormals);
+            if (!normals) normals = vtkSmartPointer<vtkFloatArray>::New();
             normals->SetNumberOfComponents(3);
             normals->SetNumberOfTuples(frame.Points->GetNumberOfPoints());
             float* sums = normals->GetPointer(0);
@@ -956,6 +1103,7 @@ namespace vtkn
                 float scale = 1.0f / length;
                 for (int j = 0; j < 3; j++) sum[j] *= scale;
             }
+            normals->Modified();
             frame.PointNormals = normals;
         }
         else
@@ -1025,7 +1173,8 @@ namespace vtkn
             blended.Extremes.max_value = (1 - weight) * first.Extremes.max_value + weight * second.Extremes.max_value;
         }
         if (auto* mapper = AnimationMapper::SafeDownCast(Geometry->GetMapper()))
-            mapper->SetEndpoints(first.Points, second.Points, weight);
+            mapper->SetEndpoints(first.Points, second.Points, weight, first.PointNormals, second.PointNormals,
+                                 first.Values, second.Values);
         ApplyAnimationFrame(blended);
     }
 

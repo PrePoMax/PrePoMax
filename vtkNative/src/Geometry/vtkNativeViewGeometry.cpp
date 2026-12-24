@@ -794,16 +794,22 @@ namespace vtkn
             minValue = allFramesMin;
             maxValue = allFramesMax;
         }
-        vtkSmartPointer<vtkLookupTable> lookupTable = CreateActorLookupTable(spectrum, minValue, maxValue);
+        // A fixed animation range shares one table. Newly visible actors still need the current mapping.
+        if (!ResultLookup || ResultLimits[0] != minValue || ResultLimits[1] != maxValue ||
+            std::memcmp(&ResultSpectrum, &spectrum, sizeof(spectrum)) != 0)
+        {
+            ResultLookup = CreateActorLookupTable(spectrum, minValue, maxValue);
+            ResultLookup->SetNanColor(1, 1, 1, 1);
+            ResultSpectrum = spectrum;
+            ResultLimits[0] = minValue;
+            ResultLimits[1] = maxValue;
+        }
         double range[2];
-        lookupTable->GetTableRange(range);
-        vtkNew<vtkLookupTable> lookup;
-        lookup->DeepCopy(lookupTable);
-        lookup->SetNanColor(1, 1, 1, 1);
+        ResultLookup->GetTableRange(range);
         for (PartActor* actor : actors)
         {
             if (actor->GetColorContours() && actor->IsVisible() && actor->HasPointScalars())
-                actor->SetResultLookupTable(lookup, range);
+                actor->SetResultLookupTable(ResultLookup, range);
         }
         HasScalarRange = true;
         ScalarRange[0] = range[0];

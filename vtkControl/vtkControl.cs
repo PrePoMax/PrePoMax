@@ -2009,6 +2009,7 @@ namespace vtkControl
             foreach (var actor in _actors.Values.ToArray())
             {
                 baseActor = actor;
+                if (_animationActors.ContainsKey(actor.Name)) actor.PrepareAnimationTransformation();
                 //
                 for (int i = 0; i < numOfItems - 1; i++)
                 {

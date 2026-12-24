@@ -21,6 +21,7 @@
 #include <vtkCamera.h>
 #include <vtkCoordinate.h>
 #include <vtkLight.h>
+#include <vtkLookupTable.h>
 #include <vtkPlane.h>
 #include <vtkProperty.h>
 #include <vtkTransform.h>
@@ -410,6 +411,9 @@ namespace vtkn
         std::map<std::string, std::vector<std::string>> TransformedCopies;
         // The part a transformed copy was made from, by the copy name
         std::map<std::string, std::string> TransformedCopySources;
+        vtkSmartPointer<vtkLookupTable> ResultLookup;
+        vtkn_color_spectrum ResultSpectrum = {};
+        double ResultLimits[2] = {};
         bool HasScalarRange = false;
         double ScalarRange[2] = { 0, 1 };
         bool SectionViewActive = false;

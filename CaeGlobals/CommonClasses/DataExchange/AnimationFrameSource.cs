@@ -22,9 +22,13 @@ namespace CaeGlobals
         private float[] _scales;
         private float[] _values;
         private float[] _valueScales;
+        private float[][] _magnitudes;
+        private float[][] _phases;
+        private float[] _angles;
 
 
         // Properties                                                                                                               
+        public Func<int, ResultFieldExchangeData> ResultFieldProvider { get; set; }
         public bool ScalesValues { get { return _values != null; } }
         public long BufferBytes
         {
@@ -39,12 +43,23 @@ namespace CaeGlobals
         // Methods                                                                                                                  
         public void Initialize(double[][] coordinates, int[] resultIndices, int frameCount, float[] values)
         {
+            ResultFieldProvider = null;
+            _angles = null;
+            _magnitudes = null;
+            _phases = null;
             _coordinates = coordinates;
             _resultIndices = resultIndices;
             _deformations = new float[frameCount][][];
             _scales = new float[frameCount];
             _values = values;
             _valueScales = new float[frameCount];
+        }
+        public void SetHarmonicDeformation(float[][] magnitudes, float[][] phases, float[] angles, float scale)
+        {
+            _magnitudes = magnitudes;
+            _phases = phases;
+            _angles = angles;
+            Array.Fill(_scales, scale);
         }
         public void SetFrame(int frame, float[][] deformations, float scale, float valueScale)
         {
@@ -65,7 +80,15 @@ namespace CaeGlobals
             double[] xyz = _coordinates[point];
             float[][] delta = _deformations[frame];
             int index = _resultIndices[point];
-            if (delta != null && index >= 0)
+            if (_angles != null && index >= 0)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    float value = Tools.GetComplexRealAtAngleFromMagAndPha(_magnitudes[i][index], _phases[i][index], _angles[frame]);
+                    destination[i] = (float)(xyz[i] + _scales[frame] * value);
+                }
+            }
+            else if (delta != null && index >= 0)
             {
                 float scale = _scales[frame];
                 destination[0] = (float)(xyz[0] + scale * delta[0][index]);

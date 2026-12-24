@@ -7190,6 +7190,70 @@ namespace CaeResults
             }
             source.Initialize(nodes.Coor, indices, frames, scaleValues ? nodes.Values : null);
         }
+        public AnimationFrameSource GetHarmonicFrameSource(BasePart part, NodesExchangeData nodes, FieldData field,
+                                                            float scale, float[] angles)
+        {
+            if (nodes == null || scale == 0 || angles.Length == 0 || _complexResultType != ComplexResultTypeEnum.RealAtAngle)
+                return null;
+            string name = GetInternalDeformationFieldOutputName(field.StepId, field.StepIncrementId);
+            string[] names = ComplexFieldNames.FirstOrDefault(group => group[0] == name);
+            if (names == null || GetField(new FieldData(name, "", field.StepId, field.StepIncrementId), false)?.Complex != true)
+                return null;
+            Field magnitude = GetField(new FieldData(names[3], "", field.StepId, field.StepIncrementId), false);
+            Field phase = GetField(new FieldData(names[4], "", field.StepId, field.StepIncrementId), false);
+            if (magnitude == null || phase == null) return null;
+            string[] components = GetDeformationFieldOutputComponentNames(name);
+            float[][] magnitudes = new float[3][];
+            float[][] phases = new float[3][];
+            for (int i = 0; i < 3; i++)
+            {
+                if (!magnitude.ContainsComponent(components[i]) || !phase.ContainsComponent(components[i])) return null;
+                magnitudes[i] = magnitude.GetComponentValues(components[i]);
+                phases[i] = phase.GetComponentValues(components[i]);
+            }
+            //
+            double[] offset = part.Offset ?? new double[3];
+            double[][] coordinates = new double[nodes.Ids.Length][];
+            int[] indices = new int[nodes.Ids.Length];
+            for (int i = 0; i < indices.Length; i++)
+            {
+                int id = nodes.Ids[i];
+                FeNode node = _undeformedNodes[id];
+                coordinates[i] = new double[] { node.X + offset[0], node.Y + offset[1], node.Z + offset[2] };
+                if (!TryGetResultNodeId(id, out indices[i])) indices[i] = -1;
+            }
+            AnimationFrameSource source = new AnimationFrameSource();
+            source.Initialize(coordinates, indices, angles.Length, null);
+            source.SetHarmonicDeformation(magnitudes, phases, angles, scale);
+            // Shared nodes in exploded views can have another part's offset. Keep their original snapshots.
+            float[] first = source.GetCoordinates(0, null);
+            for (int i = 0; i < coordinates.Length; i++)
+                for (int j = 0; j < 3; j++)
+                    if (first[3 * i + j] != (float)nodes.Coor[i][j]) return null;
+            return source;
+        }
+        public void SetHarmonicFrame(BasePart part, FieldData field, PartExchangeData geometry, PartExchangeData edges,
+                                     int frame, bool compact)
+        {
+            // The first angle fixes connectivity and point order for the animation.
+            int[] ids = geometry.Nodes.Ids;
+            geometry.NodesAnimation[frame] = GetAnimationFrameNodes(ids, field, compact ? null : GetCurrentFrameCoordinates(ids));
+            geometry.ExtremeNodesAnimation[frame] = field.Valid ? GetScaledExtremeValues(part.Name, field, 1) : null;
+            if (edges != null && !compact)
+                edges.NodesAnimation[frame] = new NodesExchangeData { FlatCoor = GetCurrentFrameCoordinates(edges.Nodes.Ids) };
+        }
+        private float[] GetCurrentFrameCoordinates(int[] ids)
+        {
+            float[] coordinates = new float[3 * ids.Length];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                FeNode node = _mesh.Nodes[ids[i]];
+                coordinates[3 * i] = (float)node.X;
+                coordinates[3 * i + 1] = (float)node.Y;
+                coordinates[3 * i + 2] = (float)node.Z;
+            }
+            return coordinates;
+        }
         public void GetScaleFactorAnimationData(BasePart part, FieldData fData, float scale, int numFrames,
                                                 out PartExchangeData modelResultData,
                                                 out PartExchangeData modelEdgesResultData)
@@ -7313,6 +7377,15 @@ namespace CaeResults
             if (modelEdges) modelEdgesResultData.NodesAnimation = new NodesExchangeData[numFrames];
             //
             FieldData tmpFieldData = new FieldData(fData);  // create a copy
+            // Only transformed copies need the other components. Keep complex angles as snapshots.
+            FieldData[] deferred = null;
+            if (source != null && fData.Valid && modelResultData.Nodes.ResultField != null &&
+                GetFieldForPlot(fData)?.Complex == false)
+            {
+                deferred = new FieldData[numFrames];
+                int[] pointIds = modelResultData.Nodes.Ids;
+                source.ResultFieldProvider = frame => GetResultFieldExchangeData(deferred[frame], pointIds);
+            }
             int count = 0;
             foreach (var entry in existingStepIncrementIds)
             {
@@ -7325,7 +7398,12 @@ namespace CaeResults
                     float[] coordinates = null;
                     if (source != null) source.SetFrame(count, deformations, scale, 0);
                     else coordinates = GetFrameCoordinates(part, ids, scale, deformations);
-                    modelResultData.NodesAnimation[count] = GetAnimationFrameNodes(ids, tmpFieldData, coordinates);
+                    if (deferred != null)
+                    {
+                        deferred[count] = new FieldData(tmpFieldData);
+                        modelResultData.NodesAnimation[count] = new NodesExchangeData { Values = GetValues(tmpFieldData, ids) };
+                    }
+                    else modelResultData.NodesAnimation[count] = GetAnimationFrameNodes(ids, tmpFieldData, coordinates);
                     modelResultData.ExtremeNodesAnimation[count] =
                         GetDeformedExtremeValues(part, tmpFieldData, scale, deformations);
                     if (modelEdges && edgeSource != null) edgeSource.SetFrame(count, deformations, scale, 0);

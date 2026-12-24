@@ -435,11 +435,18 @@ namespace vtkControl
             RunNative("SectionView", () =>
             {
                 Dictionary<string, int> hatchIndices = new Dictionary<string, int>();
+                var shared = new Dictionary<string, (VtkNativeMeshData Mesh, float[] Values, float[] CellValues)>();
                 foreach (vtkMaxActor actor in _actors.Values.ToArray())
                 {
                     if (!actor.SectionViewPossible || !actor.VolumeGridAvailable || !_nativeActors.Contains(actor)) continue;
-                    PartExchangeData data = GetVolumeGridData(actor.VolumeGridSourceName ?? actor.Name);
-                    if (data == null || data.Cells == null || data.Cells.CellNodeIds == null) continue;
+                    string source = actor.VolumeGridSourceName ?? actor.Name;
+                    if (!shared.TryGetValue(source, out var grid))
+                    {
+                        PartExchangeData data = GetVolumeGridData(source);
+                        if (data?.Cells?.CellNodeIds == null) continue;
+                        grid = (VtkNativeMeshData.FromPartExchangeData(data), data.Nodes.Values, data.Cells.Values);
+                        if (actor.Copies.Count > 0 || actor.VolumeGridSourceName != null) shared.Add(source, grid);
+                    }
                     //
                     Color color = actor.Color;
                     if (_sectionViewData.LightenColors) color = color.Lighten();
@@ -451,8 +458,7 @@ namespace vtkControl
                         hatchIndex = hatchIndices.Count;
                         hatchIndices.Add(hatchGroup, hatchIndex);
                     }
-                    _nativeMirror.SetSectionViewData(actor.NativeName, VtkNativeMeshData.FromPartExchangeData(data),
-                                                     data.Nodes.Values, data.Cells.Values, color, hatchIndex,
+                    _nativeMirror.SetSectionViewData(actor.NativeName, grid.Mesh, grid.Values, grid.CellValues, color, hatchIndex,
                                                      actor.HasVolumeCells);
                 }
                 VtkNativeSectionView sectionView = new VtkNativeSectionView();

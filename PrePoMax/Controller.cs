@@ -74,6 +74,7 @@ namespace PrePoMax
         [NonSerialized] protected bool _updatingAnimationAnnotations;
         [NonSerialized] protected bool _initializingAnimationAnnotationAnchors;
         [NonSerialized] protected Dictionary<string, int[]> _animationLocatorNodeIds;
+        [NonSerialized] private Dictionary<BasePart, CellsExchangeData> _animationLocatorCells;
         [NonSerialized] protected FieldData[] _animationLocatorFieldData;
         [NonSerialized] protected float _animationLocatorScale;
         [NonSerialized] protected float[] _animationLocatorRatios;
@@ -38273,6 +38274,7 @@ namespace PrePoMax
                                              float[] frameAngles)
         {
             _animationLocatorNodeIds = new Dictionary<string, int[]>();
+            _animationLocatorCells = new Dictionary<BasePart, CellsExchangeData>();
             _animationLocatorFieldData = frameFieldData;
             _animationLocatorScale = scale;
             _animationLocatorRatios = frameRatios;
@@ -38281,6 +38283,7 @@ namespace PrePoMax
         private void ClearAnimationLocatorData()
         {
             _animationLocatorNodeIds = null;
+            _animationLocatorCells = null;
             _animationLocatorFieldData = null;
             _animationLocatorScale = 0;
             _animationLocatorRatios = null;
@@ -38303,7 +38306,6 @@ namespace PrePoMax
             SetAnimationLocatorData(frameFieldData, scale, null, angles);
             //
             vtkMaxActorData frameData;
-            vtkMaxActorData existingData;
             Dictionary<ResultPart, vtkMaxActorData> partData = new Dictionary<ResultPart, vtkMaxActorData>();
             Dictionary<ResultPart, vtkMaxActorData> plotPartData = new Dictionary<ResultPart, vtkMaxActorData>();
             double animatedPlotMaxValue = 0;
@@ -38318,7 +38320,7 @@ namespace PrePoMax
                 {
                     if (entry.Value is ResultPart resultPart)
                     {
-                        frameData = GetResultPartActorData(resultPart, _currentFieldData);
+                        frameData = i == 0 ? GetResultPartActorData(resultPart, _currentFieldData) : partData[resultPart];
                         bool plotFrameAvailable =
                             GetCurrentPlotFrameNodes(resultPart, _currentFieldData,
                                                      out NodesExchangeData plotFrameNodes,
@@ -38330,12 +38332,21 @@ namespace PrePoMax
                         {
                             frameData.Geometry.NodesAnimation = new NodesExchangeData[numFrames];
                             frameData.Geometry.ExtremeNodesAnimation = new NodesExchangeData[numFrames];
-                            frameData.ModelEdges.NodesAnimation = new NodesExchangeData[numFrames];
+                            if (frameData.ModelEdges != null) frameData.ModelEdges.NodesAnimation = new NodesExchangeData[numFrames];
                             //
                             frameData.Geometry.NodesAnimation[i] = frameData.Geometry.Nodes;
                             frameData.Geometry.ExtremeNodesAnimation[i] = frameData.Geometry.ExtremeNodes;
-                            frameData.ModelEdges.NodesAnimation[i] = frameData.ModelEdges.Nodes;
+                            if (frameData.ModelEdges != null) frameData.ModelEdges.NodesAnimation[i] = frameData.ModelEdges.Nodes;
                             //
+                            frameData.FrameSource = CurrentResult.GetHarmonicFrameSource(resultPart, frameData.Geometry.Nodes,
+                                                                                         _currentFieldData, scale, angles);
+                            if (frameData.FrameSource != null && frameData.ModelEdges != null)
+                            {
+                                frameData.EdgeFrameSource = CurrentResult.GetHarmonicFrameSource(resultPart,
+                                                                                                 frameData.ModelEdges.Nodes,
+                                                                                                 _currentFieldData, scale, angles);
+                                if (frameData.EdgeFrameSource == null) frameData.FrameSource = null;
+                            }
                             partData.Add(resultPart, frameData);
                             //
                             if (plotFrameNodes != null)
@@ -38351,18 +38362,14 @@ namespace PrePoMax
                         }
                         else
                         {
-                            if (partData.TryGetValue(resultPart, out existingData))
-                            {
-                                existingData.Geometry.NodesAnimation[i] = frameData.Geometry.Nodes;
-                                existingData.Geometry.ExtremeNodesAnimation[i] = frameData.Geometry.ExtremeNodes;
-                                existingData.ModelEdges.NodesAnimation[i] = frameData.ModelEdges.Nodes;
-                            }
+                            CurrentResult.SetHarmonicFrame(resultPart, _currentFieldData, frameData.Geometry,
+                                                           frameData.ModelEdges, i, frameData.FrameSource != null);
                             if (plotPartData.TryGetValue(resultPart, out vtkMaxActorData existingPlotData))
                             {
                                 if (!plotFrameAvailable && plotFrameNodes == null)
                                     plotFrameNodes = existingPlotData.Geometry.Nodes;
                                 existingPlotData.Geometry.NodesAnimation[i] = plotFrameNodes;
-                                existingPlotData.Geometry.ExtremeNodesAnimation[i] = frameData.Geometry.ExtremeNodes;
+                                existingPlotData.Geometry.ExtremeNodesAnimation[i] = frameData.Geometry.ExtremeNodesAnimation[i];
                             }
                         }
                     }
@@ -38751,13 +38758,18 @@ namespace PrePoMax
                     frameNumber < _animationLocatorFieldData.Length)
                 {
                     // An animation frame - the nodes are computed without deforming the mesh
-                    int[] nodeIds;
                     data = new PartExchangeData();
-                    mesh.GetSetNodesAndCells(part, out nodeIds, out _, out data.Cells.Ids, out data.Cells.CellNodeIds,
-                                             out data.Cells.Types);
+                    if (!_animationLocatorCells.TryGetValue(part, out CellsExchangeData cells) ||
+                        !_animationLocatorNodeIds.TryGetValue(partName, out int[] nodeIds))
+                    {
+                        mesh.GetSetNodesAndCells(part, out nodeIds, out _, out data.Cells.Ids, out data.Cells.CellNodeIds,
+                                                 out data.Cells.Types);
+                        _animationLocatorNodeIds[partName] = nodeIds;
+                        _animationLocatorCells[part] = data.Cells;
+                    }
+                    else data.Cells = cells;
                     data.Nodes = GetAnimationFrameNodes(part, nodeIds, frameNumber);
                     data.Nodes.Ids = nodeIds;
-                    if (_animationLocatorNodeIds != null) _animationLocatorNodeIds[partName] = nodeIds;
                 }
                 else data = _allResults.CurrentResult.GetSetNodesCellsAndValues(part, _currentFieldData);
             }
