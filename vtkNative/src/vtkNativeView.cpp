@@ -371,6 +371,7 @@ namespace vtkn
         {
             part->second->RemoveFrom(Renderer);
             Parts.erase(part);
+            AdjustCameraAfterAdd();
         }
     }
 

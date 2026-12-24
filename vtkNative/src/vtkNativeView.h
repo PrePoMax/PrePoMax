@@ -102,6 +102,7 @@ namespace vtkn
         void SetZoomFactor(double parallelScale);
         void BoxZoom(int x1, int y1, int x2, int y2);
         void AdjustCameraDistanceAndClipping();
+        void AdjustCameraAfterAdd();
         void SetCameraAdjustmentSuspended(bool suspended);
         // While deferred, a view change sets the camera and is not rendered, so that the owner can animate to it
         void SetViewChangeDeferred(bool deferred);
@@ -274,7 +275,6 @@ namespace vtkn
         void GetClosestUpView(double up[3]);
         bool ViewChangeDeferred = false;
 
-        void AdjustCameraAfterAdd();
         // The render passes of the base layer (Geometry/vtkNativeAmbientOcclusion.cpp): the ambient occlusion and
         // the depth sorting of the translucent faces, and the line widths and point sizes of its properties as they
         // are and as the supersampling of those passes draws them

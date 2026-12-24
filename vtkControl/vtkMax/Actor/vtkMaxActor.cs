@@ -95,6 +95,7 @@ namespace vtkControl
         public vtkMaxExtreemeNode MaxNode { get { return _maxNode; } set { _maxNode = value; } }
         // What the actor was built from and whether it is the points of its geometry
         public vtkMaxActorData Data { get { return _data; } }
+        internal string PendingOverlaySource { get; set; }
         public bool Nodal { get { return _nodal; } }
         public int PointCount { get { return _pointCount; } set { _pointCount = value; } }
         // A transformed copy is known in the native view by a name of its own
@@ -244,7 +245,7 @@ namespace vtkControl
             //
             PartExchangeData geometry = data.Geometry;
             _nodal = createNodalActor || (geometry.Cells.CellNodeIds == null && geometry.Nodes.Coor != null);
-            _pointCount = GetPointCount(geometry.Nodes);
+            _pointCount = data.UndeformedIds?.Length ?? GetPointCount(geometry.Nodes);
             _pickable = data.Pickable && !_nodal && geometry.Cells.Ids != null;
             if (!_nodal && geometry.Nodes.Values != null)
             {
@@ -539,6 +540,8 @@ namespace vtkControl
                 float[] coordinates = frame.Coordinates;
                 point = new double[] { coordinates[3 * pointId], coordinates[3 * pointId + 1], coordinates[3 * pointId + 2] };
             }
+            else if (_data?.UndeformedIds != null && pointId < _pointCount)
+                point = _data.GetUndeformedNode(pointId).Coor;
             else if (_data != null)
             {
                 NodesExchangeData nodes = _data.Geometry.Nodes;

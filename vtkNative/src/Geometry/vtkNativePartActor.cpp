@@ -82,11 +82,11 @@ namespace vtkn
             return dx * dx + dy * dy + dz * dz;
         }
 
-        void InsertTriangle(vtkCellArray* polys, std::vector<int>& polyCellIds, int cellId, int a, int b, int c)
+        void InsertTriangle(vtkCellArray* polys, std::vector<int>* polyCellIds, int cellId, int a, int b, int c)
         {
             vtkIdType ids[3] = { a, b, c };
             polys->InsertNextCell(3, ids);
-            polyCellIds.push_back(cellId);
+            if (polyCellIds) polyCellIds->push_back(cellId);
         }
 
         // VTK 9 lights every fragment with the direction from that fragment to the eye, also under the parallel
@@ -204,6 +204,7 @@ namespace vtkn
         std::vector<int> vertCellIds;
         std::vector<int> lineCellIds;
         std::vector<int> polyCellIds;
+        std::vector<int>* triangleIds = mesh.cell_ids ? &polyCellIds : nullptr;
         std::vector<int> vertSources;
         std::vector<int> lineSources;
         std::vector<int> polySources;
@@ -256,8 +257,8 @@ namespace vtkn
             {
                 vtkIdType id = n[0];
                 verts->InsertNextCell(1, &id);
-                vertCellIds.push_back(cellId);
-                vertSources.push_back(i);
+                if (mesh.cell_ids) vertCellIds.push_back(cellId);
+                if (sourceCells) vertSources.push_back(i);
             }
             else if (isEdge)
             {
@@ -265,8 +266,8 @@ namespace vtkn
                 {
                     vtkIdType ids[2] = { n[0], n[1] };
                     lines->InsertNextCell(2, ids);
-                    lineCellIds.push_back(cellId);
-                    lineSources.push_back(i);
+                    if (mesh.cell_ids) lineCellIds.push_back(cellId);
+                    if (sourceCells) lineSources.push_back(i);
                 }
                 else
                 {
@@ -274,26 +275,26 @@ namespace vtkn
                     vtkIdType second[2] = { n[2], n[1] };
                     lines->InsertNextCell(2, first);
                     lines->InsertNextCell(2, second);
-                    lineCellIds.push_back(cellId);
-                    lineCellIds.push_back(cellId);
-                    lineSources.push_back(i);
-                    lineSources.push_back(i);
+                    if (mesh.cell_ids) lineCellIds.push_back(cellId);
+                    if (mesh.cell_ids) lineCellIds.push_back(cellId);
+                    if (sourceCells) lineSources.push_back(i);
+                    if (sourceCells) lineSources.push_back(i);
                 }
             }
             else if (isSurface)
             {
-                if (cellType == VTK_TRIANGLE) InsertTriangle(polys, polyCellIds, cellId, n[0], n[1], n[2]);
+                if (cellType == VTK_TRIANGLE) InsertTriangle(polys, triangleIds, cellId, n[0], n[1], n[2]);
                 else if (cellType == VTK_QUAD)
                 {
-                    InsertTriangle(polys, polyCellIds, cellId, n[0], n[1], n[2]);
-                    InsertTriangle(polys, polyCellIds, cellId, n[0], n[2], n[3]);
+                    InsertTriangle(polys, triangleIds, cellId, n[0], n[1], n[2]);
+                    InsertTriangle(polys, triangleIds, cellId, n[0], n[2], n[3]);
                 }
                 else if (cellType == VTK_QUADRATIC_TRIANGLE)
                 {
-                    InsertTriangle(polys, polyCellIds, cellId, n[0], n[3], n[5]);
-                    InsertTriangle(polys, polyCellIds, cellId, n[3], n[4], n[5]);
-                    InsertTriangle(polys, polyCellIds, cellId, n[3], n[1], n[4]);
-                    InsertTriangle(polys, polyCellIds, cellId, n[5], n[4], n[2]);
+                    InsertTriangle(polys, triangleIds, cellId, n[0], n[3], n[5]);
+                    InsertTriangle(polys, triangleIds, cellId, n[3], n[4], n[5]);
+                    InsertTriangle(polys, triangleIds, cellId, n[3], n[1], n[4]);
+                    InsertTriangle(polys, triangleIds, cellId, n[5], n[4], n[2]);
                 }
                 else
                 {
@@ -302,25 +303,25 @@ namespace vtkn
                     double d2 = DistanceSquared(mesh.coordinates, n[5], n[7]);
                     if (d1 < d2)
                     {
-                        InsertTriangle(polys, polyCellIds, cellId, n[7], n[0], n[4]);
-                        InsertTriangle(polys, polyCellIds, cellId, n[7], n[4], n[6]);
-                        InsertTriangle(polys, polyCellIds, cellId, n[7], n[6], n[3]);
-                        InsertTriangle(polys, polyCellIds, cellId, n[5], n[4], n[1]);
-                        InsertTriangle(polys, polyCellIds, cellId, n[5], n[6], n[4]);
-                        InsertTriangle(polys, polyCellIds, cellId, n[5], n[2], n[6]);
+                        InsertTriangle(polys, triangleIds, cellId, n[7], n[0], n[4]);
+                        InsertTriangle(polys, triangleIds, cellId, n[7], n[4], n[6]);
+                        InsertTriangle(polys, triangleIds, cellId, n[7], n[6], n[3]);
+                        InsertTriangle(polys, triangleIds, cellId, n[5], n[4], n[1]);
+                        InsertTriangle(polys, triangleIds, cellId, n[5], n[6], n[4]);
+                        InsertTriangle(polys, triangleIds, cellId, n[5], n[2], n[6]);
                     }
                     else
                     {
-                        InsertTriangle(polys, polyCellIds, cellId, n[4], n[7], n[0]);
-                        InsertTriangle(polys, polyCellIds, cellId, n[4], n[5], n[7]);
-                        InsertTriangle(polys, polyCellIds, cellId, n[4], n[1], n[5]);
-                        InsertTriangle(polys, polyCellIds, cellId, n[6], n[5], n[2]);
-                        InsertTriangle(polys, polyCellIds, cellId, n[6], n[7], n[5]);
-                        InsertTriangle(polys, polyCellIds, cellId, n[6], n[3], n[7]);
+                        InsertTriangle(polys, triangleIds, cellId, n[4], n[7], n[0]);
+                        InsertTriangle(polys, triangleIds, cellId, n[4], n[5], n[7]);
+                        InsertTriangle(polys, triangleIds, cellId, n[4], n[1], n[5]);
+                        InsertTriangle(polys, triangleIds, cellId, n[6], n[5], n[2]);
+                        InsertTriangle(polys, triangleIds, cellId, n[6], n[7], n[5]);
+                        InsertTriangle(polys, triangleIds, cellId, n[6], n[3], n[7]);
                     }
                 }
             }
-            if (isSurface) polySources.resize(polyCellIds.size(), i);
+            if (isSurface && sourceCells) polySources.resize(static_cast<size_t>(polys->GetNumberOfCells()), i);
             if (!isVertex && !isEdge && !isSurface)
                 throw Error(VTKN_ERROR_INVALID_ARGUMENT, "A cell type of the part is not supported: " +
                                                           std::to_string(cellType));
@@ -1454,14 +1455,33 @@ namespace vtkn
             "#endif\n", false);
     }
 
-    void PartActor::CreateFromMesh(const vtkn_mesh& geometry, const vtkn_mesh* modelEdges,
-                                   const vtkn_mesh* modelEdgesToDraw)
+    // The overlay shares only cell connectivity. Points, normals, mapper and display properties belong to this actor.
+    PartActor::PartActor(const vtkn_part_style& style, PartActor& source, const double* coordinates, int pointCount)
+        : Style(style)
     {
-        vtkSmartPointer<vtkPolyData> polyActor;
-        vtkSmartPointer<vtkPolyData> polyEdges;
-        BuildPolyData(geometry, true, polyActor, polyEdges, &SourceCells);
-        // Moving the points leaves triangle winding unchanged.
-        AnimationOriented = polyActor->GetNumberOfPolys() > 0 && AreTrianglesOrientedConsistently(polyActor);
+        bool wire = style.representation == VTKN_REPRESENTATION_WIRE;
+        vtkPolyData* topology = wire ? source.GetModelEdgesForHighlight() : source.GetPolyData();
+        Require(topology && topology->GetNumberOfPoints() == pointCount, "Unexpected undeformed point count.");
+        vtkNew<vtkDoubleArray> values;
+        values->SetNumberOfComponents(3);
+        values->SetNumberOfTuples(pointCount);
+        std::memcpy(values->GetPointer(0), coordinates, sizeof(double) * 3 * static_cast<size_t>(pointCount));
+        vtkNew<vtkPoints> points;
+        points->SetData(values);
+        vtkNew<vtkPolyData> surface;
+        surface->SetPoints(points);
+        surface->SetVerts(topology->GetVerts());
+        surface->SetLines(topology->GetLines());
+        surface->SetPolys(topology->GetPolys());
+        AnimationOriented = !wire && source.AnimationOriented;
+        CreateSurface(surface);
+        ApplyStyleSizes();
+        UpdateColor();
+        Geometry->GetProperty()->SetLighting(style.lighting != 0);
+    }
+
+    void PartActor::CreateSurface(vtkPolyData* polyActor)
+    {
         vtkSmartPointer<vtkDataArray> pointNormals = ComputePointNormals(polyActor, &AnimationOriented);
         if (pointNormals != nullptr) pointNormals->SetName(PointNormalsName);
         polyActor->GetPointData()->SetNormals(pointNormals);
@@ -1486,6 +1506,17 @@ namespace vtkn
             CellLocator->SetDataSet(polyActor);
         }
         UseInfiniteViewer(Geometry);
+    }
+
+    void PartActor::CreateFromMesh(const vtkn_mesh& geometry, const vtkn_mesh* modelEdges,
+                                   const vtkn_mesh* modelEdgesToDraw)
+    {
+        vtkSmartPointer<vtkPolyData> polyActor;
+        vtkSmartPointer<vtkPolyData> polyEdges;
+        BuildPolyData(geometry, Style.can_have_element_edges != 0, polyActor, polyEdges, &SourceCells);
+        // Moving the points leaves triangle winding unchanged.
+        AnimationOriented = polyActor->GetNumberOfPolys() > 0 && AreTrianglesOrientedConsistently(polyActor);
+        CreateSurface(polyActor);
         // Element edges
         if (Style.can_have_element_edges)
         {

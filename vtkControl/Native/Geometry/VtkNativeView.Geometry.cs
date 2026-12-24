@@ -96,6 +96,13 @@ namespace vtkControl.Native
             }
         }
         // The part is destroyed when the call fails before the view takes it over
+        internal void AddUndeformed(string name, string sourceName, VtkNativePartStyle style, double[] coordinates, int count)
+        {
+            if (count < 1 || count > coordinates.Length / 3) throw new ArgumentOutOfRangeException(nameof(count));
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_add_undeformed(Handle(), VtkNativeLibrary.ToUtf8(name),
+                                                                              VtkNativeLibrary.ToUtf8(sourceName), ref style,
+                                                                              coordinates, count));
+        }
         public void AddBuiltPart(string name, string parentName, IntPtr part)
         {
             IntPtr handle;

@@ -70,6 +70,10 @@ namespace vtkControl
         public AnimationFrameSource FrameSource;
         public AnimationFrameSource EdgeFrameSource;
         public PartExchangeData Geometry;
+        // An undeformed copy can use the result surface's node ordering without retaining a second coordinate array.
+        internal int[] UndeformedIds;
+        private Dictionary<int, CaeMesh.FeNode> _undeformedNodes;
+        private double[] _undeformedOffset;
         public PartExchangeData ModelEdges;
         // A sub part of a compound part draws only the model edges no other sub part draws, while the
         // model edges it owns on its own are the ones it is highlighted by
@@ -117,6 +121,24 @@ namespace vtkControl
         }
 
         // Methods                                                                                                                  
+        public void SetUndeformedNodes(Dictionary<int, CaeMesh.FeNode> nodes, int[] ids, double[] offset)
+        {
+            _undeformedNodes = nodes;
+            UndeformedIds = ids;
+            _undeformedOffset = offset != null && (offset[0] != 0 || offset[1] != 0 || offset[2] != 0)
+                                ? (double[])offset.Clone() : null;
+        }
+        internal CaeMesh.FeNode GetUndeformedNode(int index)
+        {
+            CaeMesh.FeNode node = _undeformedNodes[UndeformedIds[index]];
+            if (_undeformedOffset != null)
+            {
+                node.X += _undeformedOffset[0];
+                node.Y += _undeformedOffset[1];
+                node.Z += _undeformedOffset[2];
+            }
+            return node;
+        }
         // A compact frame borrows the caller's buffer until the next call.
         public NodesExchangeData GetAnimationFrame(int index, NodesExchangeData buffer)
         {

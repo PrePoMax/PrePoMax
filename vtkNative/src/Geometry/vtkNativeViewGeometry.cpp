@@ -274,6 +274,11 @@ namespace vtkn
         Require(!name.empty(), "The actor name must not be empty.");
         PartActor* added = actor.get();
         vtkn_layer layer = actor->GetLayer();
+        // An undeformed copy cannot change whether the parts draw element edges.
+        constexpr size_t suffixLength = sizeof("_undeformed") - 1;
+        bool overlay = layer == VTKN_LAYER_BASE && added->IsAPart() && !added->GetStyle().can_have_element_edges &&
+                       name.size() >= suffixLength && name.compare(name.size() - suffixLength, suffixLength, "_undeformed") == 0 &&
+                       Parts.find(name) == Parts.end();
         if (layer == VTKN_LAYER_BASE)
         {
             RemoveActor(name);
@@ -303,7 +308,12 @@ namespace vtkn
             if (actor->IsSymbol()) SelectedSymbolNames[actor.get()] = name;
             SelectedParts.push_back(std::move(actor));
         }
-        if (added->IsAPart()) ApplyEdgesVisibilityAndBackfaceCulling();
+        if (overlay)
+        {
+            if (SectionViewActive && added->GetStyle().section_view_possible) added->AddClippingPlane(SectionPlane);
+            ApplyEdgesVisibility(*added, layer, false);
+        }
+        else if (added->IsAPart()) ApplyEdgesVisibilityAndBackfaceCulling();
         else ApplyEdgesVisibility(*added, layer, partsDrawElementEdges != nullptr ? *partsDrawElementEdges
                                                                                   : PartsDrawElementEdges());
         AdjustCameraAfterAdd();
@@ -594,7 +604,7 @@ namespace vtkn
             RemoveCaptions(VTKN_LAYER_OVERLAY, nullptr);
             CoorSysSymbols->Clear();
         }
-        if (what == VTKN_CLEAR_BUT_KEEP_RESULT_PARTS) AdjustCameraDistanceAndClipping();
+        if (what == VTKN_CLEAR_BUT_KEEP_RESULT_PARTS) AdjustCameraAfterAdd();
     }
 
     void View::RemoveOverlayActors(const std::set<std::string>& names)

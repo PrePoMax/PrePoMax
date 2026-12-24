@@ -218,6 +218,9 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_add_part_actor(vtkn_view view, const ch
 VTKN_API vtkn_status VTKN_CALL vtkn_view_add_actor(vtkn_view view, const char* name, const char* parent_name,
                                                     const vtkn_part_style* style, const vtkn_mesh* geometry,
                                                     const vtkn_mesh* model_edges, const vtkn_mesh* model_edges_to_draw);
+/* Non-pickable undeformed overlay with the same point ordering and connectivity as its source. */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_add_undeformed(vtkn_view view, const char* name, const char* source_name,
+                                                        const vtkn_part_style* style, const double* coordinates, int32_t count);
 /* vtkn_view_add_actor of a part (style.is_a_part) in two steps, for many parts: vtkn_build_part builds the actor of a
    part apart from any view, so that the parts can be built on several threads at once, and vtkn_view_add_built_part
    adds it to the view as vtkn_view_add_actor does and owns it from then on, also when it fails.

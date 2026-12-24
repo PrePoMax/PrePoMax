@@ -4620,14 +4620,20 @@ namespace PrePoMax
         }
         private void SetUndeformedModelType(ViewResultsTypeEnum viewResultsType, UndeformedModelTypeEnum undeformedModelType)
         {
-            bool switchMode = _controller.GetUndeformedModelType() == UndeformedModelTypeEnum.None;
+            UndeformedModelTypeEnum previousOverlay = _controller.GetUndeformedModelType();
+            bool results = GetCurrentView() == ViewGeometryModelResults.Results;
+            bool sameView = results && !_frmAnimation.Visible &&
+                            _controller.ViewResultsType == _controller.GetInternalViewResultsType(viewResultsType);
+            if (sameView && previousOverlay == undeformedModelType) return;
             _controller.SetUndeformedModelType(undeformedModelType);
             //
-            if (GetCurrentView() == ViewGeometryModelResults.Results)
+            if (results)
             {
-                switchMode &= !_frmAnimation.Visible;
+                bool hadOverlay = previousOverlay != UndeformedModelTypeEnum.None;
+                bool switchMode = !hadOverlay && !_frmAnimation.Visible;
                 if (_frmAnimation.Visible) _frmAnimation.Hide();
-                _controller.SetViewResultsType(viewResultsType, switchMode);
+                if (!sameView || !_controller.TryChangeUndeformedOverlay(hadOverlay))
+                    _controller.SetViewResultsType(viewResultsType, switchMode);
             }
             //
             UpdateResultsTypeIconStates();
@@ -13266,6 +13272,12 @@ namespace PrePoMax
         {
             CommitViewportEdit();
             InvokeIfRequired(_vtk.Clear);
+        }
+        public bool TryChangeUndeformedOverlay(FeMesh mesh, bool hadOverlay,
+                                               Func<BasePart, vtkMaxActorData, vtkMaxActorData> getOverlay)
+        {
+            CommitViewportEdit();
+            return InvokeIfRequired(() => _vtk.TryChangeUndeformedOverlay(mesh, hadOverlay, getOverlay));
         }
         public bool TryKeepResultParts(FeMesh mesh)
         {
