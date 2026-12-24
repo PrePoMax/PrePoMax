@@ -207,9 +207,9 @@ namespace UserControls
                     //
                     base.WndProc(ref m);
                     //
-                    // The dotted lines and the drop indicator are painted over the tree after every repaint.
-                    if ((m.Msg == WM_PAINT || m.Msg == WM_PRINTCLIENT) && _dottedLineImageKey != null)
-                        DrawDottedLines(m.WParam);
+                    // The dotted lines are painted into the buffer of the tree at the end of its own repaint and the
+                    // drop indicator over the tree after every repaint.
+                    if (m.Msg == WM_REFLECT_NOTIFY && _dottedLineImageKey != null) DrawDottedLinesOnCustomDraw(ref m);
                     if (m.Msg == WM_PAINT && _dropInsertionLineNode != null) DrawDropInsertionLine();
                     if (m.Msg == 277 || m.Msg == 276) OnAfterScroll();
                     if (m.Msg == WM_REFLECT_NOTIFY || TreeViewLabelEditHooks.Pending) TreeViewLabelEditHooks.Update(this);
@@ -249,6 +249,14 @@ namespace UserControls
         {
             return new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         }
+        private void DrawDottedLinesOnCustomDraw(ref Message m)
+        {
+            if (Marshal.ReadInt32(m.LParam, 2 * IntPtr.Size) != NM_CUSTOMDRAW) return;
+            //
+            int drawStage = Marshal.ReadInt32(m.LParam, 3 * IntPtr.Size);
+            if (drawStage == CDDS_PREPAINT) m.Result = (IntPtr)(m.Result.ToInt64() | CDRF_NOTIFYPOSTPAINT);
+            else if (drawStage == CDDS_POSTPAINT) DrawDottedLines(Marshal.ReadIntPtr(m.LParam, 4 * IntPtr.Size));
+        }
         private void DrawDottedLines(IntPtr hdc)
         {
             if (ImageList == null) return;
@@ -265,7 +273,7 @@ namespace UserControls
                 while (node != null)
                 {
                     Rectangle bounds = node.Bounds;
-                    if (bounds.Top >= clientHeight) break;
+                    if (bounds.Height <= 0 || bounds.Top >= clientHeight) break;
                     //
                     string imageKey = node.IsSelected ? node.SelectedImageKey : node.ImageKey;
                     if (imageKey == _dottedLineImageKey || imageKey == _dottedLineToChildrenImageKey)
@@ -289,8 +297,11 @@ namespace UserControls
         }
         // Drag and drop indicator
         private const int WM_PAINT = 0x000F;
-        private const int WM_PRINTCLIENT = 0x0318;
         private const int WM_REFLECT_NOTIFY = 0x204E;
+        private const int NM_CUSTOMDRAW = -12;
+        private const int CDDS_PREPAINT = 0x1;
+        private const int CDDS_POSTPAINT = 0x2;
+        private const int CDRF_NOTIFYPOSTPAINT = 0x10;
         private const int _dropInsertionLineHalfHeight = 6;
         private TreeNode _dragOverNode;
         private Color _dragOverNodeBackColor;

@@ -1073,7 +1073,6 @@ namespace UserControls
             this.tpResults.Controls.Add(this.cltvResults);
             this.tpResults.Location = new System.Drawing.Point(4, 24);
             this.tpResults.Name = "tpResults";
-            this.tpResults.Padding = new System.Windows.Forms.Padding(3);
             this.tpResults.Size = new System.Drawing.Size(231, 470);
             this.tpResults.TabIndex = 1;
             this.tpResults.Text = "Results";
