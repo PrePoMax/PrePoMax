@@ -15,6 +15,8 @@
 #include <vtkIdList.h>
 #include <vtkNew.h>
 #include <vtkPlaneCollection.h>
+#include <vtkPointData.h>
+#include <vtkIdTypeArray.h>
 #include <vtkPointSet.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
@@ -289,6 +291,30 @@ namespace vtkn
         vtkSmartPointer<vtkActor> joints = CreateUnlitActor(lineJoints, color, lineWidth, lineWidth);
         MouseHighlightHaloRenderer->AddActor(joints);
         Highlights.push_back({ joints, MouseHighlightHaloRenderer.GetPointer(), true });
+    }
+
+    bool View::HighlightGridNodes(const std::string& name, const int32_t* ids, int count, const vtkn_highlight_style& style)
+    {
+        auto found = VolumeGrids.find(name);
+        if (found == VolumeGrids.end()) return false;
+        vtkUnstructuredGrid* source = found->second;
+        if (count > source->GetNumberOfPoints()) return false;
+        auto labels = vtkIdTypeArray::SafeDownCast(source->GetPointData()->GetGlobalIds())->GetPointer(0);
+        vtkNew<vtkPoints> points;
+        points->SetNumberOfPoints(count);
+        vtkIdType next = 0;
+        for (vtkIdType i = 0; i < source->GetNumberOfPoints() && next < count; ++i)
+        {
+            if (labels[i] == ids[next]) points->SetPoint(next++, source->GetPoint(i));
+        }
+        if (next != count) return false;
+        vtkNew<vtkUnstructuredGrid> grid;
+        grid->SetPoints(points);
+        grid->Allocate(count);
+        for (vtkIdType i = 0; i < count; ++i) grid->InsertNextCell(VTK_VERTEX, 1, &i);
+        AddHighlightActor(CreateActor(grid), style);
+        UpdateMouseHighlightLayersDraw();
+        return true;
     }
 
     void View::AddHighlight(const vtkn_mesh& mesh, const vtkn_highlight_style& style)

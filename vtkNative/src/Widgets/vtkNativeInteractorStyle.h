@@ -120,6 +120,7 @@ namespace vtkn
         double SmoothZoomPreviousFrameMilliseconds = 0;
         int SmoothZoomTimerId = -1;
         int SelectionTimerId = -1;
+        int SelectionDelay = 35;
         bool SelectionTimerPending = false;
         bool HasRotationCenterWorld = false;
         double RotationCenterWorld[3] = { 0, 0, 0 };

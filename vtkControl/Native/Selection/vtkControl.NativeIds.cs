@@ -21,6 +21,10 @@ namespace vtkControl
     public partial class vtkControl
     {
         // Variables
+        private WeakReference<PartExchangeData> _selectionGrid;
+        private readonly double[] _selectionPlanes = new double[36];
+        private int[] _selectionPoints;
+        private int[] _selectionCells;
         private Dictionary<string, Tuple<VtkNativeView, vtkMaxActor, double, PartExchangeData>> _nativeVolumeGrids;
 
 
@@ -108,8 +112,14 @@ namespace vtkControl
                 }
                 int[] insidePointIds;
                 int[] insideCellIds;
-                _nativeMirror.GetIdsInsideFrustum(entry.Key, planeParameters, grid.Nodes.Ids.Length,
-                                                  grid.Cells.Ids.Length, out insidePointIds, out insideCellIds);
+                GetGridSelection(entry.Key, grid, planeParameters, false, out insidePointIds, out insideCellIds);
+                // A single FE grid already has unique node and element labels. Keep cache ownership private.
+                if (_actors.Count == 1)
+                {
+                    pointIds = (int[])insidePointIds.Clone();
+                    cellIds = (int[])insideCellIds.Clone();
+                    return;
+                }
                 globalPointIds.UnionWith(insidePointIds);
                 globalCellIds.UnionWith(insideCellIds);
             }
@@ -117,6 +127,32 @@ namespace vtkControl
             globalPointIds.CopyTo(pointIds);
             cellIds = new int[globalCellIds.Count];
             globalCellIds.CopyTo(cellIds);
+        }
+        // Preview and release use the same six planes. A grid upload creates a new label object,
+        // so an actor, frame or view replacement cannot hit this cache.
+        private void GetGridSelection(string name, PartExchangeData grid, double[][] planes, bool nodesOnly,
+                                      out int[] points, out int[] cells)
+        {
+            if (_selectionGrid != null && _selectionGrid.TryGetTarget(out PartExchangeData previous) &&
+                previous == grid && (nodesOnly || _selectionCells != null) && planes.Length == 6)
+            {
+                int i = 0;
+                while (i < 6 && planes[i].AsSpan().SequenceEqual(_selectionPlanes.AsSpan(i * 6, 6))) i++;
+                if (i == 6)
+                {
+                    points = _selectionPoints;
+                    cells = nodesOnly ? Array.Empty<int>() : _selectionCells;
+                    return;
+                }
+            }
+            _nativeMirror.GetIdsInsideFrustum(name, planes, grid.Nodes.Ids.Length, grid.Cells.Ids.Length,
+                                               out points, out cells, nodesOnly);
+            if (points.Length + cells.Length > 65536) return;
+            if (_selectionGrid == null) _selectionGrid = new WeakReference<PartExchangeData>(grid);
+            else _selectionGrid.SetTarget(grid);
+            for (int i = 0; i < 6; i++) Array.Copy(planes[i], 0, _selectionPlanes, i * 6, 6);
+            _selectionPoints = points;
+            _selectionCells = nodesOnly ? null : cells;
         }
         // The faces of a part are drawn when it is shown, unless the wireframe of the edges takes their place; a part
         // the section view cuts is selected through its cut

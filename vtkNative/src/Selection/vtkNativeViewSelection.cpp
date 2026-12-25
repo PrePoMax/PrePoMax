@@ -10,8 +10,10 @@
 
 #include <vtkCell.h>
 #include <vtkCellData.h>
+#include <vtkCellType.h>
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
+#include <vtkFloatArray.h>
 #include <vtkFrustumSelector.h>
 #include <vtkIdTypeArray.h>
 #include <vtkNew.h>
@@ -38,7 +40,6 @@ namespace vtkn
         public:
             static FrustumTest* New();
             vtkTypeMacro(FrustumTest, vtkFrustumSelector);
-            void SelectPoints(vtkDataSet* input, vtkSignedCharArray* inside) { ComputeSelectedPoints(input, inside); }
             void SelectCells(vtkDataSet* input, vtkSignedCharArray* inside) { ComputeSelectedCells(input, inside); }
 
         protected:
@@ -199,6 +200,7 @@ namespace vtkn
         CheckMesh(*grid, "volume grid");
         Require(grid->point_ids != nullptr && grid->cell_ids != nullptr, "A volume grid needs its node and element ids.");
         vtkNew<vtkPoints> points;
+        points->SetDataTypeToFloat();
         points->SetNumberOfPoints(grid->point_count);
         for (int i = 0; i < grid->point_count; i++) points->SetPoint(i, grid->coordinates + 3 * i);
         vtkSmartPointer<vtkUnstructuredGrid> volumeGrid = vtkSmartPointer<vtkUnstructuredGrid>::New();
@@ -243,22 +245,86 @@ namespace vtkn
         //
         pointIds.clear();
         cellIds.clear();
-        vtkNew<vtkSignedCharArray> insidePoints;
-        insidePoints->SetNumberOfValues(grid->GetNumberOfPoints());
-        test->SelectPoints(grid, insidePoints);
-        vtkDataArray* globalPointIds = grid->GetPointData()->GetGlobalIds();
-        for (vtkIdType i = 0; i < grid->GetNumberOfPoints(); i++)
+        // Use the same single-precision origins and grid points as VTK, with double-precision normals.
+        double origin[6][3];
+        for (int j = 0; j < 6; ++j) origins->GetPoint(j, origin[j]);
+        const float* xyz = vtkFloatArray::SafeDownCast(grid->GetPoints()->GetData())->GetPointer(0);
+        const vtkIdType* labels = vtkIdTypeArray::SafeDownCast(grid->GetPointData()->GetGlobalIds())->GetPointer(0);
+        std::vector<unsigned char> outside;
+        if (!nodesOnly) outside.resize(grid->GetNumberOfPoints());
+        for (vtkIdType i = 0; i < grid->GetNumberOfPoints(); ++i)
         {
-            if (insidePoints->GetValue(i) == 1) pointIds.push_back(static_cast<int>(globalPointIds->GetTuple1(i)));
+            unsigned char mask = 0;
+            const float* p = xyz + 3 * i;
+            int j = 0;
+            for (; j < 6; ++j)
+            {
+                const double* n = planes + 6 * j + 3;
+                double distance = n[0] * (p[0] - origin[j][0]) + n[1] * (p[1] - origin[j][1]) +
+                                  n[2] * (p[2] - origin[j][2]);
+                if (distance >= 0)
+                {
+                    mask |= distance == 0 ? 128 : static_cast<unsigned char>(1 << j);
+                    if (nodesOnly) break;
+                }
+            }
+            if (!nodesOnly) outside[i] = mask;
+            if (mask == 0) pointIds.push_back(static_cast<int>(labels[i]));
         }
         if (nodesOnly) return;
+        // A common outside plane rejects a linear cell. Keep VTK's intersection test for boundary
+        // cells and higher-order shapes. The subset shares the points and keeps the original cell order.
         vtkNew<vtkSignedCharArray> insideCells;
-        insideCells->SetNumberOfValues(grid->GetNumberOfCells());
-        test->SelectCells(grid, insideCells);
-        vtkDataArray* globalCellIds = grid->GetCellData()->GetGlobalIds();
-        for (vtkIdType i = 0; i < grid->GetNumberOfCells(); i++)
+        const vtkIdType* elements = vtkIdTypeArray::SafeDownCast(grid->GetCellData()->GetGlobalIds())->GetPointer(0);
+        vtkNew<vtkUnstructuredGrid> boundary;
+        boundary->SetPoints(grid->GetPoints());
+        boundary->Allocate(256);
+        std::vector<unsigned char> state(grid->GetNumberOfCells());
+        for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i)
         {
-            if (insideCells->GetValue(i) == 1) cellIds.push_back(static_cast<int>(globalCellIds->GetTuple1(i)));
+            int type = grid->GetCellType(i);
+            vtkIdType count;
+            const vtkIdType* indices;
+            grid->GetCellPoints(i, count, indices);
+            if (type == VTK_HEXAHEDRON || type == VTK_TETRA || type == VTK_WEDGE || type == VTK_PYRAMID ||
+                type == VTK_TRIANGLE || type == VTK_QUAD || type == VTK_LINE)
+            {
+                unsigned char common = 63;
+                unsigned char any = 0;
+                for (vtkIdType j = 0; j < count; ++j)
+                {
+                    common &= outside[indices[j]];
+                    any |= outside[indices[j]];
+                }
+                if (common != 0) continue;
+                if (any == 0)
+                {
+                    state[i] = 1;
+                    continue;
+                }
+            }
+            // Limit temporary connectivity on higher-order meshes or cuts through a large fraction of the grid.
+            if (boundary->GetNumberOfCells() >= 16384)
+            {
+                insideCells->SetNumberOfValues(grid->GetNumberOfCells());
+                test->SelectCells(grid, insideCells);
+                for (vtkIdType k = 0; k < grid->GetNumberOfCells(); ++k)
+                    if (insideCells->GetValue(k) == 1) cellIds.push_back(static_cast<int>(elements[k]));
+                return;
+            }
+            state[i] = 2;
+            boundary->InsertNextCell(type, count, indices);
+        }
+        if (boundary->GetNumberOfCells() > 0)
+        {
+            insideCells->SetNumberOfValues(boundary->GetNumberOfCells());
+            test->SelectCells(boundary, insideCells);
+        }
+        vtkIdType candidate = 0;
+        for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i)
+        {
+            if (state[i] == 1 || (state[i] == 2 && insideCells->GetValue(candidate++) == 1))
+                cellIds.push_back(static_cast<int>(elements[i]));
         }
     }
 }

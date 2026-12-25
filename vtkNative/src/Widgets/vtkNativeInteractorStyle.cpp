@@ -37,7 +37,6 @@ namespace vtkn
         // Between these frame times the largest step grows to the whole zoom, so that a very slow view does not lag
         const double SmoothZoomSlowFrameMilliseconds = 100;
         const double SmoothZoomStillFrameMilliseconds = 300;
-        const int SelectionTimerMilliseconds = 200;
         // vtkMaxWidgetHighlight: RoyalBlue, LightSkyBlue and the opacities of the box selection
         const double BorderColor[3] = { 65 / 255.0, 105 / 255.0, 225 / 255.0 };
         const double FillColor[3] = { 135 / 255.0, 206 / 255.0, 250 / 255.0 };
@@ -408,7 +407,11 @@ namespace vtkn
         StopSelectionTimer();
         SelectionTimerPending = true;
         vtkRenderWindowInteractor* rwi = GetInteractor();
-        if (rwi != nullptr && rwi->GetInitialized()) SelectionTimerId = rwi->CreateOneShotTimer(SelectionTimerMilliseconds);
+        if (rwi != nullptr && rwi->GetInitialized())
+        {
+            int delay = BoxSelection ? std::max(70, SelectionDelay) : SelectionDelay;
+            SelectionTimerId = rwi->CreateOneShotTimer(delay);
+        }
     }
 
     void InteractorStyle::StopSelectionTimer()
@@ -443,7 +446,12 @@ namespace vtkn
         }
         double values[5] = { static_cast<double>(X), static_cast<double>(Y), BoxSelection ? 1.0 : 0.0,
                              static_cast<double>(clickPos[0]), static_cast<double>(clickPos[1]) };
+        // The callback includes picking and rendering. Back off on expensive scenes and recover after a cheap pick.
+        auto start = std::chrono::steady_clock::now();
         Owner->RaiseEvent(VTKN_EVENT_POINT_PICKED_ON_MOUSE_MOVE, values, 5);
+        auto elapsed = std::chrono::steady_clock::now() - start;
+        double milliseconds = std::chrono::duration<double, std::milli>(elapsed).count();
+        SelectionDelay = static_cast<int>(std::clamp(2.0 * milliseconds, 35.0, 160.0));
     }
 
     void InteractorStyle::StartSmoothZoomTimer()

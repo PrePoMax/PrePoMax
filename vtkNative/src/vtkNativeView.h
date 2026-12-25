@@ -228,6 +228,7 @@ namespace vtkn
                                  std::vector<int>& pointIds, std::vector<int>& cellIds, bool nodesOnly);
         // Selection layer (Selection/vtkNativeViewHighlight.cpp)
         void AddHighlight(const vtkn_mesh& mesh, const vtkn_highlight_style& style);
+        bool HighlightGridNodes(const std::string& name, const int32_t* ids, int count, const vtkn_highlight_style& style);
         void AddPartHighlight(const std::string& name, const vtkn_highlight_style& style);
         void ClearHighlights(bool currentOnly);
 

@@ -63,6 +63,9 @@ namespace vtkControl.Native
         public static extern VtkNativeStatus vtkn_view_add_highlight(IntPtr view, ref VtkNativeMesh mesh,
                                                                      ref VtkNativeHighlightStyle style);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_highlight_grid_nodes(IntPtr view, byte[] name, int[] ids, int count,
+                                                                            ref VtkNativeHighlightStyle style, out int drawn);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_add_part_highlight(IntPtr view, byte[] name,
                                                                           ref VtkNativeHighlightStyle style);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]

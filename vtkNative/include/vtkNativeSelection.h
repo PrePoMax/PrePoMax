@@ -118,6 +118,9 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_get_ids_inside_frustum(vtkn_view view, 
    surface cells, lines and points */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_add_highlight(vtkn_view view, const vtkn_mesh* mesh,
                                                         const vtkn_highlight_style* style);
+/* Draw a subset in volume grid order. Return drawn = 0 if the ids cannot be matched. */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_highlight_grid_nodes(vtkn_view view, const char* name, const int32_t* ids,
+                                                               int32_t count, const vtkn_highlight_style* style, int32_t* drawn);
 /* The highlight of a whole part: its model edges, or its silhouette when it has none */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_add_part_highlight(vtkn_view view, const char* name,
                                                              const vtkn_highlight_style* style);

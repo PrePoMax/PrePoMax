@@ -27229,6 +27229,13 @@ namespace PrePoMax
                     if (!_form.GetQuerySelection()) Array.Sort(explicitIds);
                     return explicitIds;
                 }
+                if (CurrentView == GetSelectionView(_selection) && DisplayedMesh != null &&
+                    TryGetCachedMouseSelection(DisplayedMesh, selectedIds))
+                {
+                    int[] cachedIds = selectedIds.ToArray();
+                    if (!_form.GetQuerySelection()) Array.Sort(cachedIds);
+                    return cachedIds;
+                }
                 // Copy selection - change of the current view clears the selection history
                 bool copyNodeHashes = _selection.SelectionCacheActive;
                 Selection selectionCopy = _selection.DeepCopy(true, copyNodeHashes);
@@ -27300,6 +27307,34 @@ namespace PrePoMax
             }
             else throw new NotSupportedException();
             //
+            ApplySelectionOperation(selectionNode, ids, selectedIds);
+            return ids;
+        }
+        // Only resolved point picks can bypass the view changes and copies required for a full replay.
+        private bool TryGetCachedMouseSelection(FeMesh mesh, HashSet<int> selectedIds)
+        {
+            if (!_selection.SelectionCacheActive || !(_selection.Nodes[0] is SelectionNodeMouse)) return false;
+            HashSet<int> inactive = mesh.GetInactivePartIds();
+            foreach (SelectionNode node in _selection.Nodes)
+            {
+                if (!(node is SelectionNodeMouse mouse) || mouse.IsGeometryBased || mouse.PickedPoint == null ||
+                    mouse.Precision <= 0 || !_selection.TryGetNodeIds(mouse, out int[] ids))
+                {
+                    selectedIds.Clear();
+                    return false;
+                }
+                if (mouse.PartIds == null) continue;
+                foreach (int id in mouse.PartIds)
+                {
+                    if (inactive.Contains(id)) continue;
+                    ApplySelectionOperation(node, ids, selectedIds);
+                    break;
+                }
+            }
+            return true;
+        }
+        private static void ApplySelectionOperation(SelectionNode selectionNode, int[] ids, HashSet<int> selectedIds)
+        {
             // Append the new selection ids to the already selected ids
             if (ids != null)
             {
@@ -27322,8 +27357,6 @@ namespace PrePoMax
                     selectedIds.IntersectWith(ids);
                 }
             }
-            //
-            return ids;
         }
         private int[] GetIdsFromSelectionNodeInvert(SelectionNodeInvert selectionNodeInvert, HashSet<int> selectedIds)
         {
@@ -28682,6 +28715,10 @@ namespace PrePoMax
             DisplayedMesh.GetNodesAndCellsForEdges(freeEdges, out data.Geometry.Nodes.Ids, out data.Geometry.Nodes.Coor,
                                                    out data.Geometry.Cells.CellNodeIds, out data.Geometry.Cells.Types);
             return data;
+        }
+        internal int GetHoverFaceId(int elementId, int[] faceNodes)
+        {
+            return DisplayedMesh.GetFaceId(elementId, faceNodes, out _, out int faceId) ? faceId : -1;
         }
         public vtkMaxActorData GetSurfaceEdgesActorDataFromElementId(int elementId, int[] cellFaceNodeIds,
                                                                      out string noEdgePartName)

@@ -185,6 +185,16 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_highlight_grid_nodes(vtkn_view view, const char* name, const int32_t* ids,
+                                                          int32_t count, const vtkn_highlight_style* style, int32_t* drawn)
+    {
+        return GuardVtk([&]() {
+            Require(ids && count > 0 && style && drawn, "Invalid grid highlight arguments.");
+            *drawn = View::FromHandleOfActors(view)->HighlightGridNodes(ToName(name, "name"), ids, count, *style) ? 1 : 0;
+            return VTKN_OK;
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_view_add_part_highlight(vtkn_view view, const char* name,
                                                        const vtkn_highlight_style* style)
     {

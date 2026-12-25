@@ -23,6 +23,8 @@ namespace vtkControl
     {
         // Variables
         private int[] _nativeLeftButtonDown;
+        private int[] _hoverEdgeNodes;
+        private double[] _hoverPartCamera;
         private (vtkMaxActor Actor, vtkSelectBy Mode, int Id, vtkEdgesVisibility Edges, int Color) _hoverTarget;
 
 
@@ -65,6 +67,8 @@ namespace vtkControl
         {
             if (_nativeMirror == null || (_nativeAreas & VtkNativeArea.Selection) == 0) return;
             _hoverTarget = default;
+            _hoverEdgeNodes = null;
+            _hoverPartCamera = null;
             _nativeMirror.ClearHighlights(true);
         }
         // The mouse moving over the parts, or the box of a box selection being dragged: what a click would select is
@@ -125,12 +129,29 @@ namespace vtkControl
                 cellId = _nativeMirror.GetClosestCell(ref pickedPoint, -1, new string[] { partName }, out cellFaceNodeIds, out _);
             int nodeId = cellId != -1 && _selectBy == vtkSelectBy.Node
                 ? NativeGetNodeIdOnCellFaceClosestToPoint(pickedPoint) : -1;
+            bool part = _selectBy == vtkSelectBy.Part || _selectBy == vtkSelectBy.GeometryPart;
+            bool edge = _selectBy == vtkSelectBy.Edge || _selectBy == vtkSelectBy.GeometryEdge ||
+                        _selectBy == vtkSelectBy.GeometryEdgeAngle;
+            bool surface = _selectBy == vtkSelectBy.Surface || _selectBy == vtkSelectBy.GeometrySurface ||
+                           _selectBy == vtkSelectBy.GeometrySurfaceAngle;
+            int[] edgeNodeIds = edge && cellId != -1 ? GetEdgeNodeIds(pickedPoint, cellId, cellFaceNodeIds) : null;
+            int targetId = part ? 0 : _selectBy == vtkSelectBy.Node ? nodeId : cellId;
             bool reusable = !_querySelectionInProgress && _animationActors.Count == 0 &&
-                            (_selectBy == vtkSelectBy.Element || _selectBy == vtkSelectBy.Node);
+                            (_selectBy == vtkSelectBy.Element || _selectBy == vtkSelectBy.Node ||
+                             (simpleHit && (edge || surface || part)));
+            // A part without model edges is highlighted with a camera-dependent silhouette.
+            double[] camera = part && reusable ? _nativeMirror.GetCamera() : null;
+            if (surface && reusable && cellId != -1)
+            {
+                targetId = Controller_GetHoverFaceId?.Invoke(cellId, cellFaceNodeIds) ?? -1;
+                reusable = targetId >= 0;
+            }
             _actors.TryGetValue(partName, out vtkMaxActor actor);
-            var target = (actor, _selectBy, _selectBy == vtkSelectBy.Node ? nodeId : cellId,
+            var target = (actor, _selectBy, targetId,
                           _edgesVisibility, Globals.CurrentMouseHighlightColor.ToArgb());
-            if (reusable && actor != null && cellId != -1 && _hoverTarget == target)
+            if (reusable && actor != null && cellId != -1 && _hoverTarget == target &&
+                (!part || camera.AsSpan().SequenceEqual(_hoverPartCamera)) &&
+                (!edge || (edgeNodeIds != null && edgeNodeIds.AsSpan().SequenceEqual(_hoverEdgeNodes))))
             {
                 render = false;
                 return;
@@ -156,9 +177,12 @@ namespace vtkControl
                 case vtkSelectBy.Edge:
                 case vtkSelectBy.GeometryEdge:
                 case vtkSelectBy.GeometryEdgeAngle:
-                    int[] edgeNodeIds = GetEdgeNodeIds(pickedPoint, cellId, cellFaceNodeIds);
                     vtkMaxActorData edgeData = Controller_GetEdgeActorData(cellId, edgeNodeIds);
-                    AddNativeMouseHighlight(edgeData, false, false);
+                    if ((edgeData == null || AddNativeMouseHighlight(edgeData, false, false)) && reusable)
+                    {
+                        _hoverTarget = target;
+                        _hoverEdgeNodes = edgeNodeIds;
+                    }
                     if (_querySelectionInProgress && _selectBy == vtkSelectBy.GeometryEdge && edgeData != null)
                         ShowNativeProbe(x, y, edgeData.Name);
                     break;
@@ -168,7 +192,10 @@ namespace vtkControl
                     string noEdgePartName;
                     vtkMaxActorData surfaceData = Controller_GetSurfaceEdgesActorDataFromElementId(cellId, cellFaceNodeIds,
                                                                                                    out noEdgePartName);
-                    if (surfaceData != null) AddNativeMouseHighlight(surfaceData, false, false);
+                    if (surfaceData != null)
+                    {
+                        if (AddNativeMouseHighlight(surfaceData, false, false) && reusable) _hoverTarget = target;
+                    }
                     else if (noEdgePartName != null) AddNativePartMouseHighlight(noEdgePartName);
                     if (_querySelectionInProgress && _selectBy == vtkSelectBy.GeometrySurface && surfaceData != null)
                         ShowNativeProbe(x, y, surfaceData.Name);
@@ -183,6 +210,11 @@ namespace vtkControl
                 case vtkSelectBy.Part:
                 case vtkSelectBy.GeometryPart:
                     AddNativePartMouseHighlight(partName);
+                    if (reusable && _nativeMirrorNames.Contains(partName))
+                    {
+                        _hoverTarget = target;
+                        _hoverPartCamera = camera;
+                    }
                     if (_querySelectionInProgress && _selectBy == vtkSelectBy.Part) ShowNativeProbe(x, y, partName);
                     break;
                 case vtkSelectBy.Geometry:
@@ -274,8 +306,15 @@ namespace vtkControl
                 if (grid == null) continue;
                 int[] insidePointIds;
                 int[] insideCellIds;
-                _nativeMirror.GetIdsInsideFrustum(name, planes, grid.Nodes.Ids.Length, grid.Cells.Ids.Length,
-                                                  out insidePointIds, out insideCellIds, nodesOnly);
+                GetGridSelection(name, grid, planes, nodesOnly, out insidePointIds, out insideCellIds);
+                if (nodesOnly && pickedActorNames.Length == 1 && insidePointIds.Length > 1 &&
+                    !_sectionViewData.Active && _transforms.Count == 0 && _animationActors.Count == 0 &&
+                    _nativeMirror.HighlightGridNodes(name, insidePointIds, GetNativeMouseSelectionStyle())) return;
+                if (_selectBy == vtkSelectBy.Element && pickedActorNames.Length == 1)
+                {
+                    HighlightSelectedElements(insideCellIds, insidePointIds);
+                    return;
+                }
                 selectedPointGlobalIds.UnionWith(insidePointIds);
                 selectedCellGlobalIds.UnionWith(insideCellIds);
             }
@@ -291,9 +330,7 @@ namespace vtkControl
             }
             else if (_selectBy == vtkSelectBy.Element)
             {
-                if (cellIds.Length == 0) return;
-                vtkMaxActorData data = Controller_GetCellActorData(cellIds, pointIds);
-                AddNativeMouseHighlight(data, false, data.CanHaveElementEdges);
+                HighlightSelectedElements(cellIds, pointIds);
             }
             else if (_selectBy == vtkSelectBy.Geometry)
             {
@@ -305,6 +342,12 @@ namespace vtkControl
                 if (noEdgePartNames != null) foreach (string name in noEdgePartNames) AddNativePartMouseHighlight(name);
             }
             else throw new NotSupportedException();
+        }
+        private void HighlightSelectedElements(int[] cellIds, int[] pointIds)
+        {
+            if (cellIds.Length == 0) return;
+            vtkMaxActorData data = Controller_GetCellActorData(cellIds, pointIds);
+            AddNativeMouseHighlight(data, false, data != null && data.CanHaveElementEdges);
         }
         // A highlight of the mouse selection in the color of Globals.CurrentMouseHighlightColor: the nodes of the data
         // as points, or its cells with the element edges when they can have them
