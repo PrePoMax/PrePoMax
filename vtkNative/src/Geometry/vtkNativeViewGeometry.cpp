@@ -558,6 +558,7 @@ namespace vtkn
             ClearTransforms();
             for (PartActor* actor : GetBaseActors()) actor->RemoveFrom(Renderer);
             Parts.clear();
+            VolumeGrids.clear();
             BaseActors.clear();
             RemoveCaptions(VTKN_LAYER_BASE, nullptr);
         }

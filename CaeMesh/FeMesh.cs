@@ -8031,29 +8031,25 @@ namespace CaeMesh
             int[] cellIds = part.Visualization.CellIds;
             if (cells == null) return false;
             //
+            // Search the contiguous element labels first. Only inspect connectivity for matching cells.
             int faceCellId = -1;
-            int numberOfSameNodes = cellFaceGlobalNodeIds.Length;
-            HashSet<int> faceNodeIds = new HashSet<int>(cellFaceGlobalNodeIds);
-            int count;
-            for (int i = 0; i < cells.Length; i++)
+            int start = 0;
+            while (start < cells.Length)
             {
-                if (part.Visualization.CellIds[i] == elementId)     // is this one of element cells
+                int offset = cellIds.AsSpan(start).IndexOf(elementId);
+                if (offset < 0) break;
+                int index = start + offset;
+                int count = 0;
+                foreach (int id in cells[index])
                 {
-                    count = 0;
-                    for (int j = 0; j < cells[i].Length; j++)
+                    if (cellFaceGlobalNodeIds.AsSpan().Contains(id) && ++count == cellFaceGlobalNodeIds.Length)
                     {
-                        if (faceNodeIds.Contains(cells[i][j]))
-                        {
-                            count++;
-                            if (count == numberOfSameNodes)
-                            {
-                                faceCellId = i;
-                                break;
-                            }
-                        }
+                        faceCellId = index;
+                        break;
                     }
                 }
                 if (faceCellId != -1) break;
+                start = index + 1;
             }
             if (faceCellId == -1) return false;
             //
@@ -11330,6 +11326,34 @@ namespace CaeMesh
         public int[] GetActiveElementIds()
         {
             return GetVisibilityCache().GetActiveElementIds().ToArray();
+        }
+        // An explicit selection filters against the same active labels throughout this evaluation.
+        // Keep the cached sets private and preserve insertion order for measurement queries.
+        public bool TryGetExplicitSelectionIds(Selection selection, HashSet<int> selected)
+        {
+            if (selection.SelectItem != vtkSelectItem.Node && selection.SelectItem != vtkSelectItem.Element) return false;
+            foreach (SelectionNode node in selection.Nodes)
+            {
+                if (!(node is SelectionNodeIds ids) || ids.IsGeometryBased || ids.SelectAll || ids.ItemIds == null)
+                    return false;
+            }
+            MeshVisibilityCache cache = GetVisibilityCache();
+            HashSet<int> active = selection.SelectItem == vtkSelectItem.Node ? cache.GetActiveNodeIds()
+                                                                            : cache.GetActiveElementIds();
+            foreach (SelectionNodeIds node in selection.Nodes)
+            {
+                vtkSelectOperation operation = node.SelectOperation;
+                if (operation == vtkSelectOperation.Intersect) selected.IntersectWith(node.ItemIds);
+                else if (operation == vtkSelectOperation.Subtract) selected.ExceptWith(node.ItemIds);
+                else
+                {
+                    if (operation == vtkSelectOperation.None || operation == vtkSelectOperation.Invert) selected.Clear();
+                    else if (operation != vtkSelectOperation.Add) continue;
+                    foreach (int id in node.ItemIds)
+                        if (active.Contains(id)) selected.Add(id);
+                }
+            }
+            return true;
         }
         private HashSet<int> GetVisibleNodeIdsSet()
         {

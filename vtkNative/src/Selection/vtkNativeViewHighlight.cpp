@@ -24,6 +24,7 @@
 #include <vtkUnstructuredGridGeometryFilter.h>
 
 #include <algorithm>
+#include <cstring>
 #include <vector>
 
 namespace vtkn
@@ -293,6 +294,22 @@ namespace vtkn
     void View::AddHighlight(const vtkn_mesh& mesh, const vtkn_highlight_style& style)
     {
         CheckMesh(mesh, "highlight");
+        // Retain just the single-node marker and its halo. Never change a marker still in use.
+        bool marker = style.current && style.points && !style.on_geometry && mesh.point_count == 1;
+        if (marker && HoverPoint && !HoverPointActors.empty() &&
+            !MouseHighlightRenderer->HasViewProp(HoverPointActors.front().Actor) &&
+            std::memcmp(&HoverPointStyle, &style, sizeof(style)) == 0)
+        {
+            HoverPoint->SetPoint(0, mesh.coordinates);
+            HoverPoint->Modified();
+            for (const auto& entry : HoverPointActors)
+            {
+                entry.Renderer->AddActor(entry.Actor);
+                Highlights.push_back(entry);
+            }
+            UpdateMouseHighlightLayersDraw();
+            return;
+        }
         vtkNew<vtkPoints> points;
         points->SetNumberOfPoints(mesh.point_count);
         for (int i = 0; i < mesh.point_count; i++) points->SetPoint(i, mesh.coordinates + 3 * i);
@@ -328,7 +345,14 @@ namespace vtkn
             surface = filter->GetOutput();
         }
         vtkSmartPointer<vtkActor> actor = CreateActor(surface);
+        size_t first = Highlights.size();
         AddHighlightActor(actor, style);
+        if (marker)
+        {
+            HoverPoint = points;
+            HoverPointStyle = style;
+            HoverPointActors.assign(Highlights.begin() + first, Highlights.end());
+        }
         // The element edges keep the look of the part's element edges and are drawn on the same layer
         if (style.element_edges && !style.points)
         {

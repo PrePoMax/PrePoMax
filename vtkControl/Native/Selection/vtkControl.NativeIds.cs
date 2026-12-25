@@ -63,7 +63,7 @@ namespace vtkControl
         {
             int[] nodeIds;
             double[][] coor;
-            NativeGetClosestCell(ref point, out nodeIds, out coor);
+            if (NativeGetClosestCell(ref point, out nodeIds, out coor) == -1) return -1;
             double distance;
             double minDistance = double.MaxValue;
             int minId = -1;
@@ -146,8 +146,12 @@ namespace vtkControl
             if (data == null || data.Nodes == null || data.Nodes.Ids == null || data.Cells == null ||
                 data.Cells.CellNodeIds == null || data.Cells.Ids == null) return null;
             _nativeMirror.SetVolumeGrid(name, VtkNativeMeshData.FromPartExchangeData(data));
-            _nativeVolumeGrids[name] = Tuple.Create(_nativeMirror, actor, framePosition, data);
-            return data;
+            // VTK owns the copied coordinates and connectivity. Frustum selection only needs the ID arrays.
+            PartExchangeData labels = new PartExchangeData();
+            labels.Nodes.Ids = data.Nodes.Ids;
+            labels.Cells.Ids = data.Cells.Ids;
+            _nativeVolumeGrids[name] = Tuple.Create(_nativeMirror, actor, framePosition, labels);
+            return labels;
         }
     }
 }

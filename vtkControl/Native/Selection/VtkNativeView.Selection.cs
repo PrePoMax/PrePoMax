@@ -8,6 +8,7 @@
 // Contributors:
 
 using System;
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -176,21 +177,26 @@ namespace vtkControl.Native
         }
         // The nodes of the part's volume grid inside the frustum and its elements inside or crossing it
         public void GetIdsInsideFrustum(string name, double[][] planes, int pointCount, int cellCount,
-                                        out int[] pointIds, out int[] cellIds)
+                                        out int[] pointIds, out int[] cellIds, bool nodesOnly = false)
         {
             double[] planeValues = new double[6 * planes.Length];
             for (int i = 0; i < planes.Length; i++) Array.Copy(planes[i], 0, planeValues, 6 * i, 6);
-            int[] insidePointIds = new int[Math.Max(1, pointCount)];
-            int[] insideCellIds = new int[Math.Max(1, cellCount)];
-            int insidePointCount;
-            int insideCellCount;
-            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_get_ids_inside_frustum(Handle(), VtkNativeLibrary.ToUtf8(name),
-                planeValues, planes.Length, insidePointIds, insidePointIds.Length, out insidePointCount, insideCellIds,
-                insideCellIds.Length, out insideCellCount));
-            pointIds = new int[insidePointCount];
-            cellIds = new int[insideCellCount];
-            Array.Copy(insidePointIds, pointIds, insidePointCount);
-            Array.Copy(insideCellIds, cellIds, insideCellCount);
+            int[] points = ArrayPool<int>.Shared.Rent(Math.Max(1, pointCount));
+            int[] cells = null;
+            try
+            {
+                cells = ArrayPool<int>.Shared.Rent(nodesOnly ? 1 : Math.Max(1, cellCount));
+                VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_get_ids_inside_frustum(
+                    Handle(), VtkNativeLibrary.ToUtf8(name), planeValues, planes.Length, points, points.Length,
+                    out int insidePointCount, cells, nodesOnly ? -1 : cells.Length, out int insideCellCount));
+                pointIds = points.AsSpan(0, insidePointCount).ToArray();
+                cellIds = cells.AsSpan(0, insideCellCount).ToArray();
+            }
+            finally
+            {
+                ArrayPool<int>.Shared.Return(points);
+                if (cells != null) ArrayPool<int>.Shared.Return(cells);
+            }
         }
         //
         // The selection layer

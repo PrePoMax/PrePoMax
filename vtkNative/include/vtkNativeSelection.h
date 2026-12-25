@@ -106,7 +106,8 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_smooth_part_to_stl(vtkn_view view, cons
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_volume_grid(vtkn_view view, const char* name, const vtkn_mesh* grid);
 /* The node ids of the part's volume grid inside the frustum and the element ids of its cells inside or crossing
    it. planes: plane_count planes as origin and normal. Buffers of the grid's point and cell counts always suffice;
-   a smaller one returns VTKN_ERROR_BUFFER_TOO_SMALL with both counts set */
+   a smaller one returns VTKN_ERROR_BUFFER_TOO_SMALL with both counts set. Pass cell_capacity = -1 with a
+   non-null cell buffer for points only. */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_get_ids_inside_frustum(vtkn_view view, const char* name,
                                                                  const double* planes, int32_t plane_count,
                                                                  int32_t* point_ids, int32_t point_capacity,

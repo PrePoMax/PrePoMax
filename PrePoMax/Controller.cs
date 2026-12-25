@@ -27221,6 +27221,14 @@ namespace PrePoMax
                 HashSet<int> selectedIds = new HashSet<int>();
                 // Compatibility for version v0.5.2
                 if (_selection.CurrentView == -1) SetSelectionView(ViewGeometryModelResults.Model);
+                // Explicit IDs in this view need neither a view change nor a copy of the history.
+                if (CurrentView == GetSelectionView(_selection) && DisplayedMesh != null &&
+                    DisplayedMesh.TryGetExplicitSelectionIds(_selection, selectedIds))
+                {
+                    int[] explicitIds = selectedIds.ToArray();
+                    if (!_form.GetQuerySelection()) Array.Sort(explicitIds);
+                    return explicitIds;
+                }
                 // Copy selection - change of the current view clears the selection history
                 bool copyNodeHashes = _selection.SelectionCacheActive;
                 Selection selectionCopy = _selection.DeepCopy(true, copyNodeHashes);
@@ -28606,14 +28614,14 @@ namespace PrePoMax
         public vtkMaxActorData GetEdgeActorData(int elementId, int[] edgeNodeIds)
         {
             vtkMaxActorData data = new vtkMaxActorData();
-            int[][] edgeCells = DisplayedMesh.GetEdgeCells(elementId, edgeNodeIds);
+            int[][] edgeCells = DisplayedMesh.GetEdgeCells(elementId, edgeNodeIds, out BasePart part, out int edgeId);
             //
             if (edgeCells != null)
             {
                 DisplayedMesh.GetNodesAndCellsForEdges(edgeCells, out data.Geometry.Nodes.Ids, out data.Geometry.Nodes.Coor,
                                                        out data.Geometry.Cells.CellNodeIds, out data.Geometry.Cells.Types);
                 // Set the name for the probe widget
-                data.Name = DisplayedMesh.GetEdgeGeometryIdFromNodeIds(elementId, edgeNodeIds).ToString();
+                data.Name = FeMesh.GetGeometryId(edgeId, (int)GeometryType.Edge, part.PartId).ToString();
                 //
                 return data;
             }
@@ -37142,7 +37150,22 @@ namespace PrePoMax
         //
         public void HighlightSelection(bool clear = true, bool backFaceCulling = true, bool useSecondaryHighlightColor = false)
         {
-            if (clear) Clear3DSelection();
+            // A mouse pick needs the rendering flag for its distance limit. Only batch explicit IDs.
+            bool batch = clear && _selection.CurrentView == (int)CurrentView &&
+                         _selection.Nodes.TrueForAll(static node => node is SelectionNodeIds) && _form.RenderingOn;
+            if (batch) _form.RenderingOn = false;
+            try
+            {
+                if (clear) Clear3DSelection();
+                DrawSelection(backFaceCulling, useSecondaryHighlightColor);
+            }
+            finally
+            {
+                if (batch) _form.RenderingOn = true;
+            }
+        }
+        private void DrawSelection(bool backFaceCulling, bool useSecondaryHighlightColor)
+        {
             if (HighlightSelectionBothSides) backFaceCulling = false;
             //
             int[] ids = GetSelectionIds(false);
@@ -37184,7 +37207,13 @@ namespace PrePoMax
         }
         private void HighlightItemsByNodeIds(int[] ids, bool useSecondaryHighlightColor)
         {
-            vtkMaxActorData data = GetNodeActorData(ids);
+            // Selection points use a uniform highlight color. Do not fetch field values or materialize
+            // the entire deformed mesh just to draw the selected nodes.
+            FeMesh mesh = DisplayedMesh;
+            vtkMaxActorData data = new vtkMaxActorData();
+            double[][] coordinates = new double[ids.Length][];
+            for (int i = 0; i < ids.Length; i++) coordinates[i] = mesh.GetDisplayNode(ids[i]).Coor;
+            data.Geometry.Nodes.Coor = coordinates;
             data.NodeSize = _settings.Pre.HighlightNodeSymbolSize;
             data.Layer = vtkRendererLayer.Selection;
             data.UseSecondaryHighlightColor = useSecondaryHighlightColor;

@@ -161,7 +161,9 @@ extern "C"
             Require(point_count != nullptr && cell_count != nullptr, "The counts must not be null.");
             std::vector<int> pointIds;
             std::vector<int> cellIds;
-            View::FromHandle(view)->GetIdsInsideFrustum(ToName(name, "name"), planes, plane_count, pointIds, cellIds);
+            bool nodesOnly = cell_capacity == -1;
+            View::FromHandle(view)->GetIdsInsideFrustum(ToName(name, "name"), planes, plane_count, pointIds, cellIds, nodesOnly);
+            if (nodesOnly) cell_capacity = 0;
             *point_count = static_cast<int32_t>(pointIds.size());
             *cell_count = static_cast<int32_t>(cellIds.size());
             if (point_ids == nullptr || cell_ids == nullptr || point_capacity < *point_count ||

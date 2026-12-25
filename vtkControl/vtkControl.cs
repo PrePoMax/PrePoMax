@@ -2012,6 +2012,7 @@ namespace vtkControl
             actor.Copies.Clear();
             //
             _actors.Remove(actor.Name);
+            _nativeVolumeGrids?.Remove(actor.Name);
             _nativeActors.Remove(actor);
         }
         public void HideTransformedActors()
@@ -3482,6 +3483,7 @@ namespace vtkControl
             else
             {
                 _actors.Clear();
+                _nativeVolumeGrids = null;
                 if (_nativeMirror != null)
                 {
                     _nativeMirror.ClearActors();
@@ -4630,6 +4632,10 @@ namespace vtkControl
         // section view a part selection resolves the cut to its part, a node or element selection to the cut cells
         private string NativeMirrorPickPoint(int x, int y, out double[] point, out double[] direction)
         {
+            return NativeMirrorPickPoint(x, y, out point, out direction, out _);
+        }
+        private string NativeMirrorPickPoint(int x, int y, out double[] point, out double[] direction, out int cellId)
+        {
             string[] selectable = _selectableActorsFilter == null ? null : _selectableActorsFilter.ToArray();
             string partName;
             bool partSelection = _selectBy == vtkSelectBy.Default || _selectBy == vtkSelectBy.Part ||
@@ -4637,28 +4643,21 @@ namespace vtkControl
             _nativeMirror.SetSectionViewPickMode(partSelection, _selectBy == vtkSelectBy.Node ||
                                                                 _selectBy == vtkSelectBy.Element);
             _nativeMirror.PickPoint(x, y, _selectionDistance, _renderingOn && _userPick, selectable, out point,
-                                    out direction, out partName, out _);
+                                    out direction, out partName, out cellId);
             return partName;
         }
         // The parts an area pick reports: the picked parts that have a volume grid, each once
         private string[] NativeMirrorPickArea(int x1, int y1, int x2, int y2, out double[][] planeParameters)
         {
             string[] pickedNames = _nativeMirror.PickArea(x1, y1, x2, y2, out planeParameters);
-            List<string> selectedActorNames = new List<string>();
-            HashSet<int> selectedPointGlobalIds = new HashSet<int>();
-            HashSet<int> selectedCellGlobalIds = new HashSet<int>();
+            List<string> selectedActorNames = new List<string>(pickedNames.Length);
             foreach (string pickedName in pickedNames)
             {
-                vtkMaxActor maxActor;
-                if (!_actors.TryGetValue(pickedName, out maxActor) || !maxActor.VolumeGridAvailable ||
+                if (!_actors.TryGetValue(pickedName, out vtkMaxActor actor) || !actor.VolumeGridAvailable ||
                     selectedActorNames.Contains(pickedName)) continue;
-                if (new CaeMesh.BoundingBox(_nativeMirror.GetPartBounds(pickedName))
-                    .TestBoundsAgainstFrustum(planeParameters) == FrustumBoxResultEnum.Inside &&
-                    TryAddWholePart(maxActor, selectedPointGlobalIds, selectedCellGlobalIds))
-                {
+                // The caller only needs names here. Never collect every node or element just to discard the sets.
+                if ((actor.PartNodeIds != null && actor.PartElementIds != null) || SendNativeVolumeGrid(pickedName, actor) != null)
                     selectedActorNames.Add(pickedName);
-                }
-                else if (SendNativeVolumeGrid(pickedName, maxActor) != null) selectedActorNames.Add(pickedName);
             }
             return selectedActorNames.ToArray();
         }
