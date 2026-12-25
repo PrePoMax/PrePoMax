@@ -80,6 +80,9 @@ namespace UserControls
             foreach (Control control in Controls) control.PerformLayout();
             // The description pane of the grid keeps the text width it had before the scaling until its next layout
             foreach (Control control in propertyGrid.Controls) control.PerformLayout();
+            // The form was placed inside the screen by its size before the scaling
+            if (StartPosition == FormStartPosition.Manual && Screen.FromControl(this).Bounds.Contains(Location))
+                this.SetLocationInsideWorkingArea(Location);
         }
         private void propertyGrid_PropertyValueChanged(object s, PropertyValueChangedEventArgs e)
         {

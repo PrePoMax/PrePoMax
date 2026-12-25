@@ -440,6 +440,8 @@ namespace PrePoMax.Forms
         // Methods                                                                                                                  
         public void PrepareForm()
         {
+            this.SetLocationInsideWorkingArea(Location);
+            //
             cltvKeywordsTree.Nodes.Clear();
             btnMoveUp.Enabled = false;
             btnMoveDown.Enabled = false;
