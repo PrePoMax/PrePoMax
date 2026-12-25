@@ -98,11 +98,14 @@ namespace UserControls
             // Set max list view height based on number of items
             _maxTopLvHeight = 0;
             foreach (ListViewItem item in lvTypes.Items) _maxTopLvHeight += item.Bounds.Height;
-            _minTopLvHeight = _maxTopLvHeight / lvTypes.Items.Count * 3;    // show at least three items
+            int rowHeight = _maxTopLvHeight / lvTypes.Items.Count;
+            _minTopLvHeight = rowHeight * 3;    // show at least three items
             _maxTopLvHeight += LogicalToDeviceUnits(4);
             _minTopLvHeight += LogicalToDeviceUnits(4);
-            // The rows of the list follow the font and the list the form, so a list that showed all its rows can lack a few pixels
-            int missingHeight = _maxTopLvHeight - lvTypes.Height;
+            // The rows of the list follow the font and the list the form, so the last shown row can lack a few pixels
+            int borderHeight = LogicalToDeviceUnits(4);
+            int numRows = Math.Min(lvTypes.Items.Count, (lvTypes.Height - borderHeight + rowHeight - 1) / rowHeight);
+            int missingHeight = numRows * rowHeight + borderHeight - lvTypes.Height;
             if ((DeviceDpi != 96 || _dpiChanged) && missingHeight > 0 && missingHeight <= LogicalToDeviceUnits(6))
             {
                 gbType.Height += missingHeight;

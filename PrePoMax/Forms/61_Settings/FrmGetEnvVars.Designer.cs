@@ -110,7 +110,7 @@ namespace PrePoMax.Forms
             this.Name = "FrmGetEnvVars";
             this.ShowInTaskbar = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
-            this.Text = "Edit Environmet Variables";
+            this.Text = "Edit Environment Variables";
             this.gbProperties.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)(this.dgvEnvironmentVariables)).EndInit();
             this.ResumeLayout(false);

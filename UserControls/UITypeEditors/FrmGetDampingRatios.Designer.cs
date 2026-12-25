@@ -110,7 +110,7 @@ namespace UserControls
             this.Name = "FrmGetDampingRatios";
             this.ShowInTaskbar = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
-            this.Text = "Edit Dampig Ratios and Ranges";
+            this.Text = "Edit Damping Ratios and Ranges";
             this.gbProperties.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)(this.dgvData)).EndInit();
             this.ResumeLayout(false);
