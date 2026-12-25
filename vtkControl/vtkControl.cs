@@ -2365,12 +2365,82 @@ namespace vtkControl
 
         #region Scalar fields ######################################################################################################
         private const int _numPointsPerLineArrow = 5;
+        private const int MaxBufferedPlotPoints = 300000;
+        private float[] _plotPoints;
+        private float[] _plotScalars;
+        private int[] _plotLines;
+        private int[] _plotVertices;
+        private double[] _plotOrigins;
+        private double[] _plotDirections;
+        private float[] _plotValues;
+        private (bool Tensor, double Maximum, double Length, double Size) _plotScale;
+        private bool _plotPrepared;
+        private int _plotArrowCount;
+        private int _plotNodeCount;
+        //
+        private bool TryAddPreparedPlot(vtkMaxActorData data, bool tensor, double maximum, double length, double size)
+        {
+            // Only reuse geometry. The actor, visibility, color range and extreme nodes always come from this draw.
+            if (!_plotPrepared || _plotScale != (tensor, maximum, length, size) ||
+                data.PlotCoordinates == null || data.PlotVectors == null ||
+                !SamePlotInput(data.Geometry.Nodes.Values, _plotValues) ||
+                !SamePlotInput(data.PlotCoordinates, _plotOrigins) ||
+                !SamePlotInput(data.PlotVectors, _plotDirections)) return false;
+            AddPlotActor(data, _plotPoints, _plotScalars, _plotArrowCount, _plotNodeCount);
+            return true;
+        }
+        private static bool SamePlotInput<T>(T[] source, T[] snapshot) where T : unmanaged
+        {
+            return MemoryMarshal.AsBytes(source.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(snapshot.AsSpan()));
+        }
+        private void RememberPlot(vtkMaxActorData data, float[] values, int arrows, int nodes, bool tensor,
+                                  double maximum, double length, double size)
+        {
+            if (!ReferenceEquals(values, _plotScalars) || data.PlotCoordinates == null || data.PlotVectors == null ||
+                data.Geometry.Nodes.Values.Length > 100000 ||
+                data.PlotCoordinates.Length != 3 * data.Geometry.Nodes.Values.Length ||
+                data.PlotVectors.Length != data.PlotCoordinates.Length) return;
+            int count = data.Geometry.Nodes.Values.Length;
+            if (_plotOrigins == null || _plotOrigins.Length != 3 * count)
+            {
+                _plotOrigins = new double[3 * count];
+                _plotDirections = new double[3 * count];
+                _plotValues = new float[count];
+            }
+            data.PlotCoordinates.CopyTo(_plotOrigins, 0);
+            data.PlotVectors.CopyTo(_plotDirections, 0);
+            _plotScale = (tensor, maximum, length, size);
+            _plotArrowCount = arrows;
+            _plotNodeCount = nodes;
+            data.Geometry.Nodes.Values.CopyTo(_plotValues, 0);
+            _plotPrepared = true;
+        }
+        //
+        private void GetPlotBuffers(int count, out float[] coordinates, out float[] values)
+        {
+            _plotPrepared = false;
+            // The synchronous native upload copies both arrays. Actors keep only the point count.
+            if (_plotScalars != null && _plotScalars.Length == count)
+            {
+                coordinates = _plotPoints;
+                values = _plotScalars;
+                return;
+            }
+            coordinates = GC.AllocateUninitializedArray<float>(checked(3 * count));
+            values = GC.AllocateUninitializedArray<float>(count);
+            if (count <= MaxBufferedPlotPoints)
+            {
+                _plotPoints = coordinates;
+                _plotScalars = values;
+            }
+        }
 
         public void AddVectorFieldActor(vtkMaxActorData data, double maxMagnitude, double maxArrowLength, double arrowSize)
         {
             if (data?.Geometry?.Nodes == null || (data.PlotCoordinates == null && data.Geometry.Nodes.Coor == null) ||
                 (data.PlotVectors == null && data.Geometry.Nodes.Normals == null) ||
                 data.Geometry.Nodes.Values == null) return;
+            if (TryAddPreparedPlot(data, false, maxMagnitude, maxArrowLength, arrowSize)) return;
             bool drawArrows = maxMagnitude > 0 && maxArrowLength > 0 && arrowSize > 0;
             //
             double tolerance = drawArrows ? maxMagnitude * 1E-10 : 0;
@@ -2400,8 +2470,7 @@ namespace vtkControl
             //
             int numArrowPoints = _numPointsPerLineArrow * numArrows;
             int numPoints = numArrowPoints + numNodalPoints;
-            float[] coordinates = new float[3 * numPoints];
-            float[] values = new float[numPoints];
+            GetPlotBuffers(numPoints, out float[] coordinates, out float[] values);
             //
             double headLength = 0.25 * arrowSize;
             double headHalfWidth = 0.06 * arrowSize;
@@ -2433,12 +2502,14 @@ namespace vtkControl
             }
             // Draw a scalar-colored point at every retained nodal position, including zero vectors
             AddNodalPoints(data, coordinates, values, numArrowPoints);
+            RememberPlot(data, values, numArrows, numNodalPoints, false, maxMagnitude, maxArrowLength, arrowSize);
             AddPlotActor(data, coordinates, values, numArrows, numNodalPoints);
         }
         public void AddTensorFieldActor(vtkMaxActorData data, double maxAbsValue, double maxGlyphLength, double arrowSize)
         {
             if (data?.Geometry?.Nodes == null || (data.PlotCoordinates == null && data.Geometry.Nodes.Coor == null) ||
-                data.Geometry.Nodes.Normals == null || data.Geometry.Nodes.Values == null) return;
+                (data.PlotVectors == null && data.Geometry.Nodes.Normals == null) || data.Geometry.Nodes.Values == null) return;
+            if (TryAddPreparedPlot(data, true, maxAbsValue, maxGlyphLength, arrowSize)) return;
             bool drawArrows = maxAbsValue > 0 && maxGlyphLength > 0 && arrowSize > 0;
             //
             double tolerance = drawArrows ? maxAbsValue * 1E-10 : 0;
@@ -2447,11 +2518,12 @@ namespace vtkControl
             for (int i = 0; i < data.Geometry.Nodes.Values.Length; i++)
             {
                 float scalarValue = data.Geometry.Nodes.Values[i];
-                double[] direction = data.Geometry.Nodes.Normals[i];
+                ReadOnlySpan<double> direction = data.PlotVectors != null ? data.PlotVectors.AsSpan(3 * i, 3)
+                                                                       : data.Geometry.Nodes.Normals[i];
                 bool validScalar = !float.IsNaN(scalarValue) && !float.IsInfinity(scalarValue);
                 if (validScalar) numNodalPoints++;
                 if (drawArrows && validScalar &&
-                    Math.Abs(scalarValue) > tolerance && direction != null && direction.Length == 3)
+                    Math.Abs(scalarValue) > tolerance && direction.Length == 3)
                 {
                     double directionLength = Math.Sqrt(direction[0] * direction[0] +
                                                        direction[1] * direction[1] +
@@ -2470,8 +2542,7 @@ namespace vtkControl
             int numArrows = numArrowsPerGlyph * numGlyphs;
             int numArrowPoints = _numPointsPerLineArrow * numArrows;
             int numPoints = numArrowPoints + numNodalPoints;
-            float[] coordinates = new float[3 * numPoints];
-            float[] values = new float[numPoints];
+            GetPlotBuffers(numPoints, out float[] coordinates, out float[] values);
             //
             double headLength = 0.125 * arrowSize;
             double headHalfWidth = 0.03 * arrowSize;
@@ -2479,9 +2550,10 @@ namespace vtkControl
             for (int i = 0; i < data.Geometry.Nodes.Values.Length; i++)
             {
                 float scalarValue = data.Geometry.Nodes.Values[i];
-                double[] direction = data.Geometry.Nodes.Normals[i];
+                ReadOnlySpan<double> direction = data.PlotVectors != null ? data.PlotVectors.AsSpan(3 * i, 3)
+                                                                       : data.Geometry.Nodes.Normals[i];
                 if (!drawArrows || float.IsNaN(scalarValue) || float.IsInfinity(scalarValue) ||
-                    Math.Abs(scalarValue) <= tolerance || direction == null || direction.Length != 3) continue;
+                    Math.Abs(scalarValue) <= tolerance || direction.Length != 3) continue;
                 //
                 double directionLength = Math.Sqrt(direction[0] * direction[0] +
                                                    direction[1] * direction[1] +
@@ -2534,6 +2606,7 @@ namespace vtkControl
             }
             // Draw a scalar-colored point at every retained nodal position, including zero values
             AddNodalPoints(data, coordinates, values, numArrowPoints);
+            RememberPlot(data, values, numArrows, numNodalPoints, true, maxAbsValue, maxGlyphLength, arrowSize);
             AddPlotActor(data, coordinates, values, numArrows, numNodalPoints);
         }
         private static void AddNodalPoints(vtkMaxActorData data, float[] coordinates, float[] values, int firstPointId)
@@ -2564,7 +2637,7 @@ namespace vtkControl
                 actor.MaxNode = new vtkMaxExtreemeNode(extremes.Ids[1], extremes.Coor[1], extremes.Values[1]);
             }
             AddActorGeometry(actor, data.Layer);
-            AddNativeGlyphActor(actor, data, coordinates, values, numArrows, _numPointsPerLineArrow, numNodalPoints);
+            AddNativeGlyphActor(actor, data, coordinates, values, numArrows, numNodalPoints);
         }
         public bool AddAnimatedVectorFieldActor(vtkMaxActorData data, double maxMagnitude, double maxArrowLength, double arrowSize)
         {
@@ -2599,7 +2672,7 @@ namespace vtkControl
             //
             vtkMaxActor actor = new vtkMaxActor(data, glyphFrames[0].Coor.Length);
             AddNativeGlyphActor(actor, data, GetFloatCoordinates(glyphFrames[0]), glyphFrames[0].Values,
-                                numArrowsPerNode * numSourceNodes, _numPointsPerLineArrow, numSourceNodes);
+                                numArrowsPerNode * numSourceNodes, numSourceNodes);
             //
             return InitializeAndAddAnimatedActor(actor, data, false);
         }
@@ -3361,6 +3434,14 @@ namespace vtkControl
         #region Clear ##############################################################################################################
         public void Clear()
         {
+            _plotPoints = null;
+            _plotScalars = null;
+            _plotLines = null;
+            _plotVertices = null;
+            _plotPrepared = false;
+            _plotOrigins = null;
+            _plotDirections = null;
+            _plotValues = null;
             ClearScene(false);
         }
         private void ClearScene(bool keepResultParts)

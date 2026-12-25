@@ -1837,11 +1837,17 @@ namespace vtkn
             return;
         }
         Require(count == polyData->GetNumberOfPoints(), "There must be one scalar value per point of the actor.");
-        PointScalars = vtkSmartPointer<vtkFloatArray>::New();
-        PointScalars->SetName("scalars");
-        PointScalars->SetNumberOfValues(count);
-        for (int i = 0; i < count; i++) PointScalars->SetValue(i, values[i]);
-        polyData->GetPointData()->SetScalars(PointScalars);
+        // Transformed actors can share a scalar array. Replace changed data without mutating any copies.
+        if (!Glyph || !PointScalars || count == 0 || PointScalars->GetNumberOfValues() != count ||
+            polyData->GetPointData()->GetScalars() != PointScalars.GetPointer() ||
+            std::memcmp(PointScalars->GetPointer(0), values, sizeof(float) * count) != 0)
+        {
+            PointScalars = vtkSmartPointer<vtkFloatArray>::New();
+            PointScalars->SetName("scalars");
+            PointScalars->SetNumberOfValues(count);
+            if (count > 0) std::copy_n(values, count, PointScalars->GetPointer(0));
+            polyData->GetPointData()->SetScalars(PointScalars);
+        }
         HasExtremeNodes = extremes != nullptr;
         if (extremes != nullptr) Extremes = *extremes;
     }

@@ -24,6 +24,7 @@ namespace CaeResults
 
 
         // Properties                                                                                                               
+        internal bool IsCompact { get { return _indices != null; } }
         public int Count { get { return _sparse?.Count ?? _labels?.Length ?? _indices.Length; } }
 
 

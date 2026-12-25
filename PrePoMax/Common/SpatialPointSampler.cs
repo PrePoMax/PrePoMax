@@ -16,6 +16,29 @@ namespace PrePoMax
 {
     internal static class SpatialPointSampler
     {
+        private readonly struct Points
+        {
+            private readonly double[][] _rows;
+            private readonly (double X, double Y, double Z)[] _packed;
+            //
+            public Points(double[][] rows) { _rows = rows; }
+            public Points((double, double, double)[] packed) { _packed = packed; }
+            public int Length { get { return _packed?.Length ?? _rows.Length; } }
+            public (double X, double Y, double Z) this[int index]
+            {
+                get
+                {
+                    if (_packed != null)
+                    {
+                        var point = _packed[index];
+                        if (double.IsFinite(point.X) && double.IsFinite(point.Y) && double.IsFinite(point.Z)) return point;
+                        return (IsFinite(point.X) ? point.X : 0, IsFinite(point.Y) ? point.Y : 0, IsFinite(point.Z) ? point.Z : 0);
+                    }
+                    double[] row = _rows[index];
+                    return (GetCoordinate(row, 0), GetCoordinate(row, 1), GetCoordinate(row, 2));
+                }
+            }
+        }
         private class Cluster
         {
             public int Start;
@@ -128,22 +151,23 @@ namespace PrePoMax
             if (indices.Length == 0) return new int[0];
             //
             int nextOrder = 0;
-            Cluster root = CreateCluster(coordinates, indices, 0, indices.Length, nextOrder++);
+            Points points = new Points(coordinates);
+            Cluster root = CreateCluster(points, indices, 0, indices.Length, nextOrder++);
             ClusterMaxHeap clusters = new ClusterMaxHeap();
             clusters.Add(root);
             double maximumClusterSpan = root.Priority / maxDivisions;
             while (clusters.First.Count > 1 && clusters.First.Priority > maximumClusterSpan)
             {
                 Cluster parent = clusters.RemoveFirst();
-                SplitCluster(coordinates, indices, parent, out int leftCount);
-                clusters.Add(CreateCluster(coordinates, indices, parent.Start, leftCount, nextOrder++));
-                clusters.Add(CreateCluster(coordinates, indices, parent.Start + leftCount,
-                                           parent.Count - leftCount, nextOrder++));
+                SplitCluster(points, indices, parent, out int leftCount);
+                clusters.Add(CreateCluster(points, indices, parent.Start, leftCount, nextOrder++));
+                clusters.Add(CreateCluster(points, indices, parent.Start + leftCount,
+                                           parent.Count - leftCount, nextOrder++, parent));
             }
             //
             int[] selectedIndices = new int[clusters.Count];
             for (int i = 0; i < clusters.Items.Count; i++)
-                selectedIndices[i] = GetRepresentativeIndex(coordinates, indices, clusters.Items[i]);
+                selectedIndices[i] = GetRepresentativeIndex(points, indices, clusters.Items[i]);
             Array.Sort(selectedIndices);
             return selectedIndices;
         }
@@ -151,6 +175,23 @@ namespace PrePoMax
         {
             if (coordinates == null || coordinates.Length == 0 || targetCount <= 0) return new int[0];
             //
+            return SelectByCount(new Points(coordinates), targetCount, protectedIndices);
+        }
+        internal static int[] SelectPlotPoints((double, double, double)[] points, int target, int[] extremes,
+                                                ref int[] representatives)
+        {
+            List<int> valid = GetValidUniqueIndices(extremes, points.Length);
+            target = Math.Min(points.Length, Math.Max(target, valid.Count));
+            Points coordinates = new Points(points);
+            if (representatives == null || representatives.Length != target)
+                representatives = SelectByCount(coordinates, target, null);
+            int[] selected = (int[])representatives.Clone();
+            IncludeProtectedIndices(coordinates, selected, valid);
+            Array.Sort(selected);
+            return selected;
+        }
+        private static int[] SelectByCount(Points coordinates, int targetCount, int[] protectedIndices)
+        {
             int nodeCount = coordinates.Length;
             List<int> protectedIds = GetValidUniqueIndices(protectedIndices, nodeCount);
             targetCount = Math.Min(nodeCount, Math.Max(targetCount, protectedIds.Count));
@@ -172,7 +213,7 @@ namespace PrePoMax
                 SplitCluster(coordinates, indices, parent, out int leftCount);
                 clusters.Add(CreateCluster(coordinates, indices, parent.Start, leftCount, nextOrder++));
                 clusters.Add(CreateCluster(coordinates, indices, parent.Start + leftCount,
-                                           parent.Count - leftCount, nextOrder++));
+                                           parent.Count - leftCount, nextOrder++, parent));
             }
             //
             int[] selectedIndices = new int[targetCount];
@@ -183,9 +224,10 @@ namespace PrePoMax
             return selectedIndices;
         }
 
-        private static Cluster CreateCluster(double[][] coordinates, int[] indices, int start, int count, int order)
+        private static Cluster CreateCluster(Points coordinates, int[] indices, int start, int count, int order,
+                                              Cluster cluster = null)
         {
-            Cluster cluster = new Cluster();
+            if (cluster == null) cluster = new Cluster();
             cluster.Start = start;
             cluster.Count = count;
             cluster.Order = order;
@@ -210,10 +252,10 @@ namespace PrePoMax
             double maxZ = -double.MaxValue;
             for (int i = start; i < start + count; i++)
             {
-                double[] coordinate = coordinates[indices[i]];
-                double x = GetCoordinate(coordinate, 0);
-                double y = GetCoordinate(coordinate, 1);
-                double z = GetCoordinate(coordinate, 2);
+                var coordinate = coordinates[indices[i]];
+                double x = coordinate.X;
+                double y = coordinate.Y;
+                double z = coordinate.Z;
                 double dx = x - meanX;
                 double dy = y - meanY;
                 double dz = z - meanZ;
@@ -248,7 +290,7 @@ namespace PrePoMax
             return cluster;
         }
 
-        private static void SplitCluster(double[][] coordinates, int[] indices, Cluster cluster, out int leftCount)
+        private static void SplitCluster(Points coordinates, int[] indices, Cluster cluster, out int leftCount)
         {
             int left = cluster.Start;
             int right = cluster.Start + cluster.Count - 1;
@@ -272,7 +314,7 @@ namespace PrePoMax
             if (leftCount <= 0 || leftCount >= cluster.Count) leftCount = cluster.Count / 2;
         }
 
-        private static int GetRepresentativeIndex(double[][] coordinates, int[] indices, Cluster cluster)
+        private static int GetRepresentativeIndex(Points coordinates, int[] indices, Cluster cluster)
         {
             GetMean(coordinates, indices, cluster.Start, cluster.Count,
                     out double meanX, out double meanY, out double meanZ);
@@ -291,14 +333,15 @@ namespace PrePoMax
             return bestIndex;
         }
 
-        private static void IncludeProtectedIndices(double[][] coordinates, int[] selectedIndices,
+        private static void IncludeProtectedIndices(Points coordinates, int[] selectedIndices,
                                                      List<int> protectedIndices)
         {
-            HashSet<int> selected = new HashSet<int>(selectedIndices);
+            if (protectedIndices.Count == 0) return;
+            HashSet<int> selected = protectedIndices.Count > 4 ? new HashSet<int>(selectedIndices) : null;
             HashSet<int> protectedSet = new HashSet<int>(protectedIndices);
             foreach (int protectedIndex in protectedIndices)
             {
-                if (selected.Contains(protectedIndex)) continue;
+                if (selected?.Contains(protectedIndex) ?? Array.IndexOf(selectedIndices, protectedIndex) >= 0) continue;
                 // Replace the closest non-protected sample to minimize the coverage change.
                 int replaceAt = -1;
                 double nearestDistance = double.MaxValue;
@@ -315,9 +358,9 @@ namespace PrePoMax
                     }
                 }
                 if (replaceAt == -1) continue;
-                selected.Remove(selectedIndices[replaceAt]);
+                selected?.Remove(selectedIndices[replaceAt]);
                 selectedIndices[replaceAt] = protectedIndex;
-                selected.Add(protectedIndex);
+                selected?.Add(protectedIndex);
             }
         }
 
@@ -423,7 +466,7 @@ namespace PrePoMax
             return valid;
         }
 
-        private static void GetMean(double[][] coordinates, int[] indices, int start, int count,
+        private static void GetMean(Points coordinates, int[] indices, int start, int count,
                                     out double meanX, out double meanY, out double meanZ)
         {
             meanX = 0;
@@ -431,10 +474,10 @@ namespace PrePoMax
             meanZ = 0;
             for (int i = start; i < start + count; i++)
             {
-                double[] coordinate = coordinates[indices[i]];
-                meanX += GetCoordinate(coordinate, 0);
-                meanY += GetCoordinate(coordinate, 1);
-                meanZ += GetCoordinate(coordinate, 2);
+                var coordinate = coordinates[indices[i]];
+                meanX += coordinate.X;
+                meanY += coordinate.Y;
+                meanZ += coordinate.Z;
             }
             meanX /= count;
             meanY /= count;
@@ -474,24 +517,24 @@ namespace PrePoMax
             }
         }
 
-        private static double GetProjection(double[] coordinate, Cluster cluster)
+        private static double GetProjection((double X, double Y, double Z) coordinate, Cluster cluster)
         {
-            return GetCoordinate(coordinate, 0) * cluster.DirectionX +
-                   GetCoordinate(coordinate, 1) * cluster.DirectionY +
-                   GetCoordinate(coordinate, 2) * cluster.DirectionZ;
+            return coordinate.X * cluster.DirectionX +
+                   coordinate.Y * cluster.DirectionY +
+                   coordinate.Z * cluster.DirectionZ;
         }
 
-        private static double GetDistanceSquared(double[] first, double[] second)
+        private static double GetDistanceSquared((double X, double Y, double Z) first, (double X, double Y, double Z) second)
         {
-            return GetDistanceSquared(first, GetCoordinate(second, 0), GetCoordinate(second, 1),
-                                      GetCoordinate(second, 2));
+            return GetDistanceSquared(first, second.X, second.Y,
+                                      second.Z);
         }
 
-        private static double GetDistanceSquared(double[] coordinate, double x, double y, double z)
+        private static double GetDistanceSquared((double X, double Y, double Z) coordinate, double x, double y, double z)
         {
-            double dx = GetCoordinate(coordinate, 0) - x;
-            double dy = GetCoordinate(coordinate, 1) - y;
-            double dz = GetCoordinate(coordinate, 2) - z;
+            double dx = coordinate.X - x;
+            double dy = coordinate.Y - y;
+            double dz = coordinate.Z - z;
             return dx * dx + dy * dy + dz * dz;
         }
 

@@ -201,26 +201,36 @@ namespace vtkControl
                 _nativeActors.Add(actor);
             });
         }
-        // AddVectorFieldActor, AddTensorFieldActor and the animated plots: the line arrows of pointsPerArrow points
+        // AddVectorFieldActor, AddTensorFieldActor and the animated plots: the line arrows of five points
         // each, followed by the points of the nodes, which the native view draws unlit in the colors of their values
         private void AddNativeGlyphActor(vtkMaxActor actor, vtkMaxActorData data, float[] coordinates, float[] values,
-                                         int arrowCount, int pointsPerArrow, int vertexCount)
+                                         int arrowCount, int vertexCount)
         {
             if (!IsNativeLayerDrawn(data.Layer)) return;
             RunNative("AddGlyphActor " + actor.Name, () =>
             {
-                int[] lines = new int[8 * arrowCount];
-                for (int i = 0; i < arrowCount; i++)
+                int[] lines = _plotLines;
+                int[] vertices = _plotVertices;
+                if (lines == null || lines.Length != 8 * arrowCount || vertices.Length != vertexCount)
                 {
-                    int pointId = pointsPerArrow * i;
-                    int start = 8 * i;
-                    lines[start] = pointId;
-                    lines[start + 1] = pointId + 1;
-                    lines[start + 2] = lines[start + 7] = pointId + 2;
-                    lines[start + 3] = lines[start + 4] = pointId + 3;
-                    lines[start + 5] = lines[start + 6] = pointId + 4;
+                    lines = new int[8 * arrowCount];
+                    for (int i = 0; i < arrowCount; i++)
+                    {
+                        int pointId = _numPointsPerLineArrow * i;
+                        int start = 8 * i;
+                        lines[start] = pointId;
+                        lines[start + 1] = pointId + 1;
+                        lines[start + 2] = lines[start + 7] = pointId + 2;
+                        lines[start + 3] = lines[start + 4] = pointId + 3;
+                        lines[start + 5] = lines[start + 6] = pointId + 4;
+                    }
+                    vertices = Enumerable.Range(_numPointsPerLineArrow * arrowCount, vertexCount).ToArray();
+                    if (_numPointsPerLineArrow * arrowCount + vertexCount <= MaxBufferedPlotPoints)
+                    {
+                        _plotLines = lines;
+                        _plotVertices = vertices;
+                    }
                 }
-                int[] vertices = Enumerable.Range(pointsPerArrow * arrowCount, vertexCount).ToArray();
                 VtkNativeExtremeNodes? extremes = null;
                 NodesExchangeData extremeNodes = data.Geometry.ExtremeNodes;
                 if (extremeNodes != null && extremeNodes.Ids != null)

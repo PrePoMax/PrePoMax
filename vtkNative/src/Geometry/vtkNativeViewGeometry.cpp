@@ -13,7 +13,7 @@
 #include <vtkDoubleArray.h>
 #include <vtkFloatArray.h>
 #include <vtkGlyph3D.h>
-#include <vtkIdList.h>
+#include <vtkTypeInt32Array.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
 #include <vtkNew.h>
@@ -735,15 +735,25 @@ namespace vtkn
     static bool MatchesGlyphCells(vtkCellArray* cells, const int32_t* ids, int count, int width)
     {
         if (cells->GetNumberOfCells() != count) return false;
-        vtkNew<vtkIdList> storage;
-        for (int i = 0; i < count; i++, ids += width)
+        if (count == 0) return true;
+        const vtkIdType size = static_cast<vtkIdType>(count) * width;
+        return cells->IsStorageFixedSize32Bit() && cells->GetNumberOfConnectivityIds() == size &&
+               std::memcmp(cells->GetConnectivityAOSArray32()->GetPointer(0), ids, size * sizeof(int32_t)) == 0;
+    }
+
+    static void SetGlyphCells(vtkCellArray* cells, const int32_t* ids, int count, int width, int pointCount)
+    {
+        if (count == 0) return;
+        const vtkIdType size = static_cast<vtkIdType>(count) * width;
+        vtkNew<vtkTypeInt32Array> connectivity;
+        connectivity->SetNumberOfValues(size);
+        auto* output = connectivity->GetPointer(0);
+        for (vtkIdType i = 0; i < size; i++)
         {
-            vtkIdType size;
-            const vtkIdType* points;
-            cells->GetCellAtId(i, size, points, storage);
-            if (size != width || !std::equal(ids, ids + width, points)) return false;
+            Require(ids[i] >= 0 && ids[i] < pointCount, "A glyph point index is out of range.");
+            output[i] = ids[i];
         }
-        return true;
+        Require(cells->SetData(width, connectivity), "Invalid glyph connectivity.");
     }
 
     void View::AddGlyphActor(const std::string& name, const std::string& parentName, const vtkn_part_style& style,
@@ -791,20 +801,9 @@ namespace vtkn
         vtkNew<vtkPoints> points;
         points->SetData(coordinateArray);
         vtkNew<vtkCellArray> lineCells;
-        for (int i = 0; i < lineCount; i++)
-        {
-            vtkIdType ids[2] = { lines[2 * i], lines[2 * i + 1] };
-            Require(ids[0] >= 0 && ids[0] < pointCount && ids[1] >= 0 && ids[1] < pointCount,
-                    "A line point index is out of range.");
-            lineCells->InsertNextCell(2, ids);
-        }
         vtkNew<vtkCellArray> vertexCells;
-        for (int i = 0; i < vertexCount; i++)
-        {
-            vtkIdType id = vertices[i];
-            Require(id >= 0 && id < pointCount, "A vertex point index is out of range.");
-            vertexCells->InsertNextCell(1, &id);
-        }
+        SetGlyphCells(lineCells, lines, lineCount, 2, pointCount);
+        SetGlyphCells(vertexCells, vertices, vertexCount, 1, pointCount);
         vtkNew<vtkPolyData> polyData;
         polyData->SetPoints(points);
         polyData->SetLines(lineCells);

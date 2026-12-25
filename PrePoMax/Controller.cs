@@ -45,6 +45,8 @@ namespace PrePoMax
     public partial class Controller //: ISerializable
     {
         // Variables                                                                                                                
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ResultPart, PlotSample>
+            _plotSamples = new System.Runtime.CompilerServices.ConditionalWeakTable<ResultPart, PlotSample>();
         private const string _itemLabelsActorName = "Items";
         private const int _selectionDistanceInPixels = 7;   // the setting does not work as expected
         private const double _smallFeatureSizeFraction = 1E-3;
@@ -37437,30 +37439,6 @@ namespace PrePoMax
             //
             return data;
         }
-        private static double[] GetPlotCoordinates(FeMesh mesh, ResultPart part, BoundingBox bounds, int[] ids,
-                                                   int[] selected)
-        {
-            int count = selected == null ? ids.Length : selected.Length;
-            double[] coordinates = GC.AllocateUninitializedArray<double>(checked(3 * count));
-            double[] offset = part.Offset;
-            double[] original = new double[3];
-            int next = 0;
-            for (int i = 0; i < ids.Length; i++)
-            {
-                FeNode node = mesh.GetDisplayNode(ids[i]);
-                // The scale uses the whole part, independently of plot density and exploded spacing.
-                original[0] = node.X - (offset?[0] ?? 0);
-                original[1] = node.Y - (offset?[1] ?? 0);
-                original[2] = node.Z - (offset?[2] ?? 0);
-                bounds.IncludeCoorFast(original);
-                if (selected != null && (next == selected.Length || selected[next] != i)) continue;
-                coordinates[3 * next] = node.X;
-                coordinates[3 * next + 1] = node.Y;
-                coordinates[3 * next + 2] = node.Z;
-                next++;
-            }
-            return coordinates;
-        }
         private void DrawVectorPlot(FieldData fieldData)
         {
             Field field = _allResults.CurrentResult.GetField(fieldData);
@@ -37489,15 +37467,11 @@ namespace PrePoMax
                 int[] vectorNodeIds = mesh.GetPlotNodeIds(part);
                 float[] colorValues = CurrentResult.GetValues(fieldData, vectorNodeIds);
                 if (colorValues == null) return;
-                int[] indices = GetPlotSample(vectorNodeIds, colorValues, mesh);
-                double[] coordinates = GetPlotCoordinates(mesh, part, boundingBox, vectorNodeIds, indices);
-                if (!CurrentResult.GetPlotVectors(fieldData, vectorNodeIds, indices, out double[] vectors,
-                                                  out float[] magnitudes)) return;
-                // Scaling still accounts for every valid node, including omitted arrows.
-                for (int i = 0; i < magnitudes.Length; i++)
-                {
-                    if (float.IsFinite(magnitudes[i]) && magnitudes[i] > maxMagnitude) maxMagnitude = magnitudes[i];
-                }
+                int[] indices = GetPlotSample(vectorNodeIds, colorValues, mesh, part);
+                double[] coordinates = GetPlotCoordinates(part, boundingBox, vectorNodeIds, indices);
+                if (!CurrentResult.GetPlotVectorsAndMaximum(fieldData, vectorNodeIds, indices, out double[] vectors,
+                                                            out double maximum)) return;
+                maxMagnitude = Math.Max(maxMagnitude, maximum);
                 if (indices != null)
                 {
                     vectorNodeIds = GetIndexedIds(vectorNodeIds, indices);
@@ -37568,15 +37542,14 @@ namespace PrePoMax
                 int[] indices = null;
                 Func<float[], int[]> sample = null;
                 if (_settings.Post.VectorPlotDensity < 100)
-                    sample = scalars => indices = GetPlotSample(tensorNodeIds, scalars, mesh);
-                if (!CurrentResult.GetTensorPlotValues(fieldData, tensorNodeIds, sample, out double[][] directions,
+                    sample = scalars => indices = GetPlotSample(tensorNodeIds, scalars, mesh, part);
+                if (!CurrentResult.GetPackedTensorPlot(fieldData, tensorNodeIds, sample, out double[] directions,
                                                        out float[] values, out double maximum)) return;
                 maxAbsValue = Math.Max(maxAbsValue, maximum);
-                double[] coordinates = GetPlotCoordinates(mesh, part, boundingBox, tensorNodeIds, indices);
+                double[] coordinates = GetPlotCoordinates(part, boundingBox, tensorNodeIds, indices);
                 if (indices != null)
                 {
                     tensorNodeIds = GetIndexedIds(tensorNodeIds, indices);
-                    directions = GetIndexedCoordinates(directions, indices);
                     values = GetIndexedValues(values, indices);
                 }
                 //
@@ -37585,7 +37558,7 @@ namespace PrePoMax
                 data.ParentName = part.Name;
                 data.Geometry.Nodes.Ids = tensorNodeIds;
                 data.PlotCoordinates = coordinates;
-                data.Geometry.Nodes.Normals = directions;
+                data.PlotVectors = directions;
                 data.Geometry.Nodes.Values = values;
                 data.Geometry.ExtremeNodes = _allResults.CurrentResult.GetScaledExtremeValues(part.Name, fieldData, 1);
                 data.NodeSize = (float)(5 * _settings.Post.VectorPlotScaleFactor);
@@ -37802,13 +37775,36 @@ namespace PrePoMax
             if (double.IsNaN(diagonal) || double.IsInfinity(diagonal) || diagonal <= 0) diagonal = 1;
             return diagonal;
         }
-        private int[] GetPlotSample(int[] ids, float[] values, FeMesh mesh)
+        private double[] GetPlotCoordinates(ResultPart part, BoundingBox bounds, int[] ids, int[] selected)
+        {
+            double[] offset = part.Offset;
+            if (selected != null && selected.Length > 0 &&
+                (offset == null || (offset[0] == 0 && offset[1] == 0 && offset[2] == 0)) &&
+                _plotSamples.TryGetValue(part, out PlotSample sample))
+            {
+                object source = CurrentResult.GetPlotBoundsSource();
+                if (source != null)
+                {
+                    if (sample.TryApplyBounds(source, bounds))
+                        return CurrentResult.GetPlotCoordinates(part, null, ids, selected);
+                    BoundingBox before = new BoundingBox(bounds);
+                    double[] points = CurrentResult.GetPlotCoordinates(part, bounds, ids, selected);
+                    sample.RememberBounds(source, before, bounds);
+                    return points;
+                }
+            }
+            return CurrentResult.GetPlotCoordinates(part, bounds, ids, selected);
+        }
+        private int[] GetPlotSample(int[] ids, float[] values, FeMesh mesh, ResultPart part)
         {
             if (_settings.Post.VectorPlotDensity >= 100) return null;
-            return GetVectorPlotSampleIndices(ids, null, GetExtremeValueIndices(values), mesh);
+            int target = (int)Math.Ceiling(ids.Length * _settings.Post.VectorPlotDensity / 100.0);
+            if (target <= 0) return Array.Empty<int>();
+            return _plotSamples.GetOrCreateValue(part).Select(ids, CurrentResult.UndeformedNodes, mesh,
+                                                             target, GetExtremeValueIndices(values));
         }
         private int[] GetVectorPlotSampleIndices(int[] nodeIds, double[][] fallbackCoordinates,
-                                                 int[] protectedIndices, FeMesh mesh = null)
+                                                 int[] protectedIndices)
         {
             if (nodeIds == null || nodeIds.Length == 0 || _settings.Post.VectorPlotDensity <= 0)
                 return new int[0];
@@ -37823,7 +37819,6 @@ namespace PrePoMax
                     samplingCoordinates[i] = node.Coor;
                 else if (fallbackCoordinates != null && i < fallbackCoordinates.Length)
                     samplingCoordinates[i] = fallbackCoordinates[i];
-                else if (mesh != null) samplingCoordinates[i] = mesh.GetDisplayNode(nodeIds[i]).Coor;
                 else
                     samplingCoordinates[i] = new double[3];
             }

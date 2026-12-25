@@ -11929,6 +11929,10 @@ namespace CaeMesh
             _displayNode = getNode;
             _storedNodes = null;
         }
+        public object PendingDisplaySource
+        {
+            get { return _displayNodes != null && !_displayNodes.IsValueCreated ? _displayNode.Target : null; }
+        }
         public FeNode GetDisplayNode(int id)
         {
             if (_displayNodes != null && !_displayNodes.IsValueCreated) return _displayNode(id);
