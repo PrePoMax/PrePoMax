@@ -58,6 +58,7 @@ namespace vtkn
         void PanByDisplayDelta(double dx, double dy, bool render);
         void ZoomAtDisplayPoint(double parallelScaleFactor, int x, int y, bool render);
         void ZoomAtDisplayPointSmooth(double parallelScaleFactor, int x, int y);
+        void ZoomByWheel(double notches, int x, int y, bool ctrl);
         void FinishSmoothZoom();
         // One frame of the smooth zoom; true while frames remain. The embedded view steps it from its timer, a
         // host that draws the view off screen calls it itself
@@ -85,7 +86,7 @@ namespace vtkn
         void PanCamera(vtkCamera* camera, const double posStart[3], const double posEnd[3]);
         void DisplayToWorld(const double display[2], double world[3]);
         void WorldToDisplay(const double world[3], double display[2]);
-        double GetMouseWheelZoomFactor();
+        double GetSmoothZoomApproachRatio() const;
         void ApplyRemainingSmoothZoom();
         void ZoomAtDisplayPointTimed(double parallelScaleFactor, int x, int y);
         void DrawBoxSelection(int x, int y);
@@ -116,6 +117,7 @@ namespace vtkn
         int SmoothZoomY = 0;
         bool SmoothZoomStepping = false;
         double SmoothZoomFrameMilliseconds = 0;
+        double SmoothZoomPreviousFrameMilliseconds = 0;
         int SmoothZoomTimerId = -1;
         int SelectionTimerId = -1;
         bool SelectionTimerPending = false;

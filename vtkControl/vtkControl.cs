@@ -523,12 +523,12 @@ namespace vtkControl
         public bool PreFilterMessage(ref Message m)
         {
             if (m.Msg != WM_MOUSEWHEEL && m.Msg != WM_MOUSEHWHEEL) return false;
-            if (_trackpadNavigation == null || !_trackpadNavigation.Enabled) return false;
+            if (_trackpadNavigation == null || !_trackpadNavigation.Enabled) return HandleMouseWheel(ref m);
             // While the contacts drive the camera the synthesised scrolling, its inertia included, is dropped
             if (_gestureRecognizer.Active || _trackpadGestureEndTimer.Enabled) return true;
             // With a touchpad present the contacts are the only source of gestures, which leaves
             // the mouse wheel free to keep zooming the way it always has
-            if (_precisionTouchpad.Found || !_trackpadNavigation.UseWheelFallback) return false;
+            if (_precisionTouchpad.Found || !_trackpadNavigation.UseWheelFallback) return HandleMouseWheel(ref m);
             //
             return HandleTrackpadWheel(ref m);
         }
@@ -633,6 +633,25 @@ namespace vtkControl
             _trackpadGestureActive = true;
             //
             MirrorTrackpadGesture(dragX, dragY, zoom);
+        }
+        // The VTK interactor zooms by a whole notch for every message, however small its wheel delta is
+        private bool HandleMouseWheel(ref Message m)
+        {
+            if (m.Msg != WM_MOUSEWHEEL || _nativeMirror == null || _nativeHost == null) return false;
+            if (m.HWnd == IntPtr.Zero || m.HWnd != _nativeHost.ViewWindow) return false;
+            //
+            int wParam = unchecked((int)m.WParam.ToInt64());
+            double wheelDelta = (short)((wParam >> 16) & 0xFFFF);
+            long lParam = m.LParam.ToInt64();
+            System.Drawing.Point screenPos = new System.Drawing.Point((short)(lParam & 0xFFFF),
+                                                                      (short)((lParam >> 16) & 0xFFFF));
+            System.Drawing.Point clientPos = _nativeHost.PointToClient(screenPos);
+            int y = _nativeHost.ClientSize.Height - 1 - clientPos.Y;
+            bool control = (wParam & MK_CONTROL) != 0;
+            //
+            _nativeMirror.Navigate(control ? VtkNativeNavigation.WheelWithCtrl : VtkNativeNavigation.Wheel,
+                                   wheelDelta / TrackpadNavigation.WheelDeltaPerNotch, clientPos.X, y);
+            return true;
         }
         private bool HandleTrackpadWheel(ref Message m)
         {

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 /* Raised whenever this area changes incompatibly */
-#define VTKN_WIDGETS_API_VERSION 5
+#define VTKN_WIDGETS_API_VERSION 6
 
 typedef struct vtkn_scalar_bar_s* vtkn_scalar_bar;
 typedef struct vtkn_widget_s* vtkn_widget;
@@ -99,7 +99,9 @@ typedef enum vtkn_navigation
     VTKN_NAVIGATE_FIRE_SELECTION_TIMER = 10,   /* the mouse move pick a timer makes in an embedded view */
     VTKN_NAVIGATE_SET_BOX_ZOOM = 11,           /* a: 1 to start a box zoom */
     VTKN_NAVIGATE_SET_ANIMATING = 12,          /* a: 1 while an animation runs; the style takes no input */
-    VTKN_NAVIGATE_SET_OWNER_BOX_ZOOM = 13      /* a: 1 when the owner zooms to the box of a box zoom */
+    VTKN_NAVIGATE_SET_OWNER_BOX_ZOOM = 13,     /* a: 1 when the owner zooms to the box of a box zoom */
+    VTKN_NAVIGATE_WHEEL = 14,                  /* a: wheel notches, also parts of one; b, c: display point */
+    VTKN_NAVIGATE_WHEEL_WITH_CTRL = 15         /* the same with the slower zoom of the ctrl key */
 } vtkn_navigation;
 
 /* The settings of the style (the mouse settings of PrePoMax) */

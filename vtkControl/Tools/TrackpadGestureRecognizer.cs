@@ -24,7 +24,8 @@ namespace vtkControl
         private const int _settleReports = 3;
         private const double _maxReportTravelMm = 8;
         // Fingers never hold a perfectly constant distance, so the spread has to move by a real
-        // amount before it counts as a pinch - without it a rotation slowly zooms as well
+        // amount before it counts as a pinch - without it a rotation slowly zooms as well. Once the pinch
+        // has started every movement counts, so that the zoom is continuous
         private const double _spreadDeadbandMm = 0.5;
         //
         private bool _active;
@@ -35,6 +36,7 @@ namespace vtkControl
         private double _centroidY;
         private double _spread;
         private double _zoomReferenceSpread;
+        private bool _pinching;
 
 
         // Properties
@@ -81,6 +83,7 @@ namespace vtkControl
                 _centroidY = centroidY;
                 _spread = spread;
                 _zoomReferenceSpread = spread;
+                _pinching = false;
                 _active = true;
                 _reportsSinceStart = 0;
                 if (!wasActive && GestureStarted != null) GestureStarted();
@@ -106,9 +109,15 @@ namespace vtkControl
             _centroidX += _smoothing * (centroidX - _centroidX);
             _centroidY += _smoothing * (centroidY - _centroidY);
             _spread += _smoothing * (spread - _spread);
-            // The deadband rebases instead of discarding, so a slow pinch still arrives in full
+            // The pinch starts at the edge of the deadband, so that the zoom does not start with a jump
             double spreadRatio = 1;
-            if (Math.Abs(_spread - _zoomReferenceSpread) > _spreadDeadbandMm)
+            double spreadChange = _spread - _zoomReferenceSpread;
+            if (!_pinching && Math.Abs(spreadChange) > _spreadDeadbandMm)
+            {
+                _zoomReferenceSpread += Math.Sign(spreadChange) * _spreadDeadbandMm;
+                _pinching = true;
+            }
+            if (_pinching)
             {
                 spreadRatio = _spread / _zoomReferenceSpread;
                 _zoomReferenceSpread = _spread;

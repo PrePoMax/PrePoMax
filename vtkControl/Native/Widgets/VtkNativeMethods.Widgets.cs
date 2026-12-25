@@ -16,7 +16,7 @@ namespace vtkControl.Native
     internal static partial class VtkNativeMethods
     {
         // Variables
-        public const int WidgetsApiVersion = 5;
+        public const int WidgetsApiVersion = 6;
 
 
         // Callbacks
