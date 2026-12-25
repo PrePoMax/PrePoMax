@@ -66,6 +66,9 @@ namespace vtkControl
         // A mouse over highlight that wants a point marked on top of what it highlights puts the point
         // here, since Geometry.Nodes carries the highlighted entity itself
         public double[][] ExtraPointCoor;
+        // Static result glyphs keep double precision until their final line vertices are emitted.
+        public double[] PlotCoordinates;
+        public double[] PlotVectors;
         public float ExtraPointSize;
         public AnimationFrameSource FrameSource;
         public AnimationFrameSource EdgeFrameSource;

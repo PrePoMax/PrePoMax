@@ -13,6 +13,7 @@
 #include <vtkDoubleArray.h>
 #include <vtkFloatArray.h>
 #include <vtkGlyph3D.h>
+#include <vtkIdList.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
 #include <vtkNew.h>
@@ -552,6 +553,7 @@ namespace vtkn
         Require(what >= VTKN_CLEAR_ALL && what <= VTKN_CLEAR_BUT_KEEP_RESULT_PARTS, "The clear mode is not one of vtkn_clear.");
         if (what == VTKN_CLEAR_ALL)
         {
+            ClearedGlyphs.clear();
             RemoveSectionView();
             ClearTransforms();
             for (PartActor* actor : GetBaseActors()) actor->RemoveFrom(Renderer);
@@ -561,8 +563,25 @@ namespace vtkn
         }
         else if (what == VTKN_CLEAR_BUT_KEEP_RESULT_PARTS)
         {
-            // A plot belongs to its part but must be replaced when the result mode changes.
-            for (const auto& entry : BaseActors) entry.second->RemoveFrom(Renderer);
+            // Retain at most one plot generation. Bound both actor overhead and geometry on large assemblies.
+            vtkIdType budget = 250000;
+            bool cleared = false;
+            for (auto& entry : BaseActors)
+            {
+                entry.second->RemoveFrom(Renderer);
+                if (!entry.second->IsGlyph()) continue;
+                if (!cleared)
+                {
+                    ClearedGlyphs.clear();
+                    cleared = true;
+                }
+                vtkIdType count = entry.second->GetPolyData()->GetNumberOfPoints();
+                if (count <= budget && ClearedGlyphs.size() < 128)
+                {
+                    budget -= count;
+                    ClearedGlyphs.emplace(entry.first, std::move(entry.second));
+                }
+            }
             BaseActors.clear();
             RemoveCaptions(VTKN_LAYER_BASE, nullptr);
         }
@@ -713,6 +732,20 @@ namespace vtkn
     // Port of the poly data of AddVectorFieldActor, AddTensorFieldActor and CreateAnimatedGlyphPolyData: float points,
     // the lines of the arrows and the vertices of the points, drawn by vtkMaxActor(data, mapper). The points are
     // flat round dots, as the nodes of G1
+    static bool MatchesGlyphCells(vtkCellArray* cells, const int32_t* ids, int count, int width)
+    {
+        if (cells->GetNumberOfCells() != count) return false;
+        vtkNew<vtkIdList> storage;
+        for (int i = 0; i < count; i++, ids += width)
+        {
+            vtkIdType size;
+            const vtkIdType* points;
+            cells->GetCellAtId(i, size, points, storage);
+            if (size != width || !std::equal(ids, ids + width, points)) return false;
+        }
+        return true;
+    }
+
     void View::AddGlyphActor(const std::string& name, const std::string& parentName, const vtkn_part_style& style,
                              const float* coordinates, int pointCount, const float* values, const int32_t* lines,
                              int lineCount, const int32_t* vertices, int vertexCount,
@@ -724,6 +757,32 @@ namespace vtkn
         Require(lineCount == 0 || lines != nullptr, "The lines must not be null.");
         Require(vertexCount == 0 || vertices != nullptr, "The vertices must not be null.");
         Require(style.layer == VTKN_LAYER_BASE, "A glyph actor is drawn in the base layer.");
+        auto found = ClearedGlyphs.find(name);
+        if (found != ClearedGlyphs.end())
+        {
+            auto actor = std::move(found->second);
+            ClearedGlyphs.erase(found);
+            vtkPolyData* data = actor->GetPolyData();
+            auto* xyz = vtkFloatArray::SafeDownCast(data->GetPoints()->GetData());
+            if (xyz && pointCount > 0 && data->GetNumberOfPoints() == pointCount &&
+                actor->GetParentName() == parentName && std::memcmp(&style, &actor->GetStyle(), sizeof(style)) == 0 &&
+                MatchesGlyphCells(data->GetLines(), lines, lineCount, 2) &&
+                MatchesGlyphCells(data->GetVerts(), vertices, vertexCount, 1))
+            {
+                std::copy_n(coordinates, 3 * static_cast<size_t>(pointCount), xyz->GetPointer(0));
+                data->GetPoints()->Modified();
+                actor->SetPointScalars(values, pointCount, extremes);
+                // Detached actors may still have the previous frame's supersampled line and point sizes.
+                vtkProperty* property = actor->GetGeometry()->GetProperty();
+                SupersampledPixelSizes.erase(property);
+                property->SetLineWidth(static_cast<float>(style.line_width));
+                property->SetPointSize(static_cast<float>(style.node_size));
+                actor->SetVisible(style.visible != 0);
+                actor->UpdateColor();
+                AddActor(name, std::move(actor));
+                return;
+            }
+        }
         vtkNew<vtkFloatArray> coordinateArray;
         coordinateArray->SetNumberOfComponents(3);
         coordinateArray->SetNumberOfTuples(pointCount);
@@ -754,6 +813,7 @@ namespace vtkn
         std::unique_ptr<PartActor> actor(new PartActor(style, polyData));
         actor->SetParentName(parentName);
         actor->GetGeometry()->GetProperty()->RenderPointsAsSpheresOn();
+        actor->MarkGlyph();
         actor->DrawPointsAsFlatRoundDots();
         if (pointCount > 0) actor->SetPointScalars(values, pointCount, extremes);
         AddActor(name, std::move(actor));

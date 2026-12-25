@@ -1258,6 +1258,19 @@ namespace vtkn
         if (CellLocator != nullptr) CellLocator->Modified();
     }
 
+    namespace
+    {
+        void CopyPointCoordinates(vtkPoints* points, const double* coordinates, int count)
+        {
+            if (count == 0) return;
+            if (auto* values = vtkDoubleArray::SafeDownCast(points->GetData()))
+                std::memcpy(values->GetPointer(0), coordinates, sizeof(double) * 3 * static_cast<size_t>(count));
+            else
+                for (int i = 0; i < count; i++) points->SetPoint(i, coordinates + 3LL * i);
+            points->Modified();
+        }
+    }
+
     void PartActor::SetPoints(const double* coordinates, int count, const double* normals)
     {
         vtkPolyData* polyData = SymbolInput != nullptr ? SymbolInput.GetPointer()
@@ -1266,8 +1279,7 @@ namespace vtkn
         Require(count == polyData->GetNumberOfPoints(), "There must be one coordinate per point of the actor.");
         Require(count == 0 || coordinates != nullptr, "The coordinates must not be null.");
         vtkPoints* points = polyData->GetPoints();
-        for (int i = 0; i < count; i++) points->SetPoint(i, coordinates + 3 * i);
-        points->Modified();
+        CopyPointCoordinates(points, coordinates, count);
         vtkDataArray* pointNormals = polyData->GetPointData()->GetNormals();
         if (normals != nullptr && pointNormals != nullptr && pointNormals->GetNumberOfTuples() == count)
         {
@@ -1301,8 +1313,7 @@ namespace vtkn
         if (edgeCount > 0)
         {
             vtkPoints* points = edges->GetPoints();
-            for (int i = 0; i < edgeCount; i++) points->SetPoint(i, edgeCoordinates + 3 * i);
-            points->Modified();
+            CopyPointCoordinates(points, edgeCoordinates, edgeCount);
         }
     }
 

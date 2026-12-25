@@ -24,6 +24,8 @@ namespace CaeGlobals
         private static readonly object _lock = new object();
         private static readonly List<UnitSystemInForce> _openScopes = new List<UnitSystemInForce>();
         private static UnitSystem _defaultUnitSystem;
+        private static UnitSystem _appliedSystem;
+        private static UnitSystemType _appliedType;
         private readonly Func<UnitSystem> _getUnitSystem;
 
 
@@ -51,16 +53,16 @@ namespace CaeGlobals
         }
         private static void WriteUnitsInForce()
         {
-            for (int i = _openScopes.Count - 1; i >= 0; i--)
-            {
-                UnitSystem unitSystem = _openScopes[i]._getUnitSystem();
-                if (unitSystem != null)
-                {
-                    unitSystem.WriteConverterUnits();
-                    return;
-                }
-            }
-            if (_defaultUnitSystem != null) _defaultUnitSystem.WriteConverterUnits();
+            UnitSystem current = null;
+            for (int i = _openScopes.Count - 1; i >= 0 && current == null; i--) current = _openScopes[i]._getUnitSystem();
+            if (current == null) current = _defaultUnitSystem;
+            if (current == null) return;
+            // Resolve every scope again, even on a hit. Deserialization can change the type on the same instance.
+            if (ReferenceEquals(current, _appliedSystem) && current.UnitSystemType == _appliedType) return;
+            _appliedSystem = null;
+            current.WriteConverterUnits();
+            _appliedType = current.UnitSystemType;
+            _appliedSystem = current;
         }
 
 

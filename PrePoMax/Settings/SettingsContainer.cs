@@ -128,24 +128,27 @@ namespace PrePoMax
             //
             _post.ColorSpectrum.MinMaxType = vtkControl.vtkColorSpectrumMinMaxType.Automatic;
         }
+        internal vtkControl.vtkMaxColorSpectrum GetResultSpectrum(CaeResults.FieldData field)
+        {
+            vtkControl.vtkMaxColorSpectrum spectrum = new vtkControl.vtkMaxColorSpectrum();
+            spectrum.DeepCopy(_post.ColorSpectrum);
+            ApplyResultRange(spectrum, field);
+            return spectrum;
+        }
+        private void ApplyResultRange(vtkControl.vtkMaxColorSpectrum spectrum, CaeResults.FieldData field)
+        {
+            if (field == null) return;
+            string key = field.Name + "_" + field.Component;
+            if (_colorSpectrums.TryGetValue(key, out vtkControl.vtkMaxColorSpectrum range) &&
+                range.MinMaxType == vtkControl.vtkColorSpectrumMinMaxType.Manual) spectrum.SetMinMax(range);
+        }
         public SettingsContainer Get(ViewGeometryModelResults currentView, CaeResults.FieldData currentFieldData)
         {
             SettingsContainer clone = new SettingsContainer();
             clone.Clone(this);
             clone._regenerationWorkDirectory = _regenerationWorkDirectory;
             //
-            if (currentView == ViewGeometryModelResults.Results && currentFieldData != null)
-            {
-                vtkControl.vtkMaxColorSpectrum colorSpectrum;
-                string key = currentFieldData.Name + "_" + currentFieldData.Component;
-                // Apply individual Min/Max setting if it exists
-                if (_colorSpectrums.TryGetValue(key, out colorSpectrum) &&
-                    colorSpectrum.MinMaxType == vtkControl.vtkColorSpectrumMinMaxType.Manual)
-                {
-                    clone._post.ColorSpectrum.SetMinMax(colorSpectrum);
-                }
-            }
-            //
+            if (currentView == ViewGeometryModelResults.Results) ApplyResultRange(clone._post.ColorSpectrum, currentFieldData);
             return clone;
         }
         private void Clone(SettingsContainer settingsContainer)

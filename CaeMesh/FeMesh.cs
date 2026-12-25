@@ -42,7 +42,9 @@ namespace CaeMesh
         private static int _partDigits = 10000;
         private static int _typeDigits = _partDigits * 10;
         //
-        [NonSerialized] private Dictionary<int, FeNode> _nodes;                     // Deep copy
+        [NonSerialized] private Dictionary<int, FeNode> _storedNodes;
+        [NonSerialized] private Lazy<Dictionary<int, FeNode>> _displayNodes;
+        [NonSerialized] private Func<int, FeNode> _displayNode;
         [NonSerialized] private Dictionary<int, FeElement> _elements;               // Deep copy
         [NonSerialized] private Octree.PointOctree<int> _octree;                    // Deep copy
         [NonSerialized] private Dictionary<string, double[]> _partOffsets;          // Deep copy
@@ -67,6 +69,17 @@ namespace CaeMesh
 
 
         // Properties                                                                                                               
+        // Internal mesh operations and callers of Nodes both require the same independent, writable snapshot.
+        private Dictionary<int, FeNode> _nodes
+        {
+            get { return _displayNodes == null ? _storedNodes : _displayNodes.Value; }
+            set
+            {
+                _displayNodes = null;
+                _displayNode = null;
+                _storedNodes = value;
+            }
+        }
         public Dictionary<int, FeNode> Nodes
         {
             get { return _nodes; }
@@ -11897,6 +11910,34 @@ namespace CaeMesh
             //
             cell = drawnElement.GetVtkNodeIds();
             cellType = drawnElement.GetVtkCellType();
+        }
+        // Result switches typically read only skin nodes. A query, edit, copy or export can request the complete mesh.
+        public void SetDisplayNodes(Func<int, FeNode> getNode, int capacity)
+        {
+            int[][] labels = new int[_parts.Count][];
+            int i = 0;
+            foreach (var entry in _parts) labels[i++] = entry.Value.NodeLabels;
+            _displayNodes = new Lazy<Dictionary<int, FeNode>>(() =>
+            {
+                Dictionary<int, FeNode> nodes = new Dictionary<int, FeNode>(capacity);
+                foreach (int[] partLabels in labels)
+                {
+                    foreach (int id in partLabels) nodes.TryAdd(id, getNode(id));
+                }
+                return nodes;
+            });
+            _displayNode = getNode;
+            _storedNodes = null;
+        }
+        public FeNode GetDisplayNode(int id)
+        {
+            if (_displayNodes != null && !_displayNodes.IsValueCreated) return _displayNode(id);
+            return _nodes[id];
+        }
+        public int[] GetPlotNodeIds(BasePart part)
+        {
+            if (part.PartType == PartType.Wire) return GetSortedUniqueIds(part.Visualization.Cells);
+            return part.Visualization.GetDisplayTopology().CopyPlotNodeIds();
         }
         public int[] GetVisualizationNodeIds(BasePart part)
         {

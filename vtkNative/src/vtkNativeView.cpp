@@ -377,6 +377,7 @@ namespace vtkn
 
     void View::ClearActors()
     {
+        ClearedGlyphs.clear();
         for (const auto& entry : Actors) Renderer->RemoveActor(entry.second);
         std::map<std::string, std::unique_ptr<PartActor>> cleared;
         for (auto& entry : Parts)

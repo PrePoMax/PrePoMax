@@ -366,6 +366,8 @@ namespace vtkn
         std::vector<PartActor*> GetBaseActors();
         // The base layer actors a clear that keeps the parts took out, until the next render (AddActor)
         std::map<std::string, std::unique_ptr<PartActor>> ClearedBaseActors;
+        // Hold one bounded set of plot actors across result representation changes only.
+        std::map<std::string, std::unique_ptr<PartActor>> ClearedGlyphs;
         std::map<std::string, std::unique_ptr<PartActor>> ClearedParts;
         std::mutex ClearedPartsMutex;
         bool ClearedActorReuse = true;

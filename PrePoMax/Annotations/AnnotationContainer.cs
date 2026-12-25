@@ -268,9 +268,8 @@ namespace PrePoMax
             string text;
             double[] arrowCoor;
             //
-            bool drawBackground = AnnotationBase.Controller.Settings.Annotations.BackgroundType == AnnotationBackgroundType.White;
-            bool drawBorder = AnnotationBase.Controller.Settings.Annotations.DrawBorder;
-            string numberFormat = AnnotationBase.Controller.Settings.General.GetNumberFormat();
+            AnnotationBase.Controller.GetAnnotationStyle(out bool drawBackground, out bool drawBorder, out string numberFormat,
+                                                         out bool showMin, out bool showMax);
             //
             if (!minMaxOnly)
             {
@@ -314,8 +313,8 @@ namespace PrePoMax
             // Min/Max annotations
             if (AnnotationBase.Controller.CurrentView == ViewGeometryModelResults.Results)
             {
-                bool showMin = AnnotationBase.Controller.Settings.Post.ShowMinValueLocation && !_suppressed;
-                bool showMax = AnnotationBase.Controller.Settings.Post.ShowMaxValueLocation && !_suppressed;
+                showMin &= !_suppressed;
+                showMax &= !_suppressed;
                 //
                 AnnotationBase.Controller.Form.AddArrowWidget(MinAnnotationName, "", numberFormat, new double[3],
                                                                 drawBackground, drawBorder, showMin, null);

@@ -18,6 +18,7 @@ namespace CaeMesh
     {
         // Variables                                                                                                                
         private readonly int[] _nodeIds;
+        private volatile int[] _plotNodeIds;
         private readonly int[] _faceSizes;
         private readonly int _cellCount;
         private readonly int _cellWidth;
@@ -120,6 +121,22 @@ namespace CaeMesh
                 }
             }
             return true;
+        }
+        public int[] CopyPlotNodeIds()
+        {
+            int[] ids = _plotNodeIds;
+            if (ids == null)
+            {
+                // A shared edge repeats its nodes on both faces. Keep the first occurrence in display order.
+                HashSet<int> seen = new HashSet<int>(_nodeIds.Length);
+                ids = new int[_nodeIds.Length];
+                int count = 0;
+                foreach (int id in _nodeIds)
+                    if (seen.Add(id)) ids[count++] = id;
+                if (count != ids.Length) Array.Resize(ref ids, count);
+                _plotNodeIds = ids;
+            }
+            return (int[])ids.Clone();
         }
         public int[] CopyNodeIds()
         {

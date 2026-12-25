@@ -97,6 +97,8 @@ namespace vtkn
         // Results (G3): the point values and extreme nodes, the cell values with their color table, the coloring by
         // the lookup table of the results
         void SetPointScalars(const float* values, int count, const vtkn_extreme_nodes* extremes);
+        void MarkGlyph() { Glyph = true; }
+        bool IsGlyph() const { return Glyph; }
         bool HasExtremes() const { return HasExtremeNodes; }
         const vtkn_extreme_nodes& GetExtremes() const { return Extremes; }
         bool HasPointScalars() const { return PointScalars != nullptr; }
@@ -189,6 +191,7 @@ namespace vtkn
         static constexpr const char* PointNormalsName = "Normals";
 
         vtkn_part_style Style;
+        bool Glyph = false;
         std::string ParentName;
         std::vector<int> SourceCells;
         vtkSmartPointer<vtkFloatArray> PointScalars;

@@ -213,9 +213,12 @@ namespace vtkControl
                 for (int i = 0; i < arrowCount; i++)
                 {
                     int pointId = pointsPerArrow * i;
-                    int[] arrow = { pointId, pointId + 1, pointId + 2, pointId + 3, pointId + 3, pointId + 4, pointId + 4,
-                                    pointId + 2 };
-                    Array.Copy(arrow, 0, lines, 8 * i, arrow.Length);
+                    int start = 8 * i;
+                    lines[start] = pointId;
+                    lines[start + 1] = pointId + 1;
+                    lines[start + 2] = lines[start + 7] = pointId + 2;
+                    lines[start + 3] = lines[start + 4] = pointId + 3;
+                    lines[start + 5] = lines[start + 6] = pointId + 4;
                 }
                 int[] vertices = Enumerable.Range(pointsPerArrow * arrowCount, vertexCount).ToArray();
                 VtkNativeExtremeNodes? extremes = null;
@@ -510,6 +513,7 @@ namespace vtkControl
             bool updated = false;
             RunNative("UpdateResultParts", () =>
             {
+                bool changeContours = false;
                 int remaining = _actors.Count;
                 foreach (vtkMaxActor actor in _actors.Values)
                 {
@@ -542,10 +546,11 @@ namespace vtkControl
                         actor.SetResultData(data);
                         _nativeMirror.SetActorScalars(actor.Name, actor.Values, GetNativeExtremes(actor.MinNode, actor.MaxNode));
                     }
+                    if (actor.ColorContours != contours) changeContours = true;
                     actor.ColorContours = contours;
                     actor.Data.ColorContours = contours;
                 }
-                _nativeMirror.SetActorsColorContours(_actors.Keys.ToArray(), contours);
+                if (changeContours) _nativeMirror.SetActorsColorContours(_actors.Keys.ToArray(), contours);
                 updated = true;
             });
             return updated;
@@ -593,7 +598,7 @@ namespace vtkControl
             if (nodes?.Ids == null) return;
             for (int i = 0; i < nodes.Ids.Length; i++)
             {
-                CaeMesh.FeNode node = mesh.Nodes[nodes.Ids[i]];
+                CaeMesh.FeNode node = mesh.GetDisplayNode(nodes.Ids[i]);
                 double[] coor = nodes.Coor[i];
                 points[3 * i] = coor[0] = node.X;
                 points[3 * i + 1] = coor[1] = node.Y;

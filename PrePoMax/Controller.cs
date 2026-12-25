@@ -220,6 +220,14 @@ namespace PrePoMax
                 { }
             }
         }
+        internal void GetAnnotationStyle(out bool background, out bool border, out string format, out bool showMin, out bool showMax)
+        {
+            background = _settings.Annotations.BackgroundType == AnnotationBackgroundType.White;
+            border = _settings.Annotations.DrawBorder;
+            format = _settings.General.GetNumberFormat();
+            showMin = _settings.Post.ShowMinValueLocation;
+            showMax = _settings.Post.ShowMaxValueLocation;
+        }
         // The Settings getter clones the whole container, which is too much for something the
         // automation server reads on every call. This is the live object, so a caller sees the
         // choice the user made last; only the server reads it
@@ -37260,26 +37268,25 @@ namespace PrePoMax
                     float scale = GetScale();
                     SetStatusBlock(scale);
                     //
-                    Dictionary<int, FeNode> previousNodes = mesh.Nodes;
-                    CurrentResult.SetMeshDeformation(scale, _currentFieldData.StepId, _currentFieldData.StepIncrementId);
+                    bool move = CurrentResult.SetMeshDeformation(scale, _currentFieldData.StepId,
+                                                                  _currentFieldData.StepIncrementId, keepParts);
                     if (keepParts)
                     {
                         bool undeformed = _viewResultsType == ViewResultsTypeEnum.Undeformed;
                         bool contours = _viewResultsType == ViewResultsTypeEnum.ColorContours;
-                        bool move = previousNodes != mesh.Nodes;
                         Func<BasePart, PartExchangeData> getValues = null;
                         if (undeformed) getValues = part => null;
                         else if (move || previousMode == ViewResultsTypeEnum.Undeformed)
-                            getValues = part => CurrentResult.GetVisualizationValues(part, _currentFieldData);
+                            getValues = part => CurrentResult.GetDisplayValues(part, _currentFieldData);
                         keepParts = _form.TryUpdateResultParts(mesh, move, contours, getValues);
-                        if (keepParts) _form.InitializeResultWidgetPositions();
-                        else
+                        if (!keepParts)
                         {
                             _form.Clear3D();
                             SetPostLegendAndStatusBlockSettings();
                             AnnotateWithColorLegend();
                             SetStatusBlock(scale);
                         }
+                        else _form.InitializeResultWidgetPositions();
                     }
                     if (cameraSuspended)
                     {
@@ -37418,31 +37425,29 @@ namespace PrePoMax
             //
             return data;
         }
-        private static void GetPlotNodes(FeMesh mesh, ResultPart part, BoundingBox bounds, out int[] ids, out double[][] coordinates)
+        private static double[] GetPlotCoordinates(FeMesh mesh, ResultPart part, BoundingBox bounds, int[] ids,
+                                                   int[] selected)
         {
-            // Adjacent faces may repeat a node. Keep the first occurrence in display order, without copying cells.
-            ids = mesh.GetVisualizationNodeIds(part);
-            HashSet<int> seen = new HashSet<int>(ids.Length);
-            int count = 0;
-            foreach (int id in ids)
-                if (seen.Add(id)) ids[count++] = id;
-            if (count != ids.Length) Array.Resize(ref ids, count);
-            //
-            coordinates = new double[count][];
+            int count = selected == null ? ids.Length : selected.Length;
+            double[] coordinates = GC.AllocateUninitializedArray<double>(checked(3 * count));
             double[] offset = part.Offset;
             double[] original = new double[3];
-            for (int i = 0; i < count; i++)
+            int next = 0;
+            for (int i = 0; i < ids.Length; i++)
             {
-                double[] point = mesh.Nodes[ids[i]].Coor;
-                coordinates[i] = point;
-                // Keep the glyph size independent of the exploded-view spacing.
-                if (offset == null) bounds.IncludeCoorFast(point);
-                else
-                {
-                    for (int j = 0; j < 3; j++) original[j] = point[j] - offset[j];
-                    bounds.IncludeCoorFast(original);
-                }
+                FeNode node = mesh.GetDisplayNode(ids[i]);
+                // The scale uses the whole part, independently of plot density and exploded spacing.
+                original[0] = node.X - (offset?[0] ?? 0);
+                original[1] = node.Y - (offset?[1] ?? 0);
+                original[2] = node.Z - (offset?[2] ?? 0);
+                bounds.IncludeCoorFast(original);
+                if (selected != null && (next == selected.Length || selected[next] != i)) continue;
+                coordinates[3 * next] = node.X;
+                coordinates[3 * next + 1] = node.Y;
+                coordinates[3 * next + 2] = node.Z;
+                next++;
             }
+            return coordinates;
         }
         private void DrawVectorPlot(FieldData fieldData)
         {
@@ -37469,32 +37474,29 @@ namespace PrePoMax
             {
                 if (!(entry.Value is ResultPart part) || part.Labels.Length == 0) continue;
                 //
-                GetPlotNodes(mesh, part, boundingBox, out int[] vectorNodeIds, out double[][] vectorNodeCoor);
-                if (!_allResults.CurrentResult.GetVectorValues(fieldData, vectorNodeIds,
-                                                               out double[][] vectors, out float[] magnitudes)) return;
-                float[] colorValues = _allResults.CurrentResult.GetValues(fieldData, vectorNodeIds);
+                int[] vectorNodeIds = mesh.GetPlotNodeIds(part);
+                float[] colorValues = CurrentResult.GetValues(fieldData, vectorNodeIds);
                 if (colorValues == null) return;
-                //
+                int[] indices = GetPlotSample(vectorNodeIds, colorValues, mesh);
+                double[] coordinates = GetPlotCoordinates(mesh, part, boundingBox, vectorNodeIds, indices);
+                if (!CurrentResult.GetPlotVectors(fieldData, vectorNodeIds, indices, out double[] vectors,
+                                                  out float[] magnitudes)) return;
+                // Scaling still accounts for every valid node, including omitted arrows.
                 for (int i = 0; i < magnitudes.Length; i++)
                 {
-                    if (!float.IsNaN(magnitudes[i]) && !float.IsInfinity(magnitudes[i]) &&
-                        magnitudes[i] > maxMagnitude) maxMagnitude = magnitudes[i];
+                    if (float.IsFinite(magnitudes[i]) && magnitudes[i] > maxMagnitude) maxMagnitude = magnitudes[i];
                 }
-                if (_settings.Post.VectorPlotDensity < 100)
+                if (indices != null)
                 {
-                    int[] indices = GetVectorPlotSampleIndices(vectorNodeIds, vectorNodeCoor, GetExtremeValueIndices(colorValues));
                     vectorNodeIds = GetIndexedIds(vectorNodeIds, indices);
-                    vectorNodeCoor = GetIndexedCoordinates(vectorNodeCoor, indices);
-                    vectors = GetIndexedCoordinates(vectors, indices);
                     colorValues = GetIndexedValues(colorValues, indices);
                 }
-                //
                 vtkMaxActorData data = new vtkMaxActorData();
                 data.Name = part.Name + Globals.NameSeparator + "Vector plot";
                 data.ParentName = part.Name;
                 data.Geometry.Nodes.Ids = vectorNodeIds;
-                data.Geometry.Nodes.Coor = vectorNodeCoor;
-                data.Geometry.Nodes.Normals = vectors;
+                data.PlotCoordinates = coordinates;
+                data.PlotVectors = vectors;
                 data.Geometry.Nodes.Values = colorValues;
                 data.Geometry.ExtremeNodes = _allResults.CurrentResult.GetScaledExtremeValues(part.Name, fieldData, 1);
                 data.NodeSize = (float)(5 * _settings.Post.VectorPlotScaleFactor);
@@ -37550,22 +37552,18 @@ namespace PrePoMax
             {
                 if (!(entry.Value is ResultPart part) || part.Labels.Length == 0) continue;
                 //
-                GetPlotNodes(mesh, part, boundingBox, out int[] tensorNodeIds, out double[][] tensorNodeCoor);
-                if (!_allResults.CurrentResult.GetTensorPlotValues(fieldData, tensorNodeIds,
-                                                                   out double[][] directions,
-                                                                   out float[] values)) return;
-                //
-                for (int i = 0; i < values.Length; i++)
-                {
-                    if (directions[i] != null &&
-                        !float.IsNaN(values[i]) && !float.IsInfinity(values[i]) &&
-                        Math.Abs(values[i]) > maxAbsValue) maxAbsValue = Math.Abs(values[i]);
-                }
+                int[] tensorNodeIds = mesh.GetPlotNodeIds(part);
+                int[] indices = null;
+                Func<float[], int[]> sample = null;
                 if (_settings.Post.VectorPlotDensity < 100)
+                    sample = scalars => indices = GetPlotSample(tensorNodeIds, scalars, mesh);
+                if (!CurrentResult.GetTensorPlotValues(fieldData, tensorNodeIds, sample, out double[][] directions,
+                                                       out float[] values, out double maximum)) return;
+                maxAbsValue = Math.Max(maxAbsValue, maximum);
+                double[] coordinates = GetPlotCoordinates(mesh, part, boundingBox, tensorNodeIds, indices);
+                if (indices != null)
                 {
-                    int[] indices = GetVectorPlotSampleIndices(tensorNodeIds, tensorNodeCoor, GetExtremeValueIndices(values));
                     tensorNodeIds = GetIndexedIds(tensorNodeIds, indices);
-                    tensorNodeCoor = GetIndexedCoordinates(tensorNodeCoor, indices);
                     directions = GetIndexedCoordinates(directions, indices);
                     values = GetIndexedValues(values, indices);
                 }
@@ -37574,7 +37572,7 @@ namespace PrePoMax
                 data.Name = part.Name + Globals.NameSeparator + "Tensor plot";
                 data.ParentName = part.Name;
                 data.Geometry.Nodes.Ids = tensorNodeIds;
-                data.Geometry.Nodes.Coor = tensorNodeCoor;
+                data.PlotCoordinates = coordinates;
                 data.Geometry.Nodes.Normals = directions;
                 data.Geometry.Nodes.Values = values;
                 data.Geometry.ExtremeNodes = _allResults.CurrentResult.GetScaledExtremeValues(part.Name, fieldData, 1);
@@ -37792,8 +37790,13 @@ namespace PrePoMax
             if (double.IsNaN(diagonal) || double.IsInfinity(diagonal) || diagonal <= 0) diagonal = 1;
             return diagonal;
         }
+        private int[] GetPlotSample(int[] ids, float[] values, FeMesh mesh)
+        {
+            if (_settings.Post.VectorPlotDensity >= 100) return null;
+            return GetVectorPlotSampleIndices(ids, null, GetExtremeValueIndices(values), mesh);
+        }
         private int[] GetVectorPlotSampleIndices(int[] nodeIds, double[][] fallbackCoordinates,
-                                                 int[] protectedIndices)
+                                                 int[] protectedIndices, FeMesh mesh = null)
         {
             if (nodeIds == null || nodeIds.Length == 0 || _settings.Post.VectorPlotDensity <= 0)
                 return new int[0];
@@ -37808,6 +37811,7 @@ namespace PrePoMax
                     samplingCoordinates[i] = node.Coor;
                 else if (fallbackCoordinates != null && i < fallbackCoordinates.Length)
                     samplingCoordinates[i] = fallbackCoordinates[i];
+                else if (mesh != null) samplingCoordinates[i] = mesh.GetDisplayNode(nodeIds[i]).Coor;
                 else
                     samplingCoordinates[i] = new double[3];
             }
@@ -38608,10 +38612,9 @@ namespace PrePoMax
             //
             if (resultPlotActive)
             {
-                SettingsContainer settings = Settings;    // use Settings property to account for the results view
-                vtkMaxColorSpectrum colorSpectrum = settings.Post.ColorSpectrum;
-                WidgetSettings widgetSettings = settings.Widgets;
-                string numberFormat = settings.General.GetNumberFormat();
+                vtkMaxColorSpectrum colorSpectrum = _settings.GetResultSpectrum(_currentFieldData);
+                WidgetSettings widgetSettings = _settings.Widgets;
+                string numberFormat = _settings.General.GetNumberFormat();
                 // Legend settings
                 _form.SetScalarBarColorSpectrum(colorSpectrum);
                 string complexComponent;

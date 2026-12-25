@@ -540,6 +540,8 @@ namespace vtkControl
                 float[] coordinates = frame.Coordinates;
                 point = new double[] { coordinates[3 * pointId], coordinates[3 * pointId + 1], coordinates[3 * pointId + 2] };
             }
+            else if (_data?.PlotCoordinates != null && pointId < _data.PlotCoordinates.Length / 3)
+                point = _data.PlotCoordinates.AsSpan(3 * pointId, 3).ToArray();
             else if (_data?.UndeformedIds != null && pointId < _pointCount)
                 point = _data.GetUndeformedNode(pointId).Coor;
             else if (_data != null)
@@ -967,6 +969,8 @@ namespace vtkControl
             {
                 if (_data.FrameSource != null) sizeKb += _data.FrameSource.BufferBytes / 1024.0;
                 if (_data.EdgeFrameSource != null) sizeKb += _data.EdgeFrameSource.BufferBytes / 1024.0;
+                if (_data.PlotCoordinates != null) sizeKb += _data.PlotCoordinates.Length * sizeof(double) / 1024.0;
+                if (_data.PlotVectors != null) sizeKb += _data.PlotVectors.Length * sizeof(double) / 1024.0;
                 sizeKb += GetMemorySizeKb(_data.Geometry);
                 sizeKb += GetMemorySizeKb(_data.ModelEdges);
                 sizeKb += GetMemorySizeKb(_data.ElementEdges);

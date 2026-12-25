@@ -2368,7 +2368,8 @@ namespace vtkControl
 
         public void AddVectorFieldActor(vtkMaxActorData data, double maxMagnitude, double maxArrowLength, double arrowSize)
         {
-            if (data?.Geometry?.Nodes?.Coor == null || data.Geometry.Nodes.Normals == null ||
+            if (data?.Geometry?.Nodes == null || (data.PlotCoordinates == null && data.Geometry.Nodes.Coor == null) ||
+                (data.PlotVectors == null && data.Geometry.Nodes.Normals == null) ||
                 data.Geometry.Nodes.Values == null) return;
             bool drawArrows = maxMagnitude > 0 && maxArrowLength > 0 && arrowSize > 0;
             //
@@ -2378,11 +2379,11 @@ namespace vtkControl
             for (int i = 0; i < data.Geometry.Nodes.Values.Length; i++)
             {
                 float scalarValue = data.Geometry.Nodes.Values[i];
-                double[] vector = data.Geometry.Nodes.Normals[i];
+                ReadOnlySpan<double> vector = data.PlotVectors != null ? data.PlotVectors.AsSpan(3 * i, 3)
+                                                                    : data.Geometry.Nodes.Normals[i];
                 bool validScalar = !float.IsNaN(scalarValue) && !float.IsInfinity(scalarValue);
                 if (validScalar) numNodalPoints++;
-                if (drawArrows && validScalar &&
-                    vector != null && vector.Length == 3)
+                if (drawArrows && validScalar && vector.Length == 3)
                 {
                     double vectorLength = Math.Sqrt(vector[0] * vector[0] +
                                                     vector[1] * vector[1] +
@@ -2408,9 +2409,10 @@ namespace vtkControl
             for (int i = 0; i < data.Geometry.Nodes.Values.Length; i++)
             {
                 float scalarValue = data.Geometry.Nodes.Values[i];
-                double[] vector = data.Geometry.Nodes.Normals[i];
+                ReadOnlySpan<double> vector = data.PlotVectors != null ? data.PlotVectors.AsSpan(3 * i, 3)
+                                                                    : data.Geometry.Nodes.Normals[i];
                 if (!drawArrows || float.IsNaN(scalarValue) || float.IsInfinity(scalarValue) ||
-                    vector == null || vector.Length != 3) continue;
+                    vector.Length != 3) continue;
                 //
                 double vectorLength = Math.Sqrt(vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]);
                 if (vectorLength <= tolerance || double.IsNaN(vectorLength) || double.IsInfinity(vectorLength)) continue;
@@ -2419,7 +2421,8 @@ namespace vtkControl
                 double uy = vector[1] / vectorLength;
                 double uz = vector[2] / vectorLength;
                 double shaftLength = maxArrowLength * vectorLength / maxMagnitude;
-                double[] origin = data.Geometry.Nodes.Coor[i];
+                ReadOnlySpan<double> origin = data.PlotCoordinates != null ? data.PlotCoordinates.AsSpan(3 * i, 3)
+                                                                        : data.Geometry.Nodes.Coor[i];
                 AddLineArrow(coordinates, values, arrowId, scalarValue,
                              origin[0], origin[1], origin[2],
                              origin[0] + shaftLength * ux,
@@ -2434,8 +2437,8 @@ namespace vtkControl
         }
         public void AddTensorFieldActor(vtkMaxActorData data, double maxAbsValue, double maxGlyphLength, double arrowSize)
         {
-            if (data?.Geometry?.Nodes?.Coor == null || data.Geometry.Nodes.Normals == null ||
-                data.Geometry.Nodes.Values == null) return;
+            if (data?.Geometry?.Nodes == null || (data.PlotCoordinates == null && data.Geometry.Nodes.Coor == null) ||
+                data.Geometry.Nodes.Normals == null || data.Geometry.Nodes.Values == null) return;
             bool drawArrows = maxAbsValue > 0 && maxGlyphLength > 0 && arrowSize > 0;
             //
             double tolerance = drawArrows ? maxAbsValue * 1E-10 : 0;
@@ -2490,7 +2493,8 @@ namespace vtkControl
                 double uy = direction[1] / directionLength;
                 double uz = direction[2] / directionLength;
                 double halfShaftLength = 0.5 * maxGlyphLength * Math.Abs(scalarValue) / maxAbsValue;
-                double[] origin = data.Geometry.Nodes.Coor[i];
+                ReadOnlySpan<double> origin = data.PlotCoordinates != null ? data.PlotCoordinates.AsSpan(3 * i, 3)
+                                                                        : data.Geometry.Nodes.Coor[i];
                 //
                 if (scalarValue > 0)
                 {
@@ -2539,7 +2543,8 @@ namespace vtkControl
             {
                 float scalarValue = data.Geometry.Nodes.Values[i];
                 if (float.IsNaN(scalarValue) || float.IsInfinity(scalarValue)) continue;
-                double[] origin = data.Geometry.Nodes.Coor[i];
+                ReadOnlySpan<double> origin = data.PlotCoordinates != null ? data.PlotCoordinates.AsSpan(3 * i, 3)
+                                                                        : data.Geometry.Nodes.Coor[i];
                 int coordinateId = 3 * nodalPointId;
                 coordinates[coordinateId] = (float)origin[0];
                 coordinates[coordinateId + 1] = (float)origin[1];
@@ -3394,10 +3399,22 @@ namespace vtkControl
             // Widgets
             HideAllArrowWidgets();
             //
-            ClearSelection();
-            ClearOverlay();
-            RemoveSectionView();
-            ClearNative(keepResultParts ? VtkNativeClear.ButKeepResultParts : VtkNativeClear.All);
+            if (keepResultParts)
+            {
+                // The native result clear already clears both transient layers and restores part colors.
+                ClearCurrentMouseSelection(false);
+                _selectedActors.Clear();
+                ShowActorsHiddenUnderHighlight();
+                ClearOverlayData();
+                ClearNative(VtkNativeClear.ButKeepResultParts);
+            }
+            else
+            {
+                ClearSelection();
+                ClearOverlay();
+                RemoveSectionView();
+                ClearNative(VtkNativeClear.All);
+            }
         }
         public void ClearButKeepParts()
         {
@@ -3500,12 +3517,16 @@ namespace vtkControl
             if (_probeWidget != null && _probeWidget.GetVisibility() == 1) _probeWidget.VisibilityOff();
             if (render) RenderScene();
         }
-        public void ClearOverlay()
+        private void ClearOverlayData()
         {
             _maxSymbolSize = 0;
             _overlayActors.Clear();
             _measurementArrowPointCounts.Clear();
             _measurementArrowSymbolSizes.Clear();
+        }
+        public void ClearOverlay()
+        {
+            ClearOverlayData();
             ClearNative(VtkNativeClear.Overlay);
             //
             RenderScene();
