@@ -76,6 +76,8 @@ namespace UserControls
             float widthFactor = GetWidthFactor(CurrentAutoScaleDimensions.Width, DeviceDpi);
             AutoScaleDimensions = new SizeF(CurrentAutoScaleDimensions.Width / widthFactor, 15F);
             PerformAutoScale();
+            // Controls that size themselves to their text were scaled once more; a layout sets their size again
+            foreach (Control control in Controls) control.PerformLayout();
         }
         private void propertyGrid_PropertyValueChanged(object s, PropertyValueChangedEventArgs e)
         {
