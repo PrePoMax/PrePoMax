@@ -39,7 +39,7 @@ namespace CaeGlobals
                 }
                 else
                 {
-                    _durationUnit = Duration.ParseUnit(value);
+                    _durationUnit = ParsedUnit<DurationUnit>.Get(value, static text => Duration.ParseUnit(text));
                 }
             }
         }

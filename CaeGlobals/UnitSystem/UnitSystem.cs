@@ -88,6 +88,10 @@ namespace CaeGlobals
         [PmxKey(30)] private string _newtonGravity = "6.67430E-11 N*m^2/kg^2";
         //
         private static Task _unitTypesInitialization;
+        [NonSerialized] private System.Globalization.CultureInfo _constantCulture;
+        [NonSerialized] private double _initialTemperature;
+        [NonSerialized] private double _initialRadiation;
+        [NonSerialized] private double _initialGravity;
 
 
         // Properties                                                                                                               
@@ -464,6 +468,7 @@ namespace CaeGlobals
         // Methods                                                                                                                  
         private void SetUnits(UnitSystemType unitSystemType)
         {
+            _constantCulture = null;
             _unitSystemType = unitSystemType;
             //
             switch (_unitSystemType)
@@ -762,9 +767,24 @@ namespace CaeGlobals
                 StringHeatTransferCoefficientConverter.SetTemperatureDeltaUnit = TemperatureDeltaUnitAbbreviation;
             }
             // Initial values of constants
-            StringTemperatureUndefinedConverter.SetInitialValue = Tools.RoundToSignificantDigits(AbsoluteZero, 6);
-            StringStefanBoltzmannUndefinedConverter.SetInitialValue = Tools.RoundToSignificantDigits(StefanBoltzmann, 6);
-            StringNewtonGravityUndefinedConverter.SetInitialValue = Tools.RoundToSignificantDigits(NewtonGravity, 6);
+            // Parse the stored constants only after their target units are active.
+            System.Globalization.CultureInfo culture = System.Globalization.CultureInfo.CurrentCulture;
+            if (!ReferenceEquals(culture, _constantCulture))
+            {
+                _initialTemperature = Tools.RoundToSignificantDigits(AbsoluteZero, 6);
+                _initialRadiation = Tools.RoundToSignificantDigits(StefanBoltzmann, 6);
+                _initialGravity = Tools.RoundToSignificantDigits(NewtonGravity, 6);
+                _constantCulture = culture;
+            }
+            StringTemperatureUndefinedConverter.SetInitialValue = _initialTemperature;
+            StringStefanBoltzmannUndefinedConverter.SetInitialValue = _initialRadiation;
+            StringNewtonGravityUndefinedConverter.SetInitialValue = _initialGravity;
+        }
+        internal bool HasSameConverterUnits(UnitSystem other)
+        {
+            return other != null && _unitSystemType == other._unitSystemType && _absoluteZero == other._absoluteZero &&
+                   _stefanBoltzmann == other._stefanBoltzmann && _newtonGravity == other._newtonGravity &&
+                   ReferenceEquals(other._constantCulture, System.Globalization.CultureInfo.CurrentCulture);
         }
         public double Convert(double value, TypeConverter converter, UnitSystem toSystem)
         {

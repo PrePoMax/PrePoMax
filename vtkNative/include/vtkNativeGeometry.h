@@ -277,7 +277,8 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_add_symbol_actor(vtkn_view view, const 
 /* A vector or a tensor plot (AddVectorFieldActor, AddTensorFieldActor and AddEmptyScalarFieldActor of vtkControl):
    line arrows and the points they start from, colored by their values without lighting. coordinates3 holds
    point_count * 3 values and values one per point; lines are line_count pairs of point indices and vertices
-   vertex_count point indices. extremes may be null. A base actor of the same name is replaced */
+   vertex_count point indices. If both index arrays are null, each group of four lines forms a five-point arrow,
+   followed by vertex_count single points. extremes may be null. A base actor of the same name is replaced */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_add_glyph_actor(vtkn_view view, const char* name, const char* parent_name,
                                                           const vtkn_part_style* style, const float* coordinates3,
                                                           int32_t point_count, const float* values,

@@ -46,7 +46,7 @@ namespace CaeGlobals
                 else
                 {
                     if (value == MyUnit.PoundForceInchAbbreviation) _energyUnit = MyUnit.PoundForceInch;
-                    else _energyUnit = Energy.ParseUnit(value);
+                    else _energyUnit = ParsedUnit<EnergyUnit>.Get(value, static text => Energy.ParseUnit(text));
                 }
                 //
                 _specificHeatUnit = (SpecificHeatUnit)MyUnit.NoUnit;
@@ -66,7 +66,7 @@ namespace CaeGlobals
                 {
                     if (value == MyUnit.PoundForceSquareSecondPerInchAbbreviation)
                         _massUnit = MyUnit.PoundForceSquareSecondPerInch;
-                    else _massUnit = Mass.ParseUnit(value);
+                    else _massUnit = ParsedUnit<MassUnit>.Get(value, static text => Mass.ParseUnit(text));
                 }
                 //
                 _specificHeatUnit = (SpecificHeatUnit)MyUnit.NoUnit;
@@ -84,7 +84,8 @@ namespace CaeGlobals
                 }
                 else
                 {
-                    _temperatureDeltaUnit = TemperatureDelta.ParseUnit(value);
+                    _temperatureDeltaUnit =
+                    ParsedUnit<TemperatureDeltaUnit>.Get(value, static text => TemperatureDelta.ParseUnit(text));
                 }
                 //
                 _specificHeatUnit = (SpecificHeatUnit)MyUnit.NoUnit;

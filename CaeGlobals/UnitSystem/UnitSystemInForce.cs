@@ -58,7 +58,7 @@ namespace CaeGlobals
             if (current == null) current = _defaultUnitSystem;
             if (current == null) return;
             // Resolve every scope again, even on a hit. Deserialization can change the type on the same instance.
-            if (ReferenceEquals(current, _appliedSystem) && current.UnitSystemType == _appliedType) return;
+            if (current.UnitSystemType == _appliedType && current.HasSameConverterUnits(_appliedSystem)) return;
             _appliedSystem = null;
             current.WriteConverterUnits();
             _appliedType = current.UnitSystemType;
@@ -71,7 +71,10 @@ namespace CaeGlobals
         {
             lock (_lock)
             {
-                if (_openScopes.Remove(this)) WriteUnitsInForce();
+                int last = _openScopes.Count - 1;
+                if (last >= 0 && ReferenceEquals(_openScopes[last], this)) _openScopes.RemoveAt(last);
+                else if (!_openScopes.Remove(this)) return;
+                WriteUnitsInForce();
             }
         }
     }

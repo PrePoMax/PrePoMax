@@ -64,6 +64,7 @@ namespace CaeResults
             get { return _dataType == DataTypeEnum.None ? FOFieldNames.GetDataType(_name) : _dataType; }
             set { _dataType = value; }
         }
+        internal bool HasComponents { get { return _components.Count != 0; } }
         public bool Complex { get { return _complex; } set { _complex = value; } }
         public DataStateEnum DataState { get { return _dataState; } set { _dataState = value; } }
 

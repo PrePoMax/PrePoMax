@@ -50,7 +50,7 @@ namespace CaeGlobals
                 }
                 else
                 {
-                    _forceUnit = Force.ParseUnit(value);
+                    _forceUnit = ParsedUnit<ForceUnit>.Get(value, static text => Force.ParseUnit(text));
                 }
                 //
                 _newtonGravityUnit = (NewtonGravityUnit)MyUnit.NoUnit;
@@ -68,7 +68,7 @@ namespace CaeGlobals
                 }
                 else
                 {
-                    _lengthUnit = Length.ParseUnit(value);
+                    _lengthUnit = ParsedUnit<LengthUnit>.Get(value, static text => Length.ParseUnit(text));
                 }
                 //
                 _newtonGravityUnit = (NewtonGravityUnit)MyUnit.NoUnit;
@@ -88,7 +88,7 @@ namespace CaeGlobals
                 {
                     if (value == MyUnit.PoundForceSquareSecondPerInchAbbreviation)
                         _massUnit = MyUnit.PoundForceSquareSecondPerInch;
-                    else _massUnit = Mass.ParseUnit(value);
+                    else _massUnit = ParsedUnit<MassUnit>.Get(value, static text => Mass.ParseUnit(text));
                 }
                 //
                 _newtonGravityUnit = (NewtonGravityUnit)MyUnit.NoUnit;

@@ -32,7 +32,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _timeUnit = (DurationUnit)MyUnit.NoUnit;
-                else _timeUnit = Duration.ParseUnit(value);
+                else _timeUnit = ParsedUnit<DurationUnit>.Get(value, static text => Duration.ParseUnit(text));
             }
         }
 

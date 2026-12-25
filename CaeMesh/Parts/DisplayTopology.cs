@@ -122,7 +122,7 @@ namespace CaeMesh
             }
             return true;
         }
-        public int[] CopyPlotNodeIds()
+        public int[] CopyPlotNodeIds(int[] existing = null)
         {
             int[] ids = _plotNodeIds;
             if (ids == null)
@@ -136,10 +136,11 @@ namespace CaeMesh
                 if (count != ids.Length) Array.Resize(ref ids, count);
                 _plotNodeIds = ids;
             }
-            return (int[])ids.Clone();
+            return existing != null && ids.AsSpan().SequenceEqual(existing) ? existing : (int[])ids.Clone();
         }
-        public int[] CopyNodeIds()
+        public int[] CopyNodeIds(int[] existing = null)
         {
+            if (existing != null && _nodeIds.AsSpan().SequenceEqual(existing)) return existing;
             return (int[])_nodeIds.Clone();
         }
         public void CopyCells(VisualizationData visualization, out int[] cellIds, out int[][] cells, out int[] cellTypes)

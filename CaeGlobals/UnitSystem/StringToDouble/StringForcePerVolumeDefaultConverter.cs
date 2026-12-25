@@ -43,7 +43,7 @@ namespace CaeGlobals
                     _forceUnit = (ForceUnit)MyUnit.NoUnit;
                     _volumeUnit = (VolumeUnit)MyUnit.NoUnit;
                 }
-                else _forceUnit = Force.ParseUnit(value);
+                else _forceUnit = ParsedUnit<ForceUnit>.Get(value, static text => Force.ParseUnit(text));
             }
         }
         public static string SetVolumeUnit
@@ -55,7 +55,7 @@ namespace CaeGlobals
                     _forceUnit = (ForceUnit)MyUnit.NoUnit;
                     _volumeUnit = (VolumeUnit)MyUnit.NoUnit;
                 }
-                else _volumeUnit = Volume.ParseUnit(value);
+                else _volumeUnit = ParsedUnit<VolumeUnit>.Get(value, static text => Volume.ParseUnit(text));
             }
         }
         public static string SetInitialValue

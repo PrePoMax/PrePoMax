@@ -51,7 +51,7 @@ namespace CaeGlobals
                 {
                     if (value == MyUnit.PoundForceSquareSecondPerInchAbbreviation)
                         _massUnit = MyUnit.PoundForceSquareSecondPerInch;
-                    else _massUnit = Mass.ParseUnit(value);
+                    else _massUnit = ParsedUnit<MassUnit>.Get(value, static text => Mass.ParseUnit(text));
                 }
                 //
                 _stefanBoltzmannUnit = (StefanBoltzmannUnit)MyUnit.NoUnit;
@@ -69,7 +69,7 @@ namespace CaeGlobals
                 }
                 else
                 {
-                    _timeUnit = Duration.ParseUnit(value);
+                    _timeUnit = ParsedUnit<DurationUnit>.Get(value, static text => Duration.ParseUnit(text));
                 }
                 //
                 _stefanBoltzmannUnit = (StefanBoltzmannUnit)MyUnit.NoUnit;
@@ -87,7 +87,8 @@ namespace CaeGlobals
                 }
                 else
                 {
-                    _temperatureDeltaUnit = TemperatureDelta.ParseUnit(value);
+                    _temperatureDeltaUnit =
+                    ParsedUnit<TemperatureDeltaUnit>.Get(value, static text => TemperatureDelta.ParseUnit(text));
                 }
                 //
                 _stefanBoltzmannUnit = (StefanBoltzmannUnit)MyUnit.NoUnit;

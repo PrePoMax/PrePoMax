@@ -4630,7 +4630,7 @@ namespace PrePoMax
             if (results)
             {
                 bool hadOverlay = previousOverlay != UndeformedModelTypeEnum.None;
-                bool switchMode = !hadOverlay && !_frmAnimation.Visible;
+                bool switchMode = previousOverlay == undeformedModelType && !_frmAnimation.Visible;
                 if (_frmAnimation.Visible) _frmAnimation.Hide();
                 if (!sameView || !_controller.TryChangeUndeformedOverlay(hadOverlay))
                     _controller.SetViewResultsType(viewResultsType, switchMode);
@@ -13279,12 +13279,13 @@ namespace PrePoMax
             CommitViewportEdit();
             return InvokeIfRequired(() => _vtk.TryChangeUndeformedOverlay(mesh, hadOverlay, getOverlay));
         }
-        public bool TryKeepResultParts(FeMesh mesh)
+        public bool TryKeepResultParts(FeMesh mesh, bool overlay, bool section)
         {
             CommitViewportEdit();
-            return InvokeIfRequired(() => _vtk.TryKeepResultParts(mesh));
+            return InvokeIfRequired(() => _vtk.TryKeepResultParts(mesh, overlay, section));
         }
-        public bool TryUpdateResultParts(FeMesh mesh, bool move, bool contours, Func<BasePart, PartExchangeData> getValues)
+        public bool TryUpdateResultParts(FeMesh mesh, bool move, bool contours,
+                                         Func<BasePart, int[], PartExchangeData> getValues)
         {
             return InvokeIfRequired(() => _vtk.TryUpdateResultParts(mesh, move, contours, getValues));
         }
@@ -13455,9 +13456,10 @@ namespace PrePoMax
 
         // Section view
         public void CreateSectionView(double[] point, double[] normal, bool lightenColors, Color sectionColor,
-                                      bool elementWise, bool hatch)
+                                      bool elementWise, bool hatch, bool reuseVolumes = false)
         {
-            InvokeIfRequired(() => _vtk.CreateSectionView(point, normal, lightenColors, sectionColor, elementWise, hatch));
+            InvokeIfRequired(() => _vtk.CreateSectionView(point, normal, lightenColors, sectionColor, elementWise, hatch,
+                                                          reuseVolumes));
             InvokeIfRequired(() => { tsbSectionView.Checked = true; });
         }
         public void UpdateSectionView(double[] point, double[] normal, bool lightenColors, Color sectionColor,

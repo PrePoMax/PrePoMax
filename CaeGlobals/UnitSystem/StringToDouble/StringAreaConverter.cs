@@ -32,7 +32,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _areaUnit = (AreaUnit)MyUnit.NoUnit;
-                else _areaUnit = Area.ParseUnit(value);
+                else _areaUnit = ParsedUnit<AreaUnit>.Get(value, static text => Area.ParseUnit(text));
             }
         }
 

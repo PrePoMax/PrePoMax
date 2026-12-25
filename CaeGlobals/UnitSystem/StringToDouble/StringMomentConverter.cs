@@ -32,7 +32,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _momentUnit = (TorqueUnit)MyUnit.NoUnit;
-                else _momentUnit = Torque.ParseUnit(value);
+                else _momentUnit = ParsedUnit<TorqueUnit>.Get(value, static text => Torque.ParseUnit(text));
             }
         }
 

@@ -36,7 +36,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _lengthUnit = (LengthUnit)MyUnit.NoUnit;
-                else _lengthUnit = Length.ParseUnit(value);
+                else _lengthUnit = ParsedUnit<LengthUnit>.Get(value, static text => Length.ParseUnit(text));
             }
         }
 

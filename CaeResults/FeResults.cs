@@ -44,6 +44,8 @@ namespace CaeResults
         // Variables                                                                                                                
         [NonSerialized]
         private float[][] _displayDisplacements;
+        [NonSerialized] private int _componentFieldIndex;
+        [NonSerialized] private ConditionalWeakTable<BasePart, DisplayExtrema> _displayExtrema;
         [NonSerialized]
         private ResultNodeLookup _nodeIdsLookUp;            // [globalId][resultsId] for values
         [NonSerialized]
@@ -2846,6 +2848,18 @@ namespace CaeResults
             );
         }
         //
+        public bool HasFieldComponents()
+        {
+            // Fields can be edited in place. Validate the last successful index instead of caching an answer.
+            if (_componentFieldIndex < _fields.Count && _fields.GetValueByIndex(_componentFieldIndex).HasComponents) return true;
+            for (int i = 0; i < _fields.Count; i++)
+            {
+                if (!_fields.GetValueByIndex(i).HasComponents) continue;
+                _componentFieldIndex = i;
+                return true;
+            }
+            return false;
+        }
         public string[] GetAllComponentNames()
         {
             HashSet<string> componentNames = new HashSet<string>();
@@ -3612,8 +3626,8 @@ namespace CaeResults
                 _mesh.CoordinateSystems.TryGetValue(transform.CoordinateSystemName, out coordinateSystem);
             }
             //
-            double[,] tensor = principal ? new double[3, 3] : null;
-            double[,] eigenvectors = principal ? new double[3, 3] : null;
+            Span<double> tensor = stackalloc double[9];
+            Span<double> eigenvectors = stackalloc double[9];
             for (int i = 0; i < globalNodeIds.Length; i++)
             {
                 double lx;
@@ -3640,7 +3654,13 @@ namespace CaeResults
                 else
                 {
                     if (!TryGetResultNodeId(globalNodeIds[i], out int index) || index >= limit) return false;
-                    if (float.IsNaN(values[i]) || float.IsInfinity(values[i]) ||
+                    // An omitted point only matters if a valid principal direction could raise the scale.
+                    if (selected != null)
+                    {
+                        while (next < selected.Length && selected[next] < i) next++;
+                        if ((next == selected.Length || selected[next] != i) && Math.Abs(values[i]) <= maximum) continue;
+                    }
+                    if (!float.IsFinite(values[i]) ||
                         !GetPrincipalDirection(tensorValues[0][index], tensorValues[1][index], tensorValues[2][index],
                                                tensorValues[3][index], tensorValues[4][index], tensorValues[5][index],
                                                principalId, tensor, eigenvectors, out lx, out ly, out lz))
@@ -3813,8 +3833,8 @@ namespace CaeResults
             return false;
         }
         private static bool GetPrincipalDirection(double s11, double s22, double s33, double s12, double s23,
-                                                  double s13, int principalId, double[,] tensor,
-                                                  double[,] eigenvectors, out double x, out double y, out double z)
+                                                  double s13, int principalId, Span<double> tensor,
+                                                  Span<double> eigenvectors, out double x, out double y, out double z)
         {
             x = y = z = 0;
             if (double.IsNaN(s11) || double.IsInfinity(s11) ||
@@ -3824,16 +3844,16 @@ namespace CaeResults
                 double.IsNaN(s23) || double.IsInfinity(s23) ||
                 double.IsNaN(s13) || double.IsInfinity(s13)) return false;
             //
-            tensor[0, 0] = s11;
-            tensor[1, 1] = s22;
-            tensor[2, 2] = s33;
-            tensor[0, 1] = tensor[1, 0] = s12;
-            tensor[1, 2] = tensor[2, 1] = s23;
-            tensor[0, 2] = tensor[2, 0] = s13;
+            tensor[0] = s11;
+            tensor[4] = s22;
+            tensor[8] = s33;
+            tensor[1] = tensor[3] = s12;
+            tensor[5] = tensor[7] = s23;
+            tensor[2] = tensor[6] = s13;
             //
             for (int i = 0; i < 3; i++)
             {
-                for (int j = 0; j < 3; j++) eigenvectors[i, j] = i == j ? 1 : 0;
+                for (int j = 0; j < 3; j++) eigenvectors[3 * i + j] = i == j ? 1 : 0;
             }
             //
             double matrixScale = Math.Max(Math.Max(Math.Abs(s11), Math.Abs(s22)), Math.Abs(s33));
@@ -3845,53 +3865,48 @@ namespace CaeResults
             {
                 int p = 0;
                 int q = 1;
-                double largest = Math.Abs(tensor[0, 1]);
-                if (Math.Abs(tensor[0, 2]) > largest)
+                double largest = Math.Abs(tensor[1]);
+                if (Math.Abs(tensor[2]) > largest)
                 {
                     p = 0;
                     q = 2;
-                    largest = Math.Abs(tensor[0, 2]);
+                    largest = Math.Abs(tensor[2]);
                 }
-                if (Math.Abs(tensor[1, 2]) > largest)
+                if (Math.Abs(tensor[5]) > largest)
                 {
                     p = 1;
                     q = 2;
-                    largest = Math.Abs(tensor[1, 2]);
+                    largest = Math.Abs(tensor[5]);
                 }
                 if (largest <= offDiagonalTolerance) break;
                 //
-                double app = tensor[p, p];
-                double aqq = tensor[q, q];
-                double apq = tensor[p, q];
+                double app = tensor[3 * p + p];
+                double aqq = tensor[3 * q + q];
+                double apq = tensor[3 * p + q];
                 double angle = 0.5 * Math.Atan2(2 * apq, aqq - app);
-                double c = Math.Cos(angle);
-                double s = Math.Sin(angle);
+                (double s, double c) = Math.SinCos(angle);
+                //
+                int other = 3 - p - q;
+                double akp = tensor[3 * other + p];
+                double akq = tensor[3 * other + q];
+                tensor[3 * other + p] = tensor[3 * p + other] = c * akp - s * akq;
+                tensor[3 * other + q] = tensor[3 * q + other] = s * akp + c * akq;
+                tensor[3 * p + p] = c * c * app - 2 * s * c * apq + s * s * aqq;
+                tensor[3 * q + q] = s * s * app + 2 * s * c * apq + c * c * aqq;
+                tensor[3 * p + q] = tensor[3 * q + p] = 0;
                 //
                 for (int k = 0; k < 3; k++)
                 {
-                    if (k == p || k == q) continue;
-                    //
-                    double akp = tensor[k, p];
-                    double akq = tensor[k, q];
-                    tensor[k, p] = tensor[p, k] = c * akp - s * akq;
-                    tensor[k, q] = tensor[q, k] = s * akp + c * akq;
-                }
-                tensor[p, p] = c * c * app - 2 * s * c * apq + s * s * aqq;
-                tensor[q, q] = s * s * app + 2 * s * c * apq + c * c * aqq;
-                tensor[p, q] = tensor[q, p] = 0;
-                //
-                for (int k = 0; k < 3; k++)
-                {
-                    double vkp = eigenvectors[k, p];
-                    double vkq = eigenvectors[k, q];
-                    eigenvectors[k, p] = c * vkp - s * vkq;
-                    eigenvectors[k, q] = s * vkp + c * vkq;
+                    double vkp = eigenvectors[3 * k + p];
+                    double vkq = eigenvectors[3 * k + q];
+                    eigenvectors[3 * k + p] = c * vkp - s * vkq;
+                    eigenvectors[3 * k + q] = s * vkp + c * vkq;
                 }
             }
             //
-            double e0 = tensor[0, 0];
-            double e1 = tensor[1, 1];
-            double e2 = tensor[2, 2];
+            double e0 = tensor[0];
+            double e1 = tensor[4];
+            double e2 = tensor[8];
             int direction0 = 0;
             int direction1 = 1;
             int direction2 = 2;
@@ -3919,9 +3934,9 @@ namespace CaeResults
                 (principalId == 2 && Math.Abs(e1 - e2) <= repeatedValueTolerance)) return false;
             //
             int directionId = principalId == 0 ? direction0 : principalId == 1 ? direction1 : direction2;
-            x = eigenvectors[0, directionId];
-            y = eigenvectors[1, directionId];
-            z = eigenvectors[2, directionId];
+            x = eigenvectors[directionId];
+            y = eigenvectors[3 + directionId];
+            z = eigenvectors[6 + directionId];
             double length = Math.Sqrt(x * x + y * y + z * z);
             if (double.IsNaN(length) || double.IsInfinity(length) || length <= 0) return false;
             //
@@ -4000,44 +4015,61 @@ namespace CaeResults
                 if (values == null) return null; // the field became Valid = false during computation
                 //
                 basePart = _mesh.Parts[partName];
-                // Initialize
-                nodesData.Values[0] = float.MaxValue;
-                nodesData.Values[1] = -float.MaxValue;
-                // Get first value
-                if (TryGetResultNodeId(basePart.NodeLabels[0], out id) && id < values.Length)
+                int[] labels = basePart.NodeLabels;
+                DisplayExtrema cache = null;
+                if (labels.Length >= 1024 && labels.Length <= 524288 && _nodeIdsLookUp?.IsCompact == true)
                 {
-                    value = values[id];
-                    if (!float.IsNaN(value))
-                    {
-                        firstNaN = false;
-                        nodesData.Values[0] = value;
-                        nodesData.Values[1] = value;
-                    }
-                    minId = basePart.NodeLabels[0];
-                    maxId = basePart.NodeLabels[0];
+                    if (_displayExtrema == null) _displayExtrema = new ConditionalWeakTable<BasePart, DisplayExtrema>();
+                    cache = _displayExtrema.GetOrCreateValue(basePart);
                 }
-                //
-                foreach (var nodeId in basePart.NodeLabels)
+                if (cache == null || !cache.TryRead(_nodeIdsLookUp, labels, values, nodesData.Values, out minId, out maxId,
+                                                    out firstNaN))
                 {
-                    if (TryGetResultNodeId(nodeId, out id) && id < values.Length)
+                    int start = int.MaxValue;
+                    int end = -1;
+                    // Initialize
+                    nodesData.Values[0] = float.MaxValue;
+                    nodesData.Values[1] = -float.MaxValue;
+                    // Get first value
+                    if (TryGetResultNodeId(basePart.NodeLabels[0], out id) && id < values.Length)
                     {
                         value = values[id];
                         if (!float.IsNaN(value))
                         {
-                            if (value < nodesData.Values[0])
+                            firstNaN = false;
+                            nodesData.Values[0] = value;
+                            nodesData.Values[1] = value;
+                        }
+                        minId = basePart.NodeLabels[0];
+                        maxId = basePart.NodeLabels[0];
+                    }
+                    //
+                    foreach (var nodeId in basePart.NodeLabels)
+                    {
+                        if (TryGetResultNodeId(nodeId, out id))
+                        {
+                            start = Math.Min(start, id);
+                            end = Math.Max(end, id);
+                            if (id >= values.Length) continue;
+                            value = values[id];
+                            if (!float.IsNaN(value))
                             {
-                                nodesData.Values[0] = value;
-                                minId = nodeId;
-                            }
-                            else if (value > nodesData.Values[1])
-                            {
-                                nodesData.Values[1] = value;
-                                maxId = nodeId;
+                                if (value < nodesData.Values[0])
+                                {
+                                    nodesData.Values[0] = value;
+                                    minId = nodeId;
+                                }
+                                else if (value > nodesData.Values[1])
+                                {
+                                    nodesData.Values[1] = value;
+                                    maxId = nodeId;
+                                }
                             }
                         }
                     }
+                    //
+                    cache?.Store(_nodeIdsLookUp, labels, values, start, end, nodesData.Values, minId, maxId, firstNaN);
                 }
-                //
                 if (relativeScale < 0)  // swap min and max
                 {
                     int tmp = minId;
@@ -7313,10 +7345,10 @@ namespace CaeResults
             SetVisualizationValues(part, fData, pData);
             return pData;
         }
-        public PartExchangeData GetDisplayValues(BasePart part, FieldData field)
+        public PartExchangeData GetDisplayValues(BasePart part, FieldData field, int[] existing = null)
         {
             PartExchangeData data = new PartExchangeData();
-            data.Nodes.Ids = _mesh.GetVisualizationNodeIds(part);
+            data.Nodes.Ids = _mesh.GetVisualizationNodeIds(part, existing);
             // The retained actor can read its displayed component directly from its directional field.
             ResultFieldExchangeData result = GetResultFieldExchangeData(field, data.Nodes.Ids);
             data.Nodes.ResultField = result;

@@ -35,7 +35,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _angleUnit = (AngleUnit)MyUnit.NoUnit;
-                else _angleUnit = Angle.ParseUnit(value);
+                else _angleUnit = ParsedUnit<AngleUnit>.Get(value, static text => Angle.ParseUnit(text));
             }
         }
 

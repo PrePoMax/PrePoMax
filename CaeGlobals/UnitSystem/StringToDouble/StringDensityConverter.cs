@@ -35,7 +35,7 @@ namespace CaeGlobals
                 if (value == "") _densityUnit = (DensityUnit)MyUnit.NoUnit;
                 else if (value == MyUnit.PoundForceSquareSecondPerQuadInchAbbreviation)
                     _densityUnit = MyUnit.PoundForceSquareSecondPerQuadInch;
-                else _densityUnit = Density.ParseUnit(value);
+                else _densityUnit = ParsedUnit<DensityUnit>.Get(value, static text => Density.ParseUnit(text));
             }
         }
         public static string GetUnitAbbreviation(DensityUnit densityUnit)

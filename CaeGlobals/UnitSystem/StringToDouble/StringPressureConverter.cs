@@ -32,7 +32,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _pressureUnit = (PressureUnit)MyUnit.NoUnit;
-                else _pressureUnit = Pressure.ParseUnit(value);
+                else _pressureUnit = ParsedUnit<PressureUnit>.Get(value, static text => Pressure.ParseUnit(text));
             }
         }
         

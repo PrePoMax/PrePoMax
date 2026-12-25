@@ -36,7 +36,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _volumeUnit = (VolumeUnit)MyUnit.NoUnit;
-                else _volumeUnit = Volume.ParseUnit(value);
+                else _volumeUnit = ParsedUnit<VolumeUnit>.Get(value, static text => Volume.ParseUnit(text));
             }
         }
         public static string SetInitialValue

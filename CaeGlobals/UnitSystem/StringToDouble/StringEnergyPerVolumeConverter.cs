@@ -40,7 +40,7 @@ namespace CaeGlobals
                     _volumeUnit = (VolumeUnit)MyUnit.NoUnit;
                 }
                 else if (value == MyUnit.PoundForceInchAbbreviation) _energyUnit = MyUnit.PoundForceInch;
-                else { _energyUnit = Energy.ParseUnit(value); }
+                else { _energyUnit = ParsedUnit<EnergyUnit>.Get(value, static text => Energy.ParseUnit(text)); }
             }
         }
         public static string SetVolumeUnit
@@ -52,7 +52,7 @@ namespace CaeGlobals
                     _energyUnit = (EnergyUnit)MyUnit.NoUnit;
                     _volumeUnit = (VolumeUnit)MyUnit.NoUnit;                    
                 }
-                else _volumeUnit = Volume.ParseUnit(value);
+                else _volumeUnit = ParsedUnit<VolumeUnit>.Get(value, static text => Volume.ParseUnit(text));
             } 
         }
         public static string GetUnitAbbreviation(EnergyUnit energyUnit, VolumeUnit volumeUnit)

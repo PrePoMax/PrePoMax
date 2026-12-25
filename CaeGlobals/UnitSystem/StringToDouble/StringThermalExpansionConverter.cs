@@ -32,7 +32,8 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _expansionUnit = (CoefficientOfThermalExpansionUnit)MyUnit.NoUnit;
-                else _expansionUnit = CoefficientOfThermalExpansion.ParseUnit(value);
+                else _expansionUnit = ParsedUnit<CoefficientOfThermalExpansionUnit>.Get(
+                    value, static text => CoefficientOfThermalExpansion.ParseUnit(text));
             }
         }
 

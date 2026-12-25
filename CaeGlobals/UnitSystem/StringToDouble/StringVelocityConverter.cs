@@ -32,7 +32,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _velocityUnit = (SpeedUnit)MyUnit.NoUnit;
-                else _velocityUnit = Speed.ParseUnit(value);
+                else _velocityUnit = ParsedUnit<SpeedUnit>.Get(value, static text => Speed.ParseUnit(text));
             }
         }
 

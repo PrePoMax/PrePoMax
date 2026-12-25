@@ -748,10 +748,27 @@ namespace vtkn
         vtkNew<vtkTypeInt32Array> connectivity;
         connectivity->SetNumberOfValues(size);
         auto* output = connectivity->GetPointer(0);
-        for (vtkIdType i = 0; i < size; i++)
+        if (ids == nullptr)
         {
-            Require(ids[i] >= 0 && ids[i] < pointCount, "A glyph point index is out of range.");
-            output[i] = ids[i];
+            if (width == 1)
+            {
+                for (int i = 0; i < count; ++i) output[i] = pointCount - count + i;
+            }
+            else
+            {
+                // Shaft followed by the three sides of the arrowhead.
+                constexpr int pattern[] = { 0, 1, 2, 3, 3, 4, 4, 2 };
+                for (int i = 0; i < count / 4; ++i)
+                    for (int index : pattern) *output++ = 5 * i + index;
+            }
+        }
+        else
+        {
+            for (vtkIdType i = 0; i < size; i++)
+            {
+                Require(ids[i] >= 0 && ids[i] < pointCount, "A glyph point index is out of range.");
+                output[i] = ids[i];
+            }
         }
         Require(cells->SetData(width, connectivity), "Invalid glyph connectivity.");
     }
@@ -764,8 +781,17 @@ namespace vtkn
         Require(pointCount >= 0 && lineCount >= 0 && vertexCount >= 0, "The counts must not be negative.");
         Require(pointCount == 0 || (coordinates != nullptr && values != nullptr),
                 "The coordinates and values must not be null.");
-        Require(lineCount == 0 || lines != nullptr, "The lines must not be null.");
-        Require(vertexCount == 0 || vertices != nullptr, "The vertices must not be null.");
+        const bool standard = lines == nullptr && vertices == nullptr;
+        if (standard)
+        {
+            Require(lineCount % 4 == 0 && 5LL * (lineCount / 4) + vertexCount == pointCount,
+                    "The line plot must have five points per arrow followed by the nodal points.");
+        }
+        else
+        {
+            Require(lineCount == 0 || lines != nullptr, "The lines must not be null.");
+            Require(vertexCount == 0 || vertices != nullptr, "The vertices must not be null.");
+        }
         Require(style.layer == VTKN_LAYER_BASE, "A glyph actor is drawn in the base layer.");
         auto found = ClearedGlyphs.find(name);
         if (found != ClearedGlyphs.end())
@@ -776,11 +802,18 @@ namespace vtkn
             auto* xyz = vtkFloatArray::SafeDownCast(data->GetPoints()->GetData());
             if (xyz && pointCount > 0 && data->GetNumberOfPoints() == pointCount &&
                 actor->GetParentName() == parentName && std::memcmp(&style, &actor->GetStyle(), sizeof(style)) == 0 &&
-                MatchesGlyphCells(data->GetLines(), lines, lineCount, 2) &&
-                MatchesGlyphCells(data->GetVerts(), vertices, vertexCount, 1))
+                (standard ? actor->IsStandardGlyph() && data->GetNumberOfLines() == lineCount &&
+                            data->GetNumberOfVerts() == vertexCount
+                          : MatchesGlyphCells(data->GetLines(), lines, lineCount, 2) &&
+                            MatchesGlyphCells(data->GetVerts(), vertices, vertexCount, 1)))
             {
-                std::copy_n(coordinates, 3 * static_cast<size_t>(pointCount), xyz->GetPointer(0));
-                data->GetPoints()->Modified();
+                const size_t components = 3 * static_cast<size_t>(pointCount);
+                float* positions = xyz->GetPointer(0);
+                if (std::memcmp(coordinates, positions, components * sizeof(float)) != 0)
+                {
+                    std::copy_n(coordinates, components, positions);
+                    data->GetPoints()->Modified();
+                }
                 actor->SetPointScalars(values, pointCount, extremes);
                 // Detached actors may still have the previous frame's supersampled line and point sizes.
                 vtkProperty* property = actor->GetGeometry()->GetProperty();
@@ -812,7 +845,7 @@ namespace vtkn
         std::unique_ptr<PartActor> actor(new PartActor(style, polyData));
         actor->SetParentName(parentName);
         actor->GetGeometry()->GetProperty()->RenderPointsAsSpheresOn();
-        actor->MarkGlyph();
+        actor->MarkGlyph(standard);
         actor->DrawPointsAsFlatRoundDots();
         if (pointCount > 0) actor->SetPointScalars(values, pointCount, extremes);
         AddActor(name, std::move(actor));

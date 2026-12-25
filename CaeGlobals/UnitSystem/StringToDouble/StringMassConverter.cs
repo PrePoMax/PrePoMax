@@ -34,7 +34,7 @@ namespace CaeGlobals
                 if (value == "") _massUnit = (MassUnit)MyUnit.NoUnit;
                 else if (value == MyUnit.PoundForceSquareSecondPerInchAbbreviation)
                     _massUnit = MyUnit.PoundForceSquareSecondPerInch;
-                else _massUnit = Mass.ParseUnit(value);
+                else _massUnit = ParsedUnit<MassUnit>.Get(value, static text => Mass.ParseUnit(text));
             }
         }
         public static string GetUnitAbbreviation(MassUnit massUnit)

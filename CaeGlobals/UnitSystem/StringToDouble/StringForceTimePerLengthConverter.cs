@@ -41,7 +41,7 @@ namespace CaeGlobals
                     _durationUnit = (DurationUnit)MyUnit.NoUnit;
                     _lengthUnit = (LengthUnit)MyUnit.NoUnit;
                 }
-                else _forceUnit = Force.ParseUnit(value); 
+                else _forceUnit = ParsedUnit<ForceUnit>.Get(value, static text => Force.ParseUnit(text));
             }
         }
         public static string SetTimeUnit
@@ -54,7 +54,7 @@ namespace CaeGlobals
                     _durationUnit = (DurationUnit)MyUnit.NoUnit;
                     _lengthUnit = (LengthUnit)MyUnit.NoUnit;
                 }
-                else _durationUnit = Duration.ParseUnit(value);
+                else _durationUnit = ParsedUnit<DurationUnit>.Get(value, static text => Duration.ParseUnit(text));
             }
         }
         public static string SetLengthUnit 
@@ -67,7 +67,7 @@ namespace CaeGlobals
                     _durationUnit = (DurationUnit)MyUnit.NoUnit;
                     _lengthUnit = (LengthUnit)MyUnit.NoUnit;
                 }
-                else _lengthUnit = Length.ParseUnit(value);
+                else _lengthUnit = ParsedUnit<LengthUnit>.Get(value, static text => Length.ParseUnit(text));
             }
         }
         public static string GetUnitAbbreviation(ForceUnit forceUnit, DurationUnit durationUnit, LengthUnit lengthUnit)

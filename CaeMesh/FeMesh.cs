@@ -11940,13 +11940,21 @@ namespace CaeMesh
         }
         public int[] GetPlotNodeIds(BasePart part)
         {
+            return GetPlotNodeIds(part, null);
+        }
+        public int[] GetPlotNodeIds(BasePart part, int[] existing)
+        {
             if (part.PartType == PartType.Wire) return GetSortedUniqueIds(part.Visualization.Cells);
-            return part.Visualization.GetDisplayTopology().CopyPlotNodeIds();
+            return part.Visualization.GetDisplayTopology().CopyPlotNodeIds(existing);
         }
         public int[] GetVisualizationNodeIds(BasePart part)
         {
+            return GetVisualizationNodeIds(part, null);
+        }
+        public int[] GetVisualizationNodeIds(BasePart part, int[] existing)
+        {
             if (part.PartType == PartType.Wire) return GetSortedUniqueIds(part.Visualization.Cells);
-            return part.Visualization.GetDisplayTopology().CopyNodeIds();
+            return part.Visualization.GetDisplayTopology().CopyNodeIds(existing);
         }
         public void GetVisualizationNodesAndCells(BasePart part, out int[] nodeIds, out double[][] nodeCoor, out int[] cellIds,
                                                   out int[][] cells, out int[] cellTypes)

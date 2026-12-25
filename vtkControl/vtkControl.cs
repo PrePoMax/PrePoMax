@@ -1613,12 +1613,13 @@ namespace vtkControl
 
         #region Section view  ######################################################################################################
         public void CreateSectionView(double[] point, double[] normal, bool lightenColors, Color sectionColor,
-                                      bool elementWise, bool hatch)
+                                      bool elementWise, bool hatch, bool reuseVolumes = false)
         {
-            CreateSectionView(point, normal, lightenColors, sectionColor, elementWise, hatch, GetDefaultHatchSpacing());
+            CreateSectionView(point, normal, lightenColors, sectionColor, elementWise, hatch, GetDefaultHatchSpacing(),
+                              reuseVolumes);
         }
         private void CreateSectionView(double[] point, double[] normal, bool lightenColors, Color sectionColor,
-                                       bool elementWise, bool hatch, double hatchSpacing)
+                                       bool elementWise, bool hatch, double hatchSpacing, bool reuseVolumes)
         {
             lock (myLock)
             {
@@ -1632,7 +1633,7 @@ namespace vtkControl
                     _sectionViewData.ElementWise = elementWise;
                     _sectionViewData.Hatch = hatch;
                     _sectionViewData.HatchSpacing = hatchSpacing;
-                    CreateNativeSectionView(point, normal);
+                    CreateNativeSectionView(point, normal, reuseVolumes);
                     //
                     UpdateScalarFormatting();
                     //
@@ -2387,8 +2388,6 @@ namespace vtkControl
         private const int MaxBufferedPlotPoints = 300000;
         private float[] _plotPoints;
         private float[] _plotScalars;
-        private int[] _plotLines;
-        private int[] _plotVertices;
         private double[] _plotOrigins;
         private double[] _plotDirections;
         private float[] _plotValues;
@@ -2438,6 +2437,15 @@ namespace vtkControl
         private void GetPlotBuffers(int count, out float[] coordinates, out float[] values)
         {
             _plotPrepared = false;
+            // Evict the previous plot before streaming an oversized replacement.
+            if (count > MaxBufferedPlotPoints)
+            {
+                _plotPoints = null;
+                _plotScalars = null;
+                _plotOrigins = null;
+                _plotDirections = null;
+                _plotValues = null;
+            }
             // The synchronous native upload copies both arrays. Actors keep only the point count.
             if (_plotScalars != null && _plotScalars.Length == count)
             {
@@ -3455,8 +3463,6 @@ namespace vtkControl
         {
             _plotPoints = null;
             _plotScalars = null;
-            _plotLines = null;
-            _plotVertices = null;
             _plotPrepared = false;
             _plotOrigins = null;
             _plotDirections = null;

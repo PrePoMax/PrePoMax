@@ -36,7 +36,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _temperatureUnit = (TemperatureUnit)MyUnit.NoUnit;
-                else _temperatureUnit = Temperature.ParseUnit(value);
+                else _temperatureUnit = ParsedUnit<TemperatureUnit>.Get(value, static text => Temperature.ParseUnit(text));
             }
         }
         public static double SetInitialValue

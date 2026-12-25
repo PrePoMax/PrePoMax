@@ -32,7 +32,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _forcePerLengthUnit = (ForcePerLengthUnit)MyUnit.NoUnit;
-                else _forcePerLengthUnit = ForcePerLength.ParseUnit(value);
+                else _forcePerLengthUnit = ParsedUnit<ForcePerLengthUnit>.Get(value, static text => ForcePerLength.ParseUnit(text));
             }
         }
 

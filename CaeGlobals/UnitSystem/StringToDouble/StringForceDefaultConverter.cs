@@ -36,7 +36,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _forceUnit = (ForceUnit)MyUnit.NoUnit;
-                else _forceUnit = Force.ParseUnit(value);
+                else _forceUnit = ParsedUnit<ForceUnit>.Get(value, static text => Force.ParseUnit(text));
             }
         }
         public static string SetInitialValue

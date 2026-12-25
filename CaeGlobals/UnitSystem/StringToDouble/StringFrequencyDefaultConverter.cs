@@ -36,7 +36,7 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _frequencyUnit = (FrequencyUnit)MyUnit.NoUnit;
-                else _frequencyUnit = Frequency.ParseUnit(value);
+                else _frequencyUnit = ParsedUnit<FrequencyUnit>.Get(value, static text => Frequency.ParseUnit(text));
             }
         }
         public static string SetInitialValue

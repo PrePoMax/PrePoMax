@@ -33,7 +33,7 @@ namespace CaeGlobals
             {
                 if (value == "") _energyUnit = (EnergyUnit)MyUnit.NoUnit;
                 else if (value == MyUnit.PoundForceInchAbbreviation) _energyUnit = MyUnit.PoundForceInch;
-                else { _energyUnit = Energy.ParseUnit(value); }
+                else { _energyUnit = ParsedUnit<EnergyUnit>.Get(value, static text => Energy.ParseUnit(text)); }
             }
         }
         public static string GetUnitAbbreviation(EnergyUnit energyUnit)

@@ -25945,7 +25945,7 @@ namespace PrePoMax
                 ViewGeometryModelResults view = ViewGeometryModelResults.Results;
                 foreach (var name in fieldOutputNames) nameDeleteAction[name](view, name, null);
                 //
-                if (_allResults.CurrentResult.GetAllComponentNames().Length > 0) _form.SelectFirstComponentOfFirstFieldOutput();
+                if (_allResults.CurrentResult.HasFieldComponents()) _form.SelectFirstComponentOfFirstFieldOutput();
                 //
                 FeResultsUpdate(UpdateType.Check | UpdateType.DrawResults);
             });
@@ -25960,7 +25960,7 @@ namespace PrePoMax
                 ViewGeometryModelResults view = ViewGeometryModelResults.Results;
                 foreach (var name in componentNames) _form.RemoveTreeNode<FieldData>(view, name, fieldOutputName);
                 //
-                if (_allResults.CurrentResult.GetAllComponentNames().Length > 0) _form.SelectFirstComponentOfFirstFieldOutput();
+                if (_allResults.CurrentResult.HasFieldComponents()) _form.SelectFirstComponentOfFirstFieldOutput();
                 //
                 FeResultsUpdate(UpdateType.Check | UpdateType.DrawResults);
             });
@@ -37258,19 +37258,20 @@ namespace PrePoMax
                     if (rendering) _form.RenderingOn = false;
                     FeMesh mesh = CurrentResult?.Mesh;
                     bool keepParts = previousMode.HasValue && mesh != null &&
-                                     _settings.Post.UndeformedModelType == UndeformedModelTypeEnum.None &&
                                      CanKeepResultParts(mesh);
+                    bool reuseSectionVolumes = false;
                     if (keepParts)
                     {
                         _form.SuspendCameraAdjustment();
                         cameraSuspended = true;
-                        keepParts = _form.TryKeepResultParts(mesh);
+                        bool overlay = _settings.Post.UndeformedModelType != UndeformedModelTypeEnum.None;
+                        keepParts = _form.TryKeepResultParts(mesh, overlay, GetSectionViewPlane() != null);
                     }
                     if (!keepParts) _form.Clear3D();
                     ClearAnimationLocatorData();
                     //
                     if (_allResults.CurrentResult == null || _allResults.CurrentResult.Mesh == null) return;
-                    if (_allResults.CurrentResult.GetAllComponentNames().Length == 0)
+                    if (!_allResults.CurrentResult.HasFieldComponents())
                         _viewResultsType = ViewResultsTypeEnum.Undeformed;
                     //
                     ApplyResultsUnitSystem();
@@ -37288,10 +37289,10 @@ namespace PrePoMax
                     {
                         bool undeformed = _viewResultsType == ViewResultsTypeEnum.Undeformed;
                         bool contours = _viewResultsType == ViewResultsTypeEnum.ColorContours;
-                        Func<BasePart, PartExchangeData> getValues = null;
-                        if (undeformed) getValues = part => null;
+                        Func<BasePart, int[], PartExchangeData> getValues = null;
+                        if (undeformed) getValues = (part, ids) => null;
                         else if (move || previousMode == ViewResultsTypeEnum.Undeformed)
-                            getValues = part => CurrentResult.GetDisplayValues(part, _currentFieldData);
+                            getValues = (part, ids) => CurrentResult.GetDisplayValues(part, _currentFieldData, ids);
                         keepParts = _form.TryUpdateResultParts(mesh, move, contours, getValues);
                         if (!keepParts)
                         {
@@ -37300,7 +37301,11 @@ namespace PrePoMax
                             AnnotateWithColorLegend();
                             SetStatusBlock(scale);
                         }
-                        else _form.InitializeResultWidgetPositions();
+                        else
+                        {
+                            reuseSectionVolumes = !move && getValues == null;
+                            _form.InitializeResultWidgetPositions();
+                        }
                     }
                     if (cameraSuspended)
                     {
@@ -37321,7 +37326,10 @@ namespace PrePoMax
                     // Item Ids
                     DrawItemIds();
                     // Section view
-                    ApplySectionView();
+                    if (reuseSectionVolumes && GetSectionViewPlane() is Octree.Plane plane)
+                        _form.CreateSectionView(plane.Point.Coor, plane.Normal.Coor, _sectionViews.LightenColors,
+                                                _sectionViews.SectionColor, _sectionViews.ElementWise, _sectionViews.Hatch, true);
+                    else ApplySectionView();
                     // Follower view
                     _form.UpdateFollowerView();
                     // Selection
@@ -37346,7 +37354,7 @@ namespace PrePoMax
         }
         private bool CanKeepResultParts(FeMesh mesh, bool overlayOnly = false)
         {
-            if (!overlayOnly && (GetSectionViewPlane() != null || GetTransformations()?.Count > 0)) return false;
+            if (!overlayOnly && GetTransformations()?.Count > 0) return false;
             foreach (var entry in mesh.Parts)
             {
                 if (!(entry.Value is ResultPart) || GetEdgeConnectivityEdgeCellIds(mesh, entry.Value)?.Count > 0)
@@ -37464,7 +37472,7 @@ namespace PrePoMax
             {
                 if (!(entry.Value is ResultPart part) || part.Labels.Length == 0) continue;
                 //
-                int[] vectorNodeIds = mesh.GetPlotNodeIds(part);
+                int[] vectorNodeIds = _plotSamples.GetOrCreateValue(part).GetPlotIds(mesh, part);
                 float[] colorValues = CurrentResult.GetValues(fieldData, vectorNodeIds);
                 if (colorValues == null) return;
                 int[] indices = GetPlotSample(vectorNodeIds, colorValues, mesh, part);
@@ -37538,7 +37546,7 @@ namespace PrePoMax
             {
                 if (!(entry.Value is ResultPart part) || part.Labels.Length == 0) continue;
                 //
-                int[] tensorNodeIds = mesh.GetPlotNodeIds(part);
+                int[] tensorNodeIds = _plotSamples.GetOrCreateValue(part).GetPlotIds(mesh, part);
                 int[] indices = null;
                 Func<float[], int[]> sample = null;
                 if (_settings.Post.VectorPlotDensity < 100)
@@ -38030,7 +38038,7 @@ namespace PrePoMax
             ClearAnimationLocatorData();
             //
             if (_allResults.CurrentResult == null || _allResults.CurrentResult.Mesh == null) return false;
-            if (_allResults.CurrentResult.GetAllComponentNames().Length == 0) _viewResultsType = ViewResultsTypeEnum.Undeformed;
+            if (!_allResults.CurrentResult.HasFieldComponents()) _viewResultsType = ViewResultsTypeEnum.Undeformed;
             //
             ApplyResultsUnitSystem();
             // Settings - must be here before drawing parts to correctly set the numer of colors
@@ -38143,7 +38151,7 @@ namespace PrePoMax
             numFrames = -1;
             frameTimes = null;
             if (_allResults.CurrentResult == null || _allResults.CurrentResult.Mesh == null) return false;
-            if (_allResults.CurrentResult.GetAllComponentNames().Length == 0) _viewResultsType = ViewResultsTypeEnum.Undeformed;
+            if (!_allResults.CurrentResult.HasFieldComponents()) _viewResultsType = ViewResultsTypeEnum.Undeformed;
             //
             ApplyResultsUnitSystem();
             // Settings - must be here before drawing parts to correctly set the numer of colors
@@ -38333,7 +38341,7 @@ namespace PrePoMax
         {
             ClearAnimationLocatorData();
             if (_allResults.CurrentResult == null || _allResults.CurrentResult.Mesh == null) return false;
-            if (_allResults.CurrentResult.GetAllComponentNames().Length == 0) _viewResultsType = ViewResultsTypeEnum.Undeformed;
+            if (!_allResults.CurrentResult.HasFieldComponents()) _viewResultsType = ViewResultsTypeEnum.Undeformed;
             //
             float scale = GetScale();
             // Prepare data - first prepare data, than clear the vtk data

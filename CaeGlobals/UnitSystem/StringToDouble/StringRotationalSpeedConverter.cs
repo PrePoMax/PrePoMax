@@ -32,7 +32,8 @@ namespace CaeGlobals
             set
             {
                 if (value == "") _rotationalSpeedUnit = (RotationalSpeedUnit)MyUnit.NoUnit;
-                else _rotationalSpeedUnit = RotationalSpeed.ParseUnit(value);
+                else _rotationalSpeedUnit =
+                    ParsedUnit<RotationalSpeedUnit>.Get(value, static text => RotationalSpeed.ParseUnit(text));
             }
         }
 

@@ -20,12 +20,18 @@ namespace PrePoMax
         private (double X, double Y, double Z)[] _points;
         private int[] _representatives;
         private int[] _ids;
+        private int[] _plotIds;
         private WeakReference<object> _source;
         private BoundingBox _before;
         private BoundingBox _after;
 
 
         // Methods                                                                                                                  
+        public int[] GetPlotIds(FeMesh mesh, ResultPart part)
+        {
+            _plotIds = mesh.GetPlotNodeIds(part, _plotIds);
+            return _plotIds;
+        }
         public bool TryApplyBounds(object source, BoundingBox bounds)
         {
             if (source == null || _source == null || !_source.TryGetTarget(out object previous) ||

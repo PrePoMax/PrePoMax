@@ -7,12 +7,13 @@
 // Author: Matej Borovinšek
 // Contributors:
 
+using System;
 using System.Collections.Generic;
 using CaeMesh;
 
 namespace CaeResults
 {
-    internal sealed class DisplayDeformation
+    internal sealed class DisplayDeformation : IDisplayCoordinates
     {
         // Variables                                                                                                                
         private readonly Dictionary<int, FeNode> _original;
@@ -35,6 +36,27 @@ namespace CaeResults
         public bool CanReuseBounds(Dictionary<int, FeNode> original)
         {
             return ReferenceEquals(_original, original) && (_components == null || _lookup?.IsCompact == true);
+        }
+        public void FillCoordinates(int[] ids, double[][] coordinates, Span<double> points)
+        {
+            for (int i = 0; i < ids.Length; i++)
+            {
+                int id = ids[i];
+                FeNode node = _original[id];
+                double x = node.X;
+                double y = node.Y;
+                double z = node.Z;
+                if (_components != null && _lookup != null && _lookup.TryGetResultNodeId(id, out int index))
+                {
+                    x += _scale * _components[0][index];
+                    y += _scale * _components[1][index];
+                    z += _scale * _components[2][index];
+                }
+                double[] row = coordinates[i];
+                points[3 * i] = row[0] = x;
+                points[3 * i + 1] = row[1] = y;
+                points[3 * i + 2] = row[2] = z;
+            }
         }
         public FeNode GetNode(int id)
         {

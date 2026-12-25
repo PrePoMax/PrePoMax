@@ -44,7 +44,7 @@ namespace CaeGlobals
                 else
                 {
                     if (value == MyUnit.PoundForceInchPerSecondAbbreviation) _powerUnit = MyUnit.PoundForceInchPerSecond;
-                    else _powerUnit = Power.ParseUnit(value);
+                    else _powerUnit = ParsedUnit<PowerUnit>.Get(value, static text => Power.ParseUnit(text));
                 }
                 //
                 _powerPerAreaUnit = (PowerPerAreaUnit)MyUnit.NoUnit;
@@ -59,7 +59,7 @@ namespace CaeGlobals
                     _powerUnit = (PowerUnit)MyUnit.NoUnit;
                     _areaUnit = (AreaUnit)MyUnit.NoUnit;
                 }
-                else _areaUnit = Area.ParseUnit(value);
+                else _areaUnit = ParsedUnit<AreaUnit>.Get(value, static text => Area.ParseUnit(text));
                 //
                 _powerPerAreaUnit = (PowerPerAreaUnit)MyUnit.NoUnit;
             }
