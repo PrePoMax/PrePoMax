@@ -17,6 +17,8 @@
 #  - Odd totals: a square with 5, 5, 5 and 4 elements on its edges keeps exactly one triangle.
 #  - Every result: no element folds, the fixed nodes are where they were, the boundary edges are the same, every element
 #    turns the way the input turned and the elements cover the area of the input.
+#  - The region cleanup on 60 more such faces: the same checks, no more triangles than without it, and in all of them
+#    less than 40 percent of the irregular inner nodes and of the elements at the boundary with one of them.
 #  - Determinism: the same input twice gives the same elements and positions, to the last bit.
 #  - Timing: a disc of about 10,000 elements is cleaned in under the time bound; the time is reported.
 #  - Leftovers of the corpus (Models/quad_cleanup_leftovers.txt): the inputs the cleanup was given on eight faces of the
@@ -53,6 +55,7 @@ PLOT_DIR = os.environ.get("PMX_QUAD_PLOT_DIR")
 FLOOR = 0.2
 TIME_BOUND = 5.0
 NUM_OF_FUZZ_CASES = 240
+NUM_OF_REGION_CASES = 60
 
 
 def check(condition, message):
@@ -64,14 +67,17 @@ def check(condition, message):
 class Cleaned(object):
     """The input of the cleanup and what it gave."""
 
-    def __init__(self, points, elements, fixed):
+    def __init__(self, points, elements, fixed, regions=False):
         self.points_in = [list(p) for p in points]
         self.elements_in = [list(e) for e in elements]
         self.fixed = list(fixed)
         start = time.time()
-        self.result = QuadCleanup.Clean(Array[Array[Double]]([Array[Double](p) for p in points]),
-                                        Array[Array[Int32]]([Array[Int32](e) for e in elements]),
-                                        Array[Boolean](fixed))
+        positions = Array[Array[Double]]([Array[Double](p) for p in points])
+        connectivity = Array[Array[Int32]]([Array[Int32](e) for e in elements])
+        if regions:
+            self.result = QuadCleanup.CleanWithRegions(positions, None, 0.0, None, connectivity, Array[Boolean](fixed))
+        else:
+            self.result = QuadCleanup.Clean(positions, connectivity, Array[Boolean](fixed))
         self.seconds = time.time() - start
         self.elements = [[int(n) for n in e] for e in self.result.Elements]
         self.points = [[float(p[0]), float(p[1])] for p in self.result.Points]
@@ -374,6 +380,47 @@ def check_fuzz():
           " of the fuzz faces ended with the fewest triangles")
 
 
+def irregular_boundary_elements(elements):
+    boundary = set(node for edge in boundary_edges(elements) for node in edge)
+    irregular = set(irregular_inner_nodes(elements))
+    return sum(1 for element in elements if boundary.intersection(element) and irregular.intersection(element))
+
+
+def check_regions():
+    rng = random.Random(20261225)
+    totals = [[0, 0, 0], [0, 0, 0]]
+    regions = 0
+    worst_overall = 1.0
+    for case in range(NUM_OF_REGION_CASES):
+        outer, holes, size = fuzz_case(rng)
+        points, elements, fixed = gmsh_mesh(outer, holes, size)
+        name = "region cleanup " + str(case)
+        plain = Cleaned(points, elements, fixed)
+        cleaned = Cleaned(points, elements, fixed, True)
+        worst = validate(name, cleaned)
+        worst_overall = min(worst_overall, worst)
+        check(cleaned.triangles <= plain.triangles, name + ": " + str(cleaned.triangles) + " triangles instead of " +
+              str(plain.triangles))
+        check(plain.result.NumberOfCleanedRegions == 0, name + ": the plain cleanup meshed regions again")
+        regions += cleaned.result.NumberOfCleanedRegions
+        for total, one in zip(totals, (plain, cleaned)):
+            total[0] += len(one.elements)
+            total[1] += len(irregular_inner_nodes(one.elements))
+            total[2] += irregular_boundary_elements(one.elements)
+        if case == 0:
+            plot_both("cleanup_regions_plain", plain, plain.result.MinScaledJacobian)
+            plot_both("cleanup_regions", cleaned, worst)
+            again = Cleaned(points, elements, fixed, True)
+            check(again.elements == cleaned.elements and again.points == cleaned.points,
+                  "the region cleanup gave another mesh for the same input")
+    print("region cleanup of", NUM_OF_REGION_CASES, "faces:", regions, "regions meshed again, elements", totals[0][0], "->",
+          totals[1][0], ", irregular inner nodes", totals[0][1], "->", totals[1][1],
+          ", elements at the boundary with one", totals[0][2], "->", totals[1][2], ", worst scaled Jacobian",
+          round(worst_overall, 3))
+    check(totals[1][1] < 0.4 * totals[0][1], "the region cleanup leaves too many irregular nodes")
+    check(totals[1][2] < 0.4 * totals[0][2], "the region cleanup leaves too many irregular nodes at the boundary")
+
+
 def check_odd():
     square = [(0, 0), (20, 0), (20, 20), (0, 20)]
     points, elements, fixed = gmsh_mesh(square, [], 4.0, [5, 5, 5, 4])
@@ -485,6 +532,7 @@ def main():
     check_timing()
     check_leftovers()
     check_fuzz()
+    check_regions()
     print("TEST PASSED")
 
 

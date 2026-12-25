@@ -31,7 +31,9 @@
 #    boundary on a second try). Before free sources were turned into quads only, these counts were L (872, 1071),
 #    U (992, 1215), T (752, 927), plus (976, 1188), staircase (1112, 1332), thin L (216, 500) and bent L (1962, 2242),
 #    with wedges but in the thin L, and before the free sources got the rows of the boundary rule of a shell face,
-#    L (720, 1017), U (704, 1062) and plus (800, 1125).
+#    L (720, 1017), U (704, 1062) and plus (800, 1125). Before the regions around their irregular nodes were meshed
+#    again, which leaves a grid of most of them, they were L (1000, 1332), U (1088, 1494), T (624, 900),
+#    plus (856, 1188), staircase (968, 1314) and bent L (1638, 2166).
 #  - get_settings reads transfinite_submapped back on the sweep item, and replace_sweep_mesh keeps it.
 #  The model was made by gmsh's OCC kernel through GmshCommon: every profile a plane surface of lines in z = 0 extruded
 #  by 40 mm, the bent L a plane surface in y = 0 revolved a quarter turn about the z axis, the stacks two L extrusions of
@@ -57,8 +59,8 @@ HEXAHEDRON = (8, 20)
 # sources turned into quads only
 # The cells of the stacks by stack
 CELLS = {}
-BEFORE = {"L": (1000, 1332), "U": (1088, 1494), "T": (624, 900), "plus": (856, 1188), "staircase": (968, 1314),
-          "thin L": (216, 500), "bent L": (1638, 2166)}
+BEFORE = {"L": (576, 855), "U": (768, 1134), "T": (480, 738), "plus": (640, 945), "staircase": (768, 1089),
+          "thin L": (216, 500), "bent L": (1296, 1805)}
 
 
 def check(condition, message):

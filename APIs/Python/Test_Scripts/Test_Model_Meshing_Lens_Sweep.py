@@ -29,7 +29,8 @@
 #  - Second order (hexahedra of 20 nodes, the same counts) on the cylinder and the half cylinder; the full-quad
 #    recombination on the elliptic cylinder, the half cylinder and the teardrop (lens grids of their kind); the
 #    quasi-structured quad algorithm on the cylinder (no lens source, hexahedra only, no lens message) and
-#    transfinite_submapped=False on the cylinder (meshed free, more irregular inner nodes).
+#    transfinite_submapped=False on the cylinder (meshed free, with other inner nodes than the lens grid; the cleanup of
+#    the free mesh leaves no more than the four irregular ones a disc needs as well).
 #  The model was made by gmsh's OCC kernel through GmshCommon (generator Models/Generators/Make_Lens_Sweep.py).
 #
 #  PrePoMax.com -f lens_sweep.brep -u MM_TON_S_C --script Test_Model_Meshing_Lens_Sweep.py -g No -x Yes -w <dir>
@@ -319,14 +320,21 @@ def check_variants(parts):
           "the cylinder under the quasi-structured quad algorithm: " + str(mesh.kinds()) + " " + str(found))
     print("cylinder: quasi-structured quad algorithm,", len(mesh.elements), "hexahedra, inner source nodes without " +
           "four quads", inner_valences(mesh.cap(0.0)))
+    sweep(part)
+    lens_nodes = source_nodes(SweptMesh([part.name]))
     sweep(part, transfinite_submapped=False)
     mesh = SweptMesh([part.name])
     valences = inner_valences(mesh.cap(0.0))
-    check(list(mesh.kinds().keys()) == ["hexahedron"] and valences != [3] * 4,
-          "the cylinder with transfinite_submapped=False must be swept from a free source: " + str(mesh.kinds()) +
-          " " + str(valences))
+    check(list(mesh.kinds().keys()) == ["hexahedron"] and source_nodes(mesh) != lens_nodes and len(valences) >= 4 and
+          mesh.worst_scaled_jacobian() >= MIN_SCALED_JACOBIAN,
+          "the cylinder with transfinite_submapped=False must be swept from a good free source: " + str(mesh.kinds()) +
+          " " + str(valences) + " " + str(mesh.worst_scaled_jacobian()))
     print("cylinder: transfinite_submapped=False,", len(mesh.elements), "hexahedra, inner source nodes without four " +
           "quads", valences, "worst scaled Jacobian", round(mesh.worst_scaled_jacobian(), 3))
+
+
+def source_nodes(mesh):
+    return sorted(set(tuple(round(float(c), 4) for c in mesh.xyz[node]) for quad in mesh.cap(0.0) for node in quad))
 
 
 def main():

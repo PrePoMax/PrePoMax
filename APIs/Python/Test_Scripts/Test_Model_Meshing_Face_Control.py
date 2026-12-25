@@ -576,7 +576,9 @@ def test_sweep_line(folder):
                                    second_order=False)
     for element_type in ["source at the top", "source at the bottom"]:
         source = (cells[2], (2, 18.0)) if element_type == "source at the top" else (cells[0], (2, 0.0))
-        items().add_sweep_mesh("Mesher", select_faces(source[0], [source[1]]), transfinite_four_sided=False)
+        # The cleanup of a quad-dominant free mesh makes a grid of a square, so the free faces are told by one without it
+        items().add_sweep_mesh("Mesher", select_faces(source[0], [source[1]]), transfinite_four_sided=False,
+                               algorithm_recombine="Blossom")
         check_line(compound, [(cells[0], (2, 0.0)), (cells[0], (2, 6.0)), (cells[1], (2, 6.0)), (cells[2], (2, 12.0)),
                               (cells[2], (2, 18.0))], "the stack with its " + element_type)
         # Two faces of the line that ask for different meshes, and for the same
@@ -592,7 +594,8 @@ def test_sweep_line(folder):
     cells = get_cells(compound)
     items().add_meshing_parameters("Size", select_parts([compound]), relative_size=False, max_size=2.0, min_size=0.1,
                                    second_order=False)
-    items().add_sweep_mesh("Mesher", select_faces(cells[0], [(1, 0.0)]), transfinite_four_sided=False)
+    items().add_sweep_mesh("Mesher", select_faces(cells[0], [(1, 0.0)]), transfinite_four_sided=False,
+                           algorithm_recombine="Blossom")
     check_line(compound, [(cell, (axis, 0.0)) for cell in cells for axis in (0, 1)], "the ring")
 
 

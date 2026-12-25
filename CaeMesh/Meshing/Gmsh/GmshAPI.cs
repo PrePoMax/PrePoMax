@@ -1798,7 +1798,7 @@ namespace CaeMesh
                     GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries);
                     bool checkSpacing = alignPatches && quadDominant && _gradedNeighbours.Contains(surfaceId);
                     changed = GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant,
-                                                   out reason, checkSpacing);
+                                                   out reason, checkSpacing, mirrorPlanes: _mirrorPlanes);
                 }
                 catch (Exception ex) when (!(ex is OutOfMemoryException))
                 {
@@ -1836,7 +1836,8 @@ namespace CaeMesh
                         GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries);
                         Action restore = onlySurfaceIds != null ? GmshBoundaryRows.GetFreeMeshRestore(surfaceId) : null;
                         bool laid = !GmshBoundaryRows.KeepBetterLayout(surfaceId, quads, () =>
-                            GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, out _),
+                            GmshBoundaryRows.Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, out _,
+                                                 structured: true),
                             true, onlySurfaceIds == null);
                         if (laid && restore != null) _rowRestores[surfaceId] = restore;
                         changed |= laid;
@@ -1905,12 +1906,16 @@ namespace CaeMesh
                                      mean.ToString("0.###") + ", and the free mesh is better");
             }
         }
+        /// <summary>
+        /// The worst corner of a free mesh of the face on the nodes its edges have now, which is not kept. The regions around
+        /// its irregular nodes are not meshed again, so that nodes crowded on an edge still show in it.
+        /// </summary>
         private double? TrialFreeShellSurface(int surfaceId, bool quadDominant)
         {
             if (IsPeriodicSurface(surfaceId) || Gmsh.Model.GetVisibility(2, surfaceId) != 1) return null;
             try
             {
-                MeshShellSurfaceFreely(surfaceId, quadDominant);
+                MeshShellSurfaceFreely(surfaceId, quadDominant, false);
                 return GmshShellGridQuality.GetFreeQuality(surfaceId, false, out _);
             }
             finally
@@ -1943,7 +1948,7 @@ namespace CaeMesh
             MeshShellSurfaceFreely(surfaceId, true);
             if (boundaryLayer == GmshBoundaryLayerEnum.None || GmshBoundaryRows.KeepsRule(surfaceId)) return true;
             GmshBoundaryValences.SetBudget(GmshBoundaryRows.MaxFaceTries);
-            try { GmshBoundaryRows.Lay(surfaceId, boundaryLayer, true, true, true, out _); }
+            try { GmshBoundaryRows.Lay(surfaceId, boundaryLayer, true, true, true, out _, mirrorPlanes: _mirrorPlanes); }
             finally { GmshBoundaryValences.ClearBudget(); }
             return true;
         }
@@ -1978,7 +1983,7 @@ namespace CaeMesh
             Gmsh.Model.Mesh.Clear(new[] { Tuple.Create(2, surfaceId) });
             MeshShellSurfaceFreely(surfaceId, false);
         }
-        private void MeshShellSurfaceFreely(int surfaceId, bool quadDominant)
+        private void MeshShellSurfaceFreely(int surfaceId, bool quadDominant, bool withRegions = true)
         {
             Gmsh.Model.GetEntities(out Tuple<int, int>[] surfaces, 2);
             double onlyEmpty = Gmsh.Option.GetNumber("Mesh.MeshOnlyEmpty");
@@ -1991,7 +1996,7 @@ namespace CaeMesh
                 GenerateSurfaceMesh(surfaces.Select(surface => surface.Item2).Where(id => id != surfaceId).ToHashSet());
                 if (quadDominant)
                 {
-                    try { GmshQuadMesher.Mesh(surfaceId, out _, out _); }
+                    try { GmshQuadMesher.Mesh(surfaceId, out _, out _, withRegions ? _mirrorPlanes : null, withRegions); }
                     catch (Exception ex) when (!(ex is OutOfMemoryException)) { }
                 }
             }
@@ -11506,7 +11511,7 @@ namespace CaeMesh
                 string reason;
                 try
                 {
-                    GmshQuadMesher.Mesh(surfaceId, out numOfTriangles, out reason);
+                    GmshQuadMesher.Mesh(surfaceId, out numOfTriangles, out reason, _mirrorPlanes);
                 }
                 catch (Exception ex) when (!(ex is OutOfMemoryException))
                 {
@@ -11577,11 +11582,11 @@ namespace CaeMesh
         /// free mesh (GmshPatchMesher.GetRecombinedMinScaledJacobian), measured on the free mesh the face keeps when they
         /// are refused: turned into quads only first where the caller turns its free faces so.
         /// </summary>
-        private static double GetPatchMinScaledJacobian(int surfaceId, bool cleanFreeMesh)
+        private double GetPatchMinScaledJacobian(int surfaceId, bool cleanFreeMesh)
         {
             try
             {
-                if (cleanFreeMesh) GmshQuadMesher.Mesh(surfaceId, out _, out _);
+                if (cleanFreeMesh) GmshQuadMesher.Mesh(surfaceId, out _, out _, _mirrorPlanes);
                 return GmshPatchMesher.GetRecombinedMinScaledJacobian(surfaceId);
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))

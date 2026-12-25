@@ -5,11 +5,14 @@
 #give a better mesh:
 #
 #  - A bracket 10 mm thick with a wedge shaped arm on either side of a rounded corner and three holes R13, meshed with
-#    elements of 5 mm. The sweep is meshed as it is and once more with the numbers of elements its cuts ask for. The rows
-#    then run around the holes, and no node on an edge of the source lies in another number of quads than its angle asks
-#    for. Without the cuts 27 of them do.
+#    elements of 6.8 mm. The sweep is meshed as it is and once more with the numbers of elements its cuts ask for. The
+#    rows then run around the holes, and no node on an edge of the source lies in another number of quads than its angle
+#    asks for. Without the cuts 14 of them do.
 #  - The same bracket without submapping: the source takes no cuts and the sweep is meshed once.
-#  - The same bracket with elements of 8 mm, for which the cuts give no better source: the mesh without them is kept.
+#  - The same bracket with elements of 7.8 mm, for which the cuts give no better source: the mesh without them is kept.
+#
+#At most sizes, 5 mm and 8 mm among them, the cleanup of the free mesh alone takes the irregular nodes off the edges, and
+#the cuts are not tried.
 #
 #The output of a mesh is read from its last 500 lines, so only the messages near its end are looked for.
 #
@@ -95,12 +98,12 @@ def measure(name, source, xyz):
 
 COMPARED = "meshing with the cuts of the sweep sources to compare"
 KEPT = "the mesh without the cuts is kept"
-hexahedra, source, xyz, lines = mesh(5.0, False)
+hexahedra, source, xyz, lines = mesh(6.8, False)
 low_free, mean_free, broken_free = measure("bracket without submapping", source, xyz)
 check(not any(COMPARED in line for line in lines), "the source was cut without submapping")
-check(broken_free > 15, "the free source keeps the rule, so that its cuts are no longer tested")
+check(broken_free > 10, "the free source keeps the rule, so that its cuts are no longer tested")
 
-hexahedra, source, xyz, lines = mesh(5.0)
+hexahedra, source, xyz, lines = mesh(6.8)
 low, mean, broken = measure("bracket", source, xyz)
 print("\n".join(line for line in lines if "Submapping" in line))
 check(any("split into" in line and "structured" in line for line in lines), "the source was not split into regions")
@@ -108,8 +111,8 @@ check(not any(KEPT in line for line in lines), "the cuts of the source were not 
 check(broken <= 2, "%d nodes on the edges of the cut source are irregular" % broken)
 check(low > 0.65 and mean > 0.9, "the cuts skew the source")
 
-hexahedra, source, xyz, lines = mesh(8.0)
-low, mean, broken = measure("bracket with elements of 8 mm", source, xyz)
+hexahedra, source, xyz, lines = mesh(7.8)
+low, mean, broken = measure("bracket with elements of 7.8 mm", source, xyz)
 check(any(KEPT in line for line in lines), "the cuts were not tried and refused")
 check(low > 0.65 and mean > 0.88, "the source with refused cuts is skewed")
 print("TEST PASSED")

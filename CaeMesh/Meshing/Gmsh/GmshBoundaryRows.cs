@@ -57,6 +57,8 @@ namespace CaeMesh
         private const double LaidWorstCornerShare = 0.8;
         private const double EarnedMinScaledJacobian = 0.5;
         private const double EarnedWorstCornerShare = 0.9;
+        private const double MaxAddedWeakness = 0.1;
+        private const double MaxAddedWeaknessPerBreak = 0.02;
         private const int NumOfLeftOutRings = 2;
         public const double SideCornerTurnDeg = 30;
         private const double SideTipTurnDeg = 90;
@@ -129,28 +131,43 @@ namespace CaeMesh
         /// their ends into quads under the quad-dominant recombination on a patch around them (JoinRowEndTriangles),
         /// squares them to the boundary (Straighten), puts the corners back into one quad (KeepCornersInOneQuad) and
         /// turns edges once more to move the irregular nodes the cleanup left at the boundary a row in
-        /// (PushIrregularNodesInward). The face keeps the rows only when nothing folds and its worst corner does not
-        /// fall below LaidMinScaledJacobian and LaidWorstCornerShare of the worst one of the free mesh, or below that
-        /// one when it is lower; otherwise the free mesh is put back, the nodes of the loops within NumOfLeftOutRings
-        /// rings of elements of each element whose worst corner is lower get no copy, and the rows are laid again, at
-        /// most NumOfLayRounds times. Rows Insert refuses for their worst corners are laid again in the same way
-        /// without the nodes near those. Under Irregular the nodes of the regular sides of the free mesh
-        /// (GetRegularSideTags) get no copy and are not squared; when the rows break the boundary rule at a side that
-        /// kept it, the free mesh is put back and the rows are laid again with that side among them; the rows are
-        /// kept only when the mesh earns its place against the free one (EarnsItsPlace), whose floor of the worst
-        /// corner (GetEarnedFloor) then stands for the one above, and are otherwise laid once more along every side.
-        /// Returns whether the face has rows; reason, when it has none for that, why.
+        /// (PushIrregularNodesInward). The quad-dominant mesh of a face that is not structured is then cleaned again,
+        /// which takes out the irregular nodes the rows moved inwards where it can (GmshQuadMesher.Mesh), and its weak
+        /// elements are raised (RaiseWeakElements), so that the rows are judged by the mesh the face would end with;
+        /// under Irregular the free mesh is raised first as well. The face keeps the rows only when nothing folds and
+        /// its worst corner does not fall below LaidMinScaledJacobian and LaidWorstCornerShare of the worst one of the
+        /// free mesh, or below that one when it is lower; otherwise the free mesh is put back, the nodes of the loops
+        /// within NumOfLeftOutRings rings of elements of each element whose worst corner is lower get no copy, and the
+        /// rows are laid again, at most NumOfLayRounds times. Rows Insert refuses for their worst corners are laid
+        /// again in the same way without the nodes near those. Under Irregular the nodes of the regular sides of the
+        /// free mesh (GetRegularSideTags) get no copy and are not squared; when the rows break the boundary rule at a
+        /// side that kept it, the free mesh is put back and the rows are laid again with that side among them; the rows
+        /// are kept only when the mesh earns its place against the free one (EarnsItsPlace), whose floor of the worst
+        /// corner (GetEarnedFloor) then stands for the one above, and one that is cleaned again adds no weak elements
+        /// to it (AddsWeakElements), and are otherwise laid once more along every side. Returns whether the face has
+        /// rows; reason, when it has none for that, why.
         /// </summary>
         public static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
-                               bool quadDominant, out string reason, bool checkSpacing = false)
+                               bool quadDominant, out string reason, bool checkSpacing = false, bool structured = false,
+                               List<GmshMirrorPlane> mirrorPlanes = null)
         {
+            Action cleanAgain = null;
+            if (quadDominant && !structured)
+                cleanAgain = () =>
+                {
+                    GmshQuadMesher.Mesh(surfaceId, out _, out _, mirrorPlanes);
+                    RaiseWeakElements(surfaceId, false, boundaryLayer, NoMirrors);
+                };
             if (boundaryLayer != GmshBoundaryLayerEnum.Irregular)
-                return Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, null, null, null, out reason);
+                return Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, cleanAgain, null, null, null,
+                           out reason);
+            // The mesh with the rows is judged with its weak elements raised, and so is the one without them
+            if (cleanAgain != null) RaiseWeakElements(surfaceId, false, boundaryLayer, NoMirrors);
             RowFace original;
             if (!TryReadFace(surfaceId, boundaryLayer, out original, out reason)) return false;
             try
             {
-                return LayIrregular(original, quads, triangles, quadDominant, out reason, checkSpacing);
+                return LayIrregular(original, quads, triangles, quadDominant, cleanAgain, out reason, checkSpacing);
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
@@ -162,7 +179,7 @@ namespace CaeMesh
         /// Lays the rows of Irregular on the face read as original, which is put back whenever they are not kept.
         /// </summary>
         private static bool LayIrregular(RowFace original, bool quads, bool triangles, bool quadDominant,
-                                         out string reason, bool checkSpacing)
+                                         Action cleanAgain, out string reason, bool checkSpacing)
         {
             int surfaceId = original.SurfaceId;
             GmshBoundaryLayerEnum boundaryLayer = GmshBoundaryLayerEnum.Irregular;
@@ -174,7 +191,8 @@ namespace CaeMesh
             HashSet<IntPtr> rowedTags = new HashSet<IntPtr>();
             for (int attempt = 0; attempt <= cleanSides.Count; attempt++)
             {
-                if (!Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, null, rowedTags, floor, out reason))
+                if (!Lay(surfaceId, boundaryLayer, quads, triangles, quadDominant, cleanAgain, null, rowedTags, floor,
+                         out reason))
                     return false;
                 RowFace laid;
                 if (!TryReadFace(surfaceId, boundaryLayer, out laid, out reason))
@@ -190,7 +208,8 @@ namespace CaeMesh
                 if (broken.Count == 0)
                 {
                     // Rows that do not earn their place are not kept; they are laid once more along every side first
-                    if (EarnsItsPlace(original, laid, out reason))
+                    if (EarnsItsPlace(original, laid, out reason) &&
+                        !(cleanAgain != null && AddsWeakElements(original, laid, out reason)))
                     {
                         if (!checkSpacing || !GmshQuadSurface.IsPlane(surfaceId) ||
                             CountSharpTurns(laid) <= CountSharpTurns(original) + Math.Max(2, original.Elements.Length / 50))
@@ -308,6 +327,32 @@ namespace CaeMesh
             return true;
         }
         /// <summary>
+        /// Whether the corners of the changed mesh fall further below QuadCornerRaiser.WeakLimit in all than those of the
+        /// original one, by more than MaxAddedWeakness and MaxAddedWeaknessPerBreak for every node that breaks the boundary
+        /// rule no more. The worst corner does not tell that where a sharp corner of the face sets it.
+        /// </summary>
+        private static bool AddsWeakElements(RowFace original, RowFace changed, out string reason)
+        {
+            reason = null;
+            int numOfMended = GetViolationCount(original) - GetViolationCount(changed);
+            if (GetWeakness(changed) <= GetWeakness(original) + MaxAddedWeakness +
+                                        MaxAddedWeaknessPerBreak * Math.Max(0, numOfMended)) return false;
+            reason = "its rows would add weak elements";
+            return true;
+        }
+        private static double GetWeakness(RowFace face)
+        {
+            double weakness = 0;
+            foreach (int[] element in face.Elements)
+            {
+                double corner = Enumerable.Range(0, element.Length)
+                                          .Min(c => QuadSmoothing.GetSpaceCornerQuality(face.Xyz, face.Normals, element, c,
+                                                                                        face.Orientation, out _));
+                weakness += Math.Max(0, QuadCornerRaiser.WeakLimit - corner);
+            }
+            return weakness;
+        }
+        /// <summary>
         /// The two values as 'from to', rounded to three digits or to as many more as tell them apart.
         /// </summary>
         private static string GetFallText(double from, double to)
@@ -323,8 +368,8 @@ namespace CaeMesh
         /// LaidWorstCornerShare.
         /// </summary>
         private static bool Lay(int surfaceId, GmshBoundaryLayerEnum boundaryLayer, bool quads, bool triangles,
-                                bool quadDominant, IEnumerable<IntPtr> keptTags, HashSet<IntPtr> rowedTags,
-                                double? earnedFloor, out string reason)
+                                bool quadDominant, Action cleanAgain, IEnumerable<IntPtr> keptTags,
+                                HashSet<IntPtr> rowedTags, double? earnedFloor, out string reason)
         {
             RowFace original;
             if (!TryReadFace(surfaceId, boundaryLayer, out original, out reason)) return false;
@@ -373,6 +418,7 @@ namespace CaeMesh
                     Straighten(surfaceId, boundaryLayer, quads, regularTags);
                     KeepCornersInOneQuad(surfaceId, boundaryLayer, quads);
                     PushIrregularNodesInward(surfaceId, boundaryLayer, quads);
+                    cleanAgain?.Invoke();
                     if (TryReadFace(surfaceId, boundaryLayer, out laid, out reason))
                     {
                         worst = GmshQuadSurface.Judge(surfaceId, laid.Xyz, laid.Uv, laid.Elements, null,
@@ -622,7 +668,7 @@ namespace CaeMesh
                 int numOfLeft = -1;
                 for (int row = 0; row < NumOfTidyRows; row++)
                 {
-                    if (!Lay(surfaceId, GmshBoundaryLayerEnum.All, quads, triangles, quadDominant, keptTags, null,
+                    if (!Lay(surfaceId, GmshBoundaryLayerEnum.All, quads, triangles, quadDominant, null, keptTags, null,
                              floor, out rowReason))
                     {
                         rowReason = rowReason ?? "it gets none";

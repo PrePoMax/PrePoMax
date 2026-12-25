@@ -34,6 +34,7 @@ namespace CaeMesh
         private readonly int _numOfRotations;
         private readonly int _numOfRemeshedRegions;
         private readonly int _numOfSplitPaths;
+        private readonly int _numOfCleanedRegions;
         private readonly double _seconds;
 
 
@@ -66,6 +67,8 @@ namespace CaeMesh
         public int NumberOfRemeshedRegions { get { return _numOfRemeshedRegions; } }
         /// <summary>The pairs of triangles turned into quads by splitting the path of elements between them.</summary>
         public int NumberOfSplitPaths { get { return _numOfSplitPaths; } }
+        /// <summary>The regions around irregular nodes meshed again with fewer of them.</summary>
+        public int NumberOfCleanedRegions { get { return _numOfCleanedRegions; } }
         public double Seconds { get { return _seconds; } }
 
 
@@ -74,7 +77,7 @@ namespace CaeMesh
                                  int numOfTriangles, int numOfFoldedElements, double minScaledJacobianBefore,
                                  double minScaledJacobian, int numOfIrregularNodesBefore, int numOfIrregularNodes,
                                  int numOfPairs, int numOfDoublets, int numOfCollapses, int numOfRotations,
-                                 int numOfRemeshedRegions, int numOfSplitPaths, double seconds)
+                                 int numOfRemeshedRegions, int numOfSplitPaths, int numOfCleanedRegions, double seconds)
         {
             _elements = elements;
             _points = points;
@@ -92,6 +95,7 @@ namespace CaeMesh
             _numOfRotations = numOfRotations;
             _numOfRemeshedRegions = numOfRemeshedRegions;
             _numOfSplitPaths = numOfSplitPaths;
+            _numOfCleanedRegions = numOfCleanedRegions;
             _seconds = seconds;
         }
     }

@@ -251,6 +251,17 @@ namespace CaeMesh
             return mirroredSurfaceIds;
         }
         /// <summary>
+        /// Gives a plane surface that is its own image across the plane the better of the two halves of its mesh on both
+        /// sides (GmshBoundaryRows.MakeSymmetric).
+        /// </summary>
+        public static void MakeSymmetric(GmshMirrorPlane plane, int surfaceId, bool quads)
+        {
+            if (plane.SurfaceIdImageId.TryGetValue(surfaceId, out int imageId) && imageId == surfaceId &&
+                GmshQuadSurface.IsPlane(surfaceId) &&
+                GetEdgeNodeImages(plane, out Dictionary<long, long> nodeImage, out _, out _, out _))
+                GmshBoundaryRows.MakeSymmetric(plane, surfaceId, nodeImage, quads);
+        }
+        /// <summary>
         /// Gives the plane surfaces that are mirror images of each other but not meshed so the mesh of the best of them
         /// (GmshBoundaryRows.GetLayoutRank): rows at the edges and layouts of a part of a face are found for each surface
         /// alone. One that is its own image gets the better of its halves on both sides. Two that the user set differently
@@ -262,11 +273,9 @@ namespace CaeMesh
             List<HashSet<int>> mirrored = planes.Select(plane => new HashSet<int>(Place(plane))).ToList();
             for (int p = 0; p < planes.Count; p++)
             {
-                foreach (var entry in planes[p].SurfaceIdImageId.Where(entry => entry.Key == entry.Value).OrderBy(entry => entry.Key))
+                foreach (int surfaceId in planes[p].SurfaceIdImageId.Keys.OrderBy(id => id))
                 {
-                    if (!mirrored[p].Contains(entry.Key) && GmshQuadSurface.IsPlane(entry.Key) &&
-                        GetEdgeNodeImages(planes[p], out Dictionary<long, long> nodeImage, out _, out _, out _))
-                        GmshBoundaryRows.MakeSymmetric(planes[p], entry.Key, nodeImage, quads);
+                    if (!mirrored[p].Contains(surfaceId)) MakeSymmetric(planes[p], surfaceId, quads);
                 }
             }
             HashSet<int> visited = new HashSet<int>();
