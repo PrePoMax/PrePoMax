@@ -29,16 +29,6 @@ namespace UserControls
             {
                 _designedAutoScaleDimensions = value;
                 base.AutoScaleDimensions = value;
-                SetWidthScale();
-            }
-        }
-        public new AutoScaleMode AutoScaleMode
-        {
-            get { return base.AutoScaleMode; }
-            set
-            {
-                base.AutoScaleMode = value;
-                SetWidthScale();
             }
         }
         public override Font Font
@@ -46,8 +36,16 @@ namespace UserControls
             get { return base.Font; }
             set
             {
-                base.Font = value;
-                SetWidthScale();
+                if (_scaled || base.AutoScaleMode != AutoScaleMode.Font || _designedAutoScaleDimensions.Width <= 0 ||
+                    LicenseManager.UsageMode == LicenseUsageMode.Designtime) base.Font = value;
+                else
+                {
+                    // The font is set in the mode that does not scale, so the form is scaled once with the set width
+                    base.AutoScaleMode = AutoScaleMode.None;
+                    base.Font = value;
+                    base.AutoScaleMode = AutoScaleMode.Font;
+                    SetWidthScale();
+                }
             }
         }
         protected float WidthScaleFactor { get { return GetWidthFactor(CurrentAutoScaleDimensions.Width, DeviceDpi); } }
@@ -61,12 +59,6 @@ namespace UserControls
         }
         private void SetWidthScale()
         {
-            if (_scaled || base.AutoScaleMode != AutoScaleMode.Font || _designedAutoScaleDimensions.Width <= 0) return;
-            if (LicenseManager.UsageMode == LicenseUsageMode.Designtime) return;
-            // The font dimensions measured before the font of the form is set are kept until the mode changes
-            base.AutoScaleMode = AutoScaleMode.None;
-            base.AutoScaleMode = AutoScaleMode.Font;
-            //
             float fontWidth = CurrentAutoScaleDimensions.Width;
             float fontFactor = fontWidth / _designedAutoScaleDimensions.Width;
             float widthFactor = Math.Max(fontFactor, DeviceDpi / 96F);
