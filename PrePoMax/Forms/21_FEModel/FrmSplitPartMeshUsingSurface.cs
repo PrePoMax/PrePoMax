@@ -282,9 +282,9 @@ namespace PrePoMax.Forms
         {
             try
             {
-                if (propertyGrid.SelectedGridItem == null || propertyGrid.SelectedGridItem.PropertyDescriptor == null) return;
+                if (propertyGrid.SelectedGridItem == null) return;
                 //
-                string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
+                string property = propertyGrid.SelectedGridItem.PropertyDescriptor?.Name;
                 //
                 _controller.ClearSelectionHistory();
                 //
@@ -332,11 +332,12 @@ namespace PrePoMax.Forms
         //
         private void ShowHideSelectionForm()
         {
-            if (propertyGrid.SelectedGridItem == null || propertyGrid.SelectedGridItem.PropertyDescriptor == null) return;
+            if (propertyGrid.SelectedGridItem == null) return;
             //
-            string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
+            string property = propertyGrid.SelectedGridItem.PropertyDescriptor?.Name;
             //
-            if (property != _prevSelectionFormProperty) ItemSetDataEditor.SelectionForm.ResetSelection(false);
+            if (property != null && property != _prevSelectionFormProperty)
+                ItemSetDataEditor.SelectionForm.ResetSelection(false);
             _prevSelectionFormProperty = property;
             //
             if (SplitPartMeshData != null && SplitPartMeshData is SplitPartMeshData sp)
@@ -355,9 +356,9 @@ namespace PrePoMax.Forms
         }
         private void SetSelectItem()
         {
-            if (propertyGrid.SelectedGridItem == null || propertyGrid.SelectedGridItem.PropertyDescriptor == null) return;
+            if (propertyGrid.SelectedGridItem == null) return;
             //
-            string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
+            string property = propertyGrid.SelectedGridItem.PropertyDescriptor?.Name;
             //
             if (SplitPartMeshData == null) { }
             else if (SplitPartMeshData is SplitPartMeshData sp)

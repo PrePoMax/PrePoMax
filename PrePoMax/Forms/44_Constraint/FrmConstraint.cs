@@ -925,8 +925,8 @@ namespace PrePoMax.Forms
                 else if (Constraint is Joint joint)
                 {
                     // Property grid item - must be here
-                    if (propertyGrid.SelectedGridItem == null || propertyGrid.SelectedGridItem.PropertyDescriptor == null) return;
-                    string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
+                    if (propertyGrid.SelectedGridItem == null) return;
+                    string property = propertyGrid.SelectedGridItem.PropertyDescriptor?.Name;
                     //
                     if (property == nameof(ViewJoint.MasterRegionType))
                     {
@@ -951,8 +951,8 @@ namespace PrePoMax.Forms
                 else if (Constraint is Tie tie)
                 {
                     // Property grid item - must be here
-                    if (propertyGrid.SelectedGridItem == null || propertyGrid.SelectedGridItem.PropertyDescriptor == null) return;
-                    string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
+                    if (propertyGrid.SelectedGridItem == null) return;
+                    string property = propertyGrid.SelectedGridItem.PropertyDescriptor?.Name;
                     //
                     if (tie is CyclicSymmetry affectedCyclicSymmetry &&
                         affectedCyclicSymmetry.NumberOfGraphSectors > 1 &&
@@ -1015,10 +1015,13 @@ namespace PrePoMax.Forms
         private void ShowHideSelectionForm()
         {
             if (_opening && Visible) return;
-            if (propertyGrid.SelectedGridItem == null || propertyGrid.SelectedGridItem.PropertyDescriptor == null) return;
-            string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
+            if (propertyGrid.SelectedGridItem == null) return;
+            string property = propertyGrid.SelectedGridItem.PropertyDescriptor?.Name;
             //
-            if (property != _prevSelectionFormProperty) ItemSetDataEditor.SelectionForm.ResetSelection(false);
+            if (property == null && !(Constraint is Joint || Constraint is Tie)) return;
+            //
+            if (property != null && property != _prevSelectionFormProperty)
+                ItemSetDataEditor.SelectionForm.ResetSelection(false);
             _prevSelectionFormProperty = property;
             //
             if (Constraint != null)
@@ -1083,8 +1086,8 @@ namespace PrePoMax.Forms
         }
         private void SetSelectItem()
         {
-            if (propertyGrid.SelectedGridItem == null || propertyGrid.SelectedGridItem.PropertyDescriptor == null) return;
-            string property = propertyGrid.SelectedGridItem.PropertyDescriptor.Name;
+            if (propertyGrid.SelectedGridItem == null) return;
+            string property = propertyGrid.SelectedGridItem.PropertyDescriptor?.Name;
             //
             if (Constraint == null) { }
             else if (Constraint is PointSpring)
