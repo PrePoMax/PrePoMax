@@ -152,6 +152,48 @@ namespace CaeMesh
             }
         }
         /// <summary>
+        /// The nodes inside the edge by their shares of its length, from its first parameter on.
+        /// </summary>
+        public static double[] GetNodeShares(int edgeId)
+        {
+            Gmsh.Model.Mesh.GetCurveNodes(edgeId, out _, out _, out double[] parameters);
+            if (parameters.Length == 0 || !GetLengths(edgeId, out double[] sampleParameters, out double[] sampleLengths))
+                return new double[0];
+            double length = sampleLengths[NumOfLengthSamples];
+            return parameters.OrderBy(parameter => parameter)
+                             .Select(parameter => GetLength(sampleParameters, sampleLengths, parameter) / length).ToArray();
+        }
+        /// <summary>
+        /// Moves the nodes inside the edge to the given shares of its length, as many as the edge has.
+        /// </summary>
+        public static void PlaceNodes(int edgeId, double[] shares)
+        {
+            Gmsh.Model.Mesh.GetCurveNodes(edgeId, out IntPtr[] tags, out _, out double[] parameters);
+            if (tags.Length != shares.Length || parameters.Length != tags.Length ||
+                !GetLengths(edgeId, out double[] sampleParameters, out double[] sampleLengths)) return;
+            double length = sampleLengths[NumOfLengthSamples];
+            int[] order = Enumerable.Range(0, tags.Length).OrderBy(i => parameters[i]).ToArray();
+            for (int i = 0; i < order.Length; i++)
+            {
+                double[] parameter = { GetParameter(sampleParameters, sampleLengths, shares[i] * length) };
+                Gmsh.Model.GetValue(1, edgeId, parameter, out double[] point);
+                if (point.Length == 3) Gmsh.Model.Mesh.SetNode(tags[order[i]], point, parameter);
+            }
+        }
+        private static bool GetLengths(int edgeId, out double[] sampleParameters, out double[] sampleLengths)
+        {
+            Gmsh.Model.GetParametrizationBounds(1, edgeId, out double[] min, out double[] max);
+            sampleParameters = Enumerable.Range(0, NumOfLengthSamples + 1)
+                                         .Select(i => min[0] + (max[0] - min[0]) * i / NumOfLengthSamples).ToArray();
+            sampleLengths = new double[NumOfLengthSamples + 1];
+            Gmsh.Model.GetValue(1, edgeId, sampleParameters, out double[] points);
+            if (points.Length != 3 * sampleParameters.Length) return false;
+            for (int i = 1; i <= NumOfLengthSamples; i++)
+                sampleLengths[i] = sampleLengths[i - 1] + GetDistance(new[] { points[3 * i], points[3 * i + 1], points[3 * i + 2] },
+                    new[] { points[3 * i - 3], points[3 * i - 2], points[3 * i - 1] });
+            return sampleLengths[NumOfLengthSamples] > 0;
+        }
+        /// <summary>
         /// Returns the surfaces whose elements are the mirror images of elements across the plane, and whose nodes
         /// are placed so.
         /// </summary>

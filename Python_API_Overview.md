@@ -1471,6 +1471,14 @@ elements. The nodes on the edges and their numbers stay. With boundary rows it i
 the quad-dominant recombination after the rows are laid, before the mesh with them is judged. A plane face that is its own mirror image gets the better
 half of its mesh on both sides each time, where the two halves close along the mirror plane. What stays is mostly in narrow
 places, where the numbers of elements on the edges ask for it.
+A plane face with holes that repeats itself is meshed by equal parts under the quad-dominant recombination, in a shell and as
+the source of a sweep: a ring whose holes are evenly spaced by the sectors around its centre, a face with two mirror lines by
+its four quarters. The edges are asked for numbers of elements that repeat, one part is meshed and the others get copies of its
+mesh. A sector with one hole is laid as blocks around it, with four irregular nodes, instead of the patches the ring would be
+split into. Any other part is meshed free, and the copies are kept only when they leave fewer irregular nodes, one in an element
+at an edge counted as three. A shell face laid by a grid, a face set free, one with a mesh size at one of its points, one whose
+equal edges have unlike numbers of elements, as with one hole refined, and one less than two elements wide are meshed as before.
+`Symmetry: Surface 1 of Part-1 is meshed as 8 equal sectors.` in the output names the faces it was done on.
 Before the faces are meshed, the nodes on the two sides of a thin wall of a plane free face - between a hole and the edge
 of a plate, along the web of a profile, wherever one element spans it - are moved along their edges to face each other,
 since no smoothing of the inner nodes helps an element that has none. The numbers of elements stay. The face is meshed on
