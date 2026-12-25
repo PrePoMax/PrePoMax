@@ -225,6 +225,11 @@ namespace PrePoMax.Forms
                 }
             }
         }
+        protected override void SetVisibleCore(bool value)
+        {
+            if (!value) ForegroundWindowTools.EnableOwnerBeforeHide(this);
+            base.SetVisibleCore(value);
+        }
         protected override void OnListViewTypeSelectedIndexChanged()
         {
             if (lvTypes.Enabled && lvTypes.SelectedItems != null && lvTypes.SelectedItems.Count > 0)

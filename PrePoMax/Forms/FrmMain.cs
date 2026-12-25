@@ -2529,7 +2529,9 @@ namespace PrePoMax
                 //
                 UpdateComplexControlStates();
                 //
+                bool vtkShown = vtkVisible && !_vtk.Visible;
                 _vtk.Visible = vtkVisible;
+                if (vtkShown) _vtk.PaintView();
             });
         }
         private void SetMenuAndToolStripVisibilityByItemForm(bool menusActive)

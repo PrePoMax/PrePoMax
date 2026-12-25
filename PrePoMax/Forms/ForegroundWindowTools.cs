@@ -10,6 +10,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 namespace PrePoMax.Forms
 {
@@ -36,6 +37,8 @@ namespace PrePoMax.Forms
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
         [DllImport("user32.dll")]
         private static extern bool FlashWindowEx(ref FLASHWINFO flashInfo);
+        [DllImport("user32.dll")]
+        private static extern bool EnableWindow(IntPtr hWnd, bool enable);
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TOPMOST = 0x0008;
         private const uint SWP_NOSIZE = 0x0001;
@@ -47,6 +50,13 @@ namespace PrePoMax.Forms
 
 
         // Static methods
+        // A modal dialog hidden while its owner is still disabled makes Windows activate the window of another
+        // application, which covers the owner until the modal loop ends
+        public static void EnableOwnerBeforeHide(Form dialog)
+        {
+            if (dialog.Visible && dialog.Modal && dialog.Owner != null && dialog.Owner.IsHandleCreated)
+                EnableWindow(dialog.Owner.Handle, true);
+        }
         public static IntPtr GetForegroundWindowOfAnotherApplication()
         {
             IntPtr foregroundWindow = GetForegroundWindow();

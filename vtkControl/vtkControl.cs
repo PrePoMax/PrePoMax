@@ -4810,6 +4810,12 @@ namespace vtkControl
         }
 
         // Render
+        // Paints at once instead of when the message loop is idle, so a view just shown is not seen before it is drawn
+        public void PaintView()
+        {
+            _nativeHost.Invalidate();
+            _nativeHost.Update();
+        }
         private void RenderScene()
         {
             if (_renderingOn)
