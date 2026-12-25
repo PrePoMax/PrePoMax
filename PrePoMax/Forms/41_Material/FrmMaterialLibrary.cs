@@ -127,15 +127,15 @@ namespace PrePoMax.Forms
             if (newPadding != _initialPadding)
             {
                 int delta = newPadding - _initialPadding;
-                gbLibraryMaterials.Top += delta;
-                gbModelMaterials.Top += delta;
+                // The top and the height change together, so that the bottom never leaves the form
+                gbLibraryMaterials.SetBounds(0, gbLibraryMaterials.Top + delta, 0, gbLibraryMaterials.Height - delta,
+                                             BoundsSpecified.Y | BoundsSpecified.Height);
+                gbModelMaterials.SetBounds(0, gbModelMaterials.Top + delta, 0, gbModelMaterials.Height - delta,
+                                           BoundsSpecified.Y | BoundsSpecified.Height);
                 btnCopyToModel.Top += delta;
                 btnCopyToLibrary.Top += delta;
                 btnMoveUp.Top += delta;
                 btnMoveDown.Top += delta;
-                //
-                gbLibraryMaterials.Height -= delta;
-                gbModelMaterials.Height -= delta;
             }
             _collapsed = gbLibraries.IsCollapsed;
         }

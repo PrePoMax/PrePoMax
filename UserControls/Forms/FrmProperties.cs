@@ -78,6 +78,8 @@ namespace UserControls
             PerformAutoScale();
             // Controls that size themselves to their text were scaled once more; a layout sets their size again
             foreach (Control control in Controls) control.PerformLayout();
+            // The description pane of the grid keeps the text width it had before the scaling until its next layout
+            foreach (Control control in propertyGrid.Controls) control.PerformLayout();
         }
         private void propertyGrid_PropertyValueChanged(object s, PropertyValueChangedEventArgs e)
         {
