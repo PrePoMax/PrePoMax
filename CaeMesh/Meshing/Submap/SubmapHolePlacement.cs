@@ -214,8 +214,11 @@ namespace CaeMesh
                 }
                 first += counts[k];
             }
-            SubmapGrid grid = SubmapMapping.Map(new int[][] { directions }, new double[][][][] { edgeUv },
-                                                new double[][][][] { edgeXyz }, new int[0][], null, false, true, null);
+            string key = SubmapKnownGrids.GetKey(new[] { SubmapKnownGrids.ToNumbers(directions),
+                                                         SubmapKnownGrids.ToNumbers(counts) }.Concat(nodePoints));
+            SubmapGrid grid = SubmapKnownGrids.GetGrid(key, () =>
+                SubmapMapping.Map(new int[][] { directions }, new double[][][][] { edgeUv }, new double[][][][] { edgeXyz },
+                                  new int[0][], null, false, true, null, onlyUnfolded: true));
             points = nodePoints.Concat(grid.InnerUv).ToArray();
             return grid;
         }

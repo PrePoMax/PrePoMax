@@ -53,7 +53,8 @@ namespace CaeMesh
             if (loops.Length == 0 || loops.Sum(loop => loop.Length) > MaxNumOfLoopEdges) return null;
             if (loops.Any(loop => loop.Any(line => line.Length < 2 || !(PatchPiece.GetLength(line) > Epsilon)))) return null;
             if (DoLoopsTouch(loops)) return null;
-            return new PatchPartition(loops).RunPartly();
+            string key = GetLoopsKey(loops);
+            return GetPlan('P' + key, () => new PatchPartition(key, loops).RunPartly());
         }
         private PatchPlan RunPartly()
         {

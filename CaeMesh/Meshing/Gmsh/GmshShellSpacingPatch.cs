@@ -55,6 +55,10 @@ namespace CaeMesh
         public bool IsOnWalls { get { return _isOnWalls; } }
         public List<(GmshShellSpacingNode First, GmshShellSpacingNode Second)> Pairs { get { return _pairs; } }
         /// <summary>
+        /// How much more the pairs of the face ask for than those of a face of weight 1, where they cannot all agree.
+        /// </summary>
+        public double Weight { get; set; } = 1;
+        /// <summary>
         /// The nodes with a coordinate to aim at where their pairs leave them free, null without any.
         /// </summary>
         public List<(GmshShellSpacingNode Node, double Target)> Targets { get { return _targets; } }

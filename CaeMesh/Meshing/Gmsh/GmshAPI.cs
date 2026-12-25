@@ -122,9 +122,13 @@ namespace CaeMesh
         private Dictionary<int, int> _surfaceIdPolarCornerIndex = new Dictionary<int, int>();
         private bool _sweepRecombine;
         private bool _sweepQuadDominant;
+        private readonly HashSet<int> _splinterSourceIds = new HashSet<int>();
+        private readonly Dictionary<int, List<GmshThinWall>> _thinWalls = new Dictionary<int, List<GmshThinWall>>();
+        private readonly Dictionary<int, int[]> _thinWallEnds = new Dictionary<int, int[]>();
         private const int _intervalTimeoutSeconds = 20;
         private SweepCountConflictException _intervalConflict;
         private const double _chosenCountWeight = 1000;
+        private const double _thinWallWeight = 3;
         private const double _quadWildDownWeight = 100;
         private HashSet<int> _userPinnedEdgeIds;
         // The numbers of elements the element sizes the user set on edges ask for
@@ -189,6 +193,7 @@ namespace CaeMesh
         /// The share of its number of elements an edge may gain or lose for the partial layout of a face left free.
         /// </summary>
         private const double MaxPartialCountChange = 0.5;
+        private const double MaxSplinterAngleDeg = 15;
         private const double MinPartialCountShare = 0.75;
         /// <summary>
         /// The share of the elements of a part the faces whose cuts were refused hold at least for the part to be meshed once
@@ -1556,25 +1561,28 @@ namespace CaeMesh
             if (_comparedFaceIds == null && numOfCompared < MinComparedShare * numOfElements) _faceIdCost.Clear();
         }
         /// <summary>
-        /// Splits the finished sources a layout is planned for into its regions, on the nodes their edges have, as the walls
-        /// are laid on them, and keeps the regions of each where they are a better mesh of it than the one the sweep had
-        /// without them. The first mesh of the sweep only notes these, of the sources whose edges leave something to gain.
+        /// Notes the finished meshes of the sources a layout is planned for whose edges leave something to gain, which the
+        /// sweep is then meshed with the cuts to compare with.
         /// </summary>
-        private void LaySourceRegions(HashSet<int> sourceSurfaceIds)
+        private void NoteFinishedSources(HashSet<int> sourceSurfaceIds)
         {
             if (_gmshData.PatchRegions == null || _gmshData.Preview) return;
-            if (_sourcesWithoutRegions == null)
+            foreach (int surfaceId in _gmshData.PatchRegions.Select(region => region.FaceId).Distinct())
             {
-                foreach (int surfaceId in _gmshData.PatchRegions.Select(region => region.FaceId).Distinct())
-                {
-                    if (sourceSurfaceIds.Contains(surfaceId) && !IsSetFree(surfaceId) &&
-                        GmshBoundaryRows.TryGetLayout(surfaceId, out var layout) &&
-                        GmshBoundaryRows.GetIrregularEdgeCount(layout) >= MinIrregularEdgeCount)
-                        _finishedSources[surfaceId] = layout;
-                }
-                return;
+                if (sourceSurfaceIds.Contains(surfaceId) && !IsSetFree(surfaceId) &&
+                    GmshBoundaryRows.TryGetLayout(surfaceId, out var layout) &&
+                    GmshBoundaryRows.GetIrregularEdgeCount(layout) >= MinIrregularEdgeCount)
+                    _finishedSources[surfaceId] = layout;
             }
-            int numOfLaid = 0;
+        }
+        /// <summary>
+        /// Splits the sources a layout is planned for into its regions, on the nodes their edges have, as the walls are laid
+        /// on them, and keeps the regions of each where they are a better mesh of it than the finished one the sweep had
+        /// without them; the others keep the mesh they have here. Returns the sources split.
+        /// </summary>
+        private HashSet<int> LaySourceRegions(HashSet<int> sourceSurfaceIds)
+        {
+            HashSet<int> laidSurfaceIds = new HashSet<int>();
             foreach (var entry in _sourceRegions.OrderBy(entry => entry.Key))
             {
                 if (!sourceSurfaceIds.Contains(entry.Key) ||
@@ -1583,9 +1591,10 @@ namespace CaeMesh
                 // The solved counts let the regions agree, but do not mind how far along the edges they move the cuts. Where
                 // that gives no better mesh, the cuts end at the nodes nearest to their planned ends
                 if (LaySourceRegions(entry.Key, entry.Value, solvedCounts, before) ||
-                    solvedCounts != null && LaySourceRegions(entry.Key, entry.Value, null, before)) numOfLaid++;
+                    solvedCounts != null && LaySourceRegions(entry.Key, entry.Value, null, before)) laidSurfaceIds.Add(entry.Key);
             }
-            if (numOfLaid == 0) throw new CaeException("Submapping: the cuts give no better sources.");
+            if (laidSurfaceIds.Count == 0) throw new CaeException("Submapping: the cuts give no better sources.");
+            return laidSurfaceIds;
         }
         private bool LaySourceRegions(int surfaceId, SubmapFace[] regions, int[] solvedCounts,
                                       (double[][] Uv, int[][] Elements) before)
@@ -3170,7 +3179,8 @@ namespace CaeMesh
             int[] vertexIds;
             Gmsh.Model.GetAdjacencies(1, seamEdgeId, out _, out vertexIds);
             HashSet<int> seamVertexIds = new HashSet<int>(vertexIds);
-            double tolerance = 1E-4 * GetModelDiagonal();
+            double diagonal = GetModelDiagonal();
+            double tolerance = 1E-4 * diagonal;
             List<double[][]> connectors = new List<double[][]>();
             int numOfCurves = 0;
             foreach (var rims in new int[][][] { new int[][] { sourceRimEdgeIds, targetRimEdgeIds },
@@ -3216,7 +3226,7 @@ namespace CaeMesh
                     {
                         double[] point = new double[3];
                         for (int c = 0; c < 3; c++) point[c] = start[c] + fraction * across[c];
-                        onSurface &= IsPointInsideSurface(wallId, point);
+                        onSurface &= IsPointInsideSurface(wallId, point, diagonal);
                     }
                     if (!StandsAcrossLoop(across, vertexId, rims[0]) || !onSurface)
                         throw new CaeException("Sweep: the side Surface " + wallId + " is closed along one seam, its " +
@@ -3252,6 +3262,7 @@ namespace CaeMesh
             int[] nearestSource = Enumerable.Range(0, m).Select(j => Enumerable.Range(0, n)
                 .OrderBy(i => GetDistance(sourceCoors[i], targetCoors[j])).First()).ToArray();
             List<int[]> candidates = new List<int[]>();
+            double diagonal = GetModelDiagonal();
             for (int i = 0; i < n; i++)
             {
                 int j = nearestTarget[i];
@@ -3265,7 +3276,7 @@ namespace CaeMesh
                 {
                     double[] point = new double[3];
                     for (int c = 0; c < 3; c++) point[c] = sourceCoors[i][c] + fraction * across[c];
-                    onSurface &= IsPointInsideSurface(wallId, point);
+                    onSurface &= IsPointInsideSurface(wallId, point, diagonal);
                 }
                 if (onSurface) candidates.Add(new int[] { i, j });
             }
@@ -3456,7 +3467,7 @@ namespace CaeMesh
                 if (surfaceCopyIds.Contains(dimTag.Item2)) continue;
                 //
                 // The inside test projects the point onto the surface first, so the distance to it is checked too
-                double[] inside = GetPointInsideSurface(dimTag.Item2);
+                double[] inside = GetPointInsideSurface(dimTag.Item2, diagonal);
                 int oldSurfaceId = -1;
                 for (int i = 0; i < surfaceCopyDimTags.Length; i++)
                 {
@@ -3784,7 +3795,8 @@ namespace CaeMesh
             //
             Tuple<int, int>[] edgeDimTags;
             Gmsh.Model.GetEntities(out edgeDimTags, 1);
-            double tolerance = 1E-6 * GetModelDiagonal();
+            double diagonal = GetModelDiagonal();
+            double tolerance = 1E-6 * diagonal;
             double[][] curveBoxes = edgeDimTags.Select(dimTag => GetBoundingBox(1, dimTag.Item2)).ToArray();
             double[][][] curvePoints = new double[edgeDimTags.Length][][];
             foreach (var surfaceDimTag in surfaceDimTags)
@@ -3809,7 +3821,7 @@ namespace CaeMesh
                     //
                     if (curvePoints[i] == null) curvePoints[i] = GetInnerCurvePoints(curveId);
                     if (projector == null) projector = new GmshSurfaceProjector(surfaceDimTag.Item2);
-                    if (ArePointsInsideSurface(curvePoints[i], surfaceDimTag.Item2, projector))
+                    if (ArePointsInsideSurface(curvePoints[i], surfaceDimTag.Item2, projector, diagonal))
                     {
                         internalCurveIds.Add(curveId);
                         if (firstOnly) break;
@@ -3860,11 +3872,12 @@ namespace CaeMesh
         /// <summary>
         /// Whether all the points lie on the surface and inside it; false for none.
         /// </summary>
-        private static bool ArePointsInsideSurface(double[][] points, int surfaceId, GmshSurfaceProjector projector)
+        private static bool ArePointsInsideSurface(double[][] points, int surfaceId, GmshSurfaceProjector projector,
+                                                   double diagonal)
         {
             if (points.Length == 0) return false;
             if (!GmshSurfaceProjector.HasExactProjection(surfaceId) && points.Any(projector.IsFarFromSurface)) return false;
-            return points.All(point => IsPointInsideSurface(surfaceId, point));
+            return points.All(point => IsPointInsideSurface(surfaceId, point, diagonal));
         }
         /// <summary>
         /// A point strictly inside a surface and lying on it: its centre of mass where that serves, else a
@@ -3881,15 +3894,15 @@ namespace CaeMesh
         /// thousand across, had no point clear of a margin set by the model alone, and every one of them was taken
         /// for the cylinder or the slope beside it.
         /// </summary>
-        private static double[] GetPointInsideSurface(int surfaceId)
+        private static double[] GetPointInsideSurface(int surfaceId, double diagonal)
         {
             double x;
             double y;
             double z;
             Gmsh.Model.OCC.GetCenterOfMass(2, surfaceId, out x, out y, out z);
             double[] center = new double[] { x, y, z };
-            if (IsPointOnSurface(surfaceId, center) && Gmsh.Model.IsInside(2, surfaceId, center, false) > 0 &&
-                IsPointClearOfSurfaceBoundary(surfaceId, center)) return center;
+            if (IsPointInsideSurface(surfaceId, center, diagonal) &&
+                IsPointClearOfSurfaceBoundary(surfaceId, center, diagonal)) return center;
             //
             double[] boundaryCoor = null;
             double[] coor;
@@ -3909,7 +3922,7 @@ namespace CaeMesh
                         //
                         Gmsh.Model.GetValue(2, surfaceId, parametricCoor, out coor);
                         if (coor.Length < 3) continue;
-                        if (IsPointClearOfSurfaceBoundary(surfaceId, coor)) return coor;
+                        if (IsPointClearOfSurfaceBoundary(surfaceId, coor, diagonal)) return coor;
                         if (boundaryCoor == null) boundaryCoor = coor;
                     }
                 }
@@ -3917,13 +3930,13 @@ namespace CaeMesh
             if (boundaryCoor != null) return boundaryCoor;
             throw new CaeException("No point inside a surface of the sweep could be found.");
         }
-        private static bool IsPointClearOfSurfaceBoundary(int surfaceId, double[] coor)
+        private static bool IsPointClearOfSurfaceBoundary(int surfaceId, double[] coor, double diagonal)
         {
             int[] curveIds;
             double[] closestCoor;
             double area;
             Gmsh.Model.OCC.GetMass(2, surfaceId, out area);
-            double clearance = Math.Min(1E-5 * GetModelDiagonal(), 1E-3 * Math.Sqrt(Math.Max(0, area)));
+            double clearance = Math.Min(1E-5 * diagonal, 1E-3 * Math.Sqrt(Math.Max(0, area)));
             Gmsh.Model.GetAdjacencies(2, surfaceId, out _, out curveIds);
             foreach (var curveId in curveIds)
             {
@@ -3936,18 +3949,18 @@ namespace CaeMesh
         /// Whether a point lies on the surface a face is cut from. gmsh projects onto that surface unbounded, so a
         /// point beyond the face - in its plane, or on the rest of the cylinder it is a strip of - is on it too.
         /// </summary>
-        private static bool IsPointOnSurface(int surfaceId, double[] coor)
+        private static bool IsPointOnSurface(int surfaceId, double[] coor, double diagonal)
         {
             double[] closestCoor;
             Gmsh.Model.GetClosestPoint(2, surfaceId, coor, out closestCoor, out _);
-            return closestCoor.Length >= 3 && GetDistance(coor, closestCoor) <= 1E-6 * GetModelDiagonal();
+            return closestCoor.Length >= 3 && GetDistance(coor, closestCoor) <= 1E-6 * diagonal;
         }
         /// <summary>
         /// Whether a point lies on a face itself, within its boundary.
         /// </summary>
-        private static bool IsPointInsideSurface(int surfaceId, double[] coor)
+        private static bool IsPointInsideSurface(int surfaceId, double[] coor, double diagonal)
         {
-            return IsPointOnSurface(surfaceId, coor) && Gmsh.Model.IsInside(2, surfaceId, coor, false) > 0;
+            return IsPointOnSurface(surfaceId, coor, diagonal) && Gmsh.Model.IsInside(2, surfaceId, coor, false) > 0;
         }
         /// <summary>
         /// The point of an edge nearest the given one, or null. gmsh projects onto the curve the edge is cut from,
@@ -4521,12 +4534,16 @@ namespace CaeMesh
             }
             // A source meshed free under the quad-dominant recombination is turned into quads only, as a shell face is,
             // so that its block is swept into hexahedra only
+            Dictionary<int, string> thinWalledSourceMessages = new Dictionary<int, string>();
             if (_isOCC && _sweepQuadDominant)
             {
                 HashSet<int> blockWallSurfaceIds = new HashSet<int>(blocks.SelectMany(block => block.WallSurfaceIds));
-                MeshQuadDominantSurfaces(blocks.SelectMany(block => block.SourceSurfaceIds).Distinct().OrderBy(id => id)
-                                               .Where(surfaceId => IsFreeSource(surfaceId, blockWallSurfaceIds,
-                                                                                targetSurfaceIds)));
+                int[] freeSourceIds = blocks.SelectMany(block => block.SourceSurfaceIds).Distinct().OrderBy(id => id)
+                                            .Where(surfaceId => IsFreeSource(surfaceId, blockWallSurfaceIds,
+                                                                             targetSurfaceIds)).ToArray();
+                foreach (var surfaceId in freeSourceIds.Where(_thinWallEnds.ContainsKey))
+                    thinWalledSourceMessages.Add(surfaceId, null);
+                MeshQuadDominantSurfaces(freeSourceIds, thinWalledSourceMessages);
             }
             // Remove the volumes and the target surface meshes. A target shared with the next block is
             // rebuilt by the sweep of this block and read back as the source of the next one.
@@ -4553,6 +4570,12 @@ namespace CaeMesh
             HashSet<int> ruledSourceIds = new HashSet<int>(blocks.SelectMany(block => block.SourceSurfaceIds)
                 .Where(surfaceId => !blockWallIds.Contains(surfaceId) && !targetSurfaceIds.Contains(surfaceId) &&
                                     !revolvedSourceIds.Contains(surfaceId) && !_quadWildSourceIds.Contains(surfaceId)));
+            // The mesh with the cuts lays them first, as the rows of a source that takes them would be laid in vain
+            bool laysSourceRegions = _isOCC && _sweepQuadDominant && sourceQuads &&
+                                     sweepMesh.OptimizeFirstOrderShell == GmshOptimizeFirstOrderShellEnum.None &&
+                                     GetAlgorithmMesh2D(sweepMesh) != GmshAlgorithmMesh2DEnum.QuasiStructuredQuad;
+            if (laysSourceRegions && _sourcesWithoutRegions != null)
+                ruledSourceIds.ExceptWith(LaySourceRegions(ruledSourceIds));
             if (_isOCC && sourceQuads && ruledSourceIds.Count > 0)
             {
                 HashSet<int> structuredSourceIds = new HashSet<int>(ruledSourceIds.Where(surfaceId =>
@@ -4579,10 +4602,20 @@ namespace CaeMesh
                                          GmshBoundaryLayerEnum.Irregular, FreeGridSource);
                 }
             }
-            if (_isOCC && _sweepQuadDominant && sourceQuads &&
-                sweepMesh.OptimizeFirstOrderShell == GmshOptimizeFirstOrderShellEnum.None &&
-                GetAlgorithmMesh2D(sweepMesh) != GmshAlgorithmMesh2DEnum.QuasiStructuredQuad)
-                LaySourceRegions(ruledSourceIds);
+            // A source that consists of thin walls is laid rung by rung where that is better than the finished free mesh
+            foreach (var entry in thinWalledSourceMessages)
+            {
+                int numOfTriangles = 0;
+                string message = entry.Value;
+                if (ruledSourceIds.Contains(entry.Key) &&
+                    GmshBoundaryRows.LayThinWalls(entry.Key, _thinWalls[entry.Key], out numOfTriangles))
+                    message = numOfTriangles == 0 ? null :
+                              NameGmshEntities("Quad-dominant meshing: Surface " + entry.Key + " keeps " + numOfTriangles +
+                                               (numOfTriangles == 1 ? " triangle" : " triangles") +
+                                               " - the ends and the joints of its thin walls hold no quads only.");
+                if (message != null) _writeOutput?.Invoke(message);
+            }
+            if (laysSourceRegions && _sourcesWithoutRegions == null) NoteFinishedSources(ruledSourceIds);
             // The nodes of the sources and the walls are placed as mirror images across the mirror planes of the part,
             // before the layers of the sweep are built on them
             MirrorSurfaceNodes(blocks.SelectMany(block => block.SourceSurfaceIds.Concat(block.WallSurfaceIds))
@@ -6377,16 +6410,22 @@ namespace CaeMesh
                                                       List<int> chainBlockIndices,
                                                       Dictionary<int, int> directionEdgeIdNumOfElements = null)
         {
-            GenerateMesh(1);
+            GenerateCurveMeshForCounts();
             ChooseSubmapLensSweepSources();
             _preCurvedSweepCounts = null;
             _heldCurvedSweepEdgeIds.Clear();
             _stripSweepRowSides.Clear();
             _stripSweepHeldCounts.Clear();
             foreach (var face in _patchSources.Values) face.IsLaidAsStrip = false;
+            FindThinWalls();
             IntervalProblem intervalProblem = GetSweepIntervalProblem(walls, chains, chainBlockIndices,
                                                                       directionEdgeIdNumOfElements);
             IntervalSolution solution = SolveSweepIntervals(intervalProblem);
+            if (_intervalConflict == null && FreeLeaningSources(solution))
+            {
+                intervalProblem = GetSweepIntervalProblem(walls, chains, chainBlockIndices, directionEdgeIdNumOfElements);
+                solution = SolveSweepIntervals(intervalProblem);
+            }
             if (_intervalConflict == null)
                 solution = SolveCurvedSweepSources(walls, chains, chainBlockIndices, directionEdgeIdNumOfElements,
                                                    ref intervalProblem, solution);
@@ -6408,6 +6447,64 @@ namespace CaeMesh
             foreach (var entry in edgeIdNumOfElements) Gmsh.Model.Mesh.SetTransfiniteCurve(entry.Key, entry.Value + 1);
             if (_intervalConflict != null) throw _intervalConflict;
             return directionEdgeIdNumOfElements;
+        }
+        /// <summary>
+        /// The thin walls of the quad-dominant sources, by the numbers of elements the mesh sizes give their edges. A wall with
+        /// an element size the user set on a side is left as it is, and so is an end with one on it or on its points.
+        /// </summary>
+        private void FindThinWalls()
+        {
+            _thinWalls.Clear();
+            _thinWallEnds.Clear();
+            if (!_isOCC || !_sweepQuadDominant || _sweepBlocks == null) return;
+            foreach (var surfaceId in _sweepBlocks.SelectMany(block => block.SourceSurfaceIds).Distinct().OrderBy(id => id))
+            {
+                if (_fullQuadSourceIds.Contains(surfaceId) || _quadWildSourceIds.Contains(surfaceId)) continue;
+                List<GmshThinWall> thinWalls = GmshThinWall.Find(surfaceId, SweepWallTopology.GetElementCount);
+                thinWalls.RemoveAll(wall => wall.FacingEdgeIds.Append(wall.EdgeId).Any(_sizedEdgeIdNumElements.ContainsKey));
+                if (thinWalls.Count == 0) continue;
+                _thinWalls.Add(surfaceId, thinWalls);
+                int[] ends = GmshThinWall.GetEnds(surfaceId, thinWalls);
+                if (ends != null) _thinWallEnds.Add(surfaceId, ends.Where(id => !HasUserSize(id)).ToArray());
+            }
+        }
+        /// <summary>
+        /// Whether the user set the number of elements or an element size on the edge or on one of its points.
+        /// </summary>
+        private bool HasUserSize(int edgeId)
+        {
+            if (IsFixedEdgeCount(edgeId) || _sizedEdgeIdNumElements.ContainsKey(edgeId)) return true;
+            if (_gmshData.VertexNodeIdMeshSize == null) return false;
+            Gmsh.Model.GetAdjacencies(1, edgeId, out _, out int[] pointIds);
+            return pointIds.Any(_gmshData.VertexNodeIdMeshSize.ContainsKey);
+        }
+        /// <summary>
+        /// Meshes free every submapped and patch source whose grid shifts the two sides of a thin wall against each other, or
+        /// asks for unlike numbers of elements on them, as one that bends around a chamfered corner does: every element of such
+        /// a wall leans, and those of the blocks that carry the counts on lean with it. Whether there is one.
+        /// </summary>
+        private bool FreeLeaningSources(IntervalSolution solution)
+        {
+            bool freed = false;
+            Dictionary<int, int> counts = solution.EdgeIdNumOfElements;
+            foreach (var entry in _thinWalls)
+            {
+                bool submapped = _sources.Submaps.TryGetValue(entry.Key, out SubmapFace face);
+                if (!submapped && !_patchSources.ContainsKey(entry.Key) ||
+                    submapped && !face.AllEdgeIds.All(counts.ContainsKey)) continue;
+                foreach (var wall in entry.Value)
+                {
+                    int[] edgeIds = wall.FacingEdgeIds.Append(wall.EdgeId).ToArray();
+                    if (!edgeIds.All(counts.ContainsKey) || edgeIds.All(IsFixedEdgeCount)) continue;
+                    bool unlike = counts[wall.EdgeId] != wall.FacingEdgeIds.Sum(id => counts[id]) + wall.NumOfFeet;
+                    if (!unlike && (!submapped || face.AreAcross(wall.EdgeId, wall.FacingEdgeIds, counts))) continue;
+                    FreeGridSource(entry.Key, "its grid " + (unlike ? "gives unlike numbers of elements to" : "shifts") +
+                                              " the two sides of the thin wall along Edge " + wall.EdgeId);
+                    freed = true;
+                    break;
+                }
+            }
+            return freed;
         }
         /// <summary>
         /// The count variables and rows of every patch source (PatchCountLayout), the targets of the variables that are
@@ -6889,7 +6986,8 @@ namespace CaeMesh
             // them at the weakest tier: such a source keeps a triangle rather than move a count anything else holds. A
             // patch source asks for it too, so that it can still be meshed in quads only when its patches are refused. One
             // with an edge the problem does not count already is left out, so that no edge is pinned for it alone; a seam,
-            // which the source meets on both sides, does not count
+            // which the source meets on both sides, does not count, and a splinter is a triangle anyway. One that consists of
+            // thin walls asks for one element across their ends instead: more of them only lay slivers along the walls
             if (_sweepQuadDominant && _sweepBlocks != null)
             {
                 HashSet<int> sweepWallSurfaceIds = new HashSet<int>(_sweepBlocks.SelectMany(block => block.WallSurfaceIds));
@@ -6898,8 +6996,17 @@ namespace CaeMesh
                 {
                     bool patchSource = _patchSources.ContainsKey(surfaceId) && !sweepWallSurfaceIds.Contains(surfaceId) &&
                                        !sweepTargetSurfaceIds.Contains(surfaceId);
-                    if (_fullQuadSourceIds.Contains(surfaceId) ||
+                    if (_fullQuadSourceIds.Contains(surfaceId) || _splinterSourceIds.Contains(surfaceId) ||
                         (!patchSource && !IsFreeSource(surfaceId, sweepWallSurfaceIds, sweepTargetSurfaceIds))) continue;
+                    if (!patchSource && _thinWallEnds.TryGetValue(surfaceId, out int[] endIds))
+                    {
+                        foreach (int endId in endIds.Where(id => !problem.EdgeIdTarget.ContainsKey(id)))
+                        {
+                            problem.AddEdge(endId);
+                            problem.SetMaximum(endId, 1);
+                        }
+                        continue;
+                    }
                     Gmsh.Model.GetAdjacencies(2, surfaceId, out _, out edgeIds);
                     int[] loopEdgeIds = GmshQuadMesher.GetParityEdgeIds(surfaceId, edgeIds.Select(id => Math.Abs(id)).ToArray());
                     if (loopEdgeIds == null || loopEdgeIds.Length == 0 ||
@@ -6907,6 +7014,17 @@ namespace CaeMesh
                     problem.AddEvenSum("Quad-dominant Surface " + surfaceId, IntervalRowTierEnum.Preferred,
                                        loopEdgeIds);
                 }
+            }
+            // The two sides of a thin wall of a source ask for as many elements at the weakest tier, and for one more at the foot
+            // of another wall, so that its elements do not lean. That goes before an even total, for want of which the source
+            // keeps one triangle
+            foreach (var entry in _thinWalls)
+            {
+                foreach (var wall in entry.Value.Where(wall => problem.EdgeIdTarget.ContainsKey(wall.EdgeId) &&
+                                                               wall.FacingEdgeIds.All(problem.EdgeIdTarget.ContainsKey)))
+                    problem.AddEqualSums("Thin wall along Edge " + wall.EdgeId + " of Surface " + entry.Key,
+                                         IntervalRowTierEnum.Preferred, new int[] { wall.EdgeId }, wall.FacingEdgeIds,
+                                         entry.Key, wall.NumOfFeet, _thinWallWeight);
             }
             // The parity of the sources: a full-quad recombination halves every edge of a source - an edge between two
             // sources as well, which no wall fixes and which gmsh left at 1 element on sweep_43_1 - and QuadWild needs an
@@ -7704,7 +7822,7 @@ namespace CaeMesh
             IntPtr[] nodeTagsIntPtr;
             double[] coor;
             // Create edge mesh to get the number of nodes for each edge
-            GenerateMesh(1);
+            GenerateCurveMeshForCounts();
             //
             Dictionary<int, int> edgeIdNumOfNodes = new Dictionary<int, int>();
             foreach (var edgeGroup in edgeGroups)
@@ -7993,6 +8111,7 @@ namespace CaeMesh
                                                HashSet<int> surfaceIdsWithInternalCurves)
         {
             _sources = new GmshSweepSources();
+            _splinterSourceIds.Clear();
             Dictionary<int, TransfiniteFace> faces = new Dictionary<int, TransfiniteFace>();
             if (_gmshData.TransfiniteFaces != null)
             {
@@ -8017,6 +8136,8 @@ namespace CaeMesh
                 foreach (var face in _gmshData.LensFaces.Where(IsLensSweepSourceShape)) lensFaces[face.FaceId] = face;
             }
             HashSet<int> wallSurfaceIds = new HashSet<int>(_sweepBlocks.SelectMany(block => block.WallSurfaceIds));
+            bool quadDominant = sweepMesh != null &&
+                                GetAlgorithmRecombine(sweepMesh) == GmshAlgorithmRecombineEnum.QuadDominant;
             GmshSurface surface;
             TransfiniteFace structuredFace;
             foreach (var surfaceId in _sweepBlocks.SelectMany(block => block.SourceSurfaceIds).Distinct())
@@ -8033,7 +8154,11 @@ namespace CaeMesh
                 SubmapFace submapFace;
                 RingFace ringFace;
                 LensFace lensFace;
-                faces.TryGetValue(surfaceId, out structuredFace);
+                if (faces.TryGetValue(surfaceId, out structuredFace) && quadDominant && IsSplinter(structuredFace))
+                {
+                    _splinterSourceIds.Add(surfaceId);
+                    structuredFace = null;
+                }
                 submapFaces.TryGetValue(surfaceId, out submapFace);
                 ringFaces.TryGetValue(surfaceId, out ringFace);
                 lensFaces.TryGetValue(surfaceId, out lensFace);
@@ -8156,6 +8281,18 @@ namespace CaeMesh
         private static bool IsThinRing(RingFace face)
         {
             return face.IsThinWall(GetMaxElementSize());
+        }
+        /// <summary>
+        /// Whether a three-sided sweep source is smaller than an element and runs out in a sharp corner, as the ledge a round
+        /// boss leaves on a flat side. One triangle fills it as well as three blocks of quads would, which ask for two
+        /// elements on every side of it and hand them on to the thin walls beside it.
+        /// </summary>
+        private static bool IsSplinter(TransfiniteFace face)
+        {
+            return face.NumberOfSides == 3 && face.SideEdgeIds.All(side => side.Length == 1) &&
+                   face.CornerAnglesDeg.Min() < MaxSplinterAngleDeg &&
+                   SweepWallTopology.GetEdgeLengths(face.SideEdgeIds.SelectMany(side => side).ToArray()).Max() <
+                   GetMaxElementSize();
         }
         /// <summary>
         /// Meshes a structured sweep source free: its grid constraint is taken off and it is recombined, as a source

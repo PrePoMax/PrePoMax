@@ -93,17 +93,22 @@ namespace CaeMesh
         /// </summary>
         public void Measure(Vector256<double> x, Vector256<double> y, out Vector256<double> min, out Vector256<double> energy)
         {
-            min = Vector256.Create(double.MaxValue);
-            energy = Vector256<double>.Zero;
-            for (int i = 0; i < _numOfCorners; i++)
+            double[] values = _values;
+            Vector256<double> zero = Vector256<double>.Zero, folded = Vector256.Create(-1.0);
+            Vector256<double> infinity = Vector256.Create(double.PositiveInfinity);
+            Vector256<double> worst = Vector256.Create(double.MaxValue), sum = zero;
+            // A corner is measured in the loop itself, as most of the smoothing is spent in these loops
+            for (int i = 0, v = 0; i < _numOfCorners; i++, v += NumOfValues)
             {
-                Vector256<double> ax, ay, bx, by;
-                GetSides(i, x, y, out ax, out ay, out bx, out by);
+                Vector256<double> ax = Vector256.Create(values[v]) + values[v + 2] * x;
+                Vector256<double> ay = Vector256.Create(values[v + 1]) + values[v + 2] * y;
+                Vector256<double> bx = Vector256.Create(values[v + 3]) + values[v + 5] * x;
+                Vector256<double> by = Vector256.Create(values[v + 4]) + values[v + 5] * y;
                 Vector256<double> cross = _orientation * (ax * by - ay * bx);
                 Vector256<double> aa = ax * ax + ay * ay, bb = bx * bx + by * by;
                 Vector256<double> lengths = Vector256.Sqrt(aa * bb);
-                Vector256<double> hasLength = Vector256.GreaterThan(lengths, Vector256<double>.Zero);
-                Vector256<double> isSound = Vector256.GreaterThan(cross, Vector256<double>.Zero) & hasLength;
+                Vector256<double> hasLength = Vector256.GreaterThan(lengths, zero);
+                Vector256<double> isSound = Vector256.GreaterThan(cross, zero) & hasLength;
                 Vector256<double> scaledJacobian, cornerEnergy;
                 if (_isTriangle[i])
                 {
@@ -115,9 +120,12 @@ namespace CaeMesh
                     scaledJacobian = cross / lengths;
                     cornerEnergy = (aa + bb) / (2 * cross);
                 }
-                TakeWorst(scaledJacobian, hasLength, ref min);
-                energy += Vector256.ConditionalSelect(isSound, cornerEnergy, Vector256.Create(double.PositiveInfinity));
+                scaledJacobian = Vector256.ConditionalSelect(hasLength, scaledJacobian, folded);
+                worst = Vector256.ConditionalSelect(Vector256.LessThan(scaledJacobian, worst), scaledJacobian, worst);
+                sum += Vector256.ConditionalSelect(isSound, cornerEnergy, infinity);
             }
+            min = worst;
+            energy = sum;
         }
         /// <summary>The worst scaled Jacobian alone, of quads only.</summary>
         public Vector256<double> MeasureCorners(Vector256<double> x, Vector256<double> y)
@@ -136,15 +144,18 @@ namespace CaeMesh
         /// <summary>The condition energy alone, of quads only, infinite when a corner folds.</summary>
         public Vector256<double> MeasureEnergy(Vector256<double> x, Vector256<double> y)
         {
+            double[] values = _values;
+            Vector256<double> infinity = Vector256.Create(double.PositiveInfinity);
             Vector256<double> energy = Vector256<double>.Zero;
-            for (int i = 0; i < _numOfCorners; i++)
+            for (int v = 0; v < NumOfValues * _numOfCorners; v += NumOfValues)
             {
-                Vector256<double> ax, ay, bx, by;
-                GetSides(i, x, y, out ax, out ay, out bx, out by);
+                Vector256<double> ax = Vector256.Create(values[v]) + values[v + 2] * x;
+                Vector256<double> ay = Vector256.Create(values[v + 1]) + values[v + 2] * y;
+                Vector256<double> bx = Vector256.Create(values[v + 3]) + values[v + 5] * x;
+                Vector256<double> by = Vector256.Create(values[v + 4]) + values[v + 5] * y;
                 Vector256<double> cross = _orientation * (ax * by - ay * bx);
                 energy += Vector256.ConditionalSelect(Vector256.GreaterThan(cross, Vector256<double>.Zero),
-                                                      (ax * ax + ay * ay + bx * bx + by * by) / (2 * cross),
-                                                      Vector256.Create(double.PositiveInfinity));
+                                                      (ax * ax + ay * ay + bx * bx + by * by) / (2 * cross), infinity);
             }
             return energy;
         }

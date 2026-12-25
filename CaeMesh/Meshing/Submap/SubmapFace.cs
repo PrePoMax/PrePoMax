@@ -796,6 +796,32 @@ namespace CaeMesh
             return counts.ToArray();
         }
         /// <summary>
+        /// Whether a straight edge and the edges of one line that face it from end to end lie between the same lines of the
+        /// lattice the counts give. Of edges of two loops only the counts are known to disagree.
+        /// </summary>
+        internal bool AreAcross(int edgeId, int[] facingEdgeIds, Dictionary<int, int> edgeIdCount)
+        {
+            if (edgeIdCount[edgeId] != facingEdgeIds.Sum(id => edgeIdCount[id]) + facingEdgeIds.Length - 1) return false;
+            SubmapFace loop = Loops.FirstOrDefault(face => face.EdgeIds.Contains(edgeId) &&
+                                                           facingEdgeIds.All(face.EdgeIds.Contains));
+            if (loop == null || loop.IsRound) return true;
+            int[] directions = loop.LogicalEdgeDirections;
+            int[] edgeIds = loop.LogicalEdgeIds;
+            int[] counts = loop.GetLogicalEdgeCounts(edgeIdCount);
+            int[] position = new int[2];
+            Dictionary<int, (int Axis, int From, int To)> spans = new Dictionary<int, (int Axis, int From, int To)>();
+            for (int k = 0; k < directions.Length; k++)
+            {
+                int axis = directions[k] % 2;
+                int steps = directions[k] < 2 ? counts[k] : -counts[k];
+                spans[edgeIds[k]] = (axis, position[axis] + Math.Min(0, steps), position[axis] + Math.Max(0, steps));
+                position[axis] += steps;
+            }
+            return facingEdgeIds.Any(id => spans[id].Axis != spans[edgeId].Axis) ||
+                   facingEdgeIds.Min(id => spans[id].From) == spans[edgeId].From &&
+                   facingEdgeIds.Max(id => spans[id].To) == spans[edgeId].To;
+        }
+        /// <summary>
         /// The numbers of elements of the logical edges of every loop, as GetLogicalEdgeCounts gives them.
         /// </summary>
         public int[][] GetLoopLogicalEdgeCounts(Dictionary<int, int> edgeIdCount)
