@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
 using System.Resources;
@@ -82,6 +83,33 @@ namespace UserControls
             if (name == null || size.Width <= 0 || size.Height <= 0 || !_drawingsByName.TryGetValue(name, out drawing))
                 return null;
             else return GetDrawnImage(drawing, size);
+        }
+        // An image list mixes the partly transparent pixels of an added bitmap with gray but keeps the ones of a PNG icon
+        public static void AddToImageList(ImageList imageList, string key, Image image)
+        {
+            using (MemoryStream imageStream = new MemoryStream())
+            using (MemoryStream iconStream = new MemoryStream())
+            using (BinaryWriter writer = new BinaryWriter(iconStream))
+            {
+                image.Save(imageStream, ImageFormat.Png);
+                // Header
+                writer.Write((short)0);
+                writer.Write((short)1);
+                writer.Write((short)1);
+                // Image entry
+                writer.Write((byte)image.Width);
+                writer.Write((byte)image.Height);
+                writer.Write((short)0);
+                writer.Write((short)1);
+                writer.Write((short)32);
+                writer.Write((int)imageStream.Length);
+                writer.Write(22);
+                // Image
+                writer.Write(imageStream.ToArray());
+                writer.Flush();
+                iconStream.Position = 0;
+                imageList.Images.Add(key, new Icon(iconStream, image.Size));
+            }
         }
         private static SvgImage GetDrawing(Image image)
         {

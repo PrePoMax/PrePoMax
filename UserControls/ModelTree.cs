@@ -481,7 +481,7 @@ namespace UserControls
             ilIcons.Images.Clear();
             ilIcons.ColorDepth = ColorDepth.Depth32Bit;
             ilIcons.ImageSize = new Size(size, size);
-            for (int i = 0; i < images.Length; i++) ilIcons.Images.Add(_iconKeys[i], images[i]);
+            for (int i = 0; i < images.Length; i++) SvgIcons.AddToImageList(ilIcons, _iconKeys[i], images[i]);
         }
         protected override void OnDpiChangedAfterParent(EventArgs e)
         {

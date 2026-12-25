@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using System.Xml.Linq;
 
 namespace UserControls
@@ -21,6 +22,7 @@ namespace UserControls
     public sealed class SvgImage
     {
         // Variables                                                                                                                
+        private const int _renderScale = 4;
         private readonly RectangleF _viewBox;
         private readonly List<SvgShape> _shapes;
 
@@ -51,6 +53,14 @@ namespace UserControls
         }
         public Bitmap Render(Size size)
         {
+            // GDI+ draws every pen up to 1.5 pixels wide as a line of 1 pixel, so the image is drawn larger and averaged
+            using (Bitmap bitmap = Draw(new Size(_renderScale * size.Width, _renderScale * size.Height)))
+            {
+                return Reduce(bitmap, size);
+            }
+        }
+        private Bitmap Draw(Size size)
+        {
             Bitmap bitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
             using (Graphics graphics = Graphics.FromImage(bitmap))
             {
@@ -79,6 +89,39 @@ namespace UserControls
                 }
             }
             return bitmap;
+        }
+        private static Bitmap Reduce(Bitmap bitmap, Size size)
+        {
+            Bitmap reducedBitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
+            BitmapData data = bitmap.LockBits(new Rectangle(Point.Empty, bitmap.Size), ImageLockMode.ReadOnly,
+                                              PixelFormat.Format32bppPArgb);
+            byte[] pixels = new byte[data.Stride * data.Height];
+            Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+            bitmap.UnlockBits(data);
+            //
+            BitmapData reducedData = reducedBitmap.LockBits(new Rectangle(Point.Empty, size), ImageLockMode.WriteOnly,
+                                                            PixelFormat.Format32bppPArgb);
+            byte[] reducedPixels = new byte[reducedData.Stride * reducedData.Height];
+            int numOfPixels = _renderScale * _renderScale;
+            for (int y = 0; y < size.Height; y++)
+            {
+                for (int x = 0; x < size.Width; x++)
+                {
+                    for (int channel = 0; channel < 4; channel++)
+                    {
+                        int sum = 0;
+                        for (int i = 0; i < _renderScale; i++)
+                        {
+                            int position = (_renderScale * y + i) * data.Stride + 4 * _renderScale * x + channel;
+                            for (int j = 0; j < _renderScale; j++) sum += pixels[position + 4 * j];
+                        }
+                        reducedPixels[y * reducedData.Stride + 4 * x + channel] = (byte)((sum + numOfPixels / 2) / numOfPixels);
+                    }
+                }
+            }
+            Marshal.Copy(reducedPixels, 0, reducedData.Scan0, reducedPixels.Length);
+            reducedBitmap.UnlockBits(reducedData);
+            return reducedBitmap;
         }
         private void AddChildren(XElement parent, SvgStyle parentStyle)
         {

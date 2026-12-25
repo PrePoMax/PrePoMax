@@ -669,9 +669,9 @@ namespace PrePoMax.Forms
             keywordImageList.TransparentColor = Color.Transparent;
             keywordImageList.Images.Add(DotsImageKey, CodersLabTreeView.GetEmptyImage(keywordImageList.ImageSize));
             keywordImageList.Images.Add(DotsTransparentImageKey, CodersLabTreeView.GetEmptyImage(keywordImageList.ImageSize));
-            keywordImageList.Images.Add(AddedKeywordImageKey,
+            UserControls.SvgIcons.AddToImageList(keywordImageList, AddedKeywordImageKey,
                 UserControls.SvgIcons.GetImage(Properties.Resources.Keyword_added, keywordImageList.ImageSize));
-            keywordImageList.Images.Add(ModifiedKeywordImageKey,
+            UserControls.SvgIcons.AddToImageList(keywordImageList, ModifiedKeywordImageKey,
                 UserControls.SvgIcons.GetImage(Properties.Resources.Keyword_modified, keywordImageList.ImageSize));
             cltvKeywordsTree.ImageList = keywordImageList;
             cltvKeywordsTree.SetDottedLineImageKeys(DotsImageKey, DotsTransparentImageKey);
