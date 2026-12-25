@@ -26,6 +26,7 @@ namespace PrePoMax.Forms
         private ViewElementQuality _viewElementQuality;
         private Dictionary<int, double> _elementQualities;
         private int[] _highlightedElementIds;
+        private string[] _shownPartNames;
         private ElementQualityMetricEnum? _computedMetric;
         private bool _computingElementQuality;
         private AnnotateWithColorEnum? _annotateWithColorBeforeForm;
@@ -49,6 +50,7 @@ namespace PrePoMax.Forms
             _viewElementQuality = new ViewElementQuality();
             _elementQualities = null;
             _highlightedElementIds = null;
+            _shownPartNames = null;
             _computedMetric = null;
             _computingElementQuality = false;
             _annotateWithColorBeforeForm = null;
@@ -189,12 +191,15 @@ namespace PrePoMax.Forms
                 base.OnApply(onOkAddNew);
                 return;
             }
+            string[] partNames = _controller.GetShownElementQualityPartNames();
+            if (partNames.Length == 0)
+                throw new CaeException("There are no visible parts to create the element set from.");
             // An element set shares its name space with the parts and the other mesh entities, since a part is
             // written to the solver input as an element set of its name
             string name = _controller.GetAllMeshEntityNames().GetNextNumberedKey("Element_qualities");
             //
             _controller.CreateElementSetFromElementQualityCommand(name, _viewElementQuality.ElementQualityMetric.ToString(),
-                                                                  _controller.GetElementQualityPartNames(),
+                                                                  partNames,
                                                                   _viewElementQuality.LargerIsWorse,
                                                                   _viewElementQuality.HighlightLimit,
                                                                   GetSelectedElementShapes());
@@ -264,12 +269,15 @@ namespace PrePoMax.Forms
             ShowElementQualityAnnotation();
             UpdateResults(true);
         }
-        // The results of the selected element types; the limit of a metric without a common one follows them
+        // The results of the selected element types of the visible parts; the limit of a metric without a common one
+        // follows them
         private void UpdateResults(bool setLimit)
         {
             ElementQualityMetricEnum metric = _viewElementQuality.ElementQualityMetric;
             _elementQualities = _controller.FilterElementQualitiesByShape(_controller.GetElementQualityValues(),
                                                                           GetSelectedElementShapes());
+            _shownPartNames = _controller.GetShownElementQualityPartNames();
+            _elementQualities = _controller.FilterElementQualitiesByPart(_elementQualities, _shownPartNames);
             double[] sorted = _elementQualities.Values.ToArray();
             Array.Sort(sorted);
             //
@@ -366,7 +374,11 @@ namespace PrePoMax.Forms
         // IFormHighlight
         public void Highlight()
         {
-            if (!_closing) HighlightElements();
+            if (_closing) return;
+            // Hiding and showing the parts changes the elements the results include
+            if (_computedMetric != null && !_computingElementQuality && _shownPartNames != null &&
+                !_shownPartNames.SequenceEqual(_controller.GetShownElementQualityPartNames())) UpdateResults(false);
+            else HighlightElements();
         }
 
     }

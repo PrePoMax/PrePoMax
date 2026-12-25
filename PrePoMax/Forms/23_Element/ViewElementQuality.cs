@@ -149,7 +149,7 @@ namespace PrePoMax.Forms
         [CategoryAttribute("Results")]
         [OrderedDisplayName(4, 10, "Measured elements")]
         [Id(5, 2)]
-        [DescriptionAttribute("The number of elements the metric is defined for.")]
+        [DescriptionAttribute("The number of elements of the visible parts the metric is defined for.")]
         [ReadOnly(true)]
         public int NumberOfElements { get { return _numberOfElements; } set { _numberOfElements = value; } }
         //
@@ -172,13 +172,14 @@ namespace PrePoMax.Forms
         [CategoryAttribute("Highlight")]
         [OrderedDisplayName(2, 10, "Highlight limit")]
         [Id(3, 4)]
-        [DescriptionAttribute("Elements past this value are highlighted. Create Set adds an element set of them.")]
+        [DescriptionAttribute("Elements of the visible parts past this value are highlighted. " +
+                              "Create Set adds an element set of them.")]
         public double HighlightLimit { get { return _highlightLimit; } set { _highlightLimit = value; } }
         //
         [CategoryAttribute("Highlight")]
         [OrderedDisplayName(3, 10, "Elements past the limit")]
         [Id(4, 4)]
-        [DescriptionAttribute("The number of elements past the highlight limit.")]
+        [DescriptionAttribute("The number of elements of the visible parts past the highlight limit.")]
         [ReadOnly(true)]
         public int NumberOfHighlightedElements
         {

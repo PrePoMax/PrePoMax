@@ -14314,6 +14314,13 @@ namespace PrePoMax
             else if (highlightForms.Count == 1) highlightForms[0].Highlight();
             else throw new NotSupportedException();
         }
+        public void UpdateElementQualityHighlight()
+        {
+            InvokeIfRequired(() =>
+            {
+                if (_frmElementQuality != null && _frmElementQuality.Visible) _frmElementQuality.Highlight();
+            });
+        }
         public void UpdateHighlightFromTree()
         {
             InvokeIfRequired(_modelTree.UpdateHighlight);

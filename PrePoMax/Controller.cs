@@ -17848,6 +17848,11 @@ namespace PrePoMax
                                                     entry.Value.Labels.Length > 0)
                                     .Select(entry => entry.Key).ToArray();
         }
+        public string[] GetShownElementQualityPartNames()
+        {
+            return GetElementQualityPartNames().Where(name => _model.Mesh.Parts[name].Active &&
+                                                              _model.Mesh.Parts[name].Visible).ToArray();
+        }
         public ElementShapeEnum GetElementQualityShapes()
         {
             ElementShapeEnum shapes = 0;
@@ -17873,6 +17878,20 @@ namespace PrePoMax
             foreach (var entry in elementQualities)
             {
                 if (IsElementQualityShapeIncluded(entry.Key, shapes)) filtered.Add(entry.Key, entry.Value);
+            }
+            return filtered;
+        }
+        public Dictionary<int, double> FilterElementQualitiesByPart(Dictionary<int, double> elementQualities,
+                                                                    string[] partNames)
+        {
+            double value;
+            Dictionary<int, double> filtered = new Dictionary<int, double>();
+            foreach (string partName in partNames)
+            {
+                foreach (int elementId in _model.Mesh.Parts[partName].Labels)
+                {
+                    if (elementQualities.TryGetValue(elementId, out value)) filtered[elementId] = value;
+                }
             }
             return filtered;
         }
@@ -18137,11 +18156,14 @@ namespace PrePoMax
                 RedrawElementQualityForShownParts();
             });
         }
-        // The element quality colors span the values of the shown parts only
+        // The element quality colors span the values of the shown parts only, and the open element quality form, which
+        // the redraw updates too, includes the shown parts only
         private void RedrawElementQualityForShownParts()
         {
-            if (_annotateWithColor == AnnotateWithColorEnum.ElementQuality &&
-                _currentView == ViewGeometryModelResults.Model) Redraw();
+            if (_currentView != ViewGeometryModelResults.Model) return;
+            //
+            if (_annotateWithColor == AnnotateWithColorEnum.ElementQuality) Redraw();
+            else _form.UpdateElementQualityHighlight();
         }
         public void ShowModelParts(string[] partNames)
         {
@@ -35736,17 +35758,7 @@ namespace PrePoMax
             Dictionary<int, double> elementIdValue = FilterElementQualitiesByShape(GetElementQualityValues(),
                                                                                    _elementQualityShapes);
             List<double> shownValues = new List<double>();
-            double shownValue;
-            foreach (string partName in GetElementQualityPartNames())
-            {
-                BasePart part = _model.Mesh.Parts[partName];
-                if (!(part.Active && part.Visible)) continue;
-                //
-                foreach (int elementId in part.Labels)
-                {
-                    if (elementIdValue.TryGetValue(elementId, out shownValue)) shownValues.Add(shownValue);
-                }
-            }
+            shownValues.AddRange(FilterElementQualitiesByPart(elementIdValue, GetShownElementQualityPartNames()).Values);
             if (shownValues.Count == 0) shownValues.AddRange(elementIdValue.Values);
             double min = shownValues.Count > 0 ? shownValues.Min() : 0;
             double max = shownValues.Count > 0 ? shownValues.Max() : 0;
