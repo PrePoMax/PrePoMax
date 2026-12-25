@@ -2013,7 +2013,7 @@ namespace vtkControl
             actor.Copies.Clear();
             //
             _actors.Remove(actor.Name);
-            _nativeVolumeGrids?.Remove(actor.Name);
+            ForgetVolumeGrid(actor.Name);
             _nativeActors.Remove(actor);
         }
         public void HideTransformedActors()
@@ -4635,7 +4635,8 @@ namespace vtkControl
         {
             return NativeMirrorPickPoint(x, y, out point, out direction, out _);
         }
-        private string NativeMirrorPickPoint(int x, int y, out double[] point, out double[] direction, out int cellId)
+        private string NativeMirrorPickPoint(int x, int y, out double[] point, out double[] direction, out int cellId,
+                                             int[] face = null)
         {
             string[] selectable = _selectableActorsFilter == null ? null : _selectableActorsFilter.ToArray();
             string partName;
@@ -4644,7 +4645,7 @@ namespace vtkControl
             _nativeMirror.SetSectionViewPickMode(partSelection, _selectBy == vtkSelectBy.Node ||
                                                                 _selectBy == vtkSelectBy.Element);
             _nativeMirror.PickPoint(x, y, _selectionDistance, _renderingOn && _userPick, selectable, out point,
-                                    out direction, out partName, out cellId);
+                                    out direction, out partName, out cellId, face);
             return partName;
         }
         // The parts an area pick reports: the picked parts that have a volume grid, each once

@@ -7,8 +7,11 @@
 #include "vtkNativeView.h"
 #include "vtkNativeError.h"
 
+#include <vtkBox.h>
 #include <vtkCamera.h>
 #include <vtkCellData.h>
+#include <vtkPointData.h>
+#include <vtkCell.h>
 #include <vtkCellPicker.h>
 #include <vtkDataArray.h>
 #include <vtkMatrix4x4.h>
@@ -133,11 +136,13 @@ namespace vtkn
     // Port of the two GetGlobalCellIdClosestTo3DPoint overloads: the closest surface point of the picked part,
     // else of every visible part, which a user pick accepts only within the selection precision
     int View::GetGlobalCellIdClosestTo3DPoint(double point[3], PartActor* onlyPart,
-                                              const std::set<std::string>* selectableParts, double maxDistance2)
+                                              const std::set<std::string>* selectableParts, double maxDistance2,
+                                              int32_t* face)
     {
         for (int pass = onlyPart != nullptr ? 0 : 1; pass < 2; pass++)
         {
             int globalCellId = -1;
+            vtkIdType pickedCell = -1;
             double minDistance = DBL_MAX;
             double pointOut[3] = { 0, 0, 0 };
             std::vector<std::pair<std::string, PartActor*>> candidates;
@@ -172,6 +177,7 @@ namespace vtkn
                         minDistance = distance2;
                         vtkDataArray* globalIds = locator->GetDataSet()->GetCellData()->GetGlobalIds();
                         globalCellId = static_cast<int>(globalIds->GetTuple1(localCellId));
+                        pickedCell = localCellId;
                         std::copy(closestPoint, closestPoint + 3, pointOut);
                     }
                 }
@@ -180,6 +186,30 @@ namespace vtkn
             if (globalCellId != -1 && minDistance <= maxDistance2)
             {
                 std::copy(pointOut, pointOut + 3, point);
+                if (face && pass == 0 && pickedCell >= 0)
+                {
+                    vtkDataSet* data = onlyPart->GetCellLocator()->GetDataSet();
+                    vtkCell* cell = data->GetCell(pickedCell);
+                    vtkDataArray* labels = data->GetPointData()->GetGlobalIds();
+                    if (labels && cell && cell->GetNumberOfPoints() <= 8)
+                    {
+                        face[0] = static_cast<int>(cell->GetNumberOfPoints());
+                        double best = DBL_MAX;
+                        for (int i = 0; i < face[0]; ++i)
+                        {
+                            face[2 + i] = static_cast<int>(labels->GetTuple1(cell->GetPointId(i)));
+                            double p[3];
+                            cell->GetPoints()->GetPoint(i, p);
+                            double dx = point[0] - p[0], dy = point[1] - p[1], dz = point[2] - p[2];
+                            double d = dx * dx + dy * dy + dz * dz;
+                            if (d < best)
+                            {
+                                best = d;
+                                face[1] = face[2 + i];
+                            }
+                        }
+                    }
+                }
                 return globalCellId;
             }
         }
@@ -192,7 +222,7 @@ namespace vtkn
     // takes over
     bool View::PickPoint(int x, int y, int selectionDistance, bool limitDistance,
                          const std::set<std::string>* selectableParts, double point[3], double direction[3],
-                         std::string& partName, int& cellId)
+                         std::string& partName, int& cellId, int32_t* face)
     {
         Require(selectionDistance >= 1, "The selection distance must be at least one pixel.");
         Renderer->GetActiveCamera()->GetDirectionOfProjection(direction);
@@ -200,12 +230,20 @@ namespace vtkn
         cellId = -1;
         if (Widgets.IsPositionOverWidget(x, y)) return false;
         //
+        // Restore only the properties that picking actually changes. Rebuilding every part's
+        // lookup table and edge visibility is expensive even for a miss.
+        std::vector<std::pair<vtkActor*, double>> translucent;
         for (const auto& entry : Parts)
         {
+            vtkActor* actor = entry.second->GetGeometry();
             if (selectableParts != nullptr)
-                entry.second->GetGeometry()->SetVisibility(selectableParts->count(entry.first) > 0 &&
-                                                           !entry.second->GetGeometryHiddenBySectionView());
-            entry.second->SetPickOpacity();
+                actor->SetVisibility(selectableParts->count(entry.first) > 0 && !entry.second->GetGeometryHiddenBySectionView());
+            double opacity = actor->GetProperty()->GetOpacity();
+            if (opacity != 1)
+            {
+                translucent.emplace_back(actor, opacity);
+                entry.second->SetPickOpacity();
+            }
         }
         std::vector<std::pair<std::string, PartActor*>> sectionViewActors = GetSectionViewActors();
         for (const auto& entry : sectionViewActors)
@@ -221,9 +259,46 @@ namespace vtkn
         // opaque for the pick would flash in a window with translucent parts
         vtkNew<vtkPropPicker> propPicker;
         propPicker->PickFromListOn();
+        // A parallel camera gives the same pixel footprint at every depth. Leave the tolerance
+        // fallback below unrestricted, including the case of a pick between adjacent parts.
+        bool narrow = Parts.size() > 8 && !SectionViewActive && Renderer->GetActiveCamera()->GetParallelProjection();
+        double nearPoint[3], ray[3], margin = 0;
+        if (narrow)
+        {
+            margin = GetSelectionPrecision(std::max(selectionDistance, 4));
+            for (int end = 0; end < 2; ++end)
+            {
+                Renderer->SetDisplayPoint(x, y, end);
+                Renderer->DisplayToWorld();
+                const double* world = Renderer->GetWorldPoint();
+                if (world[3] == 0)
+                {
+                    narrow = false;
+                    break;
+                }
+                for (int j = 0; j < 3; ++j)
+                {
+                    if (end == 0) nearPoint[j] = world[j] / world[3];
+                    else ray[j] = world[j] / world[3] - nearPoint[j];
+                }
+            }
+        }
         for (const auto& entry : Parts)
         {
-            if (entry.second->GetCellLocator() != nullptr) propPicker->AddPickList(entry.second->GetGeometry());
+            vtkActor* actor = entry.second->GetGeometry();
+            if (!actor->GetVisibility() || entry.second->GetCellLocator() == nullptr) continue;
+            if (narrow)
+            {
+                double bounds[6], hitPoint[3], t;
+                std::copy_n(actor->GetBounds(), 6, bounds);
+                for (int j = 0; j < 3; ++j)
+                {
+                    bounds[2 * j] -= margin;
+                    bounds[2 * j + 1] += margin;
+                }
+                if (!vtkBox::IntersectBox(bounds, nearPoint, ray, hitPoint, t)) continue;
+            }
+            propPicker->AddPickList(actor);
         }
         for (const auto& entry : sectionViewActors) propPicker->AddPickList(entry.second->GetGeometry());
         PickWithoutBasePass([&]() {
@@ -278,7 +353,7 @@ namespace vtkn
                 p[1] = world[1] / world[3];
                 p[2] = world[2] / world[3];
             }
-            cellId = GetGlobalCellIdClosestTo3DPoint(p, part, selectableParts, maxDistance2);
+            cellId = GetGlobalCellIdClosestTo3DPoint(p, part, selectableParts, maxDistance2, face);
             hit = cellId != -1;
         }
         // Within the selection distance of the pixel
@@ -308,15 +383,16 @@ namespace vtkn
             else if (part != nullptr)
             {
                 cellPicker->GetPickPosition(p);
-                cellId = GetGlobalCellIdClosestTo3DPoint(p, part, selectableParts, maxDistance2);
+                cellId = GetGlobalCellIdClosestTo3DPoint(p, part, selectableParts, maxDistance2, face);
                 hit = cellId != -1;
             }
         }
         // The colors, the opacity and the visibility come back
-        for (const auto& entry : Parts)
+        for (const auto& entry : translucent) entry.first->GetProperty()->SetOpacity(entry.second);
+        if (selectableParts != nullptr)
         {
-            entry.second->UpdateColor();
-            entry.second->ApplyEdgesVisibility(EdgesVisibility, VTKN_LAYER_BASE, SectionViewActive);
+            for (const auto& entry : Parts)
+                entry.second->ApplyEdgesVisibility(EdgesVisibility, VTKN_LAYER_BASE, SectionViewActive);
         }
         for (const auto& entry : sectionViewActors)
         {

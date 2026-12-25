@@ -27,6 +27,8 @@ namespace vtkControl.Native
         // Properties
         public int PointCount { get { return _coordinates.Length / 3; } }
         public int CellCount { get { return _cellTypes.Length; } }
+        // Coordinates, native and managed labels, cell types, offsets and local connectivity.
+        internal long VolumeGridBytes { get { return 24L * PointCount + 13L * CellCount + 4L * (_cells.LongLength + 1); } }
 
 
         // Constructors

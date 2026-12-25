@@ -23,6 +23,7 @@ namespace vtkControl
     {
         // Variables
         private int[] _nativeLeftButtonDown;
+        private bool _emptyHover;
         private int[] _hoverEdgeNodes;
         private double[] _hoverPartCamera;
         private (vtkMaxActor Actor, vtkSelectBy Mode, int Id, vtkEdgesVisibility Edges, int Color) _hoverTarget;
@@ -66,6 +67,7 @@ namespace vtkControl
         private void ClearNativeMouseSelection()
         {
             if (_nativeMirror == null || (_nativeAreas & VtkNativeArea.Selection) == 0) return;
+            _emptyHover = false;
             _hoverTarget = default;
             _hoverEdgeNodes = null;
             _hoverPartCamera = null;
@@ -113,22 +115,33 @@ namespace vtkControl
         private void NativeHoverPoint(int x, int y, ref bool render)
         {
             double[] pickedPoint;
-            string partName = NativeMirrorPickPoint(x, y, out pickedPoint, out _, out int cellId);
+            bool simpleHit = !_sectionViewData.Active && _transforms.Count == 0;
+            bool needFace = _selectBy != vtkSelectBy.Part && _selectBy != vtkSelectBy.GeometryPart &&
+                            _selectBy != vtkSelectBy.Element && _selectBy != vtkSelectBy.Node;
+            // Node selection searches all visible parts at shared boundaries. Reuse a face only on a single part.
+            int[] face = simpleHit && (needFace || (_selectBy == vtkSelectBy.Node && _actors.Count == 1)) ? new int[10] : null;
+            string partName = NativeMirrorPickPoint(x, y, out pickedPoint, out _, out int cellId, face);
             if (partName == null)
             {
+                bool probeVisible = _probeWidget != null && _probeWidget.GetVisibility() == 1;
+                if (_emptyHover && !probeVisible)
+                {
+                    render = false;
+                    return;
+                }
                 ClearNativeMouseSelection();
-                if (_probeWidget != null && _probeWidget.GetVisibility() == 1) _probeWidget.VisibilityOff();
+                if (probeVisible) _probeWidget.VisibilityOff();
+                _emptyHover = true;
                 return;
             }
-            // The native hit already includes the projected point and global element. Cuts and transformed
-            // copies need the original part lookup, as do modes that use the picked face.
             int[] cellFaceNodeIds = null;
-            bool simpleHit = !_sectionViewData.Active && _transforms.Count == 0;
-            if (!simpleHit || (_selectBy != vtkSelectBy.Part && _selectBy != vtkSelectBy.GeometryPart &&
-                               _selectBy != vtkSelectBy.Element && _selectBy != vtkSelectBy.Node))
+            bool haveFace = face != null && face[0] > 0;
+            if (haveFace && needFace) cellFaceNodeIds = face.AsSpan(2, face[0]).ToArray();
+            else if (!simpleHit || (needFace && !haveFace))
                 cellId = _nativeMirror.GetClosestCell(ref pickedPoint, -1, new string[] { partName }, out cellFaceNodeIds, out _);
-            int nodeId = cellId != -1 && _selectBy == vtkSelectBy.Node
-                ? NativeGetNodeIdOnCellFaceClosestToPoint(pickedPoint) : -1;
+            int nodeId = -1;
+            if (cellId != -1 && _selectBy == vtkSelectBy.Node)
+                nodeId = haveFace ? face[1] : NativeGetNodeIdOnCellFaceClosestToPoint(pickedPoint);
             bool part = _selectBy == vtkSelectBy.Part || _selectBy == vtkSelectBy.GeometryPart;
             bool edge = _selectBy == vtkSelectBy.Edge || _selectBy == vtkSelectBy.GeometryEdge ||
                         _selectBy == vtkSelectBy.GeometryEdgeAngle;
@@ -312,6 +325,9 @@ namespace vtkControl
                     _nativeMirror.HighlightGridNodes(name, insidePointIds, GetNativeMouseSelectionStyle())) return;
                 if (_selectBy == vtkSelectBy.Element && pickedActorNames.Length == 1)
                 {
+                    if (!_sectionViewData.Active && _transforms.Count == 0 && _animationActors.Count == 0 &&
+                        _nativeMirror.HighlightGridElements(name, insidePointIds, insideCellIds, GetNativeMouseSelectionStyle()))
+                        return;
                     HighlightSelectedElements(insideCellIds, insidePointIds);
                     return;
                 }

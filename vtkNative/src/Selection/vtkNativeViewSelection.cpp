@@ -9,7 +9,9 @@
 #include "vtkNativeError.h"
 
 #include <vtkCell.h>
+#include <vtkCellArray.h>
 #include <vtkCellData.h>
+#include <vtkUnsignedCharArray.h>
 #include <vtkCellType.h>
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
@@ -205,15 +207,28 @@ namespace vtkn
         for (int i = 0; i < grid->point_count; i++) points->SetPoint(i, grid->coordinates + 3 * i);
         vtkSmartPointer<vtkUnstructuredGrid> volumeGrid = vtkSmartPointer<vtkUnstructuredGrid>::New();
         volumeGrid->SetPoints(points);
-        volumeGrid->Allocate(grid->cell_count);
-        std::vector<vtkIdType> ids;
-        for (int i = 0, cell = 0; i < grid->cells_length; cell++)
+        // The input length and all local point indices are int32. Keep exact-sized 32-bit
+        // offsets and connectivity instead of growing vtkIdType arrays during insertion.
+        vtkNew<vtkCellArray::AOSArray32> offsets;
+        vtkNew<vtkCellArray::AOSArray32> indices;
+        vtkNew<vtkUnsignedCharArray> types;
+        offsets->SetNumberOfValues(static_cast<vtkIdType>(grid->cell_count) + 1);
+        indices->SetNumberOfValues(grid->cells_length - grid->cell_count);
+        types->SetNumberOfValues(grid->cell_count);
+        int start = 0;
+        offsets->SetValue(0, 0);
+        for (int i = 0, cell = 0; i < grid->cells_length; ++cell)
         {
-            int count = grid->cells[i];
-            ids.assign(grid->cells + i + 1, grid->cells + i + 1 + count);
-            volumeGrid->InsertNextCell(grid->cell_types[cell], count, ids.data());
-            i += count + 1;
+            int count = grid->cells[i++];
+            std::copy_n(grid->cells + i, count, indices->GetPointer(start));
+            start += count;
+            i += count;
+            offsets->SetValue(cell + 1, start);
+            types->SetValue(cell, grid->cell_types[cell]);
         }
+        vtkNew<vtkCellArray> connectivity;
+        connectivity->SetData(offsets, indices);
+        volumeGrid->SetCells(types, connectivity);
         volumeGrid->GetPointData()->SetGlobalIds(ToIdArray(grid->point_ids, grid->point_count));
         volumeGrid->GetCellData()->SetGlobalIds(ToIdArray(grid->cell_ids, grid->cell_count));
         VolumeGrids[name] = volumeGrid;
@@ -279,13 +294,24 @@ namespace vtkn
         vtkNew<vtkUnstructuredGrid> boundary;
         boundary->SetPoints(grid->GetPoints());
         boundary->Allocate(256);
+        // The volume upload uses packed 32-bit cells. Expand indices to vtkIdType only for the VTK subset.
+        auto offsets = grid->GetCells()->GetOffsetsAOSArray32();
+        auto packed = grid->GetCells()->GetConnectivityAOSArray32();
+        if (!offsets || !packed)
+        {
+            insideCells->SetNumberOfValues(grid->GetNumberOfCells());
+            test->SelectCells(grid, insideCells);
+            for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i)
+                if (insideCells->GetValue(i) == 1) cellIds.push_back(static_cast<int>(elements[i]));
+            return;
+        }
+        const auto* connectivity = packed->GetPointer(0);
         std::vector<unsigned char> state(grid->GetNumberOfCells());
         for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i)
         {
             int type = grid->GetCellType(i);
-            vtkIdType count;
-            const vtkIdType* indices;
-            grid->GetCellPoints(i, count, indices);
+            int count = offsets->GetValue(i + 1) - offsets->GetValue(i);
+            const auto* indices = connectivity + offsets->GetValue(i);
             if (type == VTK_HEXAHEDRON || type == VTK_TETRA || type == VTK_WEDGE || type == VTK_PYRAMID ||
                 type == VTK_TRIANGLE || type == VTK_QUAD || type == VTK_LINE)
             {
@@ -303,6 +329,40 @@ namespace vtkn
                     continue;
                 }
             }
+            else if (type == VTK_QUADRATIC_HEXAHEDRON || type == VTK_QUADRATIC_TETRA ||
+                     type == VTK_QUADRATIC_WEDGE || type == VTK_QUADRATIC_PYRAMID ||
+                     type == VTK_QUADRATIC_TRIANGLE || type == VTK_QUADRATIC_QUAD || type == VTK_QUADRATIC_EDGE)
+            {
+                // Use the same cell bounds as VTK, including midside nodes. Only classify boxes wholly
+                // inside or strictly outside. VTK still decides every contact with a plane.
+                double bounds[6];
+                grid->GetCellBounds(i, bounds);
+                bool inside = true;
+                bool rejected = false;
+                for (int j = 0; j < 6; ++j)
+                {
+                    const double* n = planes + 6 * j + 3;
+                    double nearDistance = 0, farDistance = 0;
+                    for (int axis = 0; axis < 3; ++axis)
+                    {
+                        int k = 2 * axis + (n[axis] < 0 ? 1 : 0);
+                        nearDistance += n[axis] * (bounds[k] - origin[j][axis]);
+                        farDistance += n[axis] * (bounds[k ^ 1] - origin[j][axis]);
+                    }
+                    if (nearDistance > 0)
+                    {
+                        rejected = true;
+                        break;
+                    }
+                    if (farDistance >= 0) inside = false;
+                }
+                if (rejected) continue;
+                if (inside)
+                {
+                    state[i] = 1;
+                    continue;
+                }
+            }
             // Limit temporary connectivity on higher-order meshes or cuts through a large fraction of the grid.
             if (boundary->GetNumberOfCells() >= 16384)
             {
@@ -313,7 +373,10 @@ namespace vtkn
                 return;
             }
             state[i] = 2;
-            boundary->InsertNextCell(type, count, indices);
+            vtkIdType length;
+            const vtkIdType* expanded;
+            grid->GetCellPoints(i, length, expanded);
+            boundary->InsertNextCell(type, length, expanded);
         }
         if (boundary->GetNumberOfCells() > 0)
         {

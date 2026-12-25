@@ -28506,7 +28506,25 @@ namespace PrePoMax
             return data;
         }
         //
+        // The mouse overlay uses a fixed color. Only the displayed coordinates and topology are needed.
+        internal vtkMaxActorData GetNodeHighlightData(int[] nodeIds)
+        {
+            if (_currentView != ViewGeometryModelResults.Results) return GetNodeActorData(nodeIds);
+            FeMesh mesh = DisplayedMesh;
+            vtkMaxActorData data = new vtkMaxActorData();
+            data.Geometry.Nodes.Coor = new double[nodeIds.Length][];
+            for (int i = 0; i < nodeIds.Length; i++) data.Geometry.Nodes.Coor[i] = mesh.Nodes[nodeIds[i]].Coor;
+            return data;
+        }
+        internal vtkMaxActorData GetCellHighlightData(int[] elementIds, int[] nodeIds)
+        {
+            return GetCellActorData(elementIds, nodeIds, false);
+        }
         public vtkMaxActorData GetCellActorData(int[] elementIds, int[] nodeIds)
+        {
+            return GetCellActorData(elementIds, nodeIds, true);
+        }
+        private vtkMaxActorData GetCellActorData(int[] elementIds, int[] nodeIds, bool includeValues)
         {
             FeGroup elementSet;
 
@@ -28541,7 +28559,12 @@ namespace PrePoMax
                 elementSet = new FeGroup("tmp", elementIds);
             }
 
-            return GetCellActorData(elementSet);
+            if (includeValues || _currentView != ViewGeometryModelResults.Results) return GetCellActorData(elementSet);
+            vtkMaxActorData data = new vtkMaxActorData();
+            mesh.GetSetNodesAndCells(elementSet, out data.Geometry.Nodes.Ids, out data.Geometry.Nodes.Coor,
+                                     out data.Geometry.Cells.Ids, out data.Geometry.Cells.CellNodeIds,
+                                     out data.Geometry.Cells.Types);
+            return data;
 
             //bool containsFaces = true;
             //if (nodeIds == null || nodeIds.Length == 0) containsFaces = false;

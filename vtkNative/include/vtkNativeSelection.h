@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Raised whenever this area changes incompatibly */
-#define VTKN_SELECTION_API_VERSION 6
+#define VTKN_SELECTION_API_VERSION 7
 
 /* A point pick. hit is 0 when nothing was picked; the point is then not set. cell_id is the element id of the
    surface cell the point lies on */
@@ -32,11 +32,12 @@ typedef struct vtkn_point_pick
    must lie within the selection distance (as a model length) of a surface, as for a pick by the user; without it
    the closest surface is taken, as for a regeneration. selectable_parts: a string list of the parts that may be
    picked, or null for all. direction is the direction of projection of the camera, set also without a hit.
+   Optional face10 holds the face node count, nearest label and up to eight labels in cell order.
    part_name follows the buffer convention; the pick is made again when the buffer was too small */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_pick_point(vtkn_view view, int32_t x, int32_t y, int32_t selection_distance,
                                                      int32_t limit_distance, const char* selectable_parts,
                                                      vtkn_point_pick* pick, char* part_name, int32_t capacity,
-                                                     int32_t* required);
+                                                     int32_t* required, int32_t* face10);
 /* What a point pick on a section view resolves to (ResolveSectionViewPick): with part_selection a cut face resolves
    to its part; the faces with element ids (the element-wise section) also resolve to nodes and elements with
    node_or_element_selection */
@@ -114,6 +115,11 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_get_ids_inside_frustum(vtkn_view view, 
                                                                  int32_t* point_count, int32_t* cell_ids,
                                                                  int32_t cell_capacity, int32_t* cell_count);
 
+/* Receives the two result spans once, synchronously. Both pointers expire when the callback returns. */
+typedef void (VTKN_CALL *vtkn_frustum_ids)(const int32_t* points, int32_t point_count, const int32_t* cells, int32_t cell_count);
+VTKN_API vtkn_status VTKN_CALL vtkn_view_visit_frustum(vtkn_view view, const char* name, const double* planes,
+                                                        int32_t plane_count, int32_t nodes_only, vtkn_frustum_ids receive);
+
 /* The selection layer, drawn over the parts. The highlight of a mesh: the outer faces of its volume cells, its
    surface cells, lines and points */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_add_highlight(vtkn_view view, const vtkn_mesh* mesh,
@@ -121,6 +127,9 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_add_highlight(vtkn_view view, const vtk
 /* Draw a subset in volume grid order. Return drawn = 0 if the ids cannot be matched. */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_highlight_grid_nodes(vtkn_view view, const char* name, const int32_t* ids,
                                                                int32_t count, const vtkn_highlight_style* style, int32_t* drawn);
+VTKN_API vtkn_status VTKN_CALL vtkn_view_highlight_grid_elements(vtkn_view view, const char* name, const int32_t* nodes,
+                                                                  int32_t node_count, const int32_t* cells, int32_t cell_count,
+                                                                  const vtkn_highlight_style* style, int32_t* drawn);
 /* The highlight of a whole part: its model edges, or its silhouette when it has none */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_add_part_highlight(vtkn_view view, const char* name,
                                                              const vtkn_highlight_style* style);

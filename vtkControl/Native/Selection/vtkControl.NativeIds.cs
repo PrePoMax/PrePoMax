@@ -21,11 +21,18 @@ namespace vtkControl
     public partial class vtkControl
     {
         // Variables
-        private WeakReference<PartExchangeData> _selectionGrid;
+        private const int MaxSelectionLabels = 65536;
+        private const int MaxSelectionParts = 256;
         private readonly double[] _selectionPlanes = new double[36];
-        private int[] _selectionPoints;
-        private int[] _selectionCells;
-        private Dictionary<string, Tuple<VtkNativeView, vtkMaxActor, double, PartExchangeData>> _nativeVolumeGrids;
+        private readonly Dictionary<string, (long Revision, int[] Points, int[] Cells)> _gridSelections =
+            new Dictionary<string, (long, int[], int[])>();
+        private int _selectionLabelCount;
+        private long _gridRevision;
+        private const long VolumeGridBudget = 128L * 1024 * 1024;
+        private long _gridAccess;
+        private long _gridBytes;
+        private Dictionary<string, (VtkNativeView View, vtkMaxActor Actor, double Frame, PartExchangeData Labels,
+                                    long Revision, long Bytes, long LastUse)> _nativeVolumeGrids;
 
 
         // Methods
@@ -128,31 +135,39 @@ namespace vtkControl
             cellIds = new int[globalCellIds.Count];
             globalCellIds.CopyTo(cellIds);
         }
-        // Preview and release use the same six planes. A grid upload creates a new label object,
+        // Preview and release use the same six planes. Each upload gets a new revision,
         // so an actor, frame or view replacement cannot hit this cache.
         private void GetGridSelection(string name, PartExchangeData grid, double[][] planes, bool nodesOnly,
                                       out int[] points, out int[] cells)
         {
-            if (_selectionGrid != null && _selectionGrid.TryGetTarget(out PartExchangeData previous) &&
-                previous == grid && (nodesOnly || _selectionCells != null) && planes.Length == 6)
-            {
-                int i = 0;
+            long revision = _nativeVolumeGrids[name].Revision;
+            int i = 0;
+            if (planes.Length == 6)
                 while (i < 6 && planes[i].AsSpan().SequenceEqual(_selectionPlanes.AsSpan(i * 6, 6))) i++;
-                if (i == 6)
+            if (i != 6)
+            {
+                _gridSelections.Clear();
+                _selectionLabelCount = 0;
+                for (i = 0; i < 6; i++) Array.Copy(planes[i], 0, _selectionPlanes, i * 6, 6);
+            }
+            if (_gridSelections.TryGetValue(name, out var cached))
+            {
+                if (cached.Revision == revision && (nodesOnly || cached.Cells != null))
                 {
-                    points = _selectionPoints;
-                    cells = nodesOnly ? Array.Empty<int>() : _selectionCells;
+                    points = cached.Points;
+                    cells = nodesOnly ? Array.Empty<int>() : cached.Cells;
                     return;
                 }
+                _selectionLabelCount -= cached.Points.Length + (cached.Cells?.Length ?? 0);
+                _gridSelections.Remove(name);
             }
             _nativeMirror.GetIdsInsideFrustum(name, planes, grid.Nodes.Ids.Length, grid.Cells.Ids.Length,
                                                out points, out cells, nodesOnly);
-            if (points.Length + cells.Length > 65536) return;
-            if (_selectionGrid == null) _selectionGrid = new WeakReference<PartExchangeData>(grid);
-            else _selectionGrid.SetTarget(grid);
-            for (int i = 0; i < 6; i++) Array.Copy(planes[i], 0, _selectionPlanes, i * 6, 6);
-            _selectionPoints = points;
-            _selectionCells = nodesOnly ? null : cells;
+            // Share a single label budget across the rectangle, regardless of the assembly size.
+            if (_gridSelections.Count >= MaxSelectionParts ||
+                points.Length + cells.Length > MaxSelectionLabels - _selectionLabelCount) return;
+            _selectionLabelCount += points.Length + cells.Length;
+            _gridSelections.Add(name, (revision, points, nodesOnly ? null : cells));
         }
         // The faces of a part are drawn when it is shown, unless the wireframe of the edges takes their place; a part
         // the section view cuts is selected through its cut
@@ -172,22 +187,51 @@ namespace vtkControl
             double framePosition = _animationActors.ContainsKey(sourceName)
                 ? _currentAnimationFrameNumber + _currentAnimationFrameWeight : -1;
             if (_nativeVolumeGrids == null)
-                _nativeVolumeGrids = new Dictionary<string, Tuple<VtkNativeView, vtkMaxActor, double, PartExchangeData>>();
-            //
-            Tuple<VtkNativeView, vtkMaxActor, double, PartExchangeData> sent;
-            if (_nativeVolumeGrids.TryGetValue(name, out sent) && sent.Item1 == _nativeMirror && sent.Item2 == actor &&
-                sent.Item3 == framePosition) return sent.Item4;
+            {
+                _nativeVolumeGrids = new Dictionary<string, (VtkNativeView, vtkMaxActor, double, PartExchangeData,
+                                                               long, long, long)>();
+                _gridBytes = 0;
+            }
+            if (_nativeVolumeGrids.TryGetValue(name, out var sent) && sent.View == _nativeMirror && sent.Actor == actor &&
+                sent.Frame == framePosition)
+            {
+                sent.LastUse = ++_gridAccess;
+                _nativeVolumeGrids[name] = sent;
+                return sent.Labels;
+            }
             //
             PartExchangeData data = actor.VolumeGridProvider(sourceName);
             if (data == null || data.Nodes == null || data.Nodes.Ids == null || data.Cells == null ||
                 data.Cells.CellNodeIds == null || data.Cells.Ids == null) return null;
-            _nativeMirror.SetVolumeGrid(name, VtkNativeMeshData.FromPartExchangeData(data));
+            VtkNativeMeshData grid = VtkNativeMeshData.FromPartExchangeData(data);
+            // Keep at least the requested grid, even when it alone exceeds the budget.
+            while (_gridBytes - sent.Bytes + grid.VolumeGridBytes > VolumeGridBudget)
+            {
+                string oldest = null;
+                long lastUse = long.MaxValue;
+                foreach (var entry in _nativeVolumeGrids)
+                {
+                    if (entry.Key == name || entry.Value.LastUse >= lastUse) continue;
+                    oldest = entry.Key;
+                    lastUse = entry.Value.LastUse;
+                }
+                if (oldest == null) break;
+                _nativeMirror.SetVolumeGrid(oldest, null);
+                ForgetVolumeGrid(oldest);
+            }
+            _nativeMirror.SetVolumeGrid(name, grid);
             // VTK owns the copied coordinates and connectivity. Frustum selection only needs the ID arrays.
             PartExchangeData labels = new PartExchangeData();
             labels.Nodes.Ids = data.Nodes.Ids;
             labels.Cells.Ids = data.Cells.Ids;
-            _nativeVolumeGrids[name] = Tuple.Create(_nativeMirror, actor, framePosition, labels);
+            _gridBytes += grid.VolumeGridBytes - sent.Bytes;
+            _nativeVolumeGrids[name] = (_nativeMirror, actor, framePosition, labels, ++_gridRevision,
+                                        grid.VolumeGridBytes, ++_gridAccess);
             return labels;
+        }
+        private void ForgetVolumeGrid(string name)
+        {
+            if (_nativeVolumeGrids != null && _nativeVolumeGrids.Remove(name, out var grid)) _gridBytes -= grid.Bytes;
         }
     }
 }

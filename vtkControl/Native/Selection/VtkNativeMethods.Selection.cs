@@ -16,7 +16,7 @@ namespace vtkControl.Native
     internal static partial class VtkNativeMethods
     {
         // Variables
-        public const int SelectionApiVersion = 6;
+        public const int SelectionApiVersion = 7;
 
 
         // Methods
@@ -24,7 +24,7 @@ namespace vtkControl.Native
         public static extern VtkNativeStatus vtkn_view_pick_point(IntPtr view, int x, int y, int selectionDistance,
                                                                   int limitDistance, byte[] selectableParts,
                                                                   ref VtkNativePointPick pick, byte[] partName,
-                                                                  int capacity, out int required);
+                                                                  int capacity, out int required, [Out] int[] face10);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_pick_area(IntPtr view, int x1, int y1, int x2, int y2,
                                                                  [Out] double[] planes36, byte[] partNames, int capacity,
@@ -54,17 +54,20 @@ namespace vtkControl.Native
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_set_volume_grid(IntPtr view, byte[] name, IntPtr grid);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern VtkNativeStatus vtkn_view_get_ids_inside_frustum(IntPtr view, byte[] name, double[] planes,
-                                                                              int planeCount, [Out] int[] pointIds,
-                                                                              int pointCapacity, out int pointCount,
-                                                                              [Out] int[] cellIds, int cellCapacity,
-                                                                              out int cellCount);
+        public static extern VtkNativeStatus vtkn_view_visit_frustum(IntPtr view, byte[] name, double[] planes,
+                                                                     int planeCount, int nodesOnly, ReceiveFrustumIds receive);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void ReceiveFrustumIds(IntPtr points, int pointCount, IntPtr cells, int cellCount);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_add_highlight(IntPtr view, ref VtkNativeMesh mesh,
                                                                      ref VtkNativeHighlightStyle style);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_highlight_grid_nodes(IntPtr view, byte[] name, int[] ids, int count,
                                                                             ref VtkNativeHighlightStyle style, out int drawn);
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern VtkNativeStatus vtkn_view_highlight_grid_elements(IntPtr view, byte[] name, int[] nodes,
+                                                                               int nodeCount, int[] cells, int cellCount,
+                                                                               ref VtkNativeHighlightStyle style, out int drawn);
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         public static extern VtkNativeStatus vtkn_view_add_part_highlight(IntPtr view, byte[] name,
                                                                           ref VtkNativeHighlightStyle style);

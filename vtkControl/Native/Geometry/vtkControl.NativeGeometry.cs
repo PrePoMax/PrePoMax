@@ -530,7 +530,7 @@ namespace vtkControl
                             ArrayPool<double>.Shared.Return(points);
                             if (edges != null) ArrayPool<double>.Shared.Return(edges);
                         }
-                        _nativeVolumeGrids?.Remove(actor.Name);
+                        ForgetVolumeGrid(actor.Name);
                     }
                     if (getValues != null)
                     {
@@ -575,7 +575,7 @@ namespace vtkControl
                     double[] edges = UpdateMeshPoints(mesh, actor.Data.ModelEdges?.Nodes);
                     _nativeMirror.SetPartPoints(entry.Key, points, edges);
                     actor.ExplodedOffset = new double[3];
-                    _nativeVolumeGrids?.Remove(entry.Key);
+                    ForgetVolumeGrid(entry.Key);
                 }
                 string[] names = mesh.Parts.Keys.ToArray();
                 _nativeMirror.SetExplodedViewOffsets(names, names.Select(name => new double[3]).ToArray());

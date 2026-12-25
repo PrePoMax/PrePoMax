@@ -23,6 +23,13 @@ namespace vtkControl.Native
         public bool PickPoint(int x, int y, int selectionDistance, bool limitDistance, string[] selectableParts,
                               out double[] point, out double[] direction, out string partName, out int cellId)
         {
+            return PickPoint(x, y, selectionDistance, limitDistance, selectableParts, out point, out direction,
+                             out partName, out cellId, null);
+        }
+        internal bool PickPoint(int x, int y, int selectionDistance, bool limitDistance, string[] selectableParts,
+                                out double[] point, out double[] direction, out string partName, out int cellId, int[] face)
+        {
+            if (face != null && face.Length != 10) throw new ArgumentException("Expected ten entries.", nameof(face));
             IntPtr handle = Handle();
             byte[] selectable = selectableParts == null ? null : VtkNativeLibrary.ToUtf8List(selectableParts);
             VtkNativePointPick pick = new VtkNativePointPick();
@@ -33,12 +40,12 @@ namespace vtkControl.Native
                 int required;
                 VtkNativeStatus status = VtkNativeMethods.vtkn_view_pick_point(handle, x, y, selectionDistance,
                                                                               limitDistance ? 1 : 0, selectable, ref pick,
-                                                                              name, name.Length, out required);
+                                                                              name, name.Length, out required, face);
                 if (status == VtkNativeStatus.BufferTooSmall)
                 {
                     name = new byte[required];
                     status = VtkNativeMethods.vtkn_view_pick_point(handle, x, y, selectionDistance, limitDistance ? 1 : 0,
-                                                                  selectable, ref pick, name, name.Length, out required);
+                                                                  selectable, ref pick, name, name.Length, out required, face);
                 }
                 VtkNativeLibrary.Check(status);
                 direction = new double[] { pick.DirectionX, pick.DirectionY, pick.DirectionZ };
@@ -209,22 +216,26 @@ namespace vtkControl.Native
         {
             double[] planeValues = new double[6 * planes.Length];
             for (int i = 0; i < planes.Length; i++) Array.Copy(planes[i], 0, planeValues, 6 * i, 6);
-            int[] points = ArrayPool<int>.Shared.Rent(Math.Max(1, pointCount));
+            // Copy only the matching labels. The native vectors live through this synchronous callback.
+            int[] points = null;
             int[] cells = null;
-            try
+            Exception failure = null;
+            void Receive(IntPtr pointData, int numPoints, IntPtr cellData, int numCells)
             {
-                cells = ArrayPool<int>.Shared.Rent(nodesOnly ? 1 : Math.Max(1, cellCount));
-                VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_get_ids_inside_frustum(
-                    Handle(), VtkNativeLibrary.ToUtf8(name), planeValues, planes.Length, points, points.Length,
-                    out int insidePointCount, cells, nodesOnly ? -1 : cells.Length, out int insideCellCount));
-                pointIds = points.AsSpan(0, insidePointCount).ToArray();
-                cellIds = cells.AsSpan(0, insideCellCount).ToArray();
+                try
+                {
+                    points = numPoints == 0 ? Array.Empty<int>() : new int[numPoints];
+                    cells = numCells == 0 ? Array.Empty<int>() : new int[numCells];
+                    if (numPoints > 0) Marshal.Copy(pointData, points, 0, numPoints);
+                    if (numCells > 0) Marshal.Copy(cellData, cells, 0, numCells);
+                }
+                catch (Exception ex) { failure = ex; }
             }
-            finally
-            {
-                ArrayPool<int>.Shared.Return(points);
-                if (cells != null) ArrayPool<int>.Shared.Return(cells);
-            }
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_visit_frustum(Handle(), VtkNativeLibrary.ToUtf8(name),
+                                                                            planeValues, planes.Length, nodesOnly ? 1 : 0, Receive));
+            if (failure != null) throw failure;
+            pointIds = points;
+            cellIds = cells;
         }
         //
         // The selection layer
@@ -242,6 +253,13 @@ namespace vtkControl.Native
             style.Points = 1;
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_highlight_grid_nodes(Handle(), VtkNativeLibrary.ToUtf8(name),
                                                                                     ids, ids.Length, ref style, out int drawn));
+            return drawn != 0;
+        }
+        internal bool HighlightGridElements(string name, int[] nodes, int[] cells, VtkNativeHighlightStyle style)
+        {
+            VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_highlight_grid_elements(Handle(), VtkNativeLibrary.ToUtf8(name),
+                                                                                       nodes, nodes.Length, cells, cells.Length,
+                                                                                       ref style, out int drawn));
             return drawn != 0;
         }
         public void AddPartHighlight(string name, VtkNativeHighlightStyle style)

@@ -206,7 +206,7 @@ namespace vtkn
         // Picking (vtkNativeViewPick.cpp)
         bool PickPoint(int x, int y, int selectionDistance, bool limitDistance,
                        const std::set<std::string>* selectableParts, double point[3], double direction[3],
-                       std::string& partName, int& cellId);
+                       std::string& partName, int& cellId, int32_t* face = nullptr);
         std::vector<std::string> PickArea(int x1, int y1, int x2, int y2, double planes36[36]);
         bool PickSymbol(int x, int y, int selectionDistance, std::string& symbolName);
         // What the select mode lets a pick on a section view resolve to (ResolveSectionViewPick)
@@ -228,6 +228,8 @@ namespace vtkn
                                  std::vector<int>& pointIds, std::vector<int>& cellIds, bool nodesOnly);
         // Selection layer (Selection/vtkNativeViewHighlight.cpp)
         void AddHighlight(const vtkn_mesh& mesh, const vtkn_highlight_style& style);
+        bool HighlightGridElements(const std::string& name, const int32_t* nodes, int nodeCount, const int32_t* cells,
+                                   int cellCount, const vtkn_highlight_style& style);
         bool HighlightGridNodes(const std::string& name, const int32_t* ids, int count, const vtkn_highlight_style& style);
         void AddPartHighlight(const std::string& name, const vtkn_highlight_style& style);
         void ClearHighlights(bool currentOnly);
@@ -256,7 +258,8 @@ namespace vtkn
                                     const std::set<std::string>* selectableParts, double maxDistance2, double point[3],
                                     int& cellId);
         int GetGlobalCellIdClosestTo3DPoint(double point[3], PartActor* onlyPart,
-                                            const std::set<std::string>* selectableParts, double maxDistance2);
+                                            const std::set<std::string>* selectableParts, double maxDistance2,
+                                            int32_t* face = nullptr);
         double GetSelectionPrecision(int selectionDistance);
         static void OnWidgetEvent(vtkObject* caller, unsigned long eventId, void* clientData, void* callData);
         void RaiseEvent(int32_t eventId, const double* values, int32_t count);
@@ -459,6 +462,11 @@ namespace vtkn
         std::map<std::string, vtkSmartPointer<vtkUnstructuredGrid>> VolumeGrids;
         std::vector<HighlightEntry> Highlights;
         std::vector<HighlightEntry> HoverPointActors;
+        std::vector<HighlightEntry> HoverCellActors;
+        vtkSmartPointer<vtkPoints> HoverCellPoints;
+        std::vector<int> HoverConnectivity;
+        int HoverCellType = -1;
+        vtkn_highlight_style HoverCellStyle{};
         vtkSmartPointer<vtkPoints> HoverPoint;
         vtkn_highlight_style HoverPointStyle{};
         bool SectionViewPartSelection = true;
