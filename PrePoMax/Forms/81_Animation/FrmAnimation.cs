@@ -73,6 +73,10 @@ namespace PrePoMax.Forms
         {
             InitializeComponent();
             //
+            int missingWidth = cbUniformTime.Right - LogicalToDeviceUnits(2) + LogicalToDeviceUnits(5) +
+                               lNumberOfTimeFrames.Width - numNumberOfTimeFrames.Left;
+            if (missingWidth > 0) Width += missingWidth;
+            //
             groupBox4.Text = "Animation pipeline";
             cbGraphicsRam.Text = "Use persistent VTK frame buffers";
             cbGraphicsRam.Checked = true;
