@@ -210,7 +210,7 @@ namespace UserControls
                     //
                     // The dotted lines are painted into the buffer of the tree at the end of its own repaint and the
                     // drop indicator over the tree after every repaint.
-                    if (m.Msg == WM_REFLECT_NOTIFY && _dottedLineImageKey != null) DrawDottedLinesOnCustomDraw(ref m);
+                    if (m.Msg == WM_REFLECT_NOTIFY && ShowLines && ShowRootLines) DrawDottedLinesOnCustomDraw(ref m);
                     if (m.Msg == WM_PAINT && _dropInsertionLineNode != null) DrawDropInsertionLine();
                     if (m.Msg == 277 || m.Msg == 276) OnAfterScroll();
                     if (m.Msg == WM_REFLECT_NOTIFY || TreeViewLabelEditHooks.Pending) TreeViewLabelEditHooks.Update(this);
@@ -260,11 +260,10 @@ namespace UserControls
         }
         private void DrawDottedLines(IntPtr hdc)
         {
-            if (ImageList == null) return;
-            //
-            int imageSize = ImageList.ImageSize.Width;
+            int imageSize = ImageList == null ? 0 : ImageList.ImageSize.Width;
+            int imageGap = ImageList == null ? 0 : 3;
             int indent = Indent;
-            int column = indent - indent / 2 - 2;
+            int column = ImageList == null ? indent / 2 : indent - indent / 2 - 2;
             int clientHeight = ClientSize.Height;
             List<Rectangle> lines = new List<Rectangle>();
             List<Rectangle> dots = new List<Rectangle>();
@@ -283,10 +282,10 @@ namespace UserControls
                     if (bounds.Height <= 0 || bounds.Top >= clientHeight) break;
                     //
                     string imageKey = node.IsSelected ? node.SelectedImageKey : node.ImageKey;
-                    bool toChildren = imageKey == _dottedLineToChildrenImageKey;
-                    bool overImage = toChildren || imageKey == _dottedLineImageKey;
+                    bool toChildren = ImageList != null && imageKey == _dottedLineToChildrenImageKey;
+                    bool overImage = toChildren || ImageList != null && imageKey == _dottedLineImageKey;
                     int gap = node.Nodes.Count > 0 && ShowPlusMinus ? buttonGap : 0;
-                    int imageLeft = bounds.Left - 3 - imageSize;
+                    int imageLeft = bounds.Left - imageGap - imageSize;
                     int lineX = imageLeft + column - indent;
                     int lineY = bounds.Top + (bounds.Height / 2 + 1) / 2 * 2;
                     //
