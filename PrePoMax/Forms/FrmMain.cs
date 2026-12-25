@@ -12030,6 +12030,12 @@ namespace PrePoMax
         public void GetPointAndCellIdsInsideFrustum(double[][] planeParameters, string[] selectionPartNames,
                                                     out int[] pointIds, out int[] cellIds)
         {
+            GetPointAndCellIdsInsideFrustum(planeParameters, selectionPartNames, out pointIds, out cellIds, false);
+        }
+        public void GetPointAndCellIdsInsideFrustum(double[][] planeParameters, string[] selectionPartNames,
+                                                    out int[] pointIds, out int[] cellIds,
+                                                    bool nodesOnly)
+        {
             int[] insidePointIds = null;
             int[] insideCellIds = null;
             InvokeIfRequired(() =>
@@ -12038,7 +12044,7 @@ namespace PrePoMax
                 {
                     if (selectionPartNames != null)
                         _vtk.SetSelectableActorsFilter(_controller.GetPickActorNamesOfParts(selectionPartNames));
-                    _vtk.GetPointAndCellIdsInsideFrustum(planeParameters, out insidePointIds, out insideCellIds);
+                    _vtk.GetPointAndCellIdsInsideFrustum(planeParameters, out insidePointIds, out insideCellIds, nodesOnly);
                 }
                 catch { }
                 finally

@@ -143,6 +143,14 @@ extern "C"
         });
     }
 
+    vtkn_status VTKN_CALL vtkn_view_update_volume_points(vtkn_view view, const char* name, const double* xyz, int32_t count)
+    {
+        return GuardVtk([&]() {
+            View::FromHandle(view)->UpdateVolumePoints(ToName(name, "name"), xyz, count);
+            return VTKN_OK;
+        });
+    }
+
     vtkn_status VTKN_CALL vtkn_view_set_volume_grid(vtkn_view view, const char* name, const vtkn_mesh* grid)
     {
         return GuardVtk([&]() {

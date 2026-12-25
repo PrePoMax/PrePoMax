@@ -303,16 +303,22 @@ namespace vtkControl
                 return;
             }
             bool nodesOnly = _selectBy == vtkSelectBy.Node;
-            HashSet<int> selectedPointGlobalIds = new HashSet<int>();
-            HashSet<int> selectedCellGlobalIds = new HashSet<int>();
+            double[] bounds = new double[6];
+            BoundingBox box = new BoundingBox();
+            int[] firstPoints = null;
+            int[] firstCells = null;
+            HashSet<int> mergedPoints = null;
+            HashSet<int> mergedCells = null;
             foreach (string name in pickedActorNames)
             {
                 vtkMaxActor actor = _actors[name];
-                if (new BoundingBox(_nativeMirror.GetPartBounds(name)).TestBoundsAgainstFrustum(planes) ==
+                _nativeMirror.GetPartBounds(name, bounds);
+                box.SetBounds(bounds);
+                if (box.TestBoundsAgainstFrustum(planes) ==
                     FrustumBoxResultEnum.Inside && actor.PartNodeIds != null && actor.PartElementIds != null)
                 {
-                    selectedPointGlobalIds.UnionWith(actor.PartNodeIds);
-                    if (!nodesOnly) selectedCellGlobalIds.UnionWith(actor.PartElementIds);
+                    MergeGridIds(actor.PartNodeIds, ref firstPoints, ref mergedPoints);
+                    if (!nodesOnly) MergeGridIds(actor.PartElementIds, ref firstCells, ref mergedCells);
                     continue;
                 }
                 PartExchangeData grid = SendNativeVolumeGrid(name, actor);
@@ -331,13 +337,11 @@ namespace vtkControl
                     HighlightSelectedElements(insideCellIds, insidePointIds);
                     return;
                 }
-                selectedPointGlobalIds.UnionWith(insidePointIds);
-                selectedCellGlobalIds.UnionWith(insideCellIds);
+                MergeGridIds(insidePointIds, ref firstPoints, ref mergedPoints);
+                if (!nodesOnly) MergeGridIds(insideCellIds, ref firstCells, ref mergedCells);
             }
-            int[] pointIds = new int[selectedPointGlobalIds.Count];
-            selectedPointGlobalIds.CopyTo(pointIds);
-            int[] cellIds = new int[selectedCellGlobalIds.Count];
-            selectedCellGlobalIds.CopyTo(cellIds);
+            int[] pointIds = CopyGridIds(firstPoints, mergedPoints);
+            int[] cellIds = CopyGridIds(firstCells, mergedCells);
             bool completelyInside = x1 > x2;
             //
             if (_selectBy == vtkSelectBy.Node)

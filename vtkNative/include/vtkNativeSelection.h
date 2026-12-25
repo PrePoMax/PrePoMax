@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Raised whenever this area changes incompatibly */
-#define VTKN_SELECTION_API_VERSION 7
+#define VTKN_SELECTION_API_VERSION 8
 
 /* A point pick. hit is 0 when nothing was picked; the point is then not set. cell_id is the element id of the
    surface cell the point lies on */
@@ -105,6 +105,8 @@ VTKN_API vtkn_status VTKN_CALL vtkn_view_get_part_bounds(vtkn_view view, const c
 VTKN_API vtkn_status VTKN_CALL vtkn_view_smooth_part_to_stl(vtkn_view view, const char* name, const char* file_name);
 /* The volume grid of a part with its node and element ids, which the frustum selection searches; null removes it */
 VTKN_API vtkn_status VTKN_CALL vtkn_view_set_volume_grid(vtkn_view view, const char* name, const vtkn_mesh* grid);
+/* The same animation topology with new coordinates. */
+VTKN_API vtkn_status VTKN_CALL vtkn_view_update_volume_points(vtkn_view view, const char* name, const double* xyz, int32_t count);
 /* The node ids of the part's volume grid inside the frustum and the element ids of its cells inside or crossing
    it. planes: plane_count planes as origin and normal. Buffers of the grid's point and cell counts always suffice;
    a smaller one returns VTKN_ERROR_BUFFER_TOO_SMALL with both counts set. Pass cell_capacity = -1 with a

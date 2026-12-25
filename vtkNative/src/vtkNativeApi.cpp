@@ -6,6 +6,7 @@
 #include "vtkNativeGuard.h"
 #include "vtkNativeOpenGL.h"
 #include "vtkNativeOutputWindow.h"
+#include "vtkNativeSelection.h"
 #include "vtkNativeView.h"
 
 #include <vtkVersion.h>

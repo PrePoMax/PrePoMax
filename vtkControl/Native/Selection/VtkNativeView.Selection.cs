@@ -178,9 +178,13 @@ namespace vtkControl.Native
         public double[] GetPartBounds(string name)
         {
             double[] bounds = new double[6];
+            GetPartBounds(name, bounds);
+            return bounds;
+        }
+        internal void GetPartBounds(string name, double[] bounds)
+        {
             VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_get_part_bounds(Handle(), VtkNativeLibrary.ToUtf8(name),
                                                                              bounds));
-            return bounds;
         }
         public void SmoothPartToStl(string name, string fileName)
         {
@@ -190,24 +194,41 @@ namespace vtkControl.Native
         // The volume grid of a part, which the frustum selection searches; null removes it
         public void SetVolumeGrid(string name, VtkNativeMeshData grid)
         {
-            IntPtr handle = Handle();
-            byte[] utf8Name = VtkNativeLibrary.ToUtf8(name);
             if (grid == null)
             {
-                VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_volume_grid(handle, utf8Name, IntPtr.Zero));
+                VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_volume_grid(Handle(), VtkNativeLibrary.ToUtf8(name),
+                                                                                 IntPtr.Zero));
                 return;
             }
-            using (VtkNativePinnedMesh pinnedGrid = grid.Pin())
+            using (VtkNativePinnedMesh pinnedGrid = grid.Pin()) UploadVolumeGrid(name, pinnedGrid.Mesh);
+        }
+        internal void UpdateVolumePoints(string name, CaeGlobals.PartExchangeData data)
+        {
+            int length = VtkNativeMeshData.CoordinateCount(data);
+            if (length != checked(3 * data.Nodes.Ids.Length)) throw new ArgumentException("Invalid volume grid coordinates.");
+            double[] coordinates = ArrayPool<double>.Shared.Rent(length);
+            try
             {
-                IntPtr gridPointer = ToUnmanaged(pinnedGrid.Mesh);
-                try
-                {
-                    VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_volume_grid(handle, utf8Name, gridPointer));
-                }
-                finally
-                {
-                    Marshal.FreeHGlobal(gridPointer);
-                }
+                VtkNativeMeshData.CopyCoordinates(data, coordinates);
+                VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_update_volume_points(Handle(), VtkNativeLibrary.ToUtf8(name),
+                                                                                      coordinates, length / 3));
+            }
+            finally
+            {
+                ArrayPool<double>.Shared.Return(coordinates);
+            }
+        }
+        internal void UploadVolumeGrid(string name, VtkNativeMesh mesh)
+        {
+            IntPtr gridPointer = ToUnmanaged(mesh);
+            try
+            {
+                VtkNativeLibrary.Check(VtkNativeMethods.vtkn_view_set_volume_grid(Handle(), VtkNativeLibrary.ToUtf8(name),
+                                                                                 gridPointer));
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(gridPointer);
             }
         }
         // The nodes of the part's volume grid inside the frustum and its elements inside or crossing it

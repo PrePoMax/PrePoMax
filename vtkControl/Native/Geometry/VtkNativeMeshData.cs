@@ -8,6 +8,7 @@
 // Contributors:
 
 using System;
+using System.Buffers;
 using CaeGlobals;
 
 namespace vtkControl.Native
@@ -27,8 +28,6 @@ namespace vtkControl.Native
         // Properties
         public int PointCount { get { return _coordinates.Length / 3; } }
         public int CellCount { get { return _cellTypes.Length; } }
-        // Coordinates, native and managed labels, cell types, offsets and local connectivity.
-        internal long VolumeGridBytes { get { return 24L * PointCount + 13L * CellCount + 4L * (_cells.LongLength + 1); } }
 
 
         // Constructors
@@ -52,13 +51,14 @@ namespace vtkControl.Native
 
 
         // Static methods
-        public static VtkNativeMeshData FromPartExchangeData(PartExchangeData data)
+        internal static int CoordinateCount(PartExchangeData data)
         {
-            if (data == null) return null;
-            double[] coordinates;
+            return data.Nodes.Coor != null ? checked(3 * data.Nodes.Coor.Length) : data.Nodes.FlatCoor?.Length ?? 0;
+        }
+        internal static void CopyCoordinates(PartExchangeData data, double[] coordinates)
+        {
             if (data.Nodes.Coor != null)
             {
-                coordinates = GC.AllocateUninitializedArray<double>(checked(3 * data.Nodes.Coor.Length));
                 for (int i = 0; i < data.Nodes.Coor.Length; i++)
                 {
                     coordinates[3 * i] = data.Nodes.Coor[i][0];
@@ -68,17 +68,12 @@ namespace vtkControl.Native
             }
             else if (data.Nodes.FlatCoor != null)
             {
-                coordinates = GC.AllocateUninitializedArray<double>(data.Nodes.FlatCoor.Length);
-                for (int i = 0; i < coordinates.Length; i++) coordinates[i] = data.Nodes.FlatCoor[i];
+                for (int i = 0; i < data.Nodes.FlatCoor.Length; i++) coordinates[i] = data.Nodes.FlatCoor[i];
             }
-            else coordinates = Array.Empty<double>();
-            //
-            int[][] cellNodeIds = data.Cells.CellNodeIds ?? Array.Empty<int[]>();
-            int length = 0;
-            for (int i = 0; i < cellNodeIds.Length; i++) length = checked(length + cellNodeIds[i].Length + 1);
-            int[] cells = GC.AllocateUninitializedArray<int>(length);
+        }
+        private static void CopyCells(PartExchangeData data, int[][] cellNodeIds, int[] cells, byte[] cellTypes)
+        {
             int offset = 0;
-            byte[] cellTypes = new byte[cellNodeIds.Length];
             for (int i = 0; i < cellNodeIds.Length; i++)
             {
                 int[] cell = cellNodeIds[i];
@@ -87,6 +82,65 @@ namespace vtkControl.Native
                 offset += cell.Length;
                 cellTypes[i] = (byte)data.Cells.Types[i];
             }
+        }
+        internal static int PackedLength(int[][] cellNodeIds)
+        {
+            int length = 0;
+            for (int i = 0; i < cellNodeIds.Length; i++) length = checked(length + cellNodeIds[i].Length + 1);
+            return length;
+        }
+        internal static long VolumeGridBytes(int points, int cells, int length)
+        {
+            // Include the block bounds and up to 32768 cached preview indices per label list.
+            long blocks = ((points + 127L) / 128 + (cells + 127L) / 128) * 24;
+            long preview = 4L * (Math.Min(points, 32768) + Math.Min(cells, 32768));
+            return 24L * points + 13L * cells + 4L * (length + 1L) + blocks + preview;
+        }
+        internal static void UploadVolumeGrid(VtkNativeView view, string name, PartExchangeData data, int length)
+        {
+            int coordinatesLength = CoordinateCount(data);
+            int count = data.Cells.CellNodeIds.Length;
+            if (coordinatesLength % 3 != 0 || data.Nodes.Ids.Length != coordinatesLength / 3 || data.Cells.Ids.Length != count)
+                throw new ArgumentException("The volume grid labels must match its points and cells.");
+            double[] coordinates = null;
+            int[] cells = null;
+            byte[] types = null;
+            try
+            {
+                coordinates = ArrayPool<double>.Shared.Rent(coordinatesLength);
+                cells = ArrayPool<int>.Shared.Rent(length);
+                types = ArrayPool<byte>.Shared.Rent(count);
+                CopyCoordinates(data, coordinates);
+                CopyCells(data, data.Cells.CellNodeIds, cells, types);
+                using (VtkNativePinnedMesh pinned = new VtkNativePinnedMesh(coordinates, cells, types, data.Nodes.Ids,
+                                                                            data.Cells.Ids))
+                {
+                    // Rented buffers can be larger than their logical payload.
+                    VtkNativeMesh mesh = pinned.Mesh;
+                    mesh.PointCount = coordinatesLength / 3;
+                    mesh.CellsLength = length;
+                    mesh.CellCount = count;
+                    view.UploadVolumeGrid(name, mesh);
+                }
+            }
+            finally
+            {
+                if (types != null) ArrayPool<byte>.Shared.Return(types);
+                if (cells != null) ArrayPool<int>.Shared.Return(cells);
+                if (coordinates != null) ArrayPool<double>.Shared.Return(coordinates);
+            }
+        }
+        public static VtkNativeMeshData FromPartExchangeData(PartExchangeData data)
+        {
+            if (data == null) return null;
+            double[] coordinates = GC.AllocateUninitializedArray<double>(CoordinateCount(data));
+            CopyCoordinates(data, coordinates);
+            //
+            int[][] cellNodeIds = data.Cells.CellNodeIds ?? Array.Empty<int[]>();
+            int length = PackedLength(cellNodeIds);
+            int[] cells = GC.AllocateUninitializedArray<int>(length);
+            byte[] cellTypes = new byte[cellNodeIds.Length];
+            CopyCells(data, cellNodeIds, cells, cellTypes);
             //
             int[] pointIds = data.Nodes.Ids != null && data.Nodes.Ids.Length == coordinates.Length / 3 ? data.Nodes.Ids : null;
             int[] cellIds = data.Cells.Ids != null && data.Cells.Ids.Length == cellTypes.Length ? data.Cells.Ids : null;

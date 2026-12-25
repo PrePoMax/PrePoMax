@@ -16,8 +16,10 @@
 #include <vtkDataArray.h>
 #include <vtkDoubleArray.h>
 #include <vtkFloatArray.h>
+#include <vtkFieldData.h>
 #include <vtkFrustumSelector.h>
 #include <vtkIdTypeArray.h>
+#include <vtkIntArray.h>
 #include <vtkNew.h>
 #include <vtkObjectFactory.h>
 #include <vtkPlanes.h>
@@ -234,6 +236,82 @@ namespace vtkn
         VolumeGrids[name] = volumeGrid;
     }
 
+    void View::UpdateVolumePoints(const std::string& name, const double* xyz, int count)
+    {
+        auto found = VolumeGrids.find(name);
+        Require(found != VolumeGrids.end(), "Missing animation volume grid.");
+        vtkUnstructuredGrid* grid = found->second;
+        Require(xyz && count == grid->GetNumberOfPoints(), "Invalid animation volume point count.");
+        auto points = grid->GetPoints();
+        auto values = vtkFloatArray::SafeDownCast(points->GetData());
+        float* output = values->GetPointer(0);
+        for (vtkIdType i = 0; i < 3LL * count; ++i) output[i] = static_cast<float>(xyz[i]);
+        values->Modified();
+        points->Modified();
+        grid->GetFieldData()->RemoveArray("PointBlocks");
+        grid->GetFieldData()->RemoveArray("CellBlocks");
+        grid->Modified();
+    }
+
+    constexpr vtkIdType BlockSize = 128;
+
+    // Coordinate updates invalidate both arrays. Build cell bounds only on the first element query.
+    static const float* BlockBounds(vtkUnstructuredGrid* grid, const float* xyz, bool cells)
+    {
+        vtkIdType count = cells ? grid->GetNumberOfCells() : grid->GetNumberOfPoints();
+        if (count < 4096) return nullptr;
+        const char* key = cells ? "CellBlocks" : "PointBlocks";
+        auto fields = grid->GetFieldData();
+        auto cached = vtkFloatArray::SafeDownCast(fields->GetArray(key));
+        if (cached) return cached->GetPointer(0);
+        vtkNew<vtkFloatArray> blocks;
+        blocks->SetName(key);
+        blocks->SetNumberOfComponents(6);
+        blocks->SetNumberOfTuples((count + BlockSize - 1) / BlockSize);
+        auto offsets = cells ? grid->GetCells()->GetOffsetsAOSArray32()->GetPointer(0) : nullptr;
+        auto indices = cells ? grid->GetCells()->GetConnectivityAOSArray32()->GetPointer(0) : nullptr;
+        float* b = blocks->GetPointer(0);
+        for (vtkIdType start = 0; start < count; start += BlockSize, b += 6)
+        {
+            vtkIdType end = std::min(start + BlockSize, count);
+            b[0] = b[2] = b[4] = FLT_MAX;
+            b[1] = b[3] = b[5] = -FLT_MAX;
+            vtkIdType last = cells ? offsets[end] : end;
+            for (vtkIdType k = cells ? offsets[start] : start; k < last; ++k)
+            {
+                const float* p = xyz + 3LL * (cells ? indices[k] : k);
+                for (int a = 0; a < 3; ++a)
+                {
+                    b[2 * a] = std::min(b[2 * a], p[a]);
+                    b[2 * a + 1] = std::max(b[2 * a + 1], p[a]);
+                }
+            }
+        }
+        fields->AddArray(blocks);
+        return blocks->GetPointer(0);
+    }
+
+    // Negative means ambiguous, zero means inside, otherwise return a common rejecting plane.
+    template<typename T>
+    static int BoxMask(const T* bounds, const double* planes, const double origin[][3])
+    {
+        int mask = 0;
+        for (int j = 0; j < 6; ++j)
+        {
+            const double* n = planes + 6 * j + 3;
+            double nearDistance = 0, farDistance = 0;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                int k = 2 * axis + (n[axis] < 0 ? 1 : 0);
+                nearDistance += n[axis] * (bounds[k] - origin[j][axis]);
+                farDistance += n[axis] * (bounds[k ^ 1] - origin[j][axis]);
+            }
+            if (nearDistance > 0) return 1 << j;
+            if (farDistance >= 0) mask = -1;
+        }
+        return mask;
+    }
+
     // The extraction of GetPointAndCellIdsInsideFrustum: the points inside every plane, and the cells inside or
     // crossing the frustum
     void View::GetIdsInsideFrustum(const std::string& name, const double* planes, int planeCount,
@@ -258,6 +336,19 @@ namespace vtkn
         vtkNew<FrustumTest> test;
         test->SetFrustum(frustum);
         //
+        // Keep only a sparse preview. Both arrays are owned by this grid and replaced on the next query.
+        auto fields = grid->GetFieldData();
+        fields->RemoveArray("PreviewNodes");
+        fields->RemoveArray("PreviewCells");
+        vtkNew<vtkIntArray> pointIndices;
+        vtkNew<vtkIntArray> cellIndices;
+        pointIndices->SetName("PreviewNodes");
+        cellIndices->SetName("PreviewCells");
+        auto addPoint = [&](vtkIdType index, int label)
+        {
+            if (pointIds.size() < 32768) pointIndices->InsertNextValue(static_cast<int>(index));
+            pointIds.push_back(label);
+        };
         pointIds.clear();
         cellIds.clear();
         // Use the same single-precision origins and grid points as VTK, with double-precision normals.
@@ -267,8 +358,22 @@ namespace vtkn
         const vtkIdType* labels = vtkIdTypeArray::SafeDownCast(grid->GetPointData()->GetGlobalIds())->GetPointer(0);
         std::vector<unsigned char> outside;
         if (!nodesOnly) outside.resize(grid->GetNumberOfPoints());
+        const float* pointBlocks = BlockBounds(grid, xyz, false);
         for (vtkIdType i = 0; i < grid->GetNumberOfPoints(); ++i)
         {
+            if (pointBlocks && i % BlockSize == 0)
+            {
+                int block = BoxMask(pointBlocks + 6 * (i / BlockSize), planes, origin);
+                if (block >= 0)
+                {
+                    vtkIdType end = std::min(i + BlockSize, grid->GetNumberOfPoints());
+                    if (!nodesOnly) std::fill(outside.begin() + i, outside.begin() + end, static_cast<unsigned char>(block));
+                    if (!block)
+                        for (vtkIdType k = i; k < end; ++k) addPoint(k, static_cast<int>(labels[k]));
+                    i = end - 1;
+                    continue;
+                }
+            }
             unsigned char mask = 0;
             const float* p = xyz + 3 * i;
             int j = 0;
@@ -284,8 +389,9 @@ namespace vtkn
                 }
             }
             if (!nodesOnly) outside[i] = mask;
-            if (mask == 0) pointIds.push_back(static_cast<int>(labels[i]));
+            if (mask == 0) addPoint(i, static_cast<int>(labels[i]));
         }
+        if (!pointIds.empty() && pointIds.size() <= 32768) fields->AddArray(pointIndices);
         if (nodesOnly) return;
         // A common outside plane rejects a linear cell. Keep VTK's intersection test for boundary
         // cells and higher-order shapes. The subset shares the points and keeps the original cell order.
@@ -306,9 +412,22 @@ namespace vtkn
             return;
         }
         const auto* connectivity = packed->GetPointer(0);
-        std::vector<unsigned char> state(grid->GetNumberOfCells());
+        // Two bits per cell retain the output order while VTK resolves the boundary subset.
+        std::vector<unsigned char> state((grid->GetNumberOfCells() + 3) / 4);
+        const float* cellBlocks = BlockBounds(grid, xyz, true);
         for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i)
         {
+            if (cellBlocks && i % BlockSize == 0)
+            {
+                int block = BoxMask(cellBlocks + 6 * (i / BlockSize), planes, origin);
+                if (block >= 0)
+                {
+                    vtkIdType end = std::min(i + BlockSize, grid->GetNumberOfCells());
+                    if (!block) std::fill(state.begin() + i / 4, state.begin() + (end + 3) / 4, 0x55);
+                    i = end - 1;
+                    continue;
+                }
+            }
             int type = grid->GetCellType(i);
             int count = offsets->GetValue(i + 1) - offsets->GetValue(i);
             const auto* indices = connectivity + offsets->GetValue(i);
@@ -325,7 +444,7 @@ namespace vtkn
                 if (common != 0) continue;
                 if (any == 0)
                 {
-                    state[i] = 1;
+                    state[i / 4] |= 1 << (2 * (i % 4));
                     continue;
                 }
             }
@@ -337,29 +456,11 @@ namespace vtkn
                 // inside or strictly outside. VTK still decides every contact with a plane.
                 double bounds[6];
                 grid->GetCellBounds(i, bounds);
-                bool inside = true;
-                bool rejected = false;
-                for (int j = 0; j < 6; ++j)
+                int mask = BoxMask(bounds, planes, origin);
+                if (mask > 0) continue;
+                if (mask == 0)
                 {
-                    const double* n = planes + 6 * j + 3;
-                    double nearDistance = 0, farDistance = 0;
-                    for (int axis = 0; axis < 3; ++axis)
-                    {
-                        int k = 2 * axis + (n[axis] < 0 ? 1 : 0);
-                        nearDistance += n[axis] * (bounds[k] - origin[j][axis]);
-                        farDistance += n[axis] * (bounds[k ^ 1] - origin[j][axis]);
-                    }
-                    if (nearDistance > 0)
-                    {
-                        rejected = true;
-                        break;
-                    }
-                    if (farDistance >= 0) inside = false;
-                }
-                if (rejected) continue;
-                if (inside)
-                {
-                    state[i] = 1;
+                    state[i / 4] |= 1 << (2 * (i % 4));
                     continue;
                 }
             }
@@ -372,7 +473,7 @@ namespace vtkn
                     if (insideCells->GetValue(k) == 1) cellIds.push_back(static_cast<int>(elements[k]));
                 return;
             }
-            state[i] = 2;
+            state[i / 4] |= 2 << (2 * (i % 4));
             vtkIdType length;
             const vtkIdType* expanded;
             grid->GetCellPoints(i, length, expanded);
@@ -386,8 +487,18 @@ namespace vtkn
         vtkIdType candidate = 0;
         for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i)
         {
-            if (state[i] == 1 || (state[i] == 2 && insideCells->GetValue(candidate++) == 1))
+            if (i % 4 == 0 && !state[i / 4])
+            {
+                i += 3;
+                continue;
+            }
+            int value = (state[i / 4] >> (2 * (i % 4))) & 3;
+            if (value == 1 || (value == 2 && insideCells->GetValue(candidate++) == 1))
+            {
+                if (cellIds.size() < 32768) cellIndices->InsertNextValue(static_cast<int>(i));
                 cellIds.push_back(static_cast<int>(elements[i]));
+            }
         }
+        if (!cellIds.empty() && cellIds.size() <= 32768) fields->AddArray(cellIndices);
     }
 }

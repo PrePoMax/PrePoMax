@@ -7,6 +7,7 @@
 // Author: Matej Borovinšek
 // Contributors:
 
+using System;
 using System.Collections.Generic;
 using CaeGlobals;
 
@@ -38,6 +39,8 @@ namespace CaeMesh
         private HashSet<int> _visibleElementIds;
         private HashSet<int> _activeNodeIds;
         private HashSet<int> _activeElementIds;
+        private int[] _orderedSelection;
+        private vtkSelectItem _orderedItem;
 
 
         // Constructor                                                                                                              
@@ -92,6 +95,54 @@ namespace CaeMesh
         {
             if (_visibleElementIds == null) _visibleElementIds = GetUnionOfVisibleLabels(_partElementLabels);
             return _visibleElementIds;
+        }
+        // Recheck the mutable input against a private copy. Only a strictly increasing, active prefix
+        // is reusable, so sorted selection and insertion-order queries produce exactly the same IDs.
+        internal bool TryAppendSelection(Selection selection, out int[] result)
+        {
+            result = null;
+            int length = 0;
+            foreach (SelectionNode node in selection.Nodes)
+            {
+                if (!(node is SelectionNodeIds ids) || ids.IsGeometryBased || ids.SelectAll || ids.ItemIds == null ||
+                    ids.SelectOperation != vtkSelectOperation.Add || ids.ItemIds.Length > 65536 - length) return false;
+                length += ids.ItemIds.Length;
+            }
+            if (length < 256) return false;
+            HashSet<int> active = selection.SelectItem == vtkSelectItem.Node ? GetActiveNodeIds() : GetActiveElementIds();
+            int prefix = _orderedItem == selection.SelectItem && _orderedSelection != null ? _orderedSelection.Length : 0;
+            int offset = 0;
+            int previous = 0;
+            foreach (SelectionNodeIds node in selection.Nodes)
+            {
+                int[] ids = node.ItemIds;
+                int skip = Math.Min(ids.Length, Math.Max(0, prefix - offset));
+                if (skip > 0 && !ids.AsSpan(0, skip).SequenceEqual(_orderedSelection.AsSpan(offset, skip)))
+                {
+                    prefix = 0;
+                    skip = 0;
+                }
+                if (skip > 0) previous = ids[skip - 1];
+                for (int i = skip; i < ids.Length; i++)
+                {
+                    if ((offset + i > 0 && ids[i] <= previous) || !active.Contains(ids[i])) return false;
+                    previous = ids[i];
+                }
+                offset += ids.Length;
+            }
+            result = new int[length];
+            offset = 0;
+            foreach (SelectionNodeIds node in selection.Nodes)
+            {
+                node.ItemIds.CopyTo(result, offset);
+                offset += node.ItemIds.Length;
+            }
+            if (prefix == 0 || length < prefix || length >= prefix * 2)
+            {
+                _orderedItem = selection.SelectItem;
+                _orderedSelection = (int[])result.Clone();
+            }
+            return true;
         }
         public HashSet<int> GetActiveNodeIds()
         {

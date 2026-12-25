@@ -11327,6 +11327,12 @@ namespace CaeMesh
         {
             return GetVisibilityCache().GetActiveElementIds().ToArray();
         }
+        public bool TryGetOrderedSelectionIds(Selection selection, out int[] ids)
+        {
+            ids = null;
+            if (selection.SelectItem != vtkSelectItem.Node && selection.SelectItem != vtkSelectItem.Element) return false;
+            return GetVisibilityCache().TryAppendSelection(selection, out ids);
+        }
         // An explicit selection filters against the same active labels throughout this evaluation.
         // Keep the cached sets private and preserve insertion order for measurement queries.
         public bool TryGetExplicitSelectionIds(Selection selection, HashSet<int> selected)
@@ -11919,6 +11925,13 @@ namespace CaeMesh
                 }
             }
             nodeIds = GetRenumberedNodesAndCells(out nodeCoor, ref cells);
+        }
+        public int[] GetDrawnElementNodeIds(int[] elementIds)
+        {
+            // Use the display connectivity to include the same nodes as collapsed pyramid previews.
+            int[][] cells = new int[elementIds.Length][];
+            for (int i = 0; i < cells.Length; i++) GetVtkCell(_elements[elementIds[i]], out cells[i], out _);
+            return GetSortedUniqueIds(cells);
         }
         /// <summary>
         /// The cell an element is drawn as. The solver takes a pyramid as a wedge or a hexahedron collapsed onto its

@@ -82,6 +82,10 @@ namespace CaeMesh
         }
         public BoundingBox(double[] bounds)
         {
+            SetBounds(bounds);
+        }
+        public void SetBounds(double[] bounds)
+        {
             MinX = bounds[0];
             MaxX = bounds[1];
             MinY = bounds[2];

@@ -259,13 +259,14 @@ namespace vtkn
         // opaque for the pick would flash in a window with translucent parts
         vtkNew<vtkPropPicker> propPicker;
         propPicker->PickFromListOn();
-        // A parallel camera gives the same pixel footprint at every depth. Leave the tolerance
-        // fallback below unrestricted, including the case of a pick between adjacent parts.
+        // A parallel camera gives the same pixel footprint at every depth. Retain the unrestricted
+        // fallback between adjacent parts, but skip both pickers for a proven empty pixel.
+        bool candidate = false;
         bool narrow = Parts.size() > 8 && !SectionViewActive && Renderer->GetActiveCamera()->GetParallelProjection();
         double nearPoint[3], ray[3], margin = 0;
         if (narrow)
         {
-            margin = GetSelectionPrecision(std::max(selectionDistance, 4));
+            margin = 2 * GetSelectionPrecision(std::max(selectionDistance, 4));
             for (int end = 0; end < 2; ++end)
             {
                 Renderer->SetDisplayPoint(x, y, end);
@@ -298,10 +299,13 @@ namespace vtkn
                 }
                 if (!vtkBox::IntersectBox(bounds, nearPoint, ray, hitPoint, t)) continue;
             }
+            candidate = true;
             propPicker->AddPickList(actor);
         }
         for (const auto& entry : sectionViewActors) propPicker->AddPickList(entry.second->GetGeometry());
-        PickWithoutBasePass([&]() {
+        bool empty = narrow && limitDistance && !candidate && sectionViewActors.empty() && margin > 0 &&
+                     !RenderWindow->GetNeverRendered() && selectableParts == nullptr;
+        if (!empty) PickWithoutBasePass([&]() {
             // The prop picker renders its own selection pass. Only prime the buffer for a new window,
             // a cut or a temporary visibility filter.
             if (RenderWindow->GetNeverRendered() || SectionViewActive || selectableParts != nullptr)
@@ -357,7 +361,7 @@ namespace vtkn
             hit = cellId != -1;
         }
         // Within the selection distance of the pixel
-        if (!hit && !sectionViewPick)
+        if (!empty && !hit && !sectionViewPick)
         {
             int* windowSize = RenderWindow->GetSize();
             double windowDiagonal = std::sqrt(static_cast<double>(windowSize[0]) * windowSize[0] +

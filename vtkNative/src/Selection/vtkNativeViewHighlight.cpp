@@ -18,6 +18,8 @@
 #include <vtkPlaneCollection.h>
 #include <vtkPointData.h>
 #include <vtkIdTypeArray.h>
+#include <vtkIntArray.h>
+#include <vtkFieldData.h>
 #include <vtkPointSet.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
@@ -294,6 +296,18 @@ namespace vtkn
         Highlights.push_back({ joints, MouseHighlightHaloRenderer.GetPointer(), true });
     }
 
+    // A different query may have run since the pick. Validate the entire ordered label list before reuse.
+    static const int* PreviewIndices(vtkUnstructuredGrid* grid, const char* key, const vtkIdType* labels,
+                                     const int32_t* ids, int count)
+    {
+        auto indices = vtkIntArray::SafeDownCast(grid->GetFieldData()->GetArray(key));
+        if (!indices || indices->GetNumberOfValues() != count) return nullptr;
+        const int* local = indices->GetPointer(0);
+        for (int i = 0; i < count; ++i)
+            if (labels[local[i]] != ids[i]) return nullptr;
+        return local;
+    }
+
     // A partial element box previews only cells with every node inside. The two label lists are in
     // volume grid order. Compact points in first-use order just as GetSetNodesAndCells does.
     bool View::HighlightGridElements(const std::string& name, const int32_t* nodes, int nodeCount, const int32_t* cells,
@@ -305,12 +319,30 @@ namespace vtkn
         if (nodeCount == 0 || cellCount == 0) return true;
         auto labels = vtkIdTypeArray::SafeDownCast(source->GetPointData()->GetGlobalIds())->GetPointer(0);
         auto elements = vtkIdTypeArray::SafeDownCast(source->GetCellData()->GetGlobalIds())->GetPointer(0);
-        std::vector<int> local(source->GetNumberOfPoints(), -1);
+        // Grid indices arrive in increasing order. Allocate compact slots only for touched pages.
+        const vtkIdType pageSize = 64;
+        vtkIdType total = source->GetNumberOfPoints();
+        bool sparse = nodeCount < total / 8;
+        std::vector<int> pages(sparse ? (total + pageSize - 1) / pageSize : 0, -1);
+        std::vector<int> local(sparse ? 0 : total, -1);
+        auto slot = [&](vtkIdType index)
+        {
+            if (!sparse) return index;
+            int start = pages[index / pageSize];
+            return start < 0 ? vtkIdType(-1) : start + index % pageSize;
+        };
         int next = 0;
+        auto selectedNodes = PreviewIndices(source, "PreviewNodes", labels, nodes, nodeCount);
         for (vtkIdType i = 0; i < source->GetNumberOfPoints() && next < nodeCount; ++i)
         {
+            if (selectedNodes) i = selectedNodes[next];
             if (labels[i] != nodes[next]) continue;
-            local[i] = -2;
+            if (sparse && pages[i / pageSize] < 0)
+            {
+                pages[i / pageSize] = static_cast<int>(local.size());
+                local.resize(local.size() + pageSize, -1);
+            }
+            local[slot(i)] = -2;
             ++next;
         }
         if (next != nodeCount) return false;
@@ -321,8 +353,10 @@ namespace vtkn
         grid->SetPoints(points);
         bool volume = false;
         next = 0;
+        auto selectedCells = PreviewIndices(source, "PreviewCells", elements, cells, cellCount);
         for (vtkIdType i = 0; i < source->GetNumberOfCells() && next < cellCount; ++i)
         {
+            if (selectedCells) i = selectedCells[next];
             if (elements[i] != cells[next]) continue;
             ++next;
             vtkIdType count;
@@ -331,11 +365,16 @@ namespace vtkn
             vtkIdType compact[27];
             if (count > 27) return false;
             vtkIdType j = 0;
-            while (j < count && local[indices[j]] != -1) ++j;
+            while (j < count)
+            {
+                vtkIdType position = slot(indices[j]);
+                if (position < 0 || local[position] == -1) break;
+                ++j;
+            }
             if (j != count) continue;
             for (j = 0; j < count; ++j)
             {
-                int& index = local[indices[j]];
+                int& index = local[slot(indices[j])];
                 if (index == -2) index = static_cast<int>(points->InsertNextPoint(source->GetPoint(indices[j])));
                 compact[j] = index;
             }
@@ -371,8 +410,10 @@ namespace vtkn
         vtkSmartPointer<vtkPoints> points = reuse ? HoverPoint : vtkSmartPointer<vtkPoints>::New();
         points->SetNumberOfPoints(count);
         vtkIdType next = 0;
+        auto selectedNodes = PreviewIndices(source, "PreviewNodes", labels, ids, count);
         for (vtkIdType i = 0; i < source->GetNumberOfPoints() && next < count; ++i)
         {
+            if (selectedNodes) i = selectedNodes[next];
             if (labels[i] == ids[next]) points->SetPoint(next++, source->GetPoint(i));
         }
         if (next != count) return false;

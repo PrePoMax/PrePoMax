@@ -223,6 +223,7 @@ namespace vtkn
         double GetSelectionPrecisionInModel(int selectionDistance);
         void GetPartBounds(const std::string& name, double bounds[6]);
         void SmoothPartToStl(const std::string& name, const std::string& fileName);
+        void UpdateVolumePoints(const std::string& name, const double* xyz, int count);
         void SetVolumeGrid(const std::string& name, const vtkn_mesh* grid);
         void GetIdsInsideFrustum(const std::string& name, const double* planes, int planeCount,
                                  std::vector<int>& pointIds, std::vector<int>& cellIds, bool nodesOnly);

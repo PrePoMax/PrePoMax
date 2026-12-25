@@ -129,6 +129,7 @@ namespace PrePoMax
         [NonSerialized] protected GeometrySelectModeEnum _geometrySelectMode;
         [NonSerialized] protected double _selectAngle;
         [NonSerialized] protected Selection _selection;
+        [NonSerialized] private WeakReference<double[][]> _lastSelectionCoordinates;
         [NonSerialized] private Dictionary<BasePart, SurfaceAngleMap> _surfaceAngleMaps;
         [NonSerialized] protected SelectionCache _selectionCache;
         // Annotations
@@ -27223,6 +27224,8 @@ namespace PrePoMax
                 if (_selection.CurrentView == -1) SetSelectionView(ViewGeometryModelResults.Model);
                 // Explicit IDs in this view need neither a view change nor a copy of the history.
                 if (CurrentView == GetSelectionView(_selection) && DisplayedMesh != null &&
+                    DisplayedMesh.TryGetOrderedSelectionIds(_selection, out int[] ordered)) return ordered;
+                if (CurrentView == GetSelectionView(_selection) && DisplayedMesh != null &&
                     DisplayedMesh.TryGetExplicitSelectionIds(_selection, selectedIds))
                 {
                     int[] explicitIds = selectedIds.ToArray();
@@ -27984,7 +27987,8 @@ namespace PrePoMax
             int[] elementIds;
             FeMesh mesh = DisplayedMesh;
             //
-            _form.GetPointAndCellIdsInsideFrustum(planeParameters, selectionPartNames, out nodeIds, out elementIds);
+            _form.GetPointAndCellIdsInsideFrustum(planeParameters, selectionPartNames, out nodeIds, out elementIds,
+                                                  selectBy == vtkSelectBy.Node);
             //
             if (selectBy == vtkSelectBy.Node)
             {
@@ -27994,9 +27998,7 @@ namespace PrePoMax
             {
                 if (nodeIds.Length > 0 && elementIds.Length > 0)
                 {
-                    // Extract inside cells
-                    vtkMaxActorData data = GetCellActorData(elementIds, nodeIds);
-                    return data.Geometry.Nodes.Ids;
+                    return mesh.GetDrawnElementNodeIds(GetInsideElementIds(mesh, elementIds, nodeIds));
                 }
             }
             else if (selectBy == vtkSelectBy.Part)
@@ -28027,9 +28029,7 @@ namespace PrePoMax
             }
             else if (selectBy == vtkSelectBy.Element)
             {
-                // Extract inside cells
-                vtkMaxActorData data = GetCellActorData(elementIds, nodeIds);
-                return data.Geometry.Cells.Ids;
+                return GetInsideElementIds(mesh, elementIds, nodeIds);
             }
             else if (selectBy == vtkSelectBy.Part)
             {
@@ -28524,41 +28524,24 @@ namespace PrePoMax
         {
             return GetCellActorData(elementIds, nodeIds, true);
         }
+        private static int[] GetInsideElementIds(FeMesh mesh, int[] elementIds, int[] nodeIds)
+        {
+            HashSet<int> selected = new HashSet<int>(nodeIds);
+            List<int> inside = new List<int>(elementIds.Length);
+            foreach (int id in elementIds)
+            {
+                int[] nodes = mesh.Elements[id].NodeIds;
+                int j = 0;
+                while (j < nodes.Length && selected.Contains(nodes[j])) j++;
+                if (j == nodes.Length) inside.Add(id);
+            }
+            return inside.ToArray();
+        }
         private vtkMaxActorData GetCellActorData(int[] elementIds, int[] nodeIds, bool includeValues)
         {
-            FeGroup elementSet;
-
             FeMesh mesh = DisplayedMesh;
-
-            if (nodeIds != null) // keep only elements which are completely inside
-            {
-                HashSet<int> nodeIdsLookUp = new HashSet<int>(nodeIds);
-
-                List<int> insideElements = new List<int>();
-                int[] elementNodeIds;
-                bool inside;
-                for (int i = 0; i < elementIds.Length; i++)
-                {
-                    inside = true;
-                    elementNodeIds = mesh.Elements[elementIds[i]].NodeIds;
-                    for (int j = 0; j < elementNodeIds.Length; j++)
-                    {
-                        if (!nodeIdsLookUp.Contains(elementNodeIds[j]))
-                        {
-                            inside = false;
-                            break;
-                        }
-                    }
-
-                    if (inside) insideElements.Add(elementIds[i]);
-                }
-                elementSet = new FeGroup("tmp", insideElements.ToArray());
-            }
-            else                // keep all elements
-            {
-                elementSet = new FeGroup("tmp", elementIds);
-            }
-
+            if (nodeIds != null) elementIds = GetInsideElementIds(mesh, elementIds, nodeIds);
+            FeGroup elementSet = new FeGroup("tmp", elementIds);
             if (includeValues || _currentView != ViewGeometryModelResults.Results) return GetCellActorData(elementSet);
             vtkMaxActorData data = new vtkMaxActorData();
             mesh.GetSetNodesAndCells(elementSet, out data.Geometry.Nodes.Ids, out data.Geometry.Nodes.Coor,
@@ -37272,7 +37255,17 @@ namespace PrePoMax
             FeMesh mesh = DisplayedMesh;
             vtkMaxActorData data = new vtkMaxActorData();
             double[][] coordinates = new double[ids.Length][];
-            for (int i = 0; i < ids.Length; i++) coordinates[i] = mesh.GetDisplayNode(ids[i]).Coor;
+            // Appending IDs usually leaves the preceding points unchanged. Compare the displayed coordinates
+            // on every draw so edits, deformation and reordered selections can never reuse stale positions.
+            double[][] previous = null;
+            if (ids.Length >= 256 && _lastSelectionCoordinates != null) _lastSelectionCoordinates.TryGetTarget(out previous);
+            for (int i = 0; i < ids.Length; i++)
+            {
+                FeNode node = mesh.GetDisplayNode(ids[i]);
+                double[] p = previous != null && i < previous.Length ? previous[i] : null;
+                coordinates[i] = p != null && p[0] == node.X && p[1] == node.Y && p[2] == node.Z ? p : node.Coor;
+            }
+            if (ids.Length >= 256) _lastSelectionCoordinates = new WeakReference<double[][]>(coordinates);
             data.Geometry.Nodes.Coor = coordinates;
             data.NodeSize = _settings.Pre.HighlightNodeSymbolSize;
             data.Layer = vtkRendererLayer.Selection;
@@ -38992,20 +38985,17 @@ namespace PrePoMax
             if (!mesh.Parts.TryGetValue(partName, out part)) return null;
             //
             PartExchangeData data;
-            if (_currentView == ViewGeometryModelResults.Results && _allResults.CurrentResult != null)
+            if (_currentView == ViewGeometryModelResults.Results && _allResults.CurrentResult != null &&
+                frameNumber >= 0 && _animationLocatorFieldData != null && frameNumber < _animationLocatorFieldData.Length)
             {
-                if (frameNumber >= 0 && _animationLocatorFieldData != null &&
-                    frameNumber < _animationLocatorFieldData.Length)
-                {
-                    // An animation frame - the nodes are computed without deforming the mesh
-                    data = GetAnimationVolumeTopology(mesh, part, partName, out int[] nodeIds);
-                    data.Nodes = GetAnimationFrameNodes(part, nodeIds, frameNumber);
-                    data.Nodes.Ids = nodeIds;
-                }
-                else data = _allResults.CurrentResult.GetSetNodesCellsAndValues(part, _currentFieldData);
+                // Animation frame coordinates are computed without deforming the mesh.
+                data = GetAnimationVolumeTopology(mesh, part, partName, out int[] nodeIds);
+                data.Nodes = GetAnimationFrameNodes(part, nodeIds, frameNumber);
+                data.Nodes.Ids = nodeIds;
             }
             else
             {
+                // Volume selection and annotation anchors only consume coordinates, topology and labels.
                 data = new PartExchangeData();
                 mesh.GetSetNodesAndCells(part, out data.Nodes.Ids, out data.Nodes.Coor, out data.Cells.Ids,
                                          out data.Cells.CellNodeIds, out data.Cells.Types);

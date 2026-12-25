@@ -32,7 +32,8 @@ namespace vtkControl
         private long _gridAccess;
         private long _gridBytes;
         private Dictionary<string, (VtkNativeView View, vtkMaxActor Actor, double Frame, PartExchangeData Labels,
-                                    long Revision, long Bytes, long LastUse)> _nativeVolumeGrids;
+                                    long Revision, long Bytes, long LastUse,
+                                    WeakReference<CellsExchangeData> Topology)> _nativeVolumeGrids;
 
 
         // Methods
@@ -93,10 +94,14 @@ namespace vtkControl
         }
         // The ids inside a frustum from the bounds and the frustum extraction of the native view
         private void NativeGetPointAndCellIdsInsideFrustum(double[][] planeParameters, out int[] pointIds,
-                                                           out int[] cellIds)
+                                                           out int[] cellIds, bool nodesOnly)
         {
-            HashSet<int> globalPointIds = new HashSet<int>();
-            HashSet<int> globalCellIds = new HashSet<int>();
+            double[] bounds = new double[6];
+            BoundingBox box = new BoundingBox();
+            int[] firstPoints = null;
+            int[] firstCells = null;
+            HashSet<int> mergedPoints = null;
+            HashSet<int> mergedCells = null;
             foreach (var entry in _actors)
             {
                 vtkMaxActor actor = entry.Value;
@@ -104,36 +109,32 @@ namespace vtkControl
                 if (_selectableActorsFilter != null) visible = _selectableActorsFilter.Contains(actor.Name);
                 if (!visible || !actor.VolumeGridAvailable || !_nativeMirrorNames.Contains(entry.Key)) continue;
                 //
-                BoundingBox bb = new BoundingBox(_nativeMirror.GetPartBounds(entry.Key));
-                FrustumBoxResultEnum boxResult = bb.TestBoundsAgainstFrustum(planeParameters);
+                _nativeMirror.GetPartBounds(entry.Key, bounds);
+                box.SetBounds(bounds);
+                FrustumBoxResultEnum boxResult = box.TestBoundsAgainstFrustum(planeParameters);
                 if (boxResult == FrustumBoxResultEnum.Outside) continue;
-                if (boxResult == FrustumBoxResultEnum.Inside && TryAddWholePart(actor, globalPointIds, globalCellIds))
+                if (boxResult == FrustumBoxResultEnum.Inside && actor.PartNodeIds != null && actor.PartElementIds != null)
+                {
+                    MergeGridIds(actor.PartNodeIds, ref firstPoints, ref mergedPoints);
+                    if (!nodesOnly) MergeGridIds(actor.PartElementIds, ref firstCells, ref mergedCells);
                     continue;
+                }
                 PartExchangeData grid = SendNativeVolumeGrid(entry.Key, actor);
                 if (grid == null) continue;
                 if (boxResult == FrustumBoxResultEnum.Inside)
                 {
-                    globalPointIds.UnionWith(grid.Nodes.Ids);
-                    globalCellIds.UnionWith(grid.Cells.Ids);
+                    MergeGridIds(grid.Nodes.Ids, ref firstPoints, ref mergedPoints);
+                    if (!nodesOnly) MergeGridIds(grid.Cells.Ids, ref firstCells, ref mergedCells);
                     continue;
                 }
                 int[] insidePointIds;
                 int[] insideCellIds;
-                GetGridSelection(entry.Key, grid, planeParameters, false, out insidePointIds, out insideCellIds);
-                // A single FE grid already has unique node and element labels. Keep cache ownership private.
-                if (_actors.Count == 1)
-                {
-                    pointIds = (int[])insidePointIds.Clone();
-                    cellIds = (int[])insideCellIds.Clone();
-                    return;
-                }
-                globalPointIds.UnionWith(insidePointIds);
-                globalCellIds.UnionWith(insideCellIds);
+                GetGridSelection(entry.Key, grid, planeParameters, nodesOnly, out insidePointIds, out insideCellIds);
+                MergeGridIds(insidePointIds, ref firstPoints, ref mergedPoints);
+                if (!nodesOnly) MergeGridIds(insideCellIds, ref firstCells, ref mergedCells);
             }
-            pointIds = new int[globalPointIds.Count];
-            globalPointIds.CopyTo(pointIds);
-            cellIds = new int[globalCellIds.Count];
-            globalCellIds.CopyTo(cellIds);
+            pointIds = CopyGridIds(firstPoints, mergedPoints);
+            cellIds = CopyGridIds(firstCells, mergedCells);
         }
         // Preview and release use the same six planes. Each upload gets a new revision,
         // so an actor, frame or view replacement cannot hit this cache.
@@ -189,7 +190,7 @@ namespace vtkControl
             if (_nativeVolumeGrids == null)
             {
                 _nativeVolumeGrids = new Dictionary<string, (VtkNativeView, vtkMaxActor, double, PartExchangeData,
-                                                               long, long, long)>();
+                                                               long, long, long, WeakReference<CellsExchangeData>)>();
                 _gridBytes = 0;
             }
             if (_nativeVolumeGrids.TryGetValue(name, out var sent) && sent.View == _nativeMirror && sent.Actor == actor &&
@@ -203,9 +204,22 @@ namespace vtkControl
             PartExchangeData data = actor.VolumeGridProvider(sourceName);
             if (data == null || data.Nodes == null || data.Nodes.Ids == null || data.Cells == null ||
                 data.Cells.CellNodeIds == null || data.Cells.Ids == null) return null;
-            VtkNativeMeshData grid = VtkNativeMeshData.FromPartExchangeData(data);
+            // Animation topology is immutable and shared across frames. Do not retain it after the controller releases it.
+            if (framePosition >= 0 && sent.Actor == actor && sent.View == _nativeMirror && sent.Topology != null &&
+                sent.Topology.TryGetTarget(out CellsExchangeData topology) && ReferenceEquals(topology, data.Cells) &&
+                ReferenceEquals(sent.Labels.Nodes.Ids, data.Nodes.Ids) && ReferenceEquals(sent.Labels.Cells.Ids, data.Cells.Ids))
+            {
+                _nativeMirror.UpdateVolumePoints(name, data);
+                sent.Frame = framePosition;
+                sent.Revision = ++_gridRevision;
+                sent.LastUse = ++_gridAccess;
+                _nativeVolumeGrids[name] = sent;
+                return sent.Labels;
+            }
+            int length = VtkNativeMeshData.PackedLength(data.Cells.CellNodeIds);
+            long bytes = VtkNativeMeshData.VolumeGridBytes(data.Nodes.Ids.Length, data.Cells.Ids.Length, length);
             // Keep at least the requested grid, even when it alone exceeds the budget.
-            while (_gridBytes - sent.Bytes + grid.VolumeGridBytes > VolumeGridBudget)
+            while (_gridBytes - sent.Bytes + bytes > VolumeGridBudget)
             {
                 string oldest = null;
                 long lastUse = long.MaxValue;
@@ -219,14 +233,15 @@ namespace vtkControl
                 _nativeMirror.SetVolumeGrid(oldest, null);
                 ForgetVolumeGrid(oldest);
             }
-            _nativeMirror.SetVolumeGrid(name, grid);
+            VtkNativeMeshData.UploadVolumeGrid(_nativeMirror, name, data, length);
             // VTK owns the copied coordinates and connectivity. Frustum selection only needs the ID arrays.
             PartExchangeData labels = new PartExchangeData();
             labels.Nodes.Ids = data.Nodes.Ids;
             labels.Cells.Ids = data.Cells.Ids;
-            _gridBytes += grid.VolumeGridBytes - sent.Bytes;
+            _gridBytes += bytes - sent.Bytes;
             _nativeVolumeGrids[name] = (_nativeMirror, actor, framePosition, labels, ++_gridRevision,
-                                        grid.VolumeGridBytes, ++_gridAccess);
+                                        bytes, ++_gridAccess,
+                                        framePosition >= 0 ? new WeakReference<CellsExchangeData>(data.Cells) : null);
             return labels;
         }
         private void ForgetVolumeGrid(string name)

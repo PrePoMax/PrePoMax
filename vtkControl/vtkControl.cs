@@ -908,13 +908,28 @@ namespace vtkControl
                 return d;
             }
         }
-        private static bool TryAddWholePart(vtkMaxActor actor, HashSet<int> globalPointIds, HashSet<int> globalCellIds)
+        // A single grid already contains unique IDs. Merge only when another grid contributes labels.
+        private static void MergeGridIds(int[] values, ref int[] first, ref HashSet<int> merged)
         {
-            // A part completely inside the frustum contributes all its nodes and elements without a grid
-            if (actor.PartNodeIds == null || actor.PartElementIds == null) return false;
-            globalPointIds.UnionWith(actor.PartNodeIds);
-            globalCellIds.UnionWith(actor.PartElementIds);
-            return true;
+            if (values.Length == 0) return;
+            if (first == null)
+            {
+                first = values;
+                return;
+            }
+            if (merged == null)
+            {
+                merged = new HashSet<int>(first.Length + values.Length);
+                merged.UnionWith(first);
+            }
+            merged.UnionWith(values);
+        }
+        private static int[] CopyGridIds(int[] first, HashSet<int> merged)
+        {
+            if (merged == null) return first == null ? Array.Empty<int>() : (int[])first.Clone();
+            int[] ids = new int[merged.Count];
+            merged.CopyTo(ids);
+            return ids;
         }
         /// <summary>
         /// The distance from the point to the closest cell of each named actor and the normal of that cell, whether
@@ -946,7 +961,12 @@ namespace vtkControl
         // Item selection - Frustum                                                                                                 
         public void GetPointAndCellIdsInsideFrustum(double[][] planeParameters, out int[] pointIds, out int[] cellIds)
         {
-            NativeGetPointAndCellIdsInsideFrustum(planeParameters, out pointIds, out cellIds);
+            GetPointAndCellIdsInsideFrustum(planeParameters, out pointIds, out cellIds, false);
+        }
+        public void GetPointAndCellIdsInsideFrustum(double[][] planeParameters, out int[] pointIds, out int[] cellIds,
+                                                    bool nodesOnly)
+        {
+            NativeGetPointAndCellIdsInsideFrustum(planeParameters, out pointIds, out cellIds, nodesOnly);
         }
         #endregion #################################################################################################################
 
