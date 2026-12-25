@@ -3,6 +3,6 @@
   <path d="M6.5 5.5 8.5 3.5 8.5 8.5 6.5 10.5ZM12.5 10.5 14.5 8.5 14.5 13.5 12.5 15.5Z" fill="#787878"/>
   <path d="M.5 5.5 6.5 5.5 6.5 10.5 12.5 10.5 12.5 15.5 .5 15.5Z" fill="#9a9a9a"/>
   <path d="M.5 5.5 2.5 3.5 8.5 3.5 8.5 8.5 14.5 8.5 14.5 13.5 12.5 15.5 .5 15.5ZM.5 5.5H6.5V10.5H12.5V15.5M6.5 5.5l2-2M6.5 10.5l2-2M12.5 10.5l2-2M6.5 10.5V15.5M.5 10.5H6.5" fill="none" stroke="#4c4c4c" stroke-linejoin="round"/>
-  <path d="M12 1V5.5" fill="none" stroke="#e41a1a" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M9 5H15L12 8.5Z" fill="#e41a1a"/>
+  <path d="M12 1V5.5" fill="none" stroke="#1e78e6" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M9 5H15L12 8.5Z" fill="#1e78e6"/>
 </svg>

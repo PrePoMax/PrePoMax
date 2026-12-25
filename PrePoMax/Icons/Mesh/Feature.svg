@@ -2,5 +2,5 @@
   <rect x="2.5" y="2.5" width="4" height="4" fill="#9a9a9a" stroke="#000" stroke-linejoin="round"/>
   <rect x="8.5" y="2.5" width="4" height="4" fill="#9a9a9a" stroke="#000" stroke-linejoin="round"/>
   <rect x="2.5" y="8.5" width="4" height="4" fill="#9a9a9a" stroke="#000" stroke-linejoin="round"/>
-  <rect x="8.5" y="8.5" width="6" height="6" fill="#e41a1a" stroke="#000" stroke-linejoin="round"/>
+  <rect x="8.5" y="8.5" width="6" height="6" fill="#1e78e6" stroke="#000" stroke-linejoin="round"/>
 </svg>
