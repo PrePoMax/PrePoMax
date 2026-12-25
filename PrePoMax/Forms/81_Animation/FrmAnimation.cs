@@ -84,6 +84,9 @@ namespace PrePoMax.Forms
             _uniformTimeAvailable = true;
             //
             btnMoreLess_Click(null, null);
+            //
+            groupBox1.Layout += groupBox1_Layout;
+            groupBox1.PerformLayout();
         }
 
 
@@ -92,6 +95,19 @@ namespace PrePoMax.Forms
         {
             if (_form == null || _controller == null)
                 throw new Exception("The controler or the form of the FrmAnimation form are not set.");
+        }
+        private void groupBox1_Layout(object sender, LayoutEventArgs e)
+        {
+            AlignLabelToControl(lNumberOfFrames, numNumberOfFrames, rbScaleFactor);
+            AlignLabelToControl(lIncrementStep, numIncrementStep, rbTimeIncrements);
+            AlignLabelToControl(lNumberOfAngles, numNumberOfAngles, rbHarmonic);
+            AlignLabelToControl(lNumberOfTimeFrames, numNumberOfTimeFrames, cbUniformTime);
+        }
+        private void AlignLabelToControl(Label label, Control control, Control leftControl)
+        {
+            int left = Math.Max(leftControl.Right - LogicalToDeviceUnits(2),
+                                control.Left - LogicalToDeviceUnits(5) - label.Width);
+            label.Left = Math.Min(left, control.Left - label.Width);
         }
         private void btnPlayBackward_Click(object sender, EventArgs e)
         {
