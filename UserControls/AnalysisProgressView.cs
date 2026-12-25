@@ -79,8 +79,6 @@ namespace UserControls
             UpdateTimeUnitLabels();
             pane.Y2Axis.Title.Text = "Iterations";
             pane.Y2Axis.IsVisible = true;
-            pane.Y2Axis.Title.FontSpec.Size = 12;
-            pane.Y2Axis.Scale.FontSpec.Size = 12;
             pane.XAxis.Scale.Min = 0;
             pane.XAxis.Scale.MinAuto = false;
             pane.YAxis.Scale.Min = 0;
@@ -103,8 +101,6 @@ namespace UserControls
             pane.YAxis.Scale.MinAuto = true;
             pane.Y2Axis.Title.Text = "Contact elements";
             pane.Y2Axis.IsVisible = false;
-            pane.Y2Axis.Title.FontSpec.Size = 12;
-            pane.Y2Axis.Scale.FontSpec.Size = 12;
             pane.Y2Axis.Scale.Min = 0;
             pane.Y2Axis.Scale.MinAuto = false;
             pane.XAxis.Scale.Min = 1;
@@ -122,8 +118,6 @@ namespace UserControls
             UpdateEnergyUnitLabels();
             pane.Y2Axis.Title.Text = "Energy balance [%]";
             pane.Y2Axis.IsVisible = false;
-            pane.Y2Axis.Title.FontSpec.Size = 12;
-            pane.Y2Axis.Scale.FontSpec.Size = 12;
             pane.XAxis.Scale.Min = 0;
             pane.XAxis.Scale.MinAuto = false;
             _energyGraph.PointValueEvent += EnergyGraph_PointValueEvent;
@@ -139,11 +133,7 @@ namespace UserControls
             pane.Title.IsVisible = false;
             pane.Legend.Position = LegendPos.TopCenter;
             pane.Legend.IsVisible = true;
-            pane.Legend.FontSpec.Size = 12;
-            pane.XAxis.Title.FontSpec.Size = 12;
-            pane.XAxis.Scale.FontSpec.Size = 12;
-            pane.YAxis.Title.FontSpec.Size = 12;
-            pane.YAxis.Scale.FontSpec.Size = 12;
+            UpdateFontSizes(pane);
             pane.YAxis.MinorTic.IsAllTics = false;
             pane.YAxis.MinorGrid.IsVisible = false;
             pane.Y2Axis.MinorTic.IsAllTics = false;
@@ -152,6 +142,36 @@ namespace UserControls
             pane.XAxis.MajorGrid.Color = Color.Gainsboro;
             pane.YAxis.MajorGrid.IsVisible = true;
             pane.YAxis.MajorGrid.Color = Color.Gainsboro;
+        }
+
+        private void UpdateFontSizes(GraphPane pane)
+        {
+            float fontSize = ScaleToDpi(12);
+            pane.Legend.FontSpec.Size = fontSize;
+            pane.XAxis.Title.FontSpec.Size = fontSize;
+            pane.XAxis.Scale.FontSpec.Size = fontSize;
+            pane.YAxis.Title.FontSpec.Size = fontSize;
+            pane.YAxis.Scale.FontSpec.Size = fontSize;
+            pane.Y2Axis.Title.FontSpec.Size = fontSize;
+            pane.Y2Axis.Scale.FontSpec.Size = fontSize;
+        }
+
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            //
+            foreach (ZedGraphControl graph in new ZedGraphControl[] { _statusGraph, _convergenceGraph, _energyGraph })
+            {
+                UpdateFontSizes(graph.GraphPane);
+                foreach (CurveItem curve in graph.GraphPane.CurveList) ConfigureCurve((LineItem)curve);
+                graph.AxisChange();
+                graph.Invalidate();
+            }
+        }
+
+        private float ScaleToDpi(float size)
+        {
+            return size * DeviceDpi / 96F;
         }
 
         public void ClearData()
@@ -426,9 +446,9 @@ namespace UserControls
         private void ConfigureCurve(LineItem curve)
         {
             curve.Line.IsAntiAlias = true;
-            curve.Line.Width = 1.5F;
+            curve.Line.Width = ScaleToDpi(1.5F);
             curve.Symbol.Fill = new Fill(curve.Color);
-            curve.Symbol.Size = 4;
+            curve.Symbol.Size = ScaleToDpi(4);
         }
 
         private double GetMaximumWithHeadroom(double[] values)
