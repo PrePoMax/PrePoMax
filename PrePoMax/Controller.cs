@@ -34701,7 +34701,7 @@ namespace PrePoMax
                             if (part.PartType == PartType.Shell) data.BackfaceCulling = false;
                             else data.BackfaceCulling = !shell;
                             data.CanHaveElementEdges = canHaveEdges;
-                            data.DrawOnGeometry = shell;
+                            data.DrawOnGeometry = shell && !keepOwnColor;
                             if (keepOwnColor)
                             {
                                 data.KeepOwnColor = true;
