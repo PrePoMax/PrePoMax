@@ -77,11 +77,6 @@ namespace PrePoMax.Forms
                                lNumberOfTimeFrames.Width - numNumberOfTimeFrames.Left;
             if (missingWidth > 0) Width += missingWidth;
             //
-            groupBox4.Text = "Animation pipeline";
-            cbGraphicsRam.Text = "Use persistent VTK frame buffers";
-            cbGraphicsRam.Checked = true;
-            cbGraphicsRam.Enabled = false;
-            //
             _updateAnimation = false;
             _expandedSize = Size;            
             _setSaveAsFolder = true;
@@ -284,14 +279,6 @@ namespace PrePoMax.Forms
             if (rbLimitsCurrentFrame.Checked) _colorSpectrumLimitsType = ColorSpectrumLimitsType.CurrentFrame;
             else _colorSpectrumLimitsType = ColorSpectrumLimitsType.AllFrames;
             UpdateAnimation();
-        }
-        // Acceleration
-        private void cbGraphicsRam_CheckedChanged(object sender, EventArgs e)
-        {
-            if (_form == null) return;
-            _form.SetAnimationAcceleration(cbGraphicsRam.Checked);
-            Stop();
-            _updateAnimation = true;
         }
         // Movie options
         private void cbEncoderOptions_CheckedChanged(object sender, EventArgs e)
@@ -530,8 +517,6 @@ namespace PrePoMax.Forms
             AnimationTypeChanged(false);
             rbAnimationStyle_CheckedChanged(null, null);
             numFramesPerSecond_ValueChanged(null, null);
-
-            cbGraphicsRam_CheckedChanged(null, null);
 
             rbLimitChanged_CheckedChanged(null, null);  // this calls UpdateFrame
 

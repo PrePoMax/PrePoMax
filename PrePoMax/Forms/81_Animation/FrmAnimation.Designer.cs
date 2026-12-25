@@ -81,8 +81,6 @@ namespace PrePoMax.Forms
             this.btnClose = new System.Windows.Forms.Button();
             this.cbSaveAsImages = new System.Windows.Forms.CheckBox();
             this.cbEncoderOptions = new System.Windows.Forms.CheckBox();
-            this.groupBox4 = new System.Windows.Forms.GroupBox();
-            this.cbGraphicsRam = new System.Windows.Forms.CheckBox();
             this.groupBox1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numNumberOfTimeFrames)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.numNumberOfAngles)).BeginInit();
@@ -98,7 +96,6 @@ namespace PrePoMax.Forms
             ((System.ComponentModel.ISupportInitialize)(this.numFirstFrame)).BeginInit();
             this.groupBox5.SuspendLayout();
             this.groupBox6.SuspendLayout();
-            this.groupBox4.SuspendLayout();
             this.SuspendLayout();
             // 
             // groupBox1
@@ -663,7 +660,7 @@ namespace PrePoMax.Forms
             this.groupBox6.Controls.Add(this.btnClose);
             this.groupBox6.Controls.Add(this.cbSaveAsImages);
             this.groupBox6.Controls.Add(this.cbEncoderOptions);
-            this.groupBox6.Location = new System.Drawing.Point(11, 458);
+            this.groupBox6.Location = new System.Drawing.Point(11, 404);
             this.groupBox6.Name = "groupBox6";
             this.groupBox6.Size = new System.Drawing.Size(281, 73);
             this.groupBox6.TabIndex = 21;
@@ -704,34 +701,12 @@ namespace PrePoMax.Forms
             this.cbEncoderOptions.UseVisualStyleBackColor = true;
             this.cbEncoderOptions.CheckedChanged += new System.EventHandler(this.cbEncoderOptions_CheckedChanged);
             // 
-            // groupBox4
-            // 
-            this.groupBox4.Controls.Add(this.cbGraphicsRam);
-            this.groupBox4.Location = new System.Drawing.Point(11, 404);
-            this.groupBox4.Name = "groupBox4";
-            this.groupBox4.Size = new System.Drawing.Size(281, 48);
-            this.groupBox4.TabIndex = 22;
-            this.groupBox4.TabStop = false;
-            this.groupBox4.Text = "Acceleration";
-            // 
-            // cbGraphicsRam
-            // 
-            this.cbGraphicsRam.AutoSize = true;
-            this.cbGraphicsRam.Location = new System.Drawing.Point(6, 22);
-            this.cbGraphicsRam.Name = "cbGraphicsRam";
-            this.cbGraphicsRam.Size = new System.Drawing.Size(258, 19);
-            this.cbGraphicsRam.TabIndex = 0;
-            this.cbGraphicsRam.Text = "Use graphics card RAM (for smaller meshes)";
-            this.cbGraphicsRam.UseVisualStyleBackColor = true;
-            this.cbGraphicsRam.CheckedChanged += new System.EventHandler(this.cbGraphicsRam_CheckedChanged);
-            // 
             // FrmAnimation
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.CancelButton = this.btnClose;
-            this.ClientSize = new System.Drawing.Size(304, 536);
-            this.Controls.Add(this.groupBox4);
+            this.ClientSize = new System.Drawing.Size(304, 482);
             this.Controls.Add(this.groupBox6);
             this.Controls.Add(this.groupBox5);
             this.Controls.Add(this.gbColorSpectrumLimits);
@@ -768,8 +743,6 @@ namespace PrePoMax.Forms
             this.groupBox5.PerformLayout();
             this.groupBox6.ResumeLayout(false);
             this.groupBox6.PerformLayout();
-            this.groupBox4.ResumeLayout(false);
-            this.groupBox4.PerformLayout();
             this.ResumeLayout(false);
 
         }
@@ -811,8 +784,6 @@ namespace PrePoMax.Forms
         private System.Windows.Forms.NumericUpDown numIncrementStep;
         private System.Windows.Forms.Label lIncrementStep;
         private System.Windows.Forms.CheckBox cbSaveAsImages;
-        private System.Windows.Forms.GroupBox groupBox4;
-        private System.Windows.Forms.CheckBox cbGraphicsRam;
         private System.Windows.Forms.Button btnClose;
         private System.Windows.Forms.Label lNumberOfAngles;
         private System.Windows.Forms.NumericUpDown numNumberOfAngles;
