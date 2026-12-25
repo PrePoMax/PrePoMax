@@ -25,14 +25,16 @@ namespace vtkControl
         private const double _maxReportTravelMm = 8;
         // Fingers never hold a perfectly constant distance, so the zoom follows the spread with a small play
         private const double _spreadPlayMm = 0.15;
-        // The gesture is a drag when both fingers move together and a pinch otherwise, also when one of them rests.
-        // It is judged by the travel of the fingers, and a gesture once judged needs a clearer travel to change
-        private const double _firstDecisionTravelMm = 1;
-        private const double _nextDecisionTravelMm = 3;
-        private const double _dragTravelRatio = 0.35;
-        private const double _pinchToDragTravelRatio = 0.6;
-        private const double _dragToPinchTravelRatio = 0.2;
-        private const double _pinchToDragCosine = 0.7;
+        // Only the motion the fingers share drags, so a finger moving beside a resting one just zooms. The motion is
+        // judged over the last travel of the fingers and the limits are ramps, so that nothing switches on or off
+        private const double _motionMemoryMm = 1.5;
+        private const double _minMotionMm = 0.2;
+        private const double _maxMotionMm = 0.4;
+        private const double _minSharedRatio = 0.15;
+        private const double _maxSharedRatio = 0.5;
+        // The distance of dragging fingers drifts, so a spread that is small beside the drag does not zoom
+        private const double _minSpreadRatio = 0.1;
+        private const double _maxSpreadRatio = 0.3;
         //
         private bool _active;
         private int _reportsSinceStart;
@@ -42,9 +44,12 @@ namespace vtkControl
         private double _centroidY;
         private double _spread;
         private double _zoomReferenceSpread;
-        private GestureKind _kind;
-        private TouchContact _firstAnchor;
-        private TouchContact _secondAnchor;
+        private double _firstMotionX;
+        private double _firstMotionY;
+        private double _secondMotionX;
+        private double _secondMotionY;
+        private TouchContact _firstContact;
+        private TouchContact _secondContact;
 
 
         // Properties
@@ -91,9 +96,7 @@ namespace vtkControl
                 _centroidY = centroidY;
                 _spread = spread;
                 _zoomReferenceSpread = spread;
-                _kind = GestureKind.Undecided;
-                _firstAnchor = first;
-                _secondAnchor = second;
+                ResetMotion(first, second);
                 _active = true;
                 _reportsSinceStart = 0;
                 if (!wasActive && GestureStarted != null) GestureStarted();
@@ -110,8 +113,7 @@ namespace vtkControl
                 _centroidY = centroidY;
                 _spread = spread;
                 _zoomReferenceSpread = spread;
-                _firstAnchor = first;
-                _secondAnchor = second;
+                ResetMotion(first, second);
                 return;
             }
             //
@@ -121,56 +123,79 @@ namespace vtkControl
             _centroidX += _smoothing * (centroidX - _centroidX);
             _centroidY += _smoothing * (centroidY - _centroidY);
             _spread += _smoothing * (spread - _spread);
-            UpdateKind(first, second);
+            UpdateMotion(first, second);
             //
-            double dragX = 0;
-            double dragY = 0;
+            double dragWeight;
+            double zoomWeight;
+            GetWeights(out dragWeight, out zoomWeight);
+            //
             double spreadRatio = 1;
-            if (_kind == GestureKind.Drag)
+            double spreadChange = _spread - _zoomReferenceSpread;
+            if (Math.Abs(spreadChange) > _spreadPlayMm)
             {
-                dragX = _centroidX - previousX;
-                dragY = _centroidY - previousY;
-            }
-            else if (_kind == GestureKind.Pinch)
-            {
-                double spreadChange = _spread - _zoomReferenceSpread;
-                if (Math.Abs(spreadChange) > _spreadPlayMm)
-                {
-                    double referenceSpread = _spread - Math.Sign(spreadChange) * _spreadPlayMm;
-                    spreadRatio = referenceSpread / _zoomReferenceSpread;
-                    _zoomReferenceSpread = referenceSpread;
-                }
+                double referenceSpread = _spread - Math.Sign(spreadChange) * _spreadPlayMm;
+                if (zoomWeight > 0) spreadRatio = Math.Pow(referenceSpread / _zoomReferenceSpread, zoomWeight);
+                _zoomReferenceSpread = referenceSpread;
             }
             //
-            if (GestureUpdated != null) GestureUpdated(dragX, dragY, spreadRatio);
+            if (GestureUpdated != null)
+                GestureUpdated(dragWeight * (_centroidX - previousX), dragWeight * (_centroidY - previousY), spreadRatio);
         }
-        private void UpdateKind(TouchContact first, TouchContact second)
+        private void ResetMotion(TouchContact first, TouchContact second)
         {
-            double firstX = first.X - _firstAnchor.X;
-            double firstY = first.Y - _firstAnchor.Y;
-            double secondX = second.X - _secondAnchor.X;
-            double secondY = second.Y - _secondAnchor.Y;
-            double firstTravel = Math.Sqrt(firstX * firstX + firstY * firstY);
-            double secondTravel = Math.Sqrt(secondX * secondX + secondY * secondY);
-            double longTravel = Math.Max(firstTravel, secondTravel);
-            double shortTravel = Math.Min(firstTravel, secondTravel);
-            if (longTravel < (_kind == GestureKind.Undecided ? _firstDecisionTravelMm : _nextDecisionTravelMm)) return;
+            _firstMotionX = 0;
+            _firstMotionY = 0;
+            _secondMotionX = 0;
+            _secondMotionY = 0;
+            _firstContact = first;
+            _secondContact = second;
+        }
+        private void UpdateMotion(TouchContact first, TouchContact second)
+        {
+            double firstX = first.X - _firstContact.X;
+            double firstY = first.Y - _firstContact.Y;
+            double secondX = second.X - _secondContact.X;
+            double secondY = second.Y - _secondContact.Y;
+            double travel = Math.Max(Math.Sqrt(firstX * firstX + firstY * firstY),
+                                     Math.Sqrt(secondX * secondX + secondY * secondY));
+            double memory = Math.Exp(-travel / _motionMemoryMm);
+            _firstMotionX = memory * _firstMotionX + firstX;
+            _firstMotionY = memory * _firstMotionY + firstY;
+            _secondMotionX = memory * _secondMotionX + secondX;
+            _secondMotionY = memory * _secondMotionY + secondY;
+            _firstContact = first;
+            _secondContact = second;
+        }
+        private void GetWeights(out double dragWeight, out double zoomWeight)
+        {
+            dragWeight = 0;
+            zoomWeight = 1;
             //
-            double travelRatio = shortTravel / longTravel;
-            double cosine = shortTravel > 0 ? (firstX * secondX + firstY * secondY) / (firstTravel * secondTravel) : 0;
-            GestureKind kind = _kind;
-            if (_kind == GestureKind.Undecided)
-                kind = travelRatio > _dragTravelRatio && cosine > 0 ? GestureKind.Drag : GestureKind.Pinch;
-            else if (_kind == GestureKind.Pinch)
-            {
-                if (travelRatio > _pinchToDragTravelRatio && cosine > _pinchToDragCosine) kind = GestureKind.Drag;
-            }
-            else if (travelRatio < _dragToPinchTravelRatio || cosine < 0) kind = GestureKind.Pinch;
+            double sumX = _firstMotionX + _secondMotionX;
+            double sumY = _firstMotionY + _secondMotionY;
+            double sum = Math.Sqrt(sumX * sumX + sumY * sumY);
+            if (sum == 0) return;
+            // The motion of each finger in the direction of their common motion
+            double firstShare = (_firstMotionX * sumX + _firstMotionY * sumY) / sum;
+            double secondShare = (_secondMotionX * sumX + _secondMotionY * sumY) / sum;
+            double shared = Math.Min(firstShare, secondShare);
+            double longest = Math.Max(firstShare, secondShare);
+            if (shared <= 0) return;
             //
-            if (kind != _kind) _zoomReferenceSpread = _spread;
-            _kind = kind;
-            _firstAnchor = first;
-            _secondAnchor = second;
+            dragWeight = Ramp(shared / longest, _minSharedRatio, _maxSharedRatio) *
+                         Ramp(longest, _minMotionMm, _maxMotionMm);
+            //
+            double axisX = _secondContact.X - _firstContact.X;
+            double axisY = _secondContact.Y - _firstContact.Y;
+            double axis = Math.Sqrt(axisX * axisX + axisY * axisY);
+            if (axis == 0) return;
+            double spreadMotion = Math.Abs((_secondMotionX - _firstMotionX) * axisX +
+                                           (_secondMotionY - _firstMotionY) * axisY) / axis;
+            zoomWeight = 1 - dragWeight * (1 - Ramp(spreadMotion / shared, _minSpreadRatio, _maxSpreadRatio));
+        }
+        private static double Ramp(double value, double min, double max)
+        {
+            return Math.Max(0, Math.Min(1, (value - min) / (max - min)));
         }
         public void End()
         {
@@ -178,15 +203,6 @@ namespace vtkControl
             //
             _active = false;
             if (GestureEnded != null) GestureEnded();
-        }
-
-
-        // Nested types
-        private enum GestureKind
-        {
-            Undecided,
-            Drag,
-            Pinch
         }
     }
 }

@@ -26,6 +26,7 @@ namespace vtkControl
         private bool _invertX;
         private bool _invertY;
         private double _panSensitivity;
+        private bool _rotationCenterShown;
 
 
         // Properties
@@ -46,6 +47,7 @@ namespace vtkControl
             _invertX = false;
             _invertY = false;
             _panSensitivity = 1;
+            _rotationCenterShown = false;
         }
 
 
@@ -75,17 +77,25 @@ namespace vtkControl
             if (!zoom && !drag) return;
             //
             bool pan = shiftPressed ^ _twoFingerDragPans;
-            style.StartMultiTouchGesture(zoomCenterX, zoomCenterY, drag && !pan);
+            // Once shown, the rotation center stays to the end of the gesture, so that it does not blink
+            _rotationCenterShown = !pan && (drag || _rotationCenterShown);
+            style.StartMultiTouchGesture(zoomCenterX, zoomCenterY, _rotationCenterShown);
             //
-            // The rotation and the zoom carry the sensitivity that is shared with the mouse
-            if (zoom) style.ZoomAtDisplayPoint(zoomFactor, zoomCenterX, zoomCenterY, !drag);
+            // The rotation and the zoom carry the sensitivity that is shared with the mouse. The view is drawn once,
+            // after both; the rotation keeps its center in place, so it comes before the zoom
             if (drag)
             {
                 if (pan)
-                    style.PanByDisplayDelta(dragPixelsX * _panSensitivity, dragPixelsY * _panSensitivity);
+                    style.PanByDisplayDelta(dragPixelsX * _panSensitivity, dragPixelsY * _panSensitivity, !zoom);
                 else
-                    style.RotateByDisplayDelta(dragPixelsX, dragPixelsY);
+                    style.RotateByDisplayDelta(dragPixelsX, dragPixelsY, !zoom);
             }
+            if (zoom) style.ZoomAtDisplayPoint(zoomFactor, zoomCenterX, zoomCenterY);
+        }
+        internal void End(ITrackpadNavigationTarget style)
+        {
+            _rotationCenterShown = false;
+            style.EndMultiTouchGesture();
         }
     }
 }

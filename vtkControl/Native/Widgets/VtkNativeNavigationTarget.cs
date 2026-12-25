@@ -36,17 +36,17 @@ namespace vtkControl.Native
         {
             _view.Navigate(VtkNativeNavigation.EndGesture);
         }
-        public void ZoomAtDisplayPoint(double parallelScaleFactor, int x, int y, bool render)
+        public void ZoomAtDisplayPoint(double parallelScaleFactor, int x, int y)
         {
             _view.Navigate(VtkNativeNavigation.ZoomAtPoint, parallelScaleFactor, x, y);
         }
-        public void PanByDisplayDelta(double dx, double dy)
+        public void PanByDisplayDelta(double dx, double dy, bool render)
         {
-            _view.Navigate(VtkNativeNavigation.PanByDisplayDelta, dx, dy);
+            _view.Navigate(VtkNativeNavigation.PanByDisplayDelta, dx, dy, render ? 0 : 1);
         }
-        public void RotateByDisplayDelta(double dx, double dy)
+        public void RotateByDisplayDelta(double dx, double dy, bool render)
         {
-            _view.Navigate(VtkNativeNavigation.RotateByDisplayDelta, dx, dy);
+            _view.Navigate(VtkNativeNavigation.RotateByDisplayDelta, dx, dy, render ? 0 : 1);
         }
     }
 }

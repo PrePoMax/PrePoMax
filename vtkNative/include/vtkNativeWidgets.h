@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 /* Raised whenever this area changes incompatibly */
-#define VTKN_WIDGETS_API_VERSION 6
+#define VTKN_WIDGETS_API_VERSION 7
 
 typedef struct vtkn_scalar_bar_s* vtkn_scalar_bar;
 typedef struct vtkn_widget_s* vtkn_widget;
@@ -86,8 +86,8 @@ typedef enum vtkn_input_event
 /* The navigation calls of the style that the touchpad, the trackpad and the host use */
 typedef enum vtkn_navigation
 {
-    VTKN_NAVIGATE_ROTATE_BY_DISPLAY_DELTA = 0, /* a, b: dx, dy */
-    VTKN_NAVIGATE_PAN_BY_DISPLAY_DELTA = 1,    /* a, b: dx, dy */
+    VTKN_NAVIGATE_ROTATE_BY_DISPLAY_DELTA = 0, /* a, b: dx, dy; c: 1 to leave the drawing to the next call */
+    VTKN_NAVIGATE_PAN_BY_DISPLAY_DELTA = 1,    /* a, b: dx, dy; c: 1 to leave the drawing to the next call */
     VTKN_NAVIGATE_ZOOM_AT_POINT = 2,           /* a: the parallel scale factor, b, c: x, y */
     VTKN_NAVIGATE_ZOOM_AT_POINT_SMOOTH = 3,    /* a: the parallel scale factor, b, c: x, y */
     VTKN_NAVIGATE_ROTATE = 4,                  /* a, b, c: azimuth, elevation, roll in degrees */

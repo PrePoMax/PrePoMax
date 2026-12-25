@@ -146,7 +146,7 @@ namespace vtkControl
         private void MirrorEndTrackpadGesture()
         {
             if (_nativeMirror == null || (_nativeAreas & VtkNativeArea.Widgets) == 0) return;
-            new VtkNativeNavigationTarget(_nativeMirror).EndMultiTouchGesture();
+            _trackpadNavigation.End(new VtkNativeNavigationTarget(_nativeMirror));
         }
         // The widget a native widget id belongs to: the scalar bar or the widget of one of the twins
         private object GetMirroredWidget(int widgetId)

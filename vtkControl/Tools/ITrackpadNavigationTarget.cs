@@ -15,8 +15,8 @@ namespace vtkControl
         bool NavigationAllowed { get; }
         void StartMultiTouchGesture(int x, int y, bool showRotationCenter);
         void EndMultiTouchGesture();
-        void ZoomAtDisplayPoint(double parallelScaleFactor, int x, int y, bool render);
-        void PanByDisplayDelta(double dx, double dy);
-        void RotateByDisplayDelta(double dx, double dy);
+        void ZoomAtDisplayPoint(double parallelScaleFactor, int x, int y);
+        void PanByDisplayDelta(double dx, double dy, bool render);
+        void RotateByDisplayDelta(double dx, double dy, bool render);
     }
 }

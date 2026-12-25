@@ -573,8 +573,8 @@ extern "C"
             InteractorStyle* style = View::FromHandle(view)->GetInteractorStyle();
             switch (navigation)
             {
-                case VTKN_NAVIGATE_ROTATE_BY_DISPLAY_DELTA: style->RotateByDisplayDelta(a, b, true); break;
-                case VTKN_NAVIGATE_PAN_BY_DISPLAY_DELTA: style->PanByDisplayDelta(a, b, true); break;
+                case VTKN_NAVIGATE_ROTATE_BY_DISPLAY_DELTA: style->RotateByDisplayDelta(a, b, c == 0); break;
+                case VTKN_NAVIGATE_PAN_BY_DISPLAY_DELTA: style->PanByDisplayDelta(a, b, c == 0); break;
                 case VTKN_NAVIGATE_ZOOM_AT_POINT:
                     style->ZoomAtDisplayPoint(a, static_cast<int>(b), static_cast<int>(c), true);
                     break;
