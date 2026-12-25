@@ -130,7 +130,7 @@ namespace PrePoMax.Forms
             this.cbInterpolateFrames.AutoSize = true;
             this.cbInterpolateFrames.Checked = true;
             this.cbInterpolateFrames.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.cbInterpolateFrames.Location = new System.Drawing.Point(42, 123);
+            this.cbInterpolateFrames.Location = new System.Drawing.Point(26, 123);
             this.cbInterpolateFrames.Name = "cbInterpolateFrames";
             this.cbInterpolateFrames.Size = new System.Drawing.Size(191, 19);
             this.cbInterpolateFrames.TabIndex = 13;
@@ -176,7 +176,7 @@ namespace PrePoMax.Forms
             // cbUniformTime
             // 
             this.cbUniformTime.AutoSize = true;
-            this.cbUniformTime.Location = new System.Drawing.Point(24, 98);
+            this.cbUniformTime.Location = new System.Drawing.Point(16, 98);
             this.cbUniformTime.Name = "cbUniformTime";
             this.cbUniformTime.Size = new System.Drawing.Size(94, 19);
             this.cbUniformTime.TabIndex = 10;
