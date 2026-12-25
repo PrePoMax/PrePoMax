@@ -18,6 +18,8 @@ namespace CaeMesh
     {
         // Variables                                                                                                                
         private const int NumOfRaisedRings = 2;
+        private static readonly List<(GmshMirrorPlane Plane, Dictionary<long, long> NodeImage)> NoMirrors =
+            new List<(GmshMirrorPlane Plane, Dictionary<long, long> NodeImage)>();
 
 
         // Methods                                                                                                                  

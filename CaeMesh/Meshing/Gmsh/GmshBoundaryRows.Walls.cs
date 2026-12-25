@@ -64,8 +64,9 @@ namespace CaeMesh
         }
         /// <summary>
         /// Lays a sheared face once more by the given mesher and puts its mesh back unless the new one is much the better
-        /// one of the two by what the elements of either fall short of good ones, with a higher mean of the worst corners
-        /// and a worst corner that is no lower, or good. Returns whether the face has its mesh back.
+        /// one of the two by what the elements of either fall short of good ones, with a higher mean of the worst corners,
+        /// a worst corner that is no lower, or good, and weak corners that are no weaker in all (GetWeakness). Returns
+        /// whether the face has its mesh back.
         /// </summary>
         internal static bool KeepUnlessBetter(int surfaceId, Action mesh)
         {
@@ -78,7 +79,7 @@ namespace CaeMesh
                 better = TryReadWalls(surfaceId, out double otherCost, out _) && otherCost < MaxOtherCostShare * cost &&
                          TryReadFace(surfaceId, GmshBoundaryLayerEnum.All, out RowFace other, out _) &&
                          GetMeanCorner(other, out double otherCorner) > GetMeanCorner(face, out double corner) &&
-                         otherCorner >= Math.Min(corner, GoodCorner);
+                         otherCorner >= Math.Min(corner, GoodCorner) && GetWeakness(other) <= GetWeakness(face);
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException)) { }
             finally

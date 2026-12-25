@@ -25,7 +25,7 @@ namespace CaeMesh
         private const double MaxLongElementRatio = 8;
         private const double LongElementShare = 0.02;
         private const double MaxMeanCornerLoss = 0.01;
-        // A layout that leaves hardly any irregular node on the edges is worth a lower mean corner
+        // A layout that leaves hardly any irregular node on the edges, or on the elements at them, is worth a lower mean corner
         private const double MaxCleanedMeanCornerLoss = 0.025;
         private const double CleanedEdgeShare = 0.1;
         private const int MaxNumOfGridViolations = 20;
@@ -39,7 +39,8 @@ namespace CaeMesh
         /// well: fewer irregular nodes inside, no more of them in the first row, no more boundary nodes in another number of
         /// elements than their angle asks for, no more triangles, no more elements with a corner below MinLayoutCorner, a
         /// worst corner that is not much lower and a mean one that is hardly lower. The nodes the elements take off the edges
-        /// and the first row may stay inside, and the mean corner may be lower where hardly any is left on the edges.
+        /// and the first row may stay inside, and the mean corner may be lower where hardly any is left on the edges or in the
+        /// first row.
         /// </summary>
         internal static bool IsBetterLayout(int surfaceId, double[][] uv, int[][] elements)
         {
@@ -85,8 +86,8 @@ namespace CaeMesh
                 return false;
             double[] cornersBefore = GetElementCorners(face.Uv, face.Elements);
             double[] corners = GetElementCorners(uv, elements);
-            double maxLoss = broken < brokenBefore && broken <= CleanedEdgeShare * brokenBefore ? MaxCleanedMeanCornerLoss
-                                                                                                : MaxMeanCornerLoss;
+            double maxLoss = CleansEdges(brokenBefore, broken) || CleansEdges(brokenBefore + firstRowBefore, broken + firstRow) ?
+                             MaxCleanedMeanCornerLoss : MaxMeanCornerLoss;
             if (corners.Count(value => value < MinLayoutCorner) > cornersBefore.Count(value => value < MinLayoutCorner) ||
                 corners.Average() < cornersBefore.Average() - maxLoss) return false;
             // The irregular nodes a layout takes off the edges of the face may stay inside it
@@ -95,6 +96,10 @@ namespace CaeMesh
                    irregular < irregularBefore + numOfMoved &&
                    elements.Count(element => element.Length == 3) <= face.Elements.Count(element => element.Length == 3) &&
                    corner >= GetPartialLayoutFloor(cornerBefore);
+        }
+        private static bool CleansEdges(int before, int after)
+        {
+            return after < before && after <= CleanedEdgeShare * before;
         }
         /// <summary>
         /// Whether some nodes at the edges of a structured face break the rule, and so few that rows may set them right:

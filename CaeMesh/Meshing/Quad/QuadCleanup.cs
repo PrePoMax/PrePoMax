@@ -68,7 +68,9 @@ namespace CaeMesh
     /// merged; a quad whose diagonal joins two inner nodes of valence 3 is collapsed along that diagonal when that does
     /// not raise the sum; the edge between two quads is rotated to one of the two other diagonals of their hexagon when
     /// that lowers the sum. Every operation is kept under the rule of the pairs with the acceptance 0.5, on a mesh that
-    /// had no triangle the worst corner of the input when that is higher.
+    /// had no triangle the worst corner of the input when that is higher. When the caller asks for it (CleanWithRegions),
+    /// the regions around the irregular nodes these operations leave are then meshed again with fewer of them, and with
+    /// them further from the boundary (CleanRegions).
     /// 3. The nodes the operations touched, the nodes of elements whose worst corner is below the floor and their
     /// neighbours are smoothed by QuadSmoothing.SmoothRegion, which never lowers the worst corner.
     /// The quality of a corner is its scaled Jacobian, a triangle scaled so that 60 degrees count as 1. The arithmetic
@@ -79,7 +81,7 @@ namespace CaeMesh
     /// QuadSmoothing.SmoothRegionInSpace and a node that is added or placed is put onto the surface
     /// (IQuadSurface.Project). A node without a normal, a pole of the surface, is measured against its own elements.
     /// </summary>
-    public class QuadCleanup
+    public partial class QuadCleanup
     {
         // Variables                                                                                                                
         private const int MaxNumOfPairingRounds = 100;
@@ -101,12 +103,14 @@ namespace CaeMesh
         private bool[] _fixed;
         private bool[] _boundary;
         private int[] _idealValence;
+        private bool[] _hasSureCorner;
         private readonly double _orientation;
         private readonly double _floor;
         private double _cornerFloor;
         private readonly bool _extendedPairing;
         private readonly bool _lastPasses;
         private readonly bool _quadsOnly;
+        private readonly bool _cleansRegions;
         private int _numOfTrianglesLeft;
         private bool _pairBoundaryTriangles;
         private double _acceptance;
@@ -147,13 +151,16 @@ namespace CaeMesh
 
         // Constructors                                                                                                             
         private QuadCleanup(double[][] points, double[][] normals, double orientation, IQuadSurface surface,
-                            int[][] elements, bool[] fixedNodes, bool extendedPairing, bool lastPasses, bool quadsOnly)
+                            int[][] elements, bool[] fixedNodes, bool extendedPairing, bool lastPasses, bool quadsOnly,
+                            bool cleansRegions, List<double[]> mirrorLines)
         {
             _surface = surface;
             _dimension = normals == null ? 2 : 3;
             _extendedPairing = extendedPairing;
             _lastPasses = lastPasses;
             _quadsOnly = quadsOnly;
+            _cleansRegions = cleansRegions;
+            if (mirrorLines != null) _mirrorLines = mirrorLines;
             // Room for the nodes the splits of hexagons add, one for every two triangles at most
             int numOfInputTriangles = 0;
             foreach (var element in elements)
@@ -202,6 +209,7 @@ namespace CaeMesh
             _orientation = _normals != null ? orientation : area < 0 ? -1 : 1;
             _boundary = new bool[numOfNodes];
             _idealValence = new int[numOfNodes];
+            _hasSureCorner = new bool[numOfNodes];
             SetBoundary();
         }
 
@@ -223,6 +231,15 @@ namespace CaeMesh
             return Clean(points, null, 0, null, elements, fixedNodes, lastPasses);
         }
         /// <summary>
+        /// The cleanup in the plane or in space with the region cleanup after its single operations (CleanRegions).
+        /// </summary>
+        public static QuadCleanupResult CleanWithRegions(double[][] points, double[][] normals, double orientation,
+                                                         IQuadSurface surface, int[][] elements, bool[] fixedNodes,
+                                                         List<double[]> mirrorLines = null)
+        {
+            return Clean(points, normals, orientation, surface, elements, fixedNodes, true, false, true, mirrorLines);
+        }
+        /// <summary>
         /// Cleans the mesh of a face on its surface, in space: the nodes are given by their coordinates and the unit
         /// normals of the surface at them, null at a pole, and the elements turn round the normals times the
         /// orientation. The points of the result are coordinates on the surface.
@@ -231,7 +248,7 @@ namespace CaeMesh
                                               IQuadSurface surface, int[][] elements, bool[] fixedNodes,
                                               bool lastPasses)
         {
-            return Clean(points, normals, orientation, surface, elements, fixedNodes, lastPasses, false);
+            return Clean(points, normals, orientation, surface, elements, fixedNodes, lastPasses, false, false);
         }
         /// <summary>
         /// The cleanup in space as above; with quadsOnly, for a mesh that is of use only when every triangle is joined,
@@ -242,13 +259,20 @@ namespace CaeMesh
                                               IQuadSurface surface, int[][] elements, bool[] fixedNodes,
                                               bool lastPasses, bool quadsOnly)
         {
+            return Clean(points, normals, orientation, surface, elements, fixedNodes, lastPasses, quadsOnly, false);
+        }
+        private static QuadCleanupResult Clean(double[][] points, double[][] normals, double orientation,
+                                               IQuadSurface surface, int[][] elements, bool[] fixedNodes,
+                                               bool lastPasses, bool quadsOnly, bool cleansRegions,
+                                               List<double[]> mirrorLines = null)
+        {
             if (points == null || elements == null || fixedNodes == null || fixedNodes.Length != points.Length)
                 throw new CaeException("The cleanup needs the positions of the nodes, the elements and which nodes are fixed.");
             if (normals != null && (normals.Length != points.Length || surface == null))
                 throw new CaeException("The cleanup in space needs the normal at every node and the surface.");
             Stopwatch watch = Stopwatch.StartNew();
             QuadCleanup cleanup = new QuadCleanup(points, normals, orientation, surface, elements, fixedNodes, false,
-                                                  false, quadsOnly);
+                                                  false, quadsOnly, cleansRegions, mirrorLines);
             QuadCleanupResult result = cleanup.Run(watch);
             int numOfTriangles = result != null ? result.NumberOfTriangles : cleanup._numOfTrianglesLeft;
             // Triangles that could not be paired are tried again from the start with the pairs of triangles on the
@@ -256,7 +280,8 @@ namespace CaeMesh
             if (numOfTriangles > 1)
             {
                 QuadCleanupResult extended = new QuadCleanup(points, normals, orientation, surface, elements, fixedNodes,
-                                                             true, lastPasses, quadsOnly).Run(watch);
+                                                             true, lastPasses, quadsOnly, cleansRegions,
+                                                             mirrorLines).Run(watch);
                 if (extended != null && extended.NumberOfTriangles < numOfTriangles &&
                     extended.NumberOfFoldedElements == 0) result = extended;
             }
@@ -290,6 +315,7 @@ namespace CaeMesh
             // A mesh of quads only keeps its worst corner
             _acceptance = numOfTrianglesBefore == 0 ? Math.Max(GoodQuality, minScaledJacobianBefore) : GoodQuality;
             ImproveTopology();
+            if (_cleansRegions) CleanRegions();
             SmoothFinal();
             //
             int[][] result = GetElements();
@@ -305,7 +331,7 @@ namespace CaeMesh
                                          GetMinScaledJacobian(result),
                                          numOfIrregularBefore, CountIrregularNodes(), _numOfPairs, _numOfDoublets,
                                          _numOfCollapses, _numOfRotations, _numOfRemeshedRegions, _numOfSplitPaths,
-                                         watch.Elapsed.TotalSeconds);
+                                         _numOfCleanedRegions, watch.Elapsed.TotalSeconds);
         }
         private static long GetEdgeKey(int a, int b)
         {
@@ -356,6 +382,7 @@ namespace CaeMesh
                 Array.Resize(ref _fixed, capacity);
                 Array.Resize(ref _boundary, capacity);
                 Array.Resize(ref _idealValence, capacity);
+                Array.Resize(ref _hasSureCorner, capacity);
                 Array.Resize(ref _nodeElements, capacity);
                 Array.Resize(ref _touchedNodes, capacity);
                 for (int n = numOfNodes; n < capacity; n++)
@@ -588,7 +615,9 @@ namespace CaeMesh
                 }
                 if (angle <= 0) angle += 2 * Math.PI;
                 if (angle < 0.5 * Math.PI) _cornerFloor = Math.Min(_cornerFloor, SharpCornerShare * Math.Sin(angle));
-                int numOfQuads = Math.Max(1, (int)Math.Round(angle / (0.5 * Math.PI)));
+                double share = angle / (0.5 * Math.PI);
+                int numOfQuads = Math.Max(1, (int)Math.Round(share));
+                _hasSureCorner[v] = Math.Abs(share - Math.Floor(share) - 0.5) > SureCornerMargin;
                 _idealValence[v] = numOfQuads + 1;
             }
         }

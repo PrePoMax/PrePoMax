@@ -30,18 +30,21 @@ namespace CaeMesh
     /// a corner below 90 degrees in space) or below the worst corner gmsh left, whichever is lowest, measured in space
     /// against the normal of the surface. A face gmsh meshed with quads only is cleaned as well, for its valences and
     /// its corners, and kept only with no fold, no more irregular inner nodes and no corner below the worst one gmsh
-    /// left. A face of a periodic surface closed along one seam or two - a cylinder, a cone, a torus, a surface of
-    /// revolution or extrusion - is cut open along them first (CutAlongSeams): a node on a seam is then a fixed node
-    /// once for each side of the seam and is written back as the one node gmsh placed; the result is not kept when an
-    /// element would then use a node twice or two elements the same nodes. A face that carries curves or points
-    /// inside it is cut open along the curves (CutAlongEmbeddedEdges) the same way, its nodes on them fixed, so that
-    /// the cleanup neither moves nor crosses them. A face with a degenerate edge, a pole, that gmsh left triangles on
-    /// has the pole as one fixed node, a seam of it being a curve inside it, and its corners at the pole are measured
-    /// against the mean normal of its elements there; one gmsh meshed with quads only is left as it is. Such a face
-    /// has no even total in the balance. A cleaned mesh of the last passes of the cleanup, which add nodes, is kept
-    /// only when its worst element shape in space is not below 0.2 or below gmsh's, whichever is lower. A plane face
-    /// whose parameters do not run evenly over it, or a face with a curve inside it and a seam, is left as gmsh
-    /// meshed it.
+    /// left. The cleanup meshes the regions around the irregular nodes again as well (QuadCleanup.CleanWithRegions);
+    /// when its result is not kept, the one without that is tried. A plane face that is its own image across a mirror
+    /// plane then gets the better half of its mesh on both sides (GmshMirrorNodes.MakeSymmetric), so that the rows
+    /// laid on it later start from a mirrored mesh. A face of a periodic surface closed along one seam or two - a
+    /// cylinder, a cone, a torus, a surface of revolution or extrusion - is cut open along them first (CutAlongSeams):
+    /// a node on a seam is then a fixed node once for each side of the seam and is written back as the one node gmsh
+    /// placed; the result is not kept when an element would then use a node twice or two elements the same nodes. A
+    /// face that carries curves or points inside it is cut open along the curves (CutAlongEmbeddedEdges) the same way,
+    /// its nodes on them fixed, so that the cleanup neither moves nor crosses them. A face with a degenerate edge, a
+    /// pole, that gmsh left triangles on has the pole as one fixed node, a seam of it being a curve inside it, and its
+    /// corners at the pole are measured against the mean normal of its elements there; one gmsh meshed with quads only
+    /// is left as it is. Such a face has no even total in the balance. A cleaned mesh of the last passes of the
+    /// cleanup, which add nodes, is kept only when its worst element shape in space is not below 0.2 or below gmsh's,
+    /// whichever is lower. A plane face whose parameters do not run evenly over it, or a face with a curve inside it
+    /// and a seam, is left as gmsh meshed it.
     /// </summary>
     public static class GmshQuadMesher
     {
@@ -57,9 +60,21 @@ namespace CaeMesh
         // Methods                                                                                                                  
         /// <summary>
         /// Converts the face of the gmsh surface. Returns whether its elements were replaced; numOfTriangles is the number
-        /// of triangles the face keeps and reason, when it keeps any, why.
+        /// of triangles the face keeps and reason, when it keeps any, why. Without the regions around the irregular nodes
+        /// the mesh tells better how hard the nodes on the edges make it.
         /// </summary>
-        public static bool Mesh(int surfaceId, out int numOfTriangles, out string reason)
+        public static bool Mesh(int surfaceId, out int numOfTriangles, out string reason,
+                                List<GmshMirrorPlane> mirrorPlanes = null, bool withRegions = true)
+        {
+            bool replaced = MeshFace(surfaceId, mirrorPlanes, withRegions, out numOfTriangles, out reason);
+            if (mirrorPlanes != null)
+            {
+                foreach (var plane in mirrorPlanes) GmshMirrorNodes.MakeSymmetric(plane, surfaceId, true);
+            }
+            return replaced;
+        }
+        private static bool MeshFace(int surfaceId, List<GmshMirrorPlane> mirrorPlanes, bool withRegions,
+                                     out int numOfTriangles, out string reason)
         {
             numOfTriangles = 0;
             reason = null;
@@ -244,6 +259,7 @@ namespace CaeMesh
                     return false;
                 }
             }
+            List<double[]> mirrorLines = curved ? null : GetMirrorLines(surfaceId, mirrorPlanes, points, xyz);
             bool oddTotal = numOfBoundarySegments % 2 == 1;
             string oddReason = OddTotalReason + ", " + numOfBoundarySegments;
             if (poled) oddReason += ", which the balance does not make even around a face with a degenerate edge";
@@ -266,30 +282,62 @@ namespace CaeMesh
             double orientation = 0;
             if (curved)
                 normals = GmshQuadSurface.GetUnitNormals(surfaceId, xyz, uv, elements, poleNodes, out orientation);
-            // A cleaned mesh that is not kept is tried again as the cleanup made it before its last passes, which keeps
-            // the triangles they would have joined
+            // A cleaned mesh that is not kept is tried again without the region cleanup and then as the cleanup made it
+            // before its last passes, which keeps the triangles they would have joined
             string firstReason = null;
-            for (int attempt = 0; attempt < 2; attempt++)
+            for (int attempt = withRegions ? 0 : 1; attempt < 3; attempt++)
             {
-                if (attempt > 0 && triangleFree) break;
-                if (TryClean(surfaceId, points, w, normals, orientation, attempt == 0, fixedNodes, elements, xyz, uv,
-                             nodeTags, numOfBoundaryNodes, segments, cut, embedded, triangleFree, numOfTriangles, rimTags,
-                             gmshElements, poleNodes, oddTotal ? oddReason : null, out numOfTriangles, out reason))
+                if (attempt > 1 && triangleFree) break;
+                if (TryClean(surfaceId, points, w, normals, orientation, attempt < 2, attempt == 0, mirrorLines, fixedNodes,
+                             elements, xyz, uv, nodeTags, numOfBoundaryNodes, segments, cut, embedded, triangleFree,
+                             numOfTriangles, rimTags, gmshElements, poleNodes, oddTotal ? oddReason : null,
+                             out numOfTriangles, out reason))
                     return true;
-                if (firstReason == null) firstReason = reason ?? "";
+                if (attempt == 1) firstReason = reason ?? "";
             }
             reason = string.IsNullOrEmpty(firstReason) ? null : firstReason;
             return false;
         }
         /// <summary>
+        /// The lines across which the plane face is its own mirror image, in the frame of its points: the distance of a
+        /// point from the line is its coordinates times the first two values plus the third.
+        /// </summary>
+        private static List<double[]> GetMirrorLines(int surfaceId, List<GmshMirrorPlane> mirrorPlanes, double[][] points,
+                                                     double[][] xyz)
+        {
+            List<double[]> lines = new List<double[]>();
+            if (mirrorPlanes == null) return lines;
+            double x = points.Average(point => point[0]);
+            double y = points.Average(point => point[1]);
+            double xx = points.Sum(point => (point[0] - x) * (point[0] - x));
+            double xy = points.Sum(point => (point[0] - x) * (point[1] - y));
+            double yy = points.Sum(point => (point[1] - y) * (point[1] - y));
+            double determinant = xx * yy - xy * xy;
+            if (!(determinant > 0)) return lines;
+            foreach (var plane in mirrorPlanes)
+            {
+                if (!plane.SurfaceIdImageId.TryGetValue(surfaceId, out int imageId) || imageId != surfaceId) continue;
+                double[] distances = xyz.Select(plane.GetDistance).ToArray();
+                double distance = distances.Average();
+                double xd = points.Select((point, i) => (point[0] - x) * distances[i]).Sum();
+                double yd = points.Select((point, i) => (point[1] - y) * distances[i]).Sum();
+                double a = (yy * xd - xy * yd) / determinant;
+                double b = (xx * yd - xy * xd) / determinant;
+                double length = Math.Sqrt(a * a + b * b);
+                if (length > 0) lines.Add(new double[] { a / length, b / length, (distance - a * x - b * y) / length });
+            }
+            return lines;
+        }
+        /// <summary>
         /// Cleans the elements of the face, on its surface in space when the normals at its nodes are given and else in
-        /// the plane frame of its points, with the last passes of the cleanup or without them, and replaces the
-        /// elements of the face when the result is kept. Returns whether it was kept; numOfTriangles is then the number
-        /// of triangles the face keeps, and reason why.
+        /// the plane frame of its points, with the last passes of the cleanup or without them and with the region cleanup
+        /// or without it, and replaces the elements of the face when the result is kept. Returns whether it was kept;
+        /// numOfTriangles is then the number of triangles the face keeps, and reason why.
         /// </summary>
         private static bool TryClean(int surfaceId, double[][] points, double[] w, double[][] normals,
-                                     double cleanupOrientation, bool lastPasses, bool[] fixedNodes, int[][] elements,
-                                     double[][] xyz,
+                                     double cleanupOrientation, bool lastPasses, bool cleansRegions,
+                                     List<double[]> mirrorLines, bool[] fixedNodes,
+                                     int[][] elements, double[][] xyz,
                                      double[][] uv, List<IntPtr> nodeTags, int numOfBoundaryNodes, List<int[]> segments,
                                      bool cut, bool embedded, bool triangleFree, int numOfGmshTriangles,
                                      HashSet<IntPtr> rimTags, List<IntPtr[]> gmshElements, HashSet<int> poleNodes,
@@ -301,13 +349,12 @@ namespace CaeMesh
             QuadCleanupResult result;
             try
             {
-                if (normals == null) result = QuadCleanup.Clean(points, elements, fixedNodes, lastPasses);
-                else
-                {
-                    GmshQuadSurface surface = new GmshQuadSurface(surfaceId, null, GmshQuadSurface.GetSize(xyz));
-                    result = QuadCleanup.Clean(xyz, normals, cleanupOrientation, surface, elements, fixedNodes,
-                                               lastPasses);
-                }
+                GmshQuadSurface surface = normals == null ? null :
+                                          new GmshQuadSurface(surfaceId, null, GmshQuadSurface.GetSize(xyz));
+                result = cleansRegions ?
+                         QuadCleanup.CleanWithRegions(points ?? xyz, normals, cleanupOrientation, surface, elements, fixedNodes,
+                                                      mirrorLines) :
+                         QuadCleanup.Clean(points ?? xyz, normals, cleanupOrientation, surface, elements, fixedNodes, lastPasses);
             }
             catch (CaeException ex)
             {
