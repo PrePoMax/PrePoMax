@@ -167,13 +167,14 @@ namespace CaeMesh
             return _edgeIdDownWeight.TryGetValue(edgeId, out weight) ? weight : 1;
         }
         /// <summary>
-        /// The first side carries as many elements as the second, or the given difference more.
+        /// The first side carries as many elements as the second, or the given difference more. A miss costs the given
+        /// weight times that of another row of the tier.
         /// </summary>
         public void AddEqualSums(string name, IntervalRowTierEnum tier, int[] sideA, int[] sideB, int surfaceId = 0,
-                                 int difference = 0)
+                                 int difference = 0, double weight = 1)
         {
             AddRow(new IntervalRow(name, tier, IntervalRowKindEnum.EqualSums, new int[][] { sideA, sideB }, surfaceId,
-                                   difference));
+                                   difference, 2, weight));
         }
         /// <summary>
         /// The side carries a total that is a multiple of the given number, an even one unless set.
@@ -604,6 +605,7 @@ namespace CaeMesh
                 if (row.Tier == IntervalRowTierEnum.Hard) penalty = relaxHardRows ? _hardPenalty : -1;
                 else if (row.Tier == IntervalRowTierEnum.Structured) penalty = _structuredPenalty;
                 else penalty = _preferredPenalty;
+                if (penalty > 0) penalty *= row.Weight;
                 //
                 List<Dictionary<int, double>> rowCoefficients = new List<Dictionary<int, double>>();
                 bool atLeast = false;

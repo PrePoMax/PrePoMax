@@ -26,6 +26,7 @@ namespace CaeMesh
         private readonly int _surfaceId;
         private readonly int _bound;
         private readonly int _multiple;
+        private readonly double _weight;
 
 
         // Properties
@@ -41,11 +42,13 @@ namespace CaeMesh
         public int Bound { get { return _bound; } }
         /// <summary>The number the total of an EvenSum row is a multiple of, 2 unless set.</summary>
         public int Multiple { get { return _multiple; } }
+        /// <summary>How much more a miss of the row costs than one of another row of its tier.</summary>
+        public double Weight { get { return _weight; } }
 
 
         // Constructors
         public IntervalRow(string name, IntervalRowTierEnum tier, IntervalRowKindEnum kind, int[][] sides,
-                           int surfaceId = 0, int bound = 0, int multiple = 2)
+                           int surfaceId = 0, int bound = 0, int multiple = 2, double weight = 1)
         {
             _name = name;
             _tier = tier;
@@ -54,6 +57,7 @@ namespace CaeMesh
             _surfaceId = surfaceId;
             _bound = bound;
             _multiple = multiple;
+            _weight = weight;
         }
 
 

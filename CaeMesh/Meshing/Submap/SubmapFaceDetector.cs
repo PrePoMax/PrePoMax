@@ -1568,6 +1568,25 @@ namespace CaeMesh
                                                   r[0] * axis2[0] + r[1] * axis2[1] + r[2] * axis2[2] };
                 }
             }
+            string key = SubmapKnownGrids.GetKey(new[] { SubmapKnownGrids.ToNumbers(directions),
+                                                         SubmapKnownGrids.ToNumbers(convexMiddleEdges) }
+                .Concat(edgeUv.Select(points => points.SelectMany(point => point)))
+                .Concat(edgeXyz.Select(points => points.SelectMany(point => point))));
+            var quality = SubmapKnownGrids.GetQuality(key, () =>
+            {
+                double min = JudgeGrid(directions, counts, edgeUv, edgeXyz, convexMiddleEdges, out double ratio, out double mean);
+                return (min, mean, ratio);
+            });
+            sizeRatio = quality.SizeRatio;
+            meanQuality = quality.Mean;
+            return quality.Min;
+        }
+        private static double JudgeGrid(int[] directions, int[] counts, double[][][] edgeUv, double[][][] edgeXyz,
+                                        List<int> convexMiddleEdges, out double sizeRatio, out double meanQuality)
+        {
+            sizeRatio = double.PositiveInfinity;
+            meanQuality = 0;
+            int n = directions.Length;
             SubmapGrid grid;
             try
             {
@@ -1678,6 +1697,26 @@ namespace CaeMesh
             //
             bool perforated = numOfLoops > 2 && roundLoops.Contains(true) && vis.FaceTypes != null &&
                               face.FaceId < vis.FaceTypes.Length && vis.FaceTypes[face.FaceId] == GeomFaceType.Plane;
+            string key = SubmapKnownGrids.GetKey(new[] { new double[] { perforated ? 1 : 0 },
+                                                         SubmapKnownGrids.ToNumbers(roundLoops.Select(round => round ? 1 : 0)),
+                                                         SubmapKnownGrids.ToNumbers(convexMiddleEdges) }
+                .Concat(directions.Select(SubmapKnownGrids.ToNumbers)).Concat(frame)
+                .Concat(logicalPolylines.SelectMany(loop => loop).Select(points => points.SelectMany(point => point))));
+            var known = SubmapKnownGrids.GetQuality(key, () =>
+            {
+                double min = JudgeGridWithHoles(directions, lengths, logicalPolylines, roundLoops, frame, perforated,
+                                                convexMiddleEdges, out double mean);
+                return (min, mean, 0);
+            });
+            meanQuality = known.Mean;
+            return known.Min;
+        }
+        private static double JudgeGridWithHoles(int[][] directions, double[][] lengths, List<double[]>[][] logicalPolylines,
+                                                 bool[] roundLoops, double[][] frame, bool perforated,
+                                                 List<int> convexMiddleEdges, out double meanQuality)
+        {
+            meanQuality = 0;
+            int numOfLoops = directions.Length;
             long budget = perforated ? MaxPerforatedTrialCells : MaxNumOfTrialCells;
             int limit = NumOfOutlineDivisions << NumOfOutlineRefinements;
             for (int divisions = NumOfOutlineDivisions; divisions <= limit;
@@ -1697,7 +1736,7 @@ namespace CaeMesh
                 for (int l = 0; l < numOfLoops && divisible; l++)
                 {
                     int n = counts[l].Length;
-                    if (loops[l].IsRound)
+                    if (roundLoops[l])
                     {
                         roundXyz[l] = GetRoundLoopNodes(logicalPolylines[l], counts[l].Sum());
                         divisible = roundXyz[l] != null;
@@ -1732,7 +1771,8 @@ namespace CaeMesh
                 SubmapGrid grid;
                 try
                 {
-                    grid = SubmapMapping.Map(directions, edgeUv, edgeXyz, holeOffsets, null);
+                    grid = SubmapMapping.Map(directions, edgeUv, edgeXyz, holeOffsets, null, false, false, null,
+                                             onlyUnfolded: true);
                 }
                 catch (CaeException)
                 {

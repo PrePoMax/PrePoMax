@@ -51,6 +51,7 @@ namespace CaeMesh
         private readonly double[] _pairFirstScales;
         private readonly double[] _pairSecondOffsets;
         private readonly double[] _pairSecondScales;
+        private readonly double[] _pairWeights;
         private readonly int[] _targetNodes;
         private readonly double[] _targetOffsets;
         private readonly double[] _targetScales;
@@ -151,6 +152,7 @@ namespace CaeMesh
             _pairFirstScales = new double[numOfPairs];
             _pairSecondOffsets = new double[numOfPairs];
             _pairSecondScales = new double[numOfPairs];
+            _pairWeights = new double[numOfPairs];
             _targetNodes = new int[numOfTargets];
             _targetOffsets = new double[numOfTargets];
             _targetScales = new double[numOfTargets];
@@ -167,6 +169,7 @@ namespace CaeMesh
                     _pairSeconds[pairIndex] = _edgeStarts[edgeIndices[pair.Second.Edge]] + pair.Second.Index;
                     _pairSecondOffsets[pairIndex] = pair.Second.Offset;
                     _pairSecondScales[pairIndex] = pair.Second.Scale;
+                    _pairWeights[pairIndex] = patch.Weight;
                     pairIndex++;
                 }
                 if (patch.Targets == null) continue;
@@ -289,8 +292,8 @@ namespace CaeMesh
                 int second = _pairSeconds[i];
                 bool firstAsks = _nodeMovable[first] && _pairFirstScales[i] != 0;
                 bool secondAsks = _nodeMovable[second] && _pairSecondScales[i] != 0;
-                if (firstAsks) _weights[first] += _pairFirstScales[i] * _pairFirstScales[i];
-                if (secondAsks) _weights[second] += _pairSecondScales[i] * _pairSecondScales[i];
+                if (firstAsks) _weights[first] += _pairWeights[i] * _pairFirstScales[i] * _pairFirstScales[i];
+                if (secondAsks) _weights[second] += _pairWeights[i] * _pairSecondScales[i] * _pairSecondScales[i];
                 if (firstAsks && secondAsks) parents[GetRoot(parents, first)] = GetRoot(parents, second);
             }
             if (withTargets)
@@ -381,11 +384,14 @@ namespace CaeMesh
                 int second = _pairSeconds[i];
                 bool firstAsks = _nodeMovable[first] && _pairFirstScales[i] != 0;
                 bool secondAsks = _nodeMovable[second] && _pairSecondScales[i] != 0;
-                if (firstAsks) AddToSetMatrix(setMatrices, first, first, _pairFirstScales[i] * _pairFirstScales[i]);
-                if (secondAsks) AddToSetMatrix(setMatrices, second, second, _pairSecondScales[i] * _pairSecondScales[i]);
+                double weight = _pairWeights[i];
+                if (firstAsks)
+                    AddToSetMatrix(setMatrices, first, first, weight * _pairFirstScales[i] * _pairFirstScales[i]);
+                if (secondAsks)
+                    AddToSetMatrix(setMatrices, second, second, weight * _pairSecondScales[i] * _pairSecondScales[i]);
                 if (!firstAsks || !secondAsks) continue;
-                AddToSetMatrix(setMatrices, first, second, -_pairFirstScales[i] * _pairSecondScales[i]);
-                AddToSetMatrix(setMatrices, second, first, -_pairFirstScales[i] * _pairSecondScales[i]);
+                AddToSetMatrix(setMatrices, first, second, -weight * _pairFirstScales[i] * _pairSecondScales[i]);
+                AddToSetMatrix(setMatrices, second, first, -weight * _pairFirstScales[i] * _pairSecondScales[i]);
             }
             if (withTargets)
             {
@@ -611,8 +617,8 @@ namespace CaeMesh
             {
                 int first = _pairFirsts[i];
                 int second = _pairSeconds[i];
-                double error = (_pairSecondOffsets[i] + _pairSecondScales[i] * _fractions[second]) -
-                               (_pairFirstOffsets[i] + _pairFirstScales[i] * _fractions[first]);
+                double error = _pairWeights[i] * ((_pairSecondOffsets[i] + _pairSecondScales[i] * _fractions[second]) -
+                                                  (_pairFirstOffsets[i] + _pairFirstScales[i] * _fractions[first]));
                 if (_nodeMovable[first]) _errors[first] += _pairFirstScales[i] * error;
                 if (_nodeMovable[second]) _errors[second] -= _pairSecondScales[i] * error;
             }

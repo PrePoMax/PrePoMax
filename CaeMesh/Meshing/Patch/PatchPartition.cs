@@ -8,6 +8,7 @@
 // Contributors:
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -37,6 +38,7 @@ namespace CaeMesh
         private readonly Dictionary<string, PatchSolution> _solutions;
         private readonly HashSet<string> _solving;
         private readonly Dictionary<string, PatchEvaluation> _evaluations;
+        private readonly ConcurrentDictionary<string, PatchEvaluation> _loopsEvaluations;
         private int _evaluationsAtStart;
         /// <summary>
         /// The least interior angle of a vertex a cut starts at as at a reflex vertex.
@@ -89,6 +91,9 @@ namespace CaeMesh
         public const int MaxNumOfEvaluations = 300;
         private const int MaxNumOfKnownPlans = 512;
         private static readonly Dictionary<string, PatchPlan> _knownPlans = new Dictionary<string, PatchPlan>();
+        // The evaluations of the regions of a face, by its loops: a face without a plan is split partly over the same regions
+        private static readonly Dictionary<string, ConcurrentDictionary<string, PatchEvaluation>> _knownEvaluations =
+            new Dictionary<string, ConcurrentDictionary<string, PatchEvaluation>>();
         public const int MaxNumOfLoopEdges = 64;
         private const double MeanQualityTolerance = 0.01;
         private const double StraightToleranceDeg = 20;
@@ -117,13 +122,20 @@ namespace CaeMesh
 
 
         // Constructors
-        private PatchPartition(double[][][][] loops, bool withVertexCuts = true)
+        private PatchPartition(string key, double[][][][] loops, bool withVertexCuts = true)
         {
             _loops = loops;
             _withVertexCuts = withVertexCuts;
             _solutions = new Dictionary<string, PatchSolution>();
             _solving = new HashSet<string>();
             _evaluations = new Dictionary<string, PatchEvaluation>();
+            lock (_knownEvaluations)
+            {
+                if (_knownEvaluations.TryGetValue(key, out _loopsEvaluations)) return;
+                if (_knownEvaluations.Count >= MaxNumOfKnownPlans) _knownEvaluations.Clear();
+                _loopsEvaluations = new ConcurrentDictionary<string, PatchEvaluation>();
+                _knownEvaluations.Add(key, _loopsEvaluations);
+            }
         }
 
 
@@ -147,18 +159,18 @@ namespace CaeMesh
             // A face is asked about more than once - for its mesh type, as a shell face and as a sweep source - and
             // its plan depends on its loops alone
             string key = GetLoopsKey(loops);
-            PatchPlan plan = GetPlan(key, loops, true);
-            return plan != null && plan.IsCompared && !compared ? GetPlan('W' + key, loops, false) : plan;
+            PatchPlan plan = GetPlan(key, () => new PatchPartition(key, loops).Run());
+            return plan != null && plan.IsCompared && !compared ?
+                   GetPlan('W' + key, () => new PatchPartition(key, loops, false).Run()) : plan;
         }
-        private static PatchPlan GetPlan(string key, double[][][][] loops, bool withVertexCuts)
+        private static PatchPlan GetPlan(string key, Func<PatchPlan> run)
         {
             PatchPlan known;
             lock (_knownPlans)
             {
                 if (_knownPlans.TryGetValue(key, out known)) return known;
             }
-            PatchPartition partition = new PatchPartition(loops, withVertexCuts);
-            PatchPlan plan = partition.Run();
+            PatchPlan plan = run();
             lock (_knownPlans)
             {
                 if (_knownPlans.Count >= MaxNumOfKnownPlans) _knownPlans.Clear();
@@ -240,7 +252,7 @@ namespace CaeMesh
             // The dedicated curved-slot layout can grade a resolved ligament below the ordinary clearance.
             bool narrow = DoLoopsTouch(loops);
             if (narrow && (chart == null || loops.Length < 5 || DoLoopsTouch(loops, 3E-4))) return null;
-            PatchPartition partition = new PatchPartition(loops);
+            PatchPartition partition = new PatchPartition(GetLoopsKey(loops), loops);
             PatchGraph graph = new PatchGraph(loops);
             List<PatchRegion> regions = graph.GetRegions();
             if (regions.Count != 1 || regions[0].Holes.Count != loops.Length - 1) return null;
@@ -1175,12 +1187,16 @@ namespace CaeMesh
             PatchEvaluation evaluation;
             if (_evaluations.TryGetValue(region.Key, out evaluation)) return evaluation;
             if (IsOverBudget) return null;
-            if (region.HasSlit || !(region.Area > 0)) evaluation = null;
-            else if (region.Holes.Count == 0) evaluation = EvaluateDisk(region.Outer);
-            else if (region.Holes.Count == 1) evaluation = EvaluateAnnulus(region.Outer, region.Holes[0], region.Area);
-            else evaluation = null;
+            evaluation = _loopsEvaluations.GetOrAdd(region.Key, key => GetEvaluation(region));
             _evaluations[region.Key] = evaluation;
             return evaluation;
+        }
+        private static PatchEvaluation GetEvaluation(PatchRegion region)
+        {
+            if (region.HasSlit || !(region.Area > 0)) return null;
+            if (region.Holes.Count == 0) return EvaluateDisk(region.Outer);
+            if (region.Holes.Count == 1) return EvaluateAnnulus(region.Outer, region.Holes[0], region.Area);
+            return null;
         }
         /// <summary>
         /// The best lattice over the cycle: every corner an end, a side or a corner of the lattice, and every curved

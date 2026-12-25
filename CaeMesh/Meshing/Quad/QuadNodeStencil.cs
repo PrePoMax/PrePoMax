@@ -19,7 +19,7 @@ namespace CaeMesh
     internal sealed class QuadNodeStencil
     {
         // Variables                                                                                                                
-        private const int NumOfValues = 21;
+        private const int NumOfValues = 23;
         private static readonly double TriangleScale = 2 / Math.Sqrt(3);
         private static readonly double SqrtThree = Math.Sqrt(3);
         private readonly double[][] _xyz;
@@ -72,6 +72,7 @@ namespace CaeMesh
                 double[] next = _xyz[nextNode], previous = _xyz[previousNode];
                 double[] nextEnd = n == 3 ? previous : _xyz[element[(c + 2) % n]], previousEnd = n == 3 ? next : nextEnd;
                 int p = NumOfValues * i;
+                double nextLength2 = 0, previousLength2 = 0;
                 for (int d = 0; d < 3; d++)
                 {
                     double nextSide = nextEnd[d] - next[d], previousSide = previousEnd[d] - previous[d];
@@ -82,7 +83,11 @@ namespace CaeMesh
                     _values[p + 12 + d] = normal[d];
                     _values[p + 15 + d] = nextNormal[d];
                     _values[p + 18 + d] = previousNormal[d];
+                    nextLength2 += nextSide * nextSide;
+                    previousLength2 += previousSide * previousSide;
                 }
+                _values[p + 21] = nextLength2;
+                _values[p + 22] = previousLength2;
             }
         }
         /// <summary>
@@ -91,62 +96,78 @@ namespace CaeMesh
         public void Measure(Vector256<double> x, Vector256<double> y, Vector256<double> z, out Vector256<double> min,
                             out Vector256<double> energy)
         {
-            min = Vector256.Create(double.MaxValue);
-            energy = Vector256<double>.Zero;
+            double[] values = _values;
+            Vector256<double> zero = Vector256<double>.Zero, one = Vector256.Create(1.0);
+            Vector256<double> infinity = Vector256.Create(double.PositiveInfinity);
+            Vector256<double> worst = Vector256.Create(double.MaxValue), sum = zero;
             for (int i = 0; i < _numOfElements; i++)
             {
                 if (!_hasNormals[i])
                 {
-                    MeasureOneByOne(i, x, y, z, ref min, ref energy);
+                    MeasureOneByOne(i, x, y, z, ref worst, ref sum);
                     continue;
                 }
-                ReadOnlySpan<double> values = new ReadOnlySpan<double>(_values, NumOfValues * i, NumOfValues);
+                int p = NumOfValues * i;
                 bool triangle = _elements[i].Length == 3;
-                Vector256<double> rx = Vector256.Create(values[0]) - x;
-                Vector256<double> ry = Vector256.Create(values[1]) - y;
-                Vector256<double> rz = Vector256.Create(values[2]) - z;
-                Vector256<double> sx = Vector256.Create(values[3]) - x;
-                Vector256<double> sy = Vector256.Create(values[4]) - y;
-                Vector256<double> sz = Vector256.Create(values[5]) - z;
+                Vector256<double> rx = Vector256.Create(values[p]) - x;
+                Vector256<double> ry = Vector256.Create(values[p + 1]) - y;
+                Vector256<double> rz = Vector256.Create(values[p + 2]) - z;
+                Vector256<double> sx = Vector256.Create(values[p + 3]) - x;
+                Vector256<double> sy = Vector256.Create(values[p + 4]) - y;
+                Vector256<double> sz = Vector256.Create(values[p + 5]) - z;
                 Vector256<double> rr = rx * rx + ry * ry + rz * rz;
                 Vector256<double> ss = sx * sx + sy * sy + sz * sz;
-                AddCorner(rx, ry, rz, sx, sy, sz, rr, ss, values.Slice(12, 3), triangle, ref min, ref energy);
-                Vector256<double> tx = Vector256.Create(values[9]);
-                Vector256<double> ty = Vector256.Create(values[10]);
-                Vector256<double> tz = Vector256.Create(values[11]);
-                AddCorner(-sx, -sy, -sz, tx, ty, tz, ss, tx * tx + ty * ty + tz * tz, values.Slice(18, 3), triangle, ref min,
-                          ref energy);
-                tx = Vector256.Create(values[6]);
-                ty = Vector256.Create(values[7]);
-                tz = Vector256.Create(values[8]);
-                AddCorner(tx, ty, tz, -rx, -ry, -rz, tx * tx + ty * ty + tz * tz, rr, values.Slice(15, 3), triangle, ref min,
-                          ref energy);
+                // The corner of the node, of the previous one and of the next one. A corner is measured in the loop itself, as
+                // most of the smoothing is spent here
+                for (int c = 0; c < 3; c++)
+                {
+                    Vector256<double> ax, ay, az, bx, by, bz, aa, bb;
+                    if (c == 0)
+                    {
+                        ax = rx; ay = ry; az = rz; aa = rr;
+                        bx = sx; by = sy; bz = sz; bb = ss;
+                    }
+                    else if (c == 1)
+                    {
+                        ax = -sx; ay = -sy; az = -sz; aa = ss;
+                        bx = Vector256.Create(values[p + 9]);
+                        by = Vector256.Create(values[p + 10]);
+                        bz = Vector256.Create(values[p + 11]);
+                        bb = Vector256.Create(values[p + 22]);
+                    }
+                    else
+                    {
+                        ax = Vector256.Create(values[p + 6]);
+                        ay = Vector256.Create(values[p + 7]);
+                        az = Vector256.Create(values[p + 8]);
+                        aa = Vector256.Create(values[p + 21]);
+                        bx = -rx; by = -ry; bz = -rz; bb = rr;
+                    }
+                    int n = p + (c == 0 ? 12 : c == 1 ? 18 : 15);
+                    Vector256<double> cross = _orientation * ((ay * bz - az * by) * values[n] +
+                                                              (az * bx - ax * bz) * values[n + 1] +
+                                                              (ax * by - ay * bx) * values[n + 2]);
+                    Vector256<double> lengths = Vector256.Sqrt(aa * bb);
+                    Vector256<double> hasLength = Vector256.GreaterThan(lengths, zero);
+                    Vector256<double> isSound = Vector256.GreaterThan(cross, zero) & hasLength;
+                    Vector256<double> scaledJacobian, cornerEnergy;
+                    if (triangle)
+                    {
+                        scaledJacobian = TriangleScale * cross / lengths;
+                        cornerEnergy = (aa + bb - (ax * bx + ay * by + az * bz)) / (SqrtThree * cross);
+                    }
+                    else
+                    {
+                        scaledJacobian = cross / lengths;
+                        cornerEnergy = (aa + bb) / (2 * cross);
+                    }
+                    scaledJacobian = Vector256.ConditionalSelect(hasLength, scaledJacobian, -one);
+                    worst = Vector256.ConditionalSelect(Vector256.LessThan(scaledJacobian, worst), scaledJacobian, worst);
+                    sum += Vector256.ConditionalSelect(isSound, cornerEnergy, infinity);
+                }
             }
-        }
-        private void AddCorner(Vector256<double> ax, Vector256<double> ay, Vector256<double> az, Vector256<double> bx,
-                               Vector256<double> by, Vector256<double> bz, Vector256<double> aa, Vector256<double> bb,
-                               ReadOnlySpan<double> normal, bool triangle, ref Vector256<double> min,
-                               ref Vector256<double> energy)
-        {
-            Vector256<double> cross = _orientation * ((ay * bz - az * by) * normal[0] + (az * bx - ax * bz) * normal[1] +
-                                                      (ax * by - ay * bx) * normal[2]);
-            Vector256<double> lengths = Vector256.Sqrt(aa * bb);
-            Vector256<double> hasLength = Vector256.GreaterThan(lengths, Vector256<double>.Zero);
-            Vector256<double> isSound = Vector256.GreaterThan(cross, Vector256<double>.Zero) & hasLength;
-            Vector256<double> scaledJacobian, cornerEnergy;
-            if (triangle)
-            {
-                scaledJacobian = TriangleScale * cross / lengths;
-                cornerEnergy = (aa + bb - (ax * bx + ay * by + az * bz)) / (SqrtThree * cross);
-            }
-            else
-            {
-                scaledJacobian = cross / lengths;
-                cornerEnergy = (aa + bb) / (2 * cross);
-            }
-            scaledJacobian = Vector256.ConditionalSelect(hasLength, scaledJacobian, Vector256.Create(-1.0));
-            min = Vector256.ConditionalSelect(Vector256.LessThan(scaledJacobian, min), scaledJacobian, min);
-            energy += Vector256.ConditionalSelect(isSound, cornerEnergy, Vector256.Create(double.PositiveInfinity));
+            min = worst;
+            energy = sum;
         }
         // An element beside a pole of the surface, where a corner is measured against the normal of the element
         private void MeasureOneByOne(int index, Vector256<double> x, Vector256<double> y, Vector256<double> z,

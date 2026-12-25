@@ -62,6 +62,10 @@ namespace CaeMesh
         private const double BentLineReach = 3;
         private const double BentLineMinShift = 0.01;
         private const double MaxBentLineQualityLoss = 0.05;
+        private const int NumOfFoldedSweeps = 4;
+        private const double MinTrialStartQuality = 0.05;
+        private const double MinTrialSweptQuality = 0.25;
+        private const double MinTrialMeanQuality = 0.8;
         private static readonly int[] DirectionI = new int[] { 1, 0, -1, 0 };
         private static readonly int[] DirectionJ = new int[] { 0, 1, 0, -1 };
 
@@ -304,12 +308,13 @@ namespace CaeMesh
         }
         /// <summary>
         /// With maxNumOfSweeps above zero the condition energy of the grid is lowered by at most that many sweeps, as a
-        /// trial grid that only ranks a layout needs.
+        /// trial grid that only ranks a layout needs. With onlyUnfolded a grid that still folds after the first of them is
+        /// left as it is then, as one that is judged or only locates the holes may be.
         /// </summary>
         internal static SubmapGrid Map(int[][] loopDirections, double[][][][] loopUv, double[][][][] loopXyz,
                                        int[][] holeOffsets, Func<double[], double[]> evaluate, bool keepOrthogonal,
                                        bool keepStraight, bool[] freeLoops, int maxNumOfSweeps = 0,
-                                       bool partition = false)
+                                       bool partition = false, bool onlyUnfolded = false)
         {
             int numOfLoops = loopDirections == null ? 0 : loopDirections.Length;
             if (numOfLoops == 0 || loopUv == null || loopXyz == null || loopUv.Length != numOfLoops ||
@@ -509,10 +514,13 @@ namespace CaeMesh
                     QuadSmoothing.Untangle(points, neighbours, quadArray, cornerStart, cornerQuads, cornerIndices,
                                            numOfBoundaryNodes, orientation);
                 if (maxNumOfSweeps > 0)
+                    SmoothTrial(points, neighbours, quadArray, cornerStart, cornerQuads, cornerIndices, numOfBoundaryNodes,
+                                orientation, maxNumOfSweeps);
+                else if (!onlyUnfolded || numOfStartFolds == 0 ||
+                         CanUnfold(points, neighbours, quadArray, cornerStart, cornerQuads, cornerIndices,
+                                   numOfBoundaryNodes, orientation))
                     QuadSmoothing.LowerConditionEnergy(points, neighbours, quadArray, cornerStart, cornerQuads,
-                                                       cornerIndices, numOfBoundaryNodes, orientation, maxNumOfSweeps);
-                else QuadSmoothing.LowerConditionEnergy(points, neighbours, quadArray, cornerStart, cornerQuads,
-                                                        cornerIndices, numOfBoundaryNodes, orientation);
+                                                       cornerIndices, numOfBoundaryNodes, orientation);
                 numOfFoldedQuads = QuadSmoothing.CountFoldedElements(points, quadArray, orientation);
                 if (numOfFoldedQuads > 0 && numOfStartFolds == 0)
                 {
@@ -554,6 +562,48 @@ namespace CaeMesh
                                   innerUv, innerXyz, quadArray, numOfFoldedQuads,
                                   QuadSmoothing.GetMinScaledJacobian(points, quadArray, orientation),
                                   aligned || straight) { Interfaces = interfaces };
+        }
+        /// <summary>
+        /// Lowers the condition energy of a grid that folded before it was untangled by a few sweeps and tells whether it is
+        /// free of folds then: one that still folds does so after all the sweeps too, which take seconds on a large grid.
+        /// </summary>
+        private static bool CanUnfold(double[][] points, int[][] neighbours, int[][] quads, int[] cornerStart,
+                                      int[] cornerQuads, int[] cornerIndices, int numOfBoundaryNodes, double orientation)
+        {
+            if (QuadSmoothing.CountFoldedElements(points, quads, orientation) == 0) return true;
+            QuadSmoothing.LowerConditionEnergy(points, neighbours, quads, cornerStart, cornerQuads, cornerIndices,
+                                               numOfBoundaryNodes, orientation, NumOfFoldedSweeps);
+            return QuadSmoothing.CountFoldedElements(points, quads, orientation) == 0;
+        }
+        /// <summary>
+        /// Lowers the condition energy of a trial grid by at most the given number of sweeps, but leaves a grid that is so
+        /// poor before or after the first sweep that the rest does not make it a good one as it is: after the first sweep the
+        /// worst and the mean scaled Jacobian change little.
+        /// </summary>
+        private static void SmoothTrial(double[][] points, int[][] neighbours, int[][] quads, int[] cornerStart,
+                                        int[] cornerQuads, int[] cornerIndices, int numOfBoundaryNodes, double orientation,
+                                        int maxNumOfSweeps)
+        {
+            if (IsPoorTrial(points, quads, orientation, MinTrialStartQuality)) return;
+            QuadSmoothing.LowerConditionEnergy(points, neighbours, quads, cornerStart, cornerQuads, cornerIndices,
+                                               numOfBoundaryNodes, orientation, 1);
+            if (IsPoorTrial(points, quads, orientation, MinTrialSweptQuality)) return;
+            QuadSmoothing.LowerConditionEnergy(points, neighbours, quads, cornerStart, cornerQuads, cornerIndices,
+                                               numOfBoundaryNodes, orientation, maxNumOfSweeps - 1);
+        }
+        private static bool IsPoorTrial(double[][] points, int[][] quads, double orientation, double minQuality)
+        {
+            double sum = 0;
+            foreach (var quad in quads)
+            {
+                for (int c = 0; c < 4; c++)
+                {
+                    double quality = QuadSmoothing.GetScaledJacobian(points, quad, c, orientation);
+                    if (quality < minQuality) return true;
+                    sum += quality;
+                }
+            }
+            return sum < MinTrialMeanQuality * 4 * quads.Length;
         }
         // A straight grid can have square corners even where two rows nearly coincide. Check the
         // four steps at every interior crossing in the metric frame. A uniform anisotropic strip
