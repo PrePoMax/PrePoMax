@@ -204,7 +204,7 @@ namespace CaeMesh
                 GmshBoundaryValences.ClearBudget();
             }
         }
-        private static void GetLayoutCounts(double[][] uv, int[][] elements, out int broken, out int firstRow,
+        internal static void GetLayoutCounts(double[][] uv, int[][] elements, out int broken, out int firstRow,
                                             out int irregular, out double corner)
         {
             GetValences(uv, elements, out int[] valences, out double[] angles, out HashSet<int> rim, out corner);

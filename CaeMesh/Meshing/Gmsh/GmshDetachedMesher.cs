@@ -35,32 +35,26 @@ namespace CaeMesh
             if (!TryGetLoops(surfaceId, out IntPtr[] tags, out double[][] points, out List<int[]> loops)) return false;
             double[] rim = GmshSurfaceProjector.GetParameters(surfaceId, points.SelectMany(point => point).ToArray());
             if (HasCrossings(rim, loops)) return false;
-            string modelName = Gmsh.Model.GetCurrent();
-            double[][] coor;
-            int[][] elements;
-            Gmsh.Model.Add(ModelName);
-            try
-            {
-                Generate(points, loops, setSizes, out coor, out elements);
-            }
-            finally
-            {
-                Gmsh.Model.Remove();
-                Gmsh.Model.SetCurrent(modelName);
-                setSizes();
-            }
-            double[][] inner = coor.Skip(points.Length).ToArray();
+            Generate(points, loops, setSizes, null, out double[][] coor, out int[][] elements);
+            SetMesh(surfaceId, tags, coor, elements);
+            return true;
+        }
+        /// <summary>
+        /// Gives the plane surface the mesh of the elements, its first points being the nodes of the edges with the given tags.
+        /// </summary>
+        internal static void SetMesh(int surfaceId, IntPtr[] tags, double[][] coor, int[][] elements)
+        {
             double[] parameters = GmshSurfaceProjector.GetParameters(surfaceId, coor.SelectMany(point => point).ToArray());
             double[][] uv = Enumerable.Range(0, coor.Length).Select(k => new[] { parameters[2 * k], parameters[2 * k + 1] })
                                       .ToArray();
             foreach (int[] element in elements)
                 if (QuadSmoothing.GetElementScaledJacobian(uv, element, 0, 1) < 0) Array.Reverse(element);
-            GmshThreeBlockMesher.ReplaceSurfaceElements(surfaceId, tags, elements, uv.Skip(points.Length).ToArray(), inner,
+            GmshThreeBlockMesher.ReplaceSurfaceElements(surfaceId, tags, elements, uv.Skip(tags.Length).ToArray(),
+                                                        coor.Skip(tags.Length).ToArray(),
                                                         GmshThreeBlockMesher.GetGmshOrientation(surfaceId) < 0, true);
-            return true;
         }
         // The nodes of the edges of the surface and the loops their elements form, the longest one first
-        private static bool TryGetLoops(int surfaceId, out IntPtr[] tags, out double[][] points, out List<int[]> loops)
+        internal static bool TryGetLoops(int surfaceId, out IntPtr[] tags, out double[][] points, out List<int[]> loops)
         {
             Dictionary<long, int> tagNode = new Dictionary<long, int>();
             List<IntPtr> nodeTags = new List<IntPtr>();
@@ -114,7 +108,7 @@ namespace CaeMesh
             }
         }
         // Whether two elements of the edges cross, as the chords of close arcs may: gmsh does not end on such a rim
-        private static bool HasCrossings(double[] uv, List<int[]> loops)
+        internal static bool HasCrossings(double[] uv, List<int[]> loops)
         {
             (int A, int B)[] sides = loops.SelectMany(loop => loop.Select((node, k) => (node, loop[(k + 1) % loop.Length])))
                                           .ToArray();
@@ -140,9 +134,28 @@ namespace CaeMesh
         {
             return Enumerable.Range(0, 3).Sum(c => Math.Pow(points.Max(point => point[c]) - points.Min(point => point[c]), 2));
         }
-        // The given points come first among the nodes, in their order
-        private static void Generate(double[][] points, List<int[]> loops, Action setSizes, out double[][] coor,
-                                     out int[][] elements)
+        /// <summary>
+        /// Meshes the plane surface inside the loops in a gmsh model of its own. The given points come first among the nodes, in
+        /// their order. finishMesh works on the mesh of the surface of the given id before it is read.
+        /// </summary>
+        internal static void Generate(double[][] points, List<int[]> loops, Action setSizes, Action<int> finishMesh,
+                                      out double[][] coor, out int[][] elements)
+        {
+            string modelName = Gmsh.Model.GetCurrent();
+            Gmsh.Model.Add(ModelName);
+            try
+            {
+                GenerateInModel(points, loops, setSizes, finishMesh, out coor, out elements);
+            }
+            finally
+            {
+                Gmsh.Model.Remove();
+                Gmsh.Model.SetCurrent(modelName);
+                setSizes();
+            }
+        }
+        private static void GenerateInModel(double[][] points, List<int[]> loops, Action setSizes, Action<int> finishMesh,
+                                            out double[][] coor, out int[][] elements)
         {
             int[] vertices = points.Select(point => Gmsh.Model.OCC.AddPoint(point[0], point[1], point[2])).ToArray();
             List<int> lines = new List<int>();
@@ -161,6 +174,7 @@ namespace CaeMesh
             Gmsh.Model.Mesh.SetRecombine(2, surface);
             setSizes();
             Gmsh.Model.Mesh.Generate(2);
+            finishMesh?.Invoke(surface);
             //
             Dictionary<long, int> tagNode = new Dictionary<long, int>();
             List<double[]> nodes = new List<double[]>();
