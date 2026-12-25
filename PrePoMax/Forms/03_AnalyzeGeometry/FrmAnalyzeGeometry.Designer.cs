@@ -73,7 +73,7 @@ namespace PrePoMax
             this.groupBox3.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(238)));
             this.groupBox3.Location = new System.Drawing.Point(12, 12);
             this.groupBox3.Name = "groupBox3";
-            this.groupBox3.Size = new System.Drawing.Size(344, 145);
+            this.groupBox3.Size = new System.Drawing.Size(368, 145);
             this.groupBox3.TabIndex = 13;
             this.groupBox3.TabStop = false;
             this.groupBox3.Text = "Data";
@@ -93,7 +93,7 @@ namespace PrePoMax
             // labClosestEdges
             // 
             this.labClosestEdges.AutoSize = true;
-            this.labClosestEdges.Location = new System.Drawing.Point(237, 56);
+            this.labClosestEdges.Location = new System.Drawing.Point(247, 56);
             this.labClosestEdges.Name = "labClosestEdges";
             this.labClosestEdges.Size = new System.Drawing.Size(104, 15);
             this.labClosestEdges.TabIndex = 21;
@@ -126,7 +126,7 @@ namespace PrePoMax
             // labSmallestFace
             // 
             this.labSmallestFace.AutoSize = true;
-            this.labSmallestFace.Location = new System.Drawing.Point(237, 85);
+            this.labSmallestFace.Location = new System.Drawing.Point(247, 85);
             this.labSmallestFace.Name = "labSmallestFace";
             this.labSmallestFace.Size = new System.Drawing.Size(104, 15);
             this.labSmallestFace.TabIndex = 18;
@@ -135,7 +135,7 @@ namespace PrePoMax
             // labShortestEdge
             // 
             this.labShortestEdge.AutoSize = true;
-            this.labShortestEdge.Location = new System.Drawing.Point(237, 27);
+            this.labShortestEdge.Location = new System.Drawing.Point(247, 27);
             this.labShortestEdge.Name = "labShortestEdge";
             this.labShortestEdge.Size = new System.Drawing.Size(104, 15);
             this.labShortestEdge.TabIndex = 17;
@@ -144,7 +144,7 @@ namespace PrePoMax
             // btnShow
             // 
             this.btnShow.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnShow.Location = new System.Drawing.Point(200, 163);
+            this.btnShow.Location = new System.Drawing.Point(224, 163);
             this.btnShow.Name = "btnShow";
             this.btnShow.Size = new System.Drawing.Size(75, 23);
             this.btnShow.TabIndex = 14;
@@ -156,7 +156,7 @@ namespace PrePoMax
             // 
             this.btnClose.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
             this.btnClose.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-            this.btnClose.Location = new System.Drawing.Point(281, 163);
+            this.btnClose.Location = new System.Drawing.Point(305, 163);
             this.btnClose.Name = "btnClose";
             this.btnClose.Size = new System.Drawing.Size(75, 23);
             this.btnClose.TabIndex = 14;
@@ -178,7 +178,7 @@ namespace PrePoMax
             // 
             // tbVerticesWithAngle
             // 
-            this.tbVerticesWithAngle.Location = new System.Drawing.Point(136, 111);
+            this.tbVerticesWithAngle.Location = new System.Drawing.Point(146, 111);
             this.tbVerticesWithAngle.Name = "tbVerticesWithAngle";
             this.tbVerticesWithAngle.Size = new System.Drawing.Size(75, 23);
             this.tbVerticesWithAngle.TabIndex = 22;
@@ -188,7 +188,7 @@ namespace PrePoMax
             // 
             // tbMinEdgesDistance
             // 
-            this.tbMinEdgesDistance.Location = new System.Drawing.Point(136, 53);
+            this.tbMinEdgesDistance.Location = new System.Drawing.Point(146, 53);
             this.tbMinEdgesDistance.Name = "tbMinEdgesDistance";
             this.tbMinEdgesDistance.Size = new System.Drawing.Size(75, 23);
             this.tbMinEdgesDistance.TabIndex = 19;
@@ -198,7 +198,7 @@ namespace PrePoMax
             // 
             // tbMinFaceSize
             // 
-            this.tbMinFaceSize.Location = new System.Drawing.Point(136, 82);
+            this.tbMinFaceSize.Location = new System.Drawing.Point(146, 82);
             this.tbMinFaceSize.Name = "tbMinFaceSize";
             this.tbMinFaceSize.Size = new System.Drawing.Size(75, 23);
             this.tbMinFaceSize.TabIndex = 15;
@@ -208,7 +208,7 @@ namespace PrePoMax
             // 
             // tbMinEdgeLen
             // 
-            this.tbMinEdgeLen.Location = new System.Drawing.Point(136, 24);
+            this.tbMinEdgeLen.Location = new System.Drawing.Point(146, 24);
             this.tbMinEdgeLen.Name = "tbMinEdgeLen";
             this.tbMinEdgeLen.Size = new System.Drawing.Size(75, 23);
             this.tbMinEdgeLen.TabIndex = 10;
@@ -220,7 +220,7 @@ namespace PrePoMax
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(368, 198);
+            this.ClientSize = new System.Drawing.Size(392, 198);
             this.Controls.Add(this.btnClose);
             this.Controls.Add(this.groupBox3);
             this.Controls.Add(this.btnShow);
