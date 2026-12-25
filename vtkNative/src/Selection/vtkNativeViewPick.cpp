@@ -141,7 +141,12 @@ namespace vtkn
             double minDistance = DBL_MAX;
             double pointOut[3] = { 0, 0, 0 };
             std::vector<std::pair<std::string, PartActor*>> candidates;
-            for (const auto& entry : Parts) candidates.push_back({ entry.first, entry.second.get() });
+            if (pass == 0 && selectableParts == nullptr) candidates.emplace_back(std::string(), onlyPart);
+            else
+            {
+                candidates.reserve(Parts.size());
+                for (const auto& entry : Parts) candidates.emplace_back(entry.first, entry.second.get());
+            }
             if (pass == 1)
             {
                 for (const auto& entry : GetSectionViewActors()) candidates.push_back(entry);
@@ -222,10 +227,15 @@ namespace vtkn
         }
         for (const auto& entry : sectionViewActors) propPicker->AddPickList(entry.second->GetGeometry());
         PickWithoutBasePass([&]() {
-            int swapBuffers = RenderWindow->GetSwapBuffers();
-            RenderWindow->SwapBuffersOff();
-            RenderWindow->Render();
-            RenderWindow->SetSwapBuffers(swapBuffers);
+            // The prop picker renders its own selection pass. Only prime the buffer for a new window,
+            // a cut or a temporary visibility filter.
+            if (RenderWindow->GetNeverRendered() || SectionViewActive || selectableParts != nullptr)
+            {
+                int swapBuffers = RenderWindow->GetSwapBuffers();
+                RenderWindow->SwapBuffersOff();
+                RenderWindow->Render();
+                RenderWindow->SetSwapBuffers(swapBuffers);
+            }
             propPicker->Pick(x, y, 0, Renderer);
         });
         PartActor* part = FindPart(propPicker->GetActor(), &name);

@@ -844,7 +844,12 @@ namespace vtkControl
         {
             if (actor == null || oldName == newName) return;
             bool part = _nativeMirrorNames != null && _nativeMirrorNames.Remove(oldName);
-            if (part) _nativeMirrorNames.Add(newName);
+            if (part)
+            {
+                _nativeMirrorNames.Add(newName);
+                if (_nativeVolumeGrids != null && _nativeVolumeGrids.Remove(oldName, out var grid))
+                    _nativeVolumeGrids[newName] = grid;
+            }
             if (!part && !_nativeActors.Contains(actor)) return;
             RunNative("RenameActor " + oldName, () => _nativeMirror.RenameActor(oldName, newName));
         }

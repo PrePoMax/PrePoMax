@@ -23,10 +23,16 @@ namespace vtkControl
         // glitch shows up as a jump no finger could have made - both rebase instead of moving the camera
         private const int _settleReports = 3;
         private const double _maxReportTravelMm = 8;
-        // Fingers never hold a perfectly constant distance, so the spread has to move by a real
-        // amount before it counts as a pinch - without it a rotation slowly zooms as well. Once the pinch
-        // has started every movement counts, so that the zoom is continuous
-        private const double _spreadDeadbandMm = 0.5;
+        // Fingers never hold a perfectly constant distance, so the zoom follows the spread with a small play
+        private const double _spreadPlayMm = 0.15;
+        // The gesture is a drag when both fingers move together and a pinch otherwise, also when one of them rests.
+        // It is judged by the travel of the fingers, and a gesture once judged needs a clearer travel to change
+        private const double _firstDecisionTravelMm = 1;
+        private const double _nextDecisionTravelMm = 3;
+        private const double _dragTravelRatio = 0.35;
+        private const double _pinchToDragTravelRatio = 0.6;
+        private const double _dragToPinchTravelRatio = 0.2;
+        private const double _pinchToDragCosine = 0.7;
         //
         private bool _active;
         private int _reportsSinceStart;
@@ -36,7 +42,9 @@ namespace vtkControl
         private double _centroidY;
         private double _spread;
         private double _zoomReferenceSpread;
-        private bool _pinching;
+        private GestureKind _kind;
+        private TouchContact _firstAnchor;
+        private TouchContact _secondAnchor;
 
 
         // Properties
@@ -83,7 +91,9 @@ namespace vtkControl
                 _centroidY = centroidY;
                 _spread = spread;
                 _zoomReferenceSpread = spread;
-                _pinching = false;
+                _kind = GestureKind.Undecided;
+                _firstAnchor = first;
+                _secondAnchor = second;
                 _active = true;
                 _reportsSinceStart = 0;
                 if (!wasActive && GestureStarted != null) GestureStarted();
@@ -100,6 +110,8 @@ namespace vtkControl
                 _centroidY = centroidY;
                 _spread = spread;
                 _zoomReferenceSpread = spread;
+                _firstAnchor = first;
+                _secondAnchor = second;
                 return;
             }
             //
@@ -109,22 +121,56 @@ namespace vtkControl
             _centroidX += _smoothing * (centroidX - _centroidX);
             _centroidY += _smoothing * (centroidY - _centroidY);
             _spread += _smoothing * (spread - _spread);
-            // The pinch starts at the edge of the deadband, so that the zoom does not start with a jump
+            UpdateKind(first, second);
+            //
+            double dragX = 0;
+            double dragY = 0;
             double spreadRatio = 1;
-            double spreadChange = _spread - _zoomReferenceSpread;
-            if (!_pinching && Math.Abs(spreadChange) > _spreadDeadbandMm)
+            if (_kind == GestureKind.Drag)
             {
-                _zoomReferenceSpread += Math.Sign(spreadChange) * _spreadDeadbandMm;
-                _pinching = true;
+                dragX = _centroidX - previousX;
+                dragY = _centroidY - previousY;
             }
-            if (_pinching)
+            else if (_kind == GestureKind.Pinch)
             {
-                spreadRatio = _spread / _zoomReferenceSpread;
-                _zoomReferenceSpread = _spread;
+                double spreadChange = _spread - _zoomReferenceSpread;
+                if (Math.Abs(spreadChange) > _spreadPlayMm)
+                {
+                    double referenceSpread = _spread - Math.Sign(spreadChange) * _spreadPlayMm;
+                    spreadRatio = referenceSpread / _zoomReferenceSpread;
+                    _zoomReferenceSpread = referenceSpread;
+                }
             }
             //
-            if (GestureUpdated != null)
-                GestureUpdated(_centroidX - previousX, _centroidY - previousY, spreadRatio);
+            if (GestureUpdated != null) GestureUpdated(dragX, dragY, spreadRatio);
+        }
+        private void UpdateKind(TouchContact first, TouchContact second)
+        {
+            double firstX = first.X - _firstAnchor.X;
+            double firstY = first.Y - _firstAnchor.Y;
+            double secondX = second.X - _secondAnchor.X;
+            double secondY = second.Y - _secondAnchor.Y;
+            double firstTravel = Math.Sqrt(firstX * firstX + firstY * firstY);
+            double secondTravel = Math.Sqrt(secondX * secondX + secondY * secondY);
+            double longTravel = Math.Max(firstTravel, secondTravel);
+            double shortTravel = Math.Min(firstTravel, secondTravel);
+            if (longTravel < (_kind == GestureKind.Undecided ? _firstDecisionTravelMm : _nextDecisionTravelMm)) return;
+            //
+            double travelRatio = shortTravel / longTravel;
+            double cosine = shortTravel > 0 ? (firstX * secondX + firstY * secondY) / (firstTravel * secondTravel) : 0;
+            GestureKind kind = _kind;
+            if (_kind == GestureKind.Undecided)
+                kind = travelRatio > _dragTravelRatio && cosine > 0 ? GestureKind.Drag : GestureKind.Pinch;
+            else if (_kind == GestureKind.Pinch)
+            {
+                if (travelRatio > _pinchToDragTravelRatio && cosine > _pinchToDragCosine) kind = GestureKind.Drag;
+            }
+            else if (travelRatio < _dragToPinchTravelRatio || cosine < 0) kind = GestureKind.Pinch;
+            //
+            if (kind != _kind) _zoomReferenceSpread = _spread;
+            _kind = kind;
+            _firstAnchor = first;
+            _secondAnchor = second;
         }
         public void End()
         {
@@ -132,6 +178,15 @@ namespace vtkControl
             //
             _active = false;
             if (GestureEnded != null) GestureEnded();
+        }
+
+
+        // Nested types
+        private enum GestureKind
+        {
+            Undecided,
+            Drag,
+            Pinch
         }
     }
 }

@@ -23,6 +23,7 @@ namespace vtkControl
     {
         // Variables
         private int[] _nativeLeftButtonDown;
+        private (vtkMaxActor Actor, vtkSelectBy Mode, int Id, vtkEdgesVisibility Edges, int Color) _hoverTarget;
 
 
         // Event handlers
@@ -63,6 +64,7 @@ namespace vtkControl
         private void ClearNativeMouseSelection()
         {
             if (_nativeMirror == null || (_nativeAreas & VtkNativeArea.Selection) == 0) return;
+            _hoverTarget = default;
             _nativeMirror.ClearHighlights(true);
         }
         // The mouse moving over the parts, or the box of a box selection being dragged: what a click would select is
@@ -70,12 +72,14 @@ namespace vtkControl
         public void HoverWithNativeMirror(int x1, int y1, bool boxSelection, int x2, int y2)
         {
             if (_nativeMirror == null || (_nativeAreas & VtkNativeArea.Selection) == 0) return;
+            if (_selectBy == vtkSelectBy.Off || _selectBy == vtkSelectBy.Widget ||
+                (_selectBy == vtkSelectBy.Default && !boxSelection)) return;
             bool userPick = _userPick;
+            bool render = true;
             try
             {
                 _userPick = true;
-                if (_selectBy == vtkSelectBy.Off || _selectBy == vtkSelectBy.Widget) return;
-                else if (_selectBy == vtkSelectBy.Default)
+                if (_selectBy == vtkSelectBy.Default)
                 {
                     if (boxSelection)
                     {
@@ -91,46 +95,62 @@ namespace vtkControl
                 }
                 else
                 {
-                    ClearNativeMouseSelection();
-                    NativeHoverPoint(x1, y1);
+                    NativeHoverPoint(x1, y1, ref render);
                 }
             }
             catch { }
             finally
             {
-                _userPick = UserPick;
-                _nativeMirror.Render();
+                _userPick = userPick;
+                if (render) _nativeMirror.Render();
             }
         }
         // The hover of a point: the node, element, edge, surface, part or geometry entity under it
-        private void NativeHoverPoint(int x, int y)
+        private void NativeHoverPoint(int x, int y, ref bool render)
         {
             double[] pickedPoint;
-            string partName = NativeMirrorPickPoint(x, y, out pickedPoint, out _);
+            string partName = NativeMirrorPickPoint(x, y, out pickedPoint, out _, out int cellId);
             if (partName == null)
             {
+                ClearNativeMouseSelection();
                 if (_probeWidget != null && _probeWidget.GetVisibility() == 1) _probeWidget.VisibilityOff();
                 return;
             }
-            // The cell of the picked part under the point
-            int[] cellFaceNodeIds;
-            double[][] cellFaceNodeCoor;
-            int cellId = _nativeMirror.GetClosestCell(ref pickedPoint, -1, new string[] { partName }, out cellFaceNodeIds,
-                                                      out cellFaceNodeCoor);
-            if (cellId == -1) return;
+            // The native hit already includes the projected point and global element. Cuts and transformed
+            // copies need the original part lookup, as do modes that use the picked face.
+            int[] cellFaceNodeIds = null;
+            bool simpleHit = !_sectionViewData.Active && _transforms.Count == 0;
+            if (!simpleHit || (_selectBy != vtkSelectBy.Part && _selectBy != vtkSelectBy.GeometryPart &&
+                               _selectBy != vtkSelectBy.Element && _selectBy != vtkSelectBy.Node))
+                cellId = _nativeMirror.GetClosestCell(ref pickedPoint, -1, new string[] { partName }, out cellFaceNodeIds, out _);
+            int nodeId = cellId != -1 && _selectBy == vtkSelectBy.Node
+                ? NativeGetNodeIdOnCellFaceClosestToPoint(pickedPoint) : -1;
+            bool reusable = !_querySelectionInProgress && _animationActors.Count == 0 &&
+                            (_selectBy == vtkSelectBy.Element || _selectBy == vtkSelectBy.Node);
+            _actors.TryGetValue(partName, out vtkMaxActor actor);
+            var target = (actor, _selectBy, _selectBy == vtkSelectBy.Node ? nodeId : cellId,
+                          _edgesVisibility, Globals.CurrentMouseHighlightColor.ToArgb());
+            if (reusable && actor != null && cellId != -1 && _hoverTarget == target)
+            {
+                render = false;
+                return;
+            }
+            ClearNativeMouseSelection();
+            if (cellId == -1 || (_selectBy == vtkSelectBy.Node && nodeId == -1)) return;
             //
             switch (_selectBy)
             {
                 case vtkSelectBy.Id:
                     break;
                 case vtkSelectBy.Node:
-                    int nodeId = NativeGetNodeIdOnCellFaceClosestToPoint(pickedPoint);
-                    AddNativeMouseHighlight(Controller_GetNodeActorData(new int[] { nodeId }), true, false);
+                    if (AddNativeMouseHighlight(Controller_GetNodeActorData(new int[] { nodeId }), true, false) && reusable)
+                        _hoverTarget = target;
                     if (_querySelectionInProgress) ShowNativeProbe(x, y, nodeId.ToString());
                     break;
                 case vtkSelectBy.Element:
                     vtkMaxActorData cellData = Controller_GetCellActorData(new int[] { cellId }, null);
-                    AddNativeMouseHighlight(cellData, false, cellData != null && cellData.CanHaveElementEdges);
+                    if (AddNativeMouseHighlight(cellData, false, cellData != null && cellData.CanHaveElementEdges) && reusable)
+                        _hoverTarget = target;
                     if (_querySelectionInProgress) ShowNativeProbe(x, y, cellId.ToString());
                     break;
                 case vtkSelectBy.Edge:
@@ -232,20 +252,30 @@ namespace vtkControl
         {
             double[][] planes;
             string[] pickedActorNames = NativeMirrorPickArea(x1, y1, x2, y2, out planes);
+            if (_selectBy == vtkSelectBy.Part || _selectBy == vtkSelectBy.GeometryPart)
+            {
+                foreach (string name in pickedActorNames) AddNativePartMouseHighlight(name);
+                return;
+            }
+            bool nodesOnly = _selectBy == vtkSelectBy.Node;
             HashSet<int> selectedPointGlobalIds = new HashSet<int>();
             HashSet<int> selectedCellGlobalIds = new HashSet<int>();
             foreach (string name in pickedActorNames)
             {
                 vtkMaxActor actor = _actors[name];
                 if (new BoundingBox(_nativeMirror.GetPartBounds(name)).TestBoundsAgainstFrustum(planes) ==
-                    FrustumBoxResultEnum.Inside && TryAddWholePart(actor, selectedPointGlobalIds, selectedCellGlobalIds))
+                    FrustumBoxResultEnum.Inside && actor.PartNodeIds != null && actor.PartElementIds != null)
+                {
+                    selectedPointGlobalIds.UnionWith(actor.PartNodeIds);
+                    if (!nodesOnly) selectedCellGlobalIds.UnionWith(actor.PartElementIds);
                     continue;
+                }
                 PartExchangeData grid = SendNativeVolumeGrid(name, actor);
                 if (grid == null) continue;
                 int[] insidePointIds;
                 int[] insideCellIds;
                 _nativeMirror.GetIdsInsideFrustum(name, planes, grid.Nodes.Ids.Length, grid.Cells.Ids.Length,
-                                                  out insidePointIds, out insideCellIds);
+                                                  out insidePointIds, out insideCellIds, nodesOnly);
                 selectedPointGlobalIds.UnionWith(insidePointIds);
                 selectedCellGlobalIds.UnionWith(insideCellIds);
             }
@@ -265,10 +295,6 @@ namespace vtkControl
                 vtkMaxActorData data = Controller_GetCellActorData(cellIds, pointIds);
                 AddNativeMouseHighlight(data, false, data.CanHaveElementEdges);
             }
-            else if (_selectBy == vtkSelectBy.Part || _selectBy == vtkSelectBy.GeometryPart)
-            {
-                foreach (string name in pickedActorNames) AddNativePartMouseHighlight(name);
-            }
             else if (_selectBy == vtkSelectBy.Geometry)
             {
                 string[] noEdgePartNames;
@@ -282,15 +308,16 @@ namespace vtkControl
         }
         // A highlight of the mouse selection in the color of Globals.CurrentMouseHighlightColor: the nodes of the data
         // as points, or its cells with the element edges when they can have them
-        private void AddNativeMouseHighlight(vtkMaxActorData data, bool points, bool elementEdges)
+        private bool AddNativeMouseHighlight(vtkMaxActorData data, bool points, bool elementEdges)
         {
-            if (data == null || data.Geometry == null) return;
+            if (data == null || data.Geometry == null) return false;
             VtkNativeMeshData mesh = VtkNativeMeshData.FromPartExchangeData(data.Geometry);
-            if (mesh.PointCount == 0) return;
+            if (mesh.PointCount == 0) return false;
             VtkNativeHighlightStyle style = GetNativeMouseSelectionStyle();
             style.Points = points || mesh.CellCount == 0 ? 1 : 0;
             style.ElementEdges = elementEdges && _edgesVisibility == vtkEdgesVisibility.ElementEdges ? 1 : 0;
             _nativeMirror.AddHighlight(mesh, style);
+            return true;
         }
         private VtkNativeHighlightStyle GetNativeMouseSelectionStyle()
         {

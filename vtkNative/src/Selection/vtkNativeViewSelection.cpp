@@ -220,7 +220,7 @@ namespace vtkn
     // The extraction of GetPointAndCellIdsInsideFrustum: the points inside every plane, and the cells inside or
     // crossing the frustum
     void View::GetIdsInsideFrustum(const std::string& name, const double* planes, int planeCount,
-                                   std::vector<int>& pointIds, std::vector<int>& cellIds)
+                                   std::vector<int>& pointIds, std::vector<int>& cellIds, bool nodesOnly)
     {
         auto found = VolumeGrids.find(name);
         if (found == VolumeGrids.end()) throw Error(VTKN_ERROR_NOT_FOUND, "No volume grid is set for '" + name + "'.");
@@ -251,6 +251,7 @@ namespace vtkn
         {
             if (insidePoints->GetValue(i) == 1) pointIds.push_back(static_cast<int>(globalPointIds->GetTuple1(i)));
         }
+        if (nodesOnly) return;
         vtkNew<vtkSignedCharArray> insideCells;
         insideCells->SetNumberOfValues(grid->GetNumberOfCells());
         test->SelectCells(grid, insideCells);

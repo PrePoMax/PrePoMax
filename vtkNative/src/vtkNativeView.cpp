@@ -370,6 +370,7 @@ namespace vtkn
         if (part != Parts.end())
         {
             part->second->RemoveFrom(Renderer);
+            VolumeGrids.erase(name);
             Parts.erase(part);
             AdjustCameraAfterAdd();
         }
@@ -377,6 +378,9 @@ namespace vtkn
 
     void View::ClearActors()
     {
+        VolumeGrids.clear();
+        HoverPointActors.clear();
+        HoverPoint = nullptr;
         ClearedGlyphs.clear();
         for (const auto& entry : Actors) Renderer->RemoveActor(entry.second);
         std::map<std::string, std::unique_ptr<PartActor>> cleared;

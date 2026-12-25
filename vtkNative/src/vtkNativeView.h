@@ -33,6 +33,7 @@
 #include <vtkSmartPointer.h>
 #include <vtkTextMapper.h>
 #include <vtkUnstructuredGrid.h>
+#include <vtkPoints.h>
 
 #include <array>
 #include <functional>
@@ -224,7 +225,7 @@ namespace vtkn
         void SmoothPartToStl(const std::string& name, const std::string& fileName);
         void SetVolumeGrid(const std::string& name, const vtkn_mesh* grid);
         void GetIdsInsideFrustum(const std::string& name, const double* planes, int planeCount,
-                                 std::vector<int>& pointIds, std::vector<int>& cellIds);
+                                 std::vector<int>& pointIds, std::vector<int>& cellIds, bool nodesOnly);
         // Selection layer (Selection/vtkNativeViewHighlight.cpp)
         void AddHighlight(const vtkn_mesh& mesh, const vtkn_highlight_style& style);
         void AddPartHighlight(const std::string& name, const vtkn_highlight_style& style);
@@ -456,6 +457,9 @@ namespace vtkn
         vtkSmartPointer<vtkCallbackCommand> HaloRendererCommand;
         std::map<std::string, vtkSmartPointer<vtkUnstructuredGrid>> VolumeGrids;
         std::vector<HighlightEntry> Highlights;
+        std::vector<HighlightEntry> HoverPointActors;
+        vtkSmartPointer<vtkPoints> HoverPoint;
+        vtkn_highlight_style HoverPointStyle{};
         bool SectionViewPartSelection = true;
         bool SectionViewIdSelection = true;
         // Captions and labels (Geometry/vtkNativeCaptions.cpp): the 2D text of every layer, at world positions that

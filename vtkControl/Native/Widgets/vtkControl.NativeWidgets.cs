@@ -227,6 +227,7 @@ namespace vtkControl
         {
             if (widgetsOnly && _nativeMirror != null)
             {
+                _nativeVolumeGrids = null;
                 _nativeMirror.ClearActors();
                 if (_nativeMirrorNames != null) _nativeMirrorNames.Clear();
             }

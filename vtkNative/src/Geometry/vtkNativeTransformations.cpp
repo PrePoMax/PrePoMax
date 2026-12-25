@@ -133,6 +133,7 @@ namespace vtkn
                 PartActor* copy = FindActor(name, VTKN_LAYER_BASE);
                 if (copy == nullptr) continue;
                 copy->RemoveFrom(Renderer);
+                VolumeGrids.erase(name);
                 Parts.erase(name);
                 BaseActors.erase(name);
             }
