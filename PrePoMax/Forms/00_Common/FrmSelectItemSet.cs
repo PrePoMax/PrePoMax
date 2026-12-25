@@ -23,7 +23,7 @@ using PrePoMax.Forms;
 
 namespace PrePoMax
 {
-    public partial class FrmSelectItemSet : Form
+    public partial class FrmSelectItemSet : UserControls.DpiScaledForm
     {
         // Enum
         private enum SelectionType
@@ -259,7 +259,7 @@ namespace PrePoMax
             else
             {
                 btnMoreLess.Text = "More";
-                size = new Size((int)Math.Round(207 * CurrentAutoScaleDimensions.Width / 7F),
+                size = new Size((int)Math.Round(207 * WidthScaleFactor),
                                 (int)Math.Round(325 * CurrentAutoScaleDimensions.Height / 15F));
                 //
                 btnUndoSelection.Location = _btnUndoPosition;

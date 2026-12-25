@@ -23,7 +23,7 @@ using DynamicTypeDescriptor;
 
 namespace PrePoMax.Forms
 {
-    public partial class FrmGetColor : Form
+    public partial class FrmGetColor : UserControls.DpiScaledForm
     {
         // Variables                                                                                                                
         private ViewColor _viewColor;

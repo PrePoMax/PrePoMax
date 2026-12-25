@@ -24,7 +24,7 @@ using PrePoMax.Commands;
 
 namespace PrePoMax.Forms
 {
-    public partial class FrmRegenerate : Form, IFormBase
+    public partial class FrmRegenerate : UserControls.DpiScaledForm, IFormBase
     {
         // Variables                                                                                                                
 

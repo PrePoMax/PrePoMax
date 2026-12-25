@@ -23,7 +23,7 @@ using PrePoMax.Commands;
 
 namespace PrePoMax.Forms
 {
-    public partial class FrmMaterialLibrary : Form
+    public partial class FrmMaterialLibrary : UserControls.DpiScaledForm
     {
         // Variables                                                                                                                
         private Controller _controller;

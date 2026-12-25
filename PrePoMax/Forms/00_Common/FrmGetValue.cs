@@ -23,7 +23,7 @@ using DynamicTypeDescriptor;
 
 namespace PrePoMax.Forms
 {
-    public partial class FrmGetValue : Form
+    public partial class FrmGetValue : UserControls.DpiScaledForm
     {
         // Variables                                                                                                                
         private ViewDoubleValue _viewValue;

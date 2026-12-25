@@ -19,7 +19,7 @@ using System.Windows.Forms;
 
 namespace PrePoMax
 {
-    public partial class FrmViewResultHistoryOutput : Form
+    public partial class FrmViewResultHistoryOutput : UserControls.DpiScaledForm
     {
         // Variables                                                                                                                
         private Controller _controller;

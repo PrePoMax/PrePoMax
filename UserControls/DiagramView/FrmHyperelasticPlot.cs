@@ -21,7 +21,7 @@ namespace UserControls
     // The stress against the stretch of the material in the uniaxial, equibiaxial and pure shear test, in which the free
     // directions contract until their stress vanishes. The part of a curve past a stability limit, where the stress no
     // longer grows with the stretch, is dashed
-    public partial class FrmHyperelasticPlot : Form
+    public partial class FrmHyperelasticPlot : DpiScaledForm
     {
         // Variables
         private const int _pointCount = 400;

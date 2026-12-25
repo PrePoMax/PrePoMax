@@ -19,7 +19,7 @@ using System.Windows.Forms;
 
 namespace PrePoMax
 {
-    public partial class FrmAnalyzeGeometry : Form
+    public partial class FrmAnalyzeGeometry : UserControls.DpiScaledForm
     {
         // Variables                                                                                                                
         private Controller _controller;

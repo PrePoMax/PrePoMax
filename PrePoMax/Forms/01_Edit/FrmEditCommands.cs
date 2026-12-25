@@ -30,7 +30,7 @@ using static System.Windows.Forms.VisualStyles.VisualStyleElement.TaskbarClock;
 
 namespace PrePoMax.Forms
 {
-    public partial class FrmEditCommands : Form
+    public partial class FrmEditCommands : UserControls.DpiScaledForm
     {
         // Variables                                                                                                                
         private const string PythonScriptName = "History.py";

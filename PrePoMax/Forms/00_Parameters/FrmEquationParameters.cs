@@ -25,7 +25,7 @@ using System.Xml.Linq;
 
 namespace PrePoMax.Forms
 {
-    public partial class FrmParametersEditor : Form
+    public partial class FrmParametersEditor : UserControls.DpiScaledForm
     {
         // Variables                                                                                                                
         private static readonly Color ErrorColor = Color.FromArgb(255, 225, 225);

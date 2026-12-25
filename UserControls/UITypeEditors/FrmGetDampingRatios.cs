@@ -24,7 +24,7 @@ using CaeJob;
 
 namespace UserControls
 {
-    public partial class FrmGetDampingRatios : Form
+    public partial class FrmGetDampingRatios : DpiScaledForm
     {
         // Variables                                                                                                                
         private List<DampingRatioAndRange> _dampingRatiosAndRange;

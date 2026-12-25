@@ -22,7 +22,7 @@ using CaeMesh.ContactSearchNamespace;
 
 namespace PrePoMax.Forms
 {
-    public partial class FrmSearchContactPairs : Form, IFormHighlight
+    public partial class FrmSearchContactPairs : UserControls.DpiScaledForm, IFormHighlight
     {
         // Variables                                                                                                                
         private Controller _controller;

@@ -24,7 +24,7 @@ using CaeJob;
 
 namespace PrePoMax.Forms
 {
-    public partial class FrmGetEnvVars : Form
+    public partial class FrmGetEnvVars : UserControls.DpiScaledForm
     {
         // Variables                                                                                                                
         private List<EnvironmentVariable> _environmentVariables;

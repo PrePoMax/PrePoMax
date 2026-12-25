@@ -19,7 +19,7 @@ using System.Diagnostics;
 
 namespace UserControls
 {
-    public class ChildMouseWheelManagedForm : Form, IMessageFilter
+    public class ChildMouseWheelManagedForm : DpiScaledForm, IMessageFilter
     {
         // IMessageFilter implementation                                                                                            
         private const int WM_MOUSEWHEEL = 0x20a;
