@@ -100,7 +100,7 @@ namespace FileInOut.Output.Calculix
                     }
                     //
                     magnitude = ratio * dLoad.Magnitude.Value;
-                    if (_surfaceFaceType == FeSurfaceFaceTypes.ShellFaces && faceName == FeFaceName.S2) magnitude *= -1;
+                    ApplyShellPressureConvention(_surfaceFaceType, faceName, ref faceKey, ref magnitude);
                     //
                     sb.AppendFormat("{0}, {1}, {2}", dLoad.ElementId, faceKey, magnitude.ToCalculiX16String()).AppendLine();
                 }

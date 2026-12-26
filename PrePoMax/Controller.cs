@@ -4786,7 +4786,7 @@ namespace PrePoMax
         }
         //
         public void ExportToCalculix(string fileName, Dictionary<int, double[]> deformations = null,
-                                     bool binaryResultsFileAllowed = true)
+                                     bool binaryResultsFileAllowed = true, bool femasterExport = false)
         {
             SuppressExplodedView();
             using (PutModelUnitSystemInForce())
@@ -4795,7 +4795,8 @@ namespace PrePoMax
                 _model.Mesh.UpdateNodalCoordinatesFromDeformations(deformations);
                 UpdateNCalcParameters();
                 CalculixFileWriter.Write(fileName, _model, _settings.Solver.ConvertPyramidsTo,
-                                         binaryResultsFileAllowed && _settings.Solver.BinaryResultsFile);
+                                         binaryResultsFileAllowed && _settings.Solver.BinaryResultsFile,
+                                         femasterExport: femasterExport);
                 // Remove deformations from model
                 _model.Mesh.UpdateNodalCoordinatesFromDeformations(deformations, true);
             }
@@ -24627,7 +24628,7 @@ namespace PrePoMax
         {
             if (job.FEMSolver == FEMSolverEnum.Calculix) ExportToCalculix(inputFileName);
             else if (job.FEMSolver == FEMSolverEnum.Abaqus) ExportToAbaqus(inputFileName);
-            else if (job.FEMSolver == FEMSolverEnum.FEMaster) ExportToCalculix(inputFileName, null, false);
+            else if (job.FEMSolver == FEMSolverEnum.FEMaster) ExportToCalculix(inputFileName, null, false, femasterExport: true);
             else throw new NotSupportedException();
             //
             job.JobStatusChanged = JobStatusChanged;

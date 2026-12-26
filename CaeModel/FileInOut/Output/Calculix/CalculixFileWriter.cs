@@ -39,7 +39,8 @@ namespace FileInOut.Output
 
         // Methods                                                                                                                  
         static public void Write(string fileName, FeModel model, ConvertPyramidsToEnum convertPyramidsTo,
-                                 bool binaryResultsFile, Dictionary<int, double[]> deformations = null)
+                                 bool binaryResultsFile, Dictionary<int, double[]> deformations = null,
+                                 bool femasterExport = false)
         {
             // Copy model
             FeModel copy = model.DeepCopy();
@@ -49,7 +50,17 @@ namespace FileInOut.Output
             List<CalculixKeyword> keywords = GetAllKeywords(copy, convertPyramidsTo, deformations);
             // After the overrides, which are matched against the ASCII keywords shown in the keyword editor
             if (binaryResultsFile) SetBinaryResultsFile(keywords);
+            if (femasterExport) SetFEMasterExport(keywords);
             KeywordDeckWriter.Write(fileName, keywords, ShortenLongNames);
+        }
+        static private void SetFEMasterExport(List<CalculixKeyword> keywords)
+        {
+            if (keywords == null) return;
+            foreach (var keyword in keywords)
+            {
+                if (keyword is CalLoad load) load.FEMasterExport = true;
+                SetFEMasterExport(keyword.Keywords);
+            }
         }
         static private void SetBinaryResultsFile(List<CalculixKeyword> keywords)
         {

@@ -95,7 +95,7 @@ namespace FileInOut.Output.Calculix
                     double ratio = GetComplexRatio(_complexLoadType, _load.PhaseDeg.Value);
                     //
                     magnitude = ratio * _load.Magnitude.Value;
-                    if (_surface.SurfaceFaceTypes == FeSurfaceFaceTypes.ShellFaces && faceName == FeFaceName.S2) magnitude *= -1;
+                    ApplyShellPressureConvention(_surface.SurfaceFaceTypes, faceName, ref faceKey, ref magnitude);
                     //
                     sb.AppendFormat("{0}, {1}, {2}", entry.Value, faceKey, magnitude.ToCalculiX16String()).AppendLine();
                 }
